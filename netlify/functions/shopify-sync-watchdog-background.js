@@ -63,9 +63,15 @@ const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 // would be a full rebuild.
 function rollupToSyncMeta(d) {
   if (!d || !d.state) return null;
+  // 'partial' (stopped at the deadline, or finished with a refused doc) is not an error and is only stale
+  // after 24 h. A run that was recorded as dead and then resumed shows 'running' / 'partial' again, but the
+  // failure stays an error until a run succeeds (last_failure_at is newer than last_success_at).
+  const failedNow = d.state === "failed";
+  const carried = !failedNow && (d.state === "running" || d.state === "partial") && !!d.last_failure_at &&
+    (!d.last_success_at || String(d.last_failure_at) > String(d.last_success_at));
   return {
-    last_status: d.state === "failed" ? "error" : (d.state === "done" || d.state === "mismatch" ? "success" : d.state),
-    last_error: d.error || "",
+    last_status: failedNow || carried ? "error" : (d.state === "done" || d.state === "mismatch" ? "success" : d.state),
+    last_error: failedNow ? (d.error || "") : (carried ? (d.last_failure_error || "") : ""),
     last_success_at: d.last_success_at || null,
     last_run_at: d.started_at || null,
   };
@@ -227,7 +233,7 @@ async function run(db, handlers, now, opts) {
 
       const quota = isQuotaError(meta);
       let thrown = null;
-      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog" })), left); }
+      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog", budgetMs: Math.max(0, left - 30000) })), left); }
       catch (e) { thrown = e; }
       const after = (await readMeta(db, source)) || {};
       const ok = after.last_status === "success" && (toMs(after.last_success_at) || 0) >= (lastOk || 0) && !thrown;

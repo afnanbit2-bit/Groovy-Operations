@@ -32,11 +32,12 @@ const clone=v=>JSON.parse(J(v));
 
 // ── a small in-memory Firestore with where(>=, ==) and batches ───────────
 function makeDb(docs){
-  const state={docs:docs||{},writes:[],batches:[],reads:0,queries:0,perCol:{},maxPage:0,failOn:null};
+  const state={docs:docs||{},writes:[],batches:[],reads:0,queries:0,perCol:{},maxPage:0,failOn:null,deletes:[],statusLog:[]};
   const guard=(d,p)=>{if(d===undefined)throw new Error('undefined in '+p);if(d&&typeof d==='object')for(const k of Object.keys(d))guard(d[k],p+'.'+k);};
   const ref=(col,id)=>({id,path:col+'/'+id,
     async get(){state.reads++;const d=state.docs[col+'/'+id];return{id,exists:!!d,data:()=>clone(d)};},
-    async set(data){guard(data,col+'/'+id);state.docs[col+'/'+id]=clone(data);state.writes.push(col+'/'+id);}});
+    async set(data){guard(data,col+'/'+id);state.docs[col+'/'+id]=clone(data);state.writes.push(col+'/'+id);if(col+'/'+id==='shopify_rollup_meta/status')state.statusLog.push(clone(data));},
+    async delete(){delete state.docs[col+'/'+id];state.deletes.push(col+'/'+id);}});
   // Real Firestore ordering: the range field first (when a >= filter is used), then document id.
   // limit() / startAfter(snapshot) page through it; state.queries counts every get(), state.maxPage the largest page returned.
   const query=(col,filters,lim,after)=>({
@@ -51,7 +52,7 @@ function makeDb(docs){
         .filter(x=>filters.every(([f,op,v])=>op==='>='?x.d[f]>=v:x.d[f]===v));
       const key=x=>(rng?String(x.d[rng])+'\u0000':'')+x.id;
       out.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
-      if(after){const ak=after._key;out=out.filter(x=>key(x)>ak);}
+      if(after){const ak=key({id:after.id,d:after.data()});out=out.filter(x=>key(x)>ak);}
       if(lim)out=out.slice(0,lim);
       state.reads+=out.length;state.maxPage=Math.max(state.maxPage,out.length);
       const snaps=out.map(x=>({id:x.id,_key:key(x),data:()=>clone(x.d)}));
@@ -468,7 +469,7 @@ module.exports=async function(){
       s.eq('coverage_from is preserved',rf.coverage_from,prevMeta.coverage_from);
       s.eq('no year doc and no summary written',J(f.state.writes.filter(w=>/article_(daily|summary)/.test(w))),'[]');
       s.eq('the year docs and summary are byte-identical to before',J(T(f.state.docs)),J(T(docs3)));
-      s.eq('only the status doc was written',J([...new Set(f.state.writes)]),J(['shopify_rollup_meta/status']));
+      s.eq('only the status doc and its checkpoint were written',J([...new Set(f.state.writes)]),J(['shopify_rollup_meta/status','shopify_rollup_meta/ckpt_1_0']));
       s.eq('status doc state failed',f.state.docs['shopify_rollup_meta/status'].state,'failed');
       s.eq('it stopped after page 3 (no more line-item queries)',f.state.perCol.shopify_line_items,3);
       // same, but the quota error comes on the prior-year-docs read (the last read)
@@ -482,7 +483,7 @@ module.exports=async function(){
       const rb=await R.runRollup({db:b.db,nowMs:NOWB,...fast,pageSize:10,readBudget:50});
       s.eq('a read budget overrun fails the run',rb.state,'failed');
       s.ok('and says so',/read budget of 50 docs exceeded/.test(rb.error||''));
-      s.eq('nothing but the status doc written',J([...new Set(b.state.writes)]),J(['shopify_rollup_meta/status']));
+      s.eq('nothing but the status doc and the checkpoint written',J([...new Set(b.state.writes)]),J(['shopify_rollup_meta/status','shopify_rollup_meta/ckpt_1_0']));
       const ok=makeDb(clone(docsBig));
       const rok=await R.runRollup({db:ok.db,nowMs:NOWB,...fast,pageSize:10,readBudget:nDocs});
       s.eq('a budget exactly equal to the docs read passes',rok.state,'done');
@@ -493,6 +494,180 @@ module.exports=async function(){
       await R.runRollup({db:p.db,nowMs:NOWB,pageSize:50,pauseMs:123,sleep:async(m)=>{waits.push(m);}});
       s.ok('a pause between pages, using the injected sleep',waits.length>0&&waits.every(m=>m===123));
       s.eq('one pause per full page (137 line items and 60 snapshots at 50 a page = 2 + 1; 9 products = 0)',waits.length,3);
+    }
+    // ── resumable: stop at a deadline, carry on from the checkpoint ─────────
+    {
+      const STEP=1000, T0=NOWB;
+      const mkClk=()=>({t:T0});
+      const iso=ms=>new Date(ms).toISOString();
+      const drive=async(dbh,clk,opts,maxRuns)=>{
+        const log=[];
+        for(let i=0;i<(maxRuns||600);i++){
+          const r=await R.runRollup(Object.assign({db:dbh.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0},opts));
+          log.push(r.state+(r.partial_reason?':'+r.partial_reason:''));
+          if(!(r.state==='partial'&&r.partial_reason==='deadline'))return{r,log};
+          clk.t+=60000;
+        }
+        throw new Error('did not finish');
+      };
+      const art=w=>/article_(daily|summary)/.test(w);
+      const ckptDocs=st=>Object.keys(st.docs).filter(k=>/shopify_rollup_meta\/ckpt_/.test(k));
+      const sameAsOld=(label,x,rb)=>{
+        s.eq(label+': year docs and summary byte-identical to the frozen original',J(T(x.b.state.docs)),J(T(x.a.state.docs)));
+        s.eq(label+': same state / article count / shadow / quality / written counts',J([rb.state,rb.articles,rb.shadow,rb.quality,rb.counts.year_docs_written,rb.counts.year_docs_unchanged,rb.coverage_from,rb.window]),J([x.ra.state,x.ra.articles,x.ra.shadow,x.ra.quality,x.ra.counts.year_docs_written,x.ra.counts.year_docs_unchanged,x.ra.coverage_from,x.ra.window]));
+        s.eq(label+': the checkpoint is gone after the success',J([ckptDocs(x.b.state),x.b.state.docs['shopify_rollup_meta/status'].checkpoint]),J([[],undefined]));
+      };
+      const ref=async(docs)=>{const a=makeDb(clone(docs));const ra=await OLD.runRollup({db:a.db,nowMs:NOWB});return{a,ra};};
+
+      // (a) full rebuild interrupted at several points, resumed to the end
+      {
+        const {a,ra}=await ref(docsBig);
+        for(const [ps,dl,cb] of [[10,2*STEP,0],[10,5*STEP,0],[25,STEP,0],[500,0,0],[10,3*STEP,3000]]){
+          const b=makeDb(clone(docsBig)),clk=mkClk();
+          const {r,log}=await drive(b,clk,{pageSize:ps,deadlineMs:dl,ckptChunkBytes:cb||undefined});
+          const label='full, page '+ps+', deadline '+dl/STEP+' pages'+(cb?', 3 KB chunks':'');
+          sameAsOld(label,{a,ra,b},r);
+          s.ok(label+': it really was interrupted ('+log.length+' invocations: '+log.slice(0,3).join(', ')+' ...)',ps===500&&dl===0?log.length>=1:log.length>2&&log[0]==='partial:deadline');
+        }
+      }
+      // (a2) nightly interrupted
+      {
+        const first=makeDb(clone(docsBig));await R.runRollup({db:first.db,nowMs:NOWB,...fast,pageSize:9});
+        const extra=genLines(80,20);extra.forEach((l,i)=>{first.state.docs['shopify_line_items/zz'+i]=l;});
+        const docs2=clone(first.state.docs);delete docs2['shopify_rollup_meta/checkpoint'];
+        const {a,ra}=await ref(docs2);
+        const b=makeDb(clone(docs2)),clk=mkClk();
+        const {r,log}=await drive(b,clk,{pageSize:7,deadlineMs:2*STEP});
+        sameAsOld('nightly, page 7, deadline 2 pages',{a,ra,b},r);
+        s.ok('nightly was interrupted too',log.length>2&&r.mode==='nightly');
+      }
+      // (b) the interruption: partial, a checkpoint, and not one summary / year-doc write
+      {
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        const st=b.state.docs['shopify_rollup_meta/status'];
+        s.eq('state partial, reason deadline',J([r.state,st.state,st.partial_reason]),J(['partial','partial','deadline']));
+        s.ok('the checkpoint manifest holds the cursor, the generation and the counters',!!st.checkpoint&&!!st.checkpoint.li_cursor&&st.checkpoint.li_done===false&&st.checkpoint.gen===1&&st.checkpoint.chunks>=1&&st.checkpoint.reads>0);
+        s.ok('progress counters are on the status doc',st.progress&&st.progress.phase==='line_items'&&st.progress.docs_read_total>0&&st.progress.line_items_read>0);
+        s.eq('the chunk docs exist as the manifest says',ckptDocs(b.state).length,st.checkpoint.chunks);
+        s.eq('NO year doc and NO summary write',J(b.state.writes.filter(art)),'[]');
+        s.ok('no coverage_from / finished_at invented by a partial run',st.coverage_from===undefined&&st.finished_at===undefined);
+        // the next run continues from the cursor: its first line-item page starts after the saved doc
+        const before=b.state.perCol.shopify_line_items;
+        const cur=st.checkpoint.li_cursor;
+        const r2=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        const st2=b.state.docs['shopify_rollup_meta/status'];
+        s.ok('the second invocation resumed: flag set, cursor moved on, generation 2, the old chunks deleted',st2.resumed===true&&st2.checkpoint.li_cursor!==cur&&st2.checkpoint.gen===2&&b.state.deletes.some(d=>/ckpt_1_/.test(d)));
+        s.ok('and did not re-read the first pages (line-item queries so far < a from-scratch pass)',b.state.perCol.shopify_line_items-before<=4&&r2.state==='partial');
+        // heartbeat while running: the status doc was rewritten with moving heartbeats
+        const hbs=new Set(b.state.statusLog.map(x=>x.heartbeat_at));
+        s.ok('heartbeat_at moves while the run reads ('+hbs.size+' distinct values over two invocations)',hbs.size>=3);
+      }
+      // (c) a dead 'running' status is recorded as failed, then resumed; a live one blocks a second run
+      {
+        const {a,ra}=await ref(docsBig);
+        // partial first, so there is a checkpoint; then pretend the process died: state back to 'running' with an old heartbeat
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        const dead=b.state.docs['shopify_rollup_meta/status'];
+        const hbOld=iso(clk.t-25*60000);
+        b.state.docs['shopify_rollup_meta/status']=Object.assign({},dead,{state:'running',heartbeat_at:hbOld,last_success_at:'2026-09-01T00:00:00.000Z',coverage_from:'2026-01-01',finished_at:'2026-09-01T00:10:00.000Z'});
+        delete b.state.docs['shopify_rollup_meta/status'].partial_reason;
+        b.state.statusLog.length=0;
+        const {r}=await drive(b,clk,{pageSize:10,deadlineMs:5*STEP});
+        const failedRec=b.state.statusLog.find(x=>x.state==='failed');
+        s.ok('the dead run was recorded as failed with the timeout text and its heartbeat',!!failedRec&&failedRec.error==='timed out: previous run did not finish (no heartbeat since '+hbOld+')');
+        s.ok('the record kept coverage_from, finished_at, last_success_at and the checkpoint',failedRec&&failedRec.coverage_from==='2026-01-01'&&failedRec.finished_at==='2026-09-01T00:10:00.000Z'&&failedRec.last_success_at==='2026-09-01T00:00:00.000Z'&&!!failedRec.checkpoint);
+        s.ok('the failure is on the status doc for the watchdog while the run goes on (running / partial entries carry last_failure_at)',b.state.statusLog.filter(x=>x.state==='running'||x.state==='partial').every(x=>!!x.last_failure_at));
+        s.eq('and it then finished: done, from the checkpoint',J([r.state,r.last_failure_at]),J(['done',undefined]));
+        // the dead run had a nightly-mode doc (coverage_from) so mode was nightly there; compare the data only through the finished state
+        s.eq('the failure history is cleared by the success',b.state.docs['shopify_rollup_meta/status'].last_failure_at,undefined);
+      }
+      {
+        const {a,ra}=await ref(docsBig);
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        const st=b.state.docs['shopify_rollup_meta/status'];
+        b.state.docs['shopify_rollup_meta/status']=Object.assign({},st,{state:'running',heartbeat_at:iso(clk.t-5*60000)});
+        const w0=b.state.writes.length,q0=b.state.queries;
+        const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{},pauseMs:0,pageSize:10});
+        s.ok('a fresh heartbeat (5 min old): the second invocation exits and says why',r.state==='skipped'&&/another run is in progress/.test(r.reason));
+        s.eq('without a single write or query',J([b.state.writes.length-w0,b.state.queries-q0]),J([0,0]));
+        // a run with no heartbeat but a recent started_at counts as alive too; one 21 minutes old is dead
+        b.state.docs['shopify_rollup_meta/status']=Object.assign({},st,{state:'running',heartbeat_at:iso(clk.t-21*60000)});
+        const r2=await drive(b,clk,{pageSize:10,deadlineMs:5*STEP});
+        s.ok('at 21 minutes the run is taken over and finishes',r2.r.state==='done'&&b.state.statusLog.some(x=>x.state==='failed'));
+        // the resumed full rebuild equals the original
+        sameAsOld('after the takeover',{a,ra,b},r2.r);
+      }
+      // (d) a quota error keeps the checkpoint, sets a back-off, and the retry continues instead of restarting
+      {
+        const {a,ra}=await ref(docsBig);
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        const o={pageSize:10,deadlineMs:3*STEP};
+        await R.runRollup(Object.assign({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0},o));
+        const cur1=b.state.docs['shopify_rollup_meta/status'].checkpoint.li_cursor;
+        b.state.perCol.shopify_line_items=0;
+        b.state.failOn=(col,n)=>col==='shopify_line_items'&&n===3;
+        clk.t+=60000;
+        const rq=await R.runRollup(Object.assign({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0},o,{deadlineMs:60*STEP}));
+        const sq=b.state.docs['shopify_rollup_meta/status'];
+        s.ok('the quota error is recorded as failed with its text',rq.state==='failed'&&/RESOURCE_EXHAUSTED/.test(sq.error));
+        s.ok('the checkpoint was kept and moved forward (2 more pages), not reset',!!sq.checkpoint&&sq.checkpoint.li_cursor>cur1&&sq.checkpoint.li_done===false&&sq.checkpoint.gen===2);
+        s.eq('a back-off of one hour is set',Date.parse(sq.retry_after)-clk.t<=3600000&&Date.parse(sq.retry_after)>clk.t,true);
+        s.eq('no year doc / summary written',J(b.state.writes.filter(art)),'[]');
+        b.state.failOn=null;
+        const w0=b.state.writes.length;
+        const rs=await R.runRollup(Object.assign({db:b.db,nowMs:NOWB,clock:()=>clk.t+10*60000,sleep:async()=>{},pauseMs:0},o));
+        s.ok('an automatic run inside the back-off does nothing',rs.state==='skipped'&&/backing off/.test(rs.reason)&&b.state.writes.length===w0);
+        clk.t+=61*60000;
+        b.state.perCol.shopify_line_items=0;
+        const {r,log}=await drive(b,clk,{pageSize:10,deadlineMs:50*STEP});
+        s.ok('after the back-off it resumed ('+log.join(', ')+') and did not read the first line-item pages again',r.state==='done'&&r.runs===3&&b.state.perCol.shopify_line_items<=8);
+        sameAsOld('after a quota error and a back-off',{a,ra,b},r);
+        s.eq('the retry_after / failure history are gone after the success',J([b.state.docs['shopify_rollup_meta/status'].retry_after,b.state.docs['shopify_rollup_meta/status'].last_failure_at]),J([undefined,undefined]));
+        // an owner's run (force) goes straight through the back-off
+        const c=makeDb(clone(b.state.docs));c.state.docs['shopify_rollup_meta/status']=Object.assign({},c.state.docs['shopify_rollup_meta/status'],{state:'failed',retry_after:iso(clk.t+3600000),error:'8 RESOURCE_EXHAUSTED: Quota exceeded.'});
+        const rf=await R.runRollup({db:c.db,nowMs:NOWB,clock:()=>clk.t,...fast,pageSize:10,force:true});
+        s.ok('force:true (the owners\' button) ignores the back-off',rf.state!=='skipped');
+      }
+      // (e) page size 1, interrupted after every single page
+      {
+        const small=seedBig(23);
+        const {a,ra}=await ref(small);
+        const b=makeDb(clone(small)),clk=mkClk();
+        const {r,log}=await drive(b,clk,{pageSize:1,deadlineMs:0},900);
+        sameAsOld('page size 1, stopped after every page',{a,ra,b},r);
+        s.ok('it took one invocation per page ('+log.length+' invocations, all partial:deadline but the last)',log.length>=23+60&&log.slice(0,-1).every(x=>x==='partial:deadline')&&log[log.length-1]==='done');
+        s.eq('the cumulative page count survives the interruptions',r.counts.docs_read_total>=23+60+9,true);
+      }
+      // a checkpoint whose cursor doc has vanished is dropped whole, never half used
+      {
+        const {a,ra}=await ref(docsBig);
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        delete b.state.docs[b.state.docs['shopify_rollup_meta/status'].checkpoint.li_cursor ? 'shopify_line_items/'+b.state.docs['shopify_rollup_meta/status'].checkpoint.li_cursor : ''];
+        const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,...fast,pageSize:10});
+        s.ok('the run started over (resumed false) and finished',r.state==='done'&&b.state.docs['shopify_rollup_meta/status'].resumed===false);
+      }
+      // a checkpoint of another kind (mode) is not used
+      {
+        const b=makeDb(clone(docsBig)),clk=mkClk();
+        await R.runRollup({db:b.db,nowMs:NOWB,mode:'full',clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,deadlineMs:3*STEP});
+        const st=b.state.docs['shopify_rollup_meta/status'];
+        b.state.docs['shopify_rollup_meta/status']=Object.assign({},st,{checkpoint:Object.assign({},st.checkpoint,{version:0})});
+        await R.runRollup({db:b.db,nowMs:NOWB,mode:'full',clock:()=>clk.t,...fast,pageSize:10});
+        s.eq('a checkpoint of an older ROLLUP_VERSION is ignored',b.state.docs['shopify_rollup_meta/status'].resumed,false);
+      }
+      // the watchdog's reading of these states
+      {
+        const W=require('../netlify/functions/shopify-sync-watchdog-background.js');
+        const m=W.SOURCES.article_rollup.toSyncMeta;
+        s.eq('partial (deadline) is not an error',m({state:'partial',partial_reason:'deadline',started_at:'x',last_success_at:null}).last_status,'partial');
+        s.eq('failed is an error, with its text',J([m({state:'failed',error:'timed out'}).last_status,m({state:'failed',error:'timed out'}).last_error]),J(['error','timed out']));
+        s.eq('a recorded failure stays an error while the resumed run is running / partial',J([m({state:'running',last_failure_at:'2026-10-01T00:00:00Z',last_failure_error:'timed out'}).last_status,m({state:'partial',last_failure_at:'2026-10-01T00:00:00Z',last_failure_error:'t'}).last_status]),J(['error','error']));
+        s.eq('but not once a later success exists',m({state:'running',last_failure_at:'2026-10-01T00:00:00Z',last_success_at:'2026-10-02T00:00:00Z'}).last_status,'running');
+      }
     }
   }
   s.section('schedule and rules');
