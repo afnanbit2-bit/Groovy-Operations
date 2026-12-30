@@ -838,6 +838,8 @@ html.aa-on .topbar{top:30px}
 @keyframes gv-barslide{0%{transform:translateX(-120%)}100%{transform:translateX(330%)}}
 #gv-overlay{position:fixed;inset:0;z-index:100001;display:flex;align-items:center;justify-content:center;background:rgba(20,20,22,.34);opacity:0;pointer-events:none;transition:opacity .16s}
 #gv-overlay.on{opacity:1;pointer-events:auto}
+#gv-overlay .gv-esc{display:none;position:absolute;left:50%;bottom:12%;transform:translateX(-50%);padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--dark);font:inherit;cursor:pointer}
+#gv-overlay.esc .gv-esc{display:block}
 /* The animated G wing logo is the app loader. It is always BARE: no box, card, pill or backing colour
    behind it, and no visible text under it (the label is visually hidden for screen readers). Only the
    full-screen dim of the blocking overlay sits behind it. */

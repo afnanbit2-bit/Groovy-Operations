@@ -37,6 +37,15 @@ module.exports=function(){
   run(`gvBtnDone(__btn)`);
   s.eq('restored',run(`__btn.innerHTML`),'Save');
 
+  s.section('busy overlay: never traps the user');
+  const shj=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8');
+  s.ok('overlay carries a dismiss button',/class="gv-esc" onclick="gvLoaderDismiss\(\)"/.test(shj));
+  s.ok('dismiss appears after a few seconds (4s timer adds .esc)',/_gvEscTimer=setTimeout\(\(\)=>\{[^}]*classList\.add\('esc'\)[^}]*\},4000\)/.test(shj));
+  s.ok('hiding removes .esc and clears the timer',/clearTimeout\(_gvEscTimer\);document\.getElementById\('gv-overlay'\)\?\.classList\.remove\('on','esc'\)/.test(shj));
+  s.eq('dismiss force-hides (count to 0)',run(`_gvBufCount=3;gvLoaderDismiss();_gvBufCount`),0);
+  s.ok('withLoader hides in a finally',/async function withLoader[\s\S]*?finally\{hideLoader\(\);\}/.test(shj));
+  s.ok('css shows the button only with .esc',/#gv-overlay\.esc \.gv-esc\{display:block\}/.test(fs.readFileSync(path.join(ROOT,'css/main.css'),'utf8')));
+
   s.section('shipping');
   const sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');
   s.ok('the WebP is precached',sw.indexOf("'/assets/groovy-loader.webp'")>-1);

@@ -641,7 +641,7 @@ _gvUpdStart();
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
-let _gvBufCount=0,_gvBufTimer=null,_gvOpCount=0,_gvBarTimer=null;
+let _gvBufCount=0,_gvBufTimer=null,_gvEscTimer=null,_gvOpCount=0,_gvBarTimer=null;
 // The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
 // px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
 function gvLoaderHtml(px,srLabel,inline){
@@ -657,20 +657,23 @@ function _gvEnsureNodes(){
   }
   if(!document.getElementById('gv-overlay')){
     const o=document.createElement('div');o.id='gv-overlay';
-    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div>';
+    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div><button type="button" class="gv-esc" onclick="gvLoaderDismiss()">Still working, tap to close</button>';
     document.body.appendChild(o);
   }
 }
-// Blocking buffer overlay (ref-counted; 25s safety auto-clear).
+// Blocking buffer overlay (ref-counted; 25s safety auto-clear). After 4s a "tap to close" button appears so a slow or failed
+// write can never trap the user; closing only hides the overlay, it does not cancel the write.
+function gvLoaderDismiss(){hideLoader(true);}
 function showLoader(label){
   _gvEnsureNodes();_gvBufCount++;
   const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';  // hidden label only: the logo is shown bare
   document.getElementById('gv-overlay')?.classList.add('on');
-  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;document.getElementById('gv-overlay')?.classList.remove('on');},25000);
+  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');},25000);
+  clearTimeout(_gvEscTimer);_gvEscTimer=setTimeout(()=>{document.getElementById('gv-overlay')?.classList.add('esc');},4000);
 }
 function hideLoader(force){
   _gvBufCount=force?0:Math.max(0,_gvBufCount-1);
-  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);document.getElementById('gv-overlay')?.classList.remove('on');}
+  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');}
 }
 async function withLoader(fn,label){
   showLoader(label);
