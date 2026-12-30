@@ -364,6 +364,8 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // 8 Dec 2026, Warehouse returns: courier_returns (+ events). Read by the warehouse people only (WRT_READERS; QA through isQaRead, which this differential skips): every
     // other persona gets nothing. create / update / delete are refused to this probe's junk payload.
     'courier_returns',
+    // 30 Dec 2026, Umair's receiving: warehouse_receipts, read by the owners and Umair only (RCPT_READERS); create / update / delete are refused to this probe's junk payload.
+    'warehouse_receipts',
     // 10 Dec 2026, Project Denim stage 5: project_denim_settings/main (the statement constants). Every signed-in persona gets + lists (read is `isQaRead() || signedIn()`); the probe's junk payload cannot create / update / delete.
     'project_denim_settings',
     // 11 Dec 2026, Gate Pass Phase 6: gp_parties and gp_settings. The same expectation as the other new collections: every signed-in persona gets + lists (read is `isQaRead() || signedIn()`);
@@ -378,6 +380,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   const PIECE_READERS=['afnan','ammar','mustafa'];
   // Warehouse returns: courier_returns is read by the owners, Mustafa and Umair (isWhReturns()); Arfat, Raees and the rest get nothing.
   const WRT_READERS=['afnan','ammar','mustafa','umair'];
+  const RCPT_READERS=['afnan','ammar','umair'];
   // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
   // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
   // Phase D narrowed Umair's get and list of employees and payslips; 17 Dec 2026 narrowed everyone who is not an owner or a manager the same way (own record / slip
@@ -426,6 +429,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/courier_returns/')) want=WRT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/warehouse_receipts/')) want=RCPT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/attendance_excuses/')) want=['afnan','ammar','mustafa','arfat'].includes(u)?('ok,ok,no,no,'+(['afnan','ammar'].includes(u)?'ok':'no')):'no,no,no,no,no';
         if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
