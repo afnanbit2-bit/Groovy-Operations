@@ -155,6 +155,7 @@ module.exports=async function(){
   t('Gate Pass: Reports tab button is drawn',"gprTabButton().indexOf('gptab-reports')>-1",true);
   t('Gate Pass: Settings panel',"gppCanLookSettings()",true);
   t('Edit Inbox approvals',"_canApproveEdits()",true);
+  t('Bridge: screens (pill, order panel, connection card) open look-only',"brgCanLook()&&brgCanSee()&&brgLookOnly()",true);
   t('Production Ops',"phCanSee()",true);
   t('Project Denim (view-only role)',"pdv2rlRole()",'qa');
   t('New PO form',"poCanCreateNow()",true);
@@ -172,6 +173,7 @@ module.exports=async function(){
   t('may not edit Gate Pass settings',"gppCanSettings()",false);
   t('may not raise the Gate Pass digest',"gprCanSee('claude')",false);
   t('may not manage recipes',"canManageRecipes()",false);
+  t('may not book, cancel or print with Bridge',"brgCanBook()",false);
   t('may not enter a cut or make a PO live',"poeCanEnter('claude')",false);
   t('may not make a vendor gate pass',"vgpCanMake({flow:2,id:'PO-1'},'dye')",false);
   t('QC receiving is not opened by name',"phCanQc('claude')",false);
@@ -183,6 +185,7 @@ module.exports=async function(){
   t('a store login still has no Production Ops',"phCanSee()",false);
   t('a store login still has no New PO',"poCanCreateNow()",false);
   t('a store login still has no Gate Pass settings panel',"gppCanLookSettings()",false);
+  t('a store login still has no Bridge screens',"brgCanLook()",false);
   sessionAs('mustafa');
   t('Mustafa still creates a PO',"poCanCreateNow()",true);
 
