@@ -729,7 +729,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.roll_unknown','Not in stock','اسٹاک میں نہیں');
   A('poe.roll_will_hold','Held when saved','محفوظ کرنے پر روکا جائے گا');
   A('poe.s_cancelled','Cancelled','منسوخ');
-  A('poe.s_draft','Draft','ڈرافٹ');
+  A('poe.s_draft','Draft PO','ڈرافٹ پی او');
   A('poe.s_live','Live','لائیو');
   A('poe.s_progress','In progress','جاری');
   A('poe.save','Save','محفوظ کریں');
