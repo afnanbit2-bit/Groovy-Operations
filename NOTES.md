@@ -1808,3 +1808,11 @@
 - Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
 - Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
 - Nothing is written to a PO. Test: tests/po-print-picture.test.js.
+
+# The full sheet for POs of the old New PO form (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v593)
+- Afnan, 30 Dec: a PO "made before sheets had versions" gets the same sheet as a new one, "but for these po only": those still to be cut.
+- Rule: `ponOldToCut` (js/po-work-core.js): flow 2, no sheetVersion, draft or cut in part. Cut, cancelled and old-style POs are as before (a cancelled one keeps the facts in words, `pov.no_sheet`).
+- `ponSheetNow` (js/po-new.js) gives the data for screen (js/po-sheet.js) and print (`ponPrint`); the size chart is the product's in the Product Library now. `_ponOldLines`: fabric code, pattern, extra work (ticked job copies, or a locked recipe), recipe, parts, size ratio, supply store, made by.
+- `embellishment.required` was also set when the old form knew nothing: such a PO says "Extra work: Not written on this PO", never "None" and never a job.
+- Nothing is written to these POs: no version, and the print is not noted on them.
+- No place on the sheet: recipe tier and rate (money), recipe status, totalRoll. Test: tests/po-old-sheet.test.js.

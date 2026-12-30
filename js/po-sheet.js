@@ -38,9 +38,11 @@ async function _povDraw(po){
   const key=_povKey(po),put=()=>{const b=document.getElementById('pov-paper');if(b&&b.getAttribute('data-key')===key)b.innerHTML=_pov.svg;};   // the engine's own markup, every stored text escaped in it
   if(_pov.key===key){put();return;}
   _pov={key,svg:''};
+  let data=null;
   for(const photos of[false,true]){
     try{
-      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:ponSheet(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),state:ponDraft(po)?'DRAFT':'CUTTING',..._povMark(po)})});
+      data=data||await ponSheetNow(po,{now:Date.now(),by:session.name,bars:_bscBars(po.id),..._povMark(po)});
+      const r=await window.printDocument({type:'po-draft',deliver:'svg',photos,data:{...data}});
       if(_pov.key!==key)return;
       _pov.svg=r.svg;put();
     }catch(e){
@@ -51,15 +53,15 @@ async function _povDraw(po){
   }
   if(/could not|did not load/.test(_pov.svg))_pov.key='';   // a picture is missing: ask again the next time it is opened
 }
-/* A PO without a sheet of its own (made before sheets had versions), or a sheet that could not be drawn: its facts in words. */
+/* A PO of the old form that is not to be cut any more (cancelled), or a sheet that could not be drawn: its facts in words. */
 function _povPlain(po,why){
   const d=_poeE('div','poe-doc pov-plain');d.appendChild(_poeTE('p','wb-note',why));d.appendChild(_poeInfoGrid(po,_poeWorkingCheck()));
   const n=_poeNotes(po);if(n)d.appendChild(n);
   return d;
 }
 function povSheet(po){
-  const wrap=_poeE('div','pov'),side=_poeE('aside','pov-side'),own=ponOwns(po),say=(cls,key,p)=>side.appendChild(_poeTE('p','wb-note '+cls,key,p));
-  if(own){const b=_poeE('div','pov-paper');b.id='pov-paper';b.setAttribute('data-key',_povKey(po));b.appendChild(_poeTE('p','wb-mute','pov.drawing'));wrap.appendChild(b);setTimeout(()=>_povDraw(po),0);}
+  const wrap=_poeE('div','pov'),side=_poeE('aside','pov-side'),own=ponOwns(po),sheet=own||ponOldToCut(po),say=(cls,key,p)=>side.appendChild(_poeTE('p','wb-note '+cls,key,p));
+  if(sheet){const b=_poeE('div','pov-paper');b.id='pov-paper';b.setAttribute('data-key',_povKey(po));b.appendChild(_poeTE('p','wb-mute','pov.drawing'));wrap.appendChild(b);setTimeout(()=>_povDraw(po),0);}
   else wrap.appendChild(_povPlain(po,'pov.no_sheet'));
   if(own){const p=povPrinted(po);if(p.state!=='old')say('','pov.print_'+p.state,{when:_poeFmtDue(p.at),by:p.by});}
   if(poeCanEnter(_poeUser())&&!_poeIsPc())say('warn','poe.ro_phone');
