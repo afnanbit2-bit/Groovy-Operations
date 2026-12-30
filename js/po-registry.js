@@ -114,6 +114,8 @@ function _porMsDay(ms){return ms==null?'':_porDayShort(porDay(ms));}
 function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(ms+5*3600000).toISOString().slice(11,16):'';}   // the clock of Pakistan
 // QC's numbers, in words: what it counted, what is still open there, what never came.
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
+// What the warehouse received of the stock transfers it counts (js/wh-core.js), or ''.
+function _porWhText(f){const W=f.wh;return W?'Warehouse received '+_porNum(W.received)+' of '+_porNum(W.sent)+(W.short?', '+_porNum(W.short)+' short':'')+(W.over?', '+_porNum(W.over)+' too many':''):'';}
 // "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
 const _porQcOf=f=>'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'');
 function _porOpenText(f){const Q=f.qc;return Q.odd?"QC's numbers do not add up":[[Q.sort,'to sort'],[Q.repair,'in repair'],[Q.ready,'ready, not sent'],[Q.box,'B-stock not boxed']].filter(x=>x[0]>0).map(x=>_porNum(x[0])+' '+x[1]).join(', ');}
@@ -127,7 +129,7 @@ function _porVendorText(f){
 function _porSay(f){
   const m=f.mile,d=_porMsDay(m.sinceMs),told=m.how==='move'&&m.by?', told by '+m.by:'',tail=l=>l.filter(Boolean).map(x=>'. '+x).join('');
   if(m.id==='cancelled')return'Cancelled'+(d?' '+d:'')+(f.cancelled&&f.cancelled.reason?': '+f.cancelled.reason:'');
-  if(m.id==='done')return'Finished'+(d?' '+d:'')+told+tail([_porShortText(f)]);
+  if(m.id==='done')return'Finished'+(d?' '+d:'')+told+tail([_porShortText(f),_porWhText(f)]);
   if(m.id==='draft')return f.flow&&f.flow.repair==='unread'?'Waiting for cutting. The gate passes could not be read, so it may have started.':f.flow?'Waiting for cutting':'Not released';
   if(m.id==='cutting'){
     if(f.flow)return f.flow.overdue?'Kashif has not finished the entry. It was due '+_porMsTime(f.flow.due):'Kashif is entering the cut'+(f.flow.due?'. Due '+_porMsTime(f.flow.due):'');
@@ -140,6 +142,7 @@ function _porSay(f){
     const Q=f.qc,open=Q.rec>0?_porOpenText(f):'';
     return'At QC'+(d?' since '+d:'')+told+tail([_porQcText(f)||'Nothing counted yet',Q.closed?'QC closed it'+(Q.closedMs?' '+_porMsDay(Q.closedMs):''):'',open&&'Still open: '+open,Q.closed?_porShortText(f):'']);
   }
+  if(m.id==='warehouse')return'At Warehouse'+(d?' since '+d:'')+told+tail([_porWhText(f),f.wh&&f.wh.open.length?'Not counted yet: '+f.wh.open.map(b=>b.stn).join(', '):'']);
   if(m.id==='unknown')return'The record does not say where it is';
   return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([_porQcText(f)]);
 }
@@ -223,7 +226,7 @@ async function _porReadAgain(){
    a hand. Typing in any other field is left alone. The next scan works at once. ── */
 const POR_SCAN_MS=100;
 let _porKeys={s:'',t:0};
-function _porScroller(){for(let e=document.getElementById('prs');e;e=e.parentElement)if(/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight)return e;return document.scrollingElement;}
+function _porScroller(at){for(let e=at||document.getElementById('prs');e;e=e.parentElement)if(/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight)return e;return document.scrollingElement;}
 // A whole PO number, typed or scanned: opens that PO. False when it is no PO number or not on file (said in words when it is one).
 function porGo(v,quiet){
   const k=porKey(v),po=k&&allPOs.find(p=>p&&porKey(p.id)===k);
@@ -307,6 +310,7 @@ function _porTrackHTML(f){
       if(x.how==='cut'&&f.cut!==null)L.push(_porNum(f.cut)+' pieces'+(po.cutMaster?', '+po.cutMaster:''));
       if(x.out)L.push(x.out.length?porVendor(x.out).dest:'',..._porVendorText({vendor:porVendor(x.out)}).split(', '));
       if(x.id==='qc'&&now)L.push(...[_porQcText(f)||'Nothing counted yet',f.qc.rec>0?_porOpenText(f):''].filter(Boolean));
+      if(x.id==='warehouse')L.push(_porWhText(f));
       if(x.days!==null&&x.days!==undefined)L.push(now?(x.days?_porCount(x.days,'day')+' here':'Came today'):!x.days?'left the same day':x.id==='cut'?_porCount(x.days,'day')+' with no word':'stayed '+_porCount(x.days,'day'));
     }
     return'<li class="'+x.state+(x.id==='cut'?' ask':'')+(now&&f.stuck==='stuck'?' late':'')+'"'+(now?' aria-current="step"':'')+'><b>'+_porEsc(x.label)+(x.sure?'':'?')+'</b>'+L.map(l=>'<small>'+_porEsc(l)+'</small>').join('')+(now?_porStuckTag(f):'')+'</li>';

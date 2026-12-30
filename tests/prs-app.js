@@ -4,7 +4,7 @@
 const fs=require('fs'),path=require('path');
 const {loadApp,ROOT}=require('./harness');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),J=JSON.stringify;
-const FILES=['shared','pos','ph-core','po-flow','por-core','po-registry','ph-write','po-track','po-marks','por-screens'];
+const FILES=['shared','pos','ph-core','po-flow','por-core','wh-core','po-registry','ph-write','po-track','po-marks','por-screens'];
 const ESC=read('js/gatepass.js').match(/function _gpEsc\(s\)\{[^\n]*\}/)[0];
 function boot(o){
   const opt=o||{},kept=opt.kept||new Map(),src=opt.src||{};

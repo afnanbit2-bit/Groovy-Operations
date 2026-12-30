@@ -6,7 +6,7 @@ const _PRS_DONE='When is it done?';
 // For each place: whom to ask and what. who: the name that stands with the place.
 const PRS_ASK=Object.freeze({draft:{ask:'Whoever made it',q:'Start or stop?'},cutting:{ask:'Kashif',q:'Is it cut?'},cut:{ask:'Mustafa',q:'Where did these go?'},printing:{who:'Asghar',ask:'Asghar',q:_PRS_DONE},
   embroidery:{who:'Nisa',ask:'Nisa',q:_PRS_DONE},sublimation:{who:'Aqib',ask:'Aqib',q:_PRS_DONE},stitching:{ask:'Stitching',q:_PRS_DONE},dye:{who:'Febknit',ask:'Febknit',q:_PRS_DONE},
-  qc:{ask:'QC',q:'What is missing?'},unknown:{ask:'Mustafa',q:'Where is it?'}});
+  qc:{ask:'QC',q:'What is missing?'},warehouse:{who:'Umair',ask:'Umair',q:'Is it counted?'},unknown:{ask:'Mustafa',q:'Where is it?'}});
 const PRS_LOTS=20,PRS_BIG=24;       // over 20 stuck: the 10 worst first. Over 24 in one place: rows
 const _prsPcs=l=>l.reduce((t,f)=>t+porPieces(f),0);
 const _prsIsStuck=f=>f.stuck==='stuck';
@@ -170,11 +170,14 @@ function _prsWhere(f){
 function _prsNextText(f){
   const n=f.next,at=f.mile.id;if(!f.live)return'Nothing';
   if(at==='draft')return'Cutting';
-  if(!n)return at==='qc'?'Warehouse':'QC';
+  if(!n)return at==='qc'?'Warehouse':at==='warehouse'?'Finished':'QC';
   return n.id?n.label+(f.due.vendor&&f.due.vendor[n.id]?', '+f.due.vendor[n.id]:'')+(n.sure?'':', likely'):'Not known';
 }
-// Finished with pieces nobody counted: what is missing, in words, or ''.
-function _prsLack(f){const all=porPieces(f),got=Math.max(0,f.qc.rec),n=all-got;return n>0?`QC has counted ${_porNum(got)} of ${_porNum(all)}. ${_porCount(n,'piece')} not counted. Finished anyway?`:'';}
+// Finished with pieces nobody counted, at QC or in the warehouse: what is missing, in words, or ''.
+function _prsLack(f){
+  const all=porPieces(f),got=Math.max(0,f.qc.rec),n=all-got,wh=f.wh?f.wh.open.map(b=>b.stn).join(', '):'';
+  return n>0||wh?`${n>0?`QC has counted ${_porNum(got)} of ${_porNum(all)}. ${_porCount(n,'piece')} not counted. `:''}${wh?`The warehouse has not received ${wh}. `:''}Finished anyway?`:'';
+}
 function _prsMovesHTML(f){
   const S=_prs,E=_porEsc,w=potWaitOf(f.fb),t=_prsToday(),y=porDay(Date.now()-86400000),min=potMinDay(f);
   if(w&&!w.bad)return`<div class="prs-mv"><p>You said <b>${porMileLabel(w.to)}, ${E(_prsDayOf(w.day))}</b>. It is on this device and not sent yet.</p><div>${_prsBtn('drop',w.n,'prs-btn','Take it back')}</div></div>`;
@@ -202,7 +205,7 @@ function _prsPoHTML(){
     ${_prsWaitHTML()}
     <div><p class="id"><b>${E(f.id)}</b> <span>${E(f.code)}</span> <b class="bad">${E(tags)}</b></p><h1>${E(f.name||'No name')}</h1>${art.written?`<p class="mute">Written on the PO as: ${E(art.written)}</p>`:''}${f.live&&art.missing?`<p class="amb">${E(f.code)} is not in Shopify. Check the code.</p>`:''}</div>
     <div><p class="big ${f.live?f.stuck==='stuck'?'bad':f.stuck?'amb':'':''}">${f.live?_prsDays(f.days):_prsOldWord(f)}</p><p class="where">${E(_prsWhere(f))}</p>${f.vendor?`<p class="mute">${E(_porVendorText(f))}</p>`:''}</div>
-    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}</dl>
+    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${Q.rec>0?'. '+_porQcOf(f):''}${f.wh?'. '+_porWhText(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}</dl>
     ${_prsMovesHTML(f)}${enter?`<div>${_prsBtn('entry',po.fbKey,'prs-key','Open data entry (PC)')}</div>`:''}
     <div class="end"><p class="mute">${trail?'Before this: '+E(trail):''}</p>${_prsBtn('more',null,'prs-a','More',` aria-expanded="${S.more}"`)}</div>
     ${S.more?`<div class="moreb">${_prsMoreHTML(po)}</div>`:''}</div></main>`;

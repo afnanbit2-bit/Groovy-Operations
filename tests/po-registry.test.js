@@ -28,7 +28,7 @@ async function checks(src){
   {const a=boot({src,pos:LIVE.concat(OLD)}),h=a.home(),w=words(h);
     R('the first line: how many are stuck, how many pieces',/3 POs are stuck 64 of 108 pieces are not moving/.test(w));
     R('one group for each place, the most stuck pieces first, with whom to ask',J((h.match(/<h2>[^<]+<\/h2><p>[^<]+/g)||[]).map(words))===J(['When is it done? Ask Asghar. 1 PO, 40 pieces','Where did these go? Ask Mustafa. 1 PO, 12 pieces','When is it done? Ask Stitching. 1 PO, 12 pieces']));
-    R('all nine places with their numbers, an empty one cannot be pressed',(h.match(/class="prs-pl/g)||[]).length===9&&/Draft 2 1 waiting, 1 urgent/.test(w)&&/After the cut 2 1 stuck/.test(w)&&/QC 1 None stuck/.test(w)&&/class="prs-pl nil" data-do="place" data-v="dye" disabled/.test(h));
+    R('all ten places with their numbers (Warehouse is one), an empty one cannot be pressed',(h.match(/class="prs-pl/g)||[]).length===10&&/Draft 2 1 waiting, 1 urgent/.test(w)&&/After the cut 2 1 stuck/.test(w)&&/QC 1 None stuck/.test(w)&&/class="prs-pl nil" data-do="place" data-v="dye" disabled/.test(h));
     R('no old PO on the first screen',!/PO-120|PO-130/.test(h));
     R('every picture has alt text',(h.match(/<img /g)||[]).length>0&&(h.match(/<img /g)||[]).length===(h.match(/<img [^>]*alt="[^"]+"/g)||[]).length);
     a.act('walk');const o=[];for(let i=0;i<3;i++){o.push(a.run('_prs.list[_prs.i]'));if(i<2)a.act('step','1');}
