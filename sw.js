@@ -163,6 +163,7 @@ const PRECACHE_URLS = [
   '/js/stock-calc.js',
   '/js/receive-core.js',
   '/js/receive-stock.js',
+  '/js/receive-compare.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',
   '/js/stock-money-calc.js',
