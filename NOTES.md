@@ -1801,3 +1801,10 @@
 - v589: open branches already use up to v588.
 ### Gotchas
 - Not changed: in Urdu the text of the Urgent tag has poor contrast (the Urdu text colour wins over the tag's), older than this change.
+
+# The picture of a PO on paper (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw stays v589: not live yet)
+- Problem: the live final PO of PO-376 printed "No picture here. See the app.".
+- Why (tried in Chromium): prints asked for the ORIGINAL file, once, 8 s, no reason kept. An original that is slow (36 MB on a 10 Mbit line), HEIC, gone, or kept in the browser by a screen without the right to read it prints nothing, though the Cutting screen shows its small version. NOT known: which of these PO-376 has (its address is on the live document only).
+- Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
+- Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
+- Nothing is written to a PO. Test: tests/po-print-picture.test.js.
