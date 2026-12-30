@@ -237,7 +237,7 @@ function DRIVE(){
       // Production Ops' full-view takeover (12 Oct 2026), in the real shell on a phone: the same checks as Inventory Intel's, for js/ph-ui.js.
       // A manager sees seven tabs, Uzaib (a viewer, no More sheet) three (Cutting, PO Registry, Fabric Inventory); Escape and the #prodops deep link work; leaving removes every trace.
       if(PAGES.indexOf('prod-ops')>=0){
-        var pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?3:7;
+        var pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?3:8;
         try{
           window.showPage('prod-ops');await wait(900);
           var pb=document.getElementById('ph-tk-bar'),pr=document.getElementById('ph-tk-rail'),pm=document.getElementById('main-content');

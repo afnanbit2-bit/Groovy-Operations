@@ -28,7 +28,7 @@ const PO=x=>Object.assign({id:'PO-1',name:'Tee',code:'GP001',qty:20,sizes:{S:5,M
 
 module.exports=async function(){
   const s=suite('store-stock'),eq=(a,b,m)=>s.eq(m,J(a),J(b)),ok=(c,m,d)=>s.ok(m,c,d);
-  const receive=async(A,code,v,twice)=>{A.el('rcv-item').value=code;Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];const p=A.run('submitReceive()');if(twice)await A.run('submitReceive()');await p;};
+  const receive=async(A,code,v,twice)=>{A.el('rcv-item').value=code;A.el('rcv-nobill').value='return';Object.entries(v).forEach(([k,x])=>{A.el(k).value=x;});A.ctx.document.querySelectorAll=q=>/rcv-qty/.test(q)?Object.values(v).map(value=>({value})):[];const p=A.run('submitReceive()');if(twice)await A.run('submitReceive()');await p;};
   const manual=async(A,lines)=>{A.el('iss-po-ref').value='PO-1';A.ctx.__l=lines;A.run('_miLines=__l');await A.run('submitIssueManual()');};
 
   s.section('Receive');

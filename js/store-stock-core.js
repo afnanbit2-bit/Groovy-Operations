@@ -16,6 +16,8 @@ function ssHash(text){
 function ssSafe(s){const t=String(s==null?'':s),c=t.replace(/[^A-Za-z0-9_-]/g,'_');return c===t?c:c+'_'+ssHash(t);}
 // The key of one user action. The same action with the same attempt number gives the same key.
 function ssOpKey(kind,parts){return ssSafe(kind)+'-'+ssHash(JSON.stringify(parts==null?null:parts));}
+// The last press of this very action has no answer yet: the next press is a retry of it, not a second receipt.
+const ssAttemptOpen=(book,intent)=>!!book[ssHash(JSON.stringify(intent))];
 // The id of the n-th movement of an action: a retry writes the same ids, so a second write finds the first.
 const ssMoveId=(opKey,i)=>opKey+'-'+(i||0);
 // The id of the log row a Store Accounts purchase posts for one item: the n-th row of that purchase and item. Two devices that both
@@ -71,15 +73,42 @@ function ssApplyDelta(item,delta,opts){
   return{ok:true,item:{...item,balance:ssNum(have+a)},applied:a,short};
 }
 
-// A second door: the same goods typed into Receive AND into an Accounts purchase. `rows` are log rows of type received, `cand` is the
-// receipt about to be written: {itemCode, qty, ts, acctEntryId?}. A row is a likely twin when it is the same item and quantity, within
-// `days` of it, and came through the OTHER door (one has acctEntryId, the other has not). Gives the first such row or null.
+// The same goods typed twice: into Receive AND into an Accounts purchase, or twice into the same one (a reload). `rows` are log rows of type
+// received, `cand` is the receipt about to be written: {itemCode, qty, ts}. A row is a likely twin when it is the same item and quantity,
+// within `days` of it. Gives the newest such row or null.
 // It is a WARNING, never a block: two real deliveries of the same count do happen.
 function ssLikelyTwin(rows,cand,days){
-  const span=(days==null?3:days)*864e5,mine=!!(cand&&cand.acctEntryId);
-  return (rows||[]).find(r=>r&&r.type==='received'&&!r.correction&&r.itemCode===cand.itemCode&&Math.abs(ssNum(r.qty)-ssNum(cand.qty))<SS_TOL
-    &&Math.abs((Number(r.ts)||0)-(Number(cand.ts)||0))<=span&&!!r.acctEntryId!==mine)||null;
+  const span=(days==null?3:days)*864e5;
+  return (rows||[]).filter(r=>r&&r.type==='received'&&!r.correction&&r.itemCode===cand.itemCode&&Math.abs(ssNum(r.qty)-ssNum(cand.qty))<SS_TOL
+    &&Math.abs((Number(r.ts)||0)-(Number(cand.ts)||0))<=span).sort((a,b)=>b.ts-a.ts)[0]||null;
 }
+
+// Receive is for stock that has no bill; the reason is kept on the movement as `noBill`.
+const SS_NO_BILL=[['return','Return from a customer or unit'],['transfer','Transfer in from another store'],['sample','Sample received'],['opening','Opening count (first count of an item)'],['other','Other (explain in notes)']];
+const ssNoBillLabel=k=>(SS_NO_BILL.find(x=>x[0]===k)||[])[1]||'';
+const SS_TWIN_DAYS=3;
+// A purchase is one row, or a row and its corrections: what counts is what it added in the end (a voided purchase added nothing).
+function ssNetReceived(rows){
+  const out=[],by={};
+  for(const r of rows||[]){
+    if(!r||r.type!=='received')continue;
+    if(!r.acctEntryId){out.push(r);continue;}
+    const k=r.acctEntryId+'|'+r.itemCode;(by[k]=by[k]||[]).push(r);
+  }
+  for(const l of Object.values(by)){const first=l.find(r=>!r.correction);if(first)out.push({...first,qty:ssNum(l.reduce((s,r)=>s+ssNum(r.qty),0))});}
+  return out.filter(r=>ssNum(r.qty)>0);
+}
+// What is about to be added ([{itemCode,qty}], a sized item as the total of its sizes) against what already came in, by either door. Lines of one item are added up. Gives [{itemCode,qty,row}], empty when there is nothing to ask about.
+function ssTwinCands(lines){
+  const by={};for(const l of lines||[])if(l&&l.itemCode&&ssNum(l.qty)>0)by[l.itemCode]=ssNum((by[l.itemCode]||0)+ssNum(l.qty));
+  return Object.keys(by).sort().map(itemCode=>({itemCode,qty:by[itemCode]}));
+}
+function ssTwins(rows,lines,now){
+  const net=ssNetReceived(rows);
+  return ssTwinCands(lines).map(c=>({...c,row:ssLikelyTwin(net,{...c,ts:now},SS_TWIN_DAYS)})).filter(c=>c.row);
+}
+// "Add anyway" is an answer about these items and quantities only: a changed form is asked again.
+const ssTwinSig=lines=>JSON.stringify(ssTwinCands(lines));
 
 // A purchase whose stock is not in: it said so (stockPosted false) AND either a reason is written or it has been stuck for more than
 // `graceMs` (a purchase is saved with stockPosted:false and turned true a moment later; a crash between leaves it false).
@@ -91,5 +120,5 @@ function ssStockUnposted(e,now,graceMs){
 const ssRetryNeedsAsk=e=>!(e&&e.stockV>=2);
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={SS_TOL,ssNum,ssHash,ssSafe,ssOpKey,ssMoveId,ssAcctRowId,ssPoIssueKey,ssAttempt,ssAttemptDone,ssStaleItem,ssStaleNeed,ssApplyDelta,ssLikelyTwin,ssStockUnposted,ssRetryNeedsAsk};
+  module.exports={SS_TOL,ssNum,ssHash,ssSafe,ssOpKey,ssMoveId,ssAcctRowId,ssPoIssueKey,ssAttempt,ssAttemptDone,ssAttemptOpen,ssStaleItem,ssStaleNeed,ssApplyDelta,ssLikelyTwin,SS_NO_BILL,SS_TWIN_DAYS,ssNoBillLabel,ssNetReceived,ssTwinCands,ssTwins,ssTwinSig,ssStockUnposted,ssRetryNeedsAsk};
 }
