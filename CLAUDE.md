@@ -119,6 +119,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
 | Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
+| Bridge courier (oyeah.pk): booking, cancel, label, sync | docs/claude/bridge-courier.md | netlify/lib/bridge-core.js, bridge-* functions, bridge_parcels |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
 | Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |
