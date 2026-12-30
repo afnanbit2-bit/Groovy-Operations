@@ -691,6 +691,7 @@ function _fulfillTouch(){
 }
 function _renderFulfillSettings(){
   if(!_fulfillCanLookSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(typeof brgScheduleConnectionCard==='function')brgScheduleConnectionCard();   // bridge hook: mounts the Bridge connection card (js/bridge.js)
   const w=_fulfillSetStart();
   const cfgNow=_fulfillCfg();
   const notice=[];
@@ -712,7 +713,7 @@ function _renderFulfillSettings(){
       <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
       <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
       ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
-      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>`;
+      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>${typeof brgMountHtml==='function'?`<div style="margin-top:16px">${brgMountHtml()}</div>`:''}`;
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
@@ -1540,7 +1541,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
     </div>`;
 }
 
@@ -1587,6 +1588,15 @@ function _renderFulfillmentPage(){
     _fulfillSection='reporting';
   }
 
+  // ── Bridge section (js/bridge.js) ──  // bridge hook
+  if(_fulfillSection==='bridge'){
+    if(typeof brgCanSee==='function'&&brgCanSee()&&typeof brgSectionHTML==='function')
+      return `${head('Bridge courier: parcels booked from Order Lookup, with their status')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${brgSectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+
   // ── PostEx section (API-driven) ──
   if(_fulfillSection==='postex'){
     _postexSchedule();  // load + fill once innerHTML is set
@@ -1609,7 +1619,7 @@ function _renderFulfillmentPage(){
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();

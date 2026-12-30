@@ -572,7 +572,7 @@ async function olkRunLookup(input) {
   olkNameFromParcels(model, px);
   const hold = await olkReadHold(olkHoldKey(model.name));   // after the name is settled: a nameless EX order is held under "EX..."
   const lines = []; if (ls) ls.forEach(d => lines.push(d.data()));
-  return { kind: 'ok', model, px, lines, hold, holidays };
+  return { kind: 'ok', model, px, lines, hold, holidays, bridgeDoc: rows[0].d };   // bridge hook: the stored order, for the booking panel
 }
 
 /* ---- window loader (Dec 2026 speed-up) ----
@@ -804,6 +804,7 @@ function olkLookupHtml(r, now) {
   if (a.parcels.length) h += a.parcels.map(olkParcelHtml).join('');
   else h += '<div class="olk-parcel"><div class="olk-head" style="margin-bottom:8px"><b>' + olkEsc(o.name) + '</b><span class="olk-stage">' + olkEsc(a.stage) + '</span></div><dl><dt>Courier</dt><dd>' + (a.stage === 'Cancelled' ? 'None, order cancelled' : 'None yet') + '</dd><dt>Tracking</dt><dd class="olk-mono">None</dd></dl></div>';
   a.hidden.forEach(x => { h += '<div class="olk-quiet">' + olkEsc(olkHiddenText(x)) + '</div>'; });
+  if (typeof brgPanelHtml === 'function') h += brgPanelHtml(r, a);   // bridge hook: Book with Bridge panel (js/bridge.js)
   olkNotesOf(a).forEach(n => { h += '<div class="olk-note">' + olkEsc(n) + '</div>'; });
   h += '</div></div>' + olkSyncHtml(now) + '</div>';
   return h;
@@ -897,6 +898,7 @@ function olkPaint() {
   } else if (_olk.tab === 'late') h = olkLateHtml(_olk.late, now);
   else h = olkHoldsHtml();
   body.innerHTML = h;
+  if (typeof brgPanelMount === 'function') brgPanelMount();   // bridge hook: fills the panel (js/bridge.js)
   document.querySelectorAll('.olk-tabs button').forEach(b => b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === _olk.tab)));
 }
 

@@ -670,20 +670,35 @@ function splice(base,snippets){
       tx.set(doc(db,'piece_paid','gp1'),{gpId:'gp1',slipId:'s1',employeeId:'e1',qty:10,paidAt:Date.now(),by:w.u});
     }
   });};
+  // The second check (drafted rule psChkOk; not yet published): the checker is the owner who did not approve, a real update through the rules under test.
+  // Works on today's rules and on the patched draft (RULES_FILE=<patched copy>); every transaction below that marks the slip paid checks it first.
+  const chk=async(p)=>{let d=null;await env.withSecurityRulesDisabled(async c=>{const s=await getDoc(doc(c.firestore(),...p.split('/')));d=s.data();});
+    const w=String(d.approvedBy||'').toLowerCase()==='afnan'?AMMAR:AFNAN;
+    await assertSucceeds(updateDoc(doc(as(w),...p.split('/')),{checkedBy:w.u,checkedByName:w.u,checkedAt:Date.now(),checkedNet:d.netPayable===undefined?null:d.netPayable}));};
   const seedPay=async()=>{
     await reset();
     await seed('payslips/s1',SLIP({purchaseIds:['p1']}));
     await seed('employees/e1',{name:'Danish',advanceBalance:500});
     await seed('employee_purchases/p1',{employeeId:'e1',status:'recorded',date:'2026-11-10',amount:900});
+    await chk('payslips/s1');
   };
   await t('real rules: mark paid (slip, balances, purchase billing, piece lock in one transaction) works for afnan, ammar and mustafa',async()=>{
     for(const w of [AFNAN,AMMAR,MGR_P4]){await seedPay();await assertSucceeds(payTx(w,true));}
+  });
+  await t('real rules: second check: Mark paid on an UNCHECKED slip - refused once the patched rule is in force (RULES_FILE=patched copy; CHECK_RULE=on), accepted on today\'s rules (recorded limit, CHECK_RULE=off)',async()=>{
+    await seedPay();await seed('payslips/s1',SLIP({purchaseIds:['p1']}));            // re-seeded: no check on it
+    let paid=true;try{await assertSucceeds(payTx(AFNAN,true));}catch(e){paid=false;}
+    const want=String(process.env.CHECK_RULE||'').toLowerCase();
+    if(want==='on'&&paid)throw new Error('CHECK_RULE=on but an unchecked slip was paid');
+    if(want==='off'&&!paid)throw new Error('CHECK_RULE=off but the unchecked slip was refused');
+    console.log('       second-check rule '+(paid?'NOT present (today\'s rules): an unchecked slip can be paid by hand, the app gate is the only guard':'PRESENT: an unchecked slip cannot be paid'));
+    if(!paid){await seedPay();await assertSucceeds(payTx(AFNAN,true));}              // and the checked one still goes through
   });
   await t('real rules: the same mark paid is refused for Arfat, a worker and the QA account',async()=>{
     for(const w of [MGR_P3,WORKER,QA]){await seedPay();await assertFails(payTx(w,true));}
   });
   await t('real rules: a purchase cannot be billed to a slip that does not list it',async()=>{
-    await seedPay();await seed('payslips/s1',SLIP({purchaseIds:[]}));
+    await seedPay();await seed('payslips/s1',SLIP({purchaseIds:[]}));await chk('payslips/s1');
     await assertFails(payTx(AFNAN,true));
   });
   await t('real rules: approve and unapprove are plain slip updates for an owner and Mustafa; a worker and Arfat are refused',async()=>{

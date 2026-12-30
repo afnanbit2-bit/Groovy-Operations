@@ -32,15 +32,15 @@ onMounted(() => void ps.load())
     <template v-else>
       <div v-if="!ps.rows.length" class="emp" data-testid="no-payslips"><b>No payslips yet</b><p>Your payslips show here once payroll has run.</p></div>
       <div v-else class="tw">
-        <table class="kt" style="min-width: 640px">
-          <thead><tr><th scope="col">Period</th><th scope="col">Pay day</th><th scope="col">Status</th><th scope="col" style="text-align: right">Gross</th><th scope="col" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th></tr></thead>
+        <table class="kt kt-narrow">
+          <thead><tr><th scope="col">Period</th><th scope="col" class="hs">Pay day</th><th scope="col">Status</th><th scope="col" class="hs" style="text-align: right">Gross</th><th scope="col" class="hs" style="text-align: right">Deductions</th><th scope="col" style="text-align: right">Net</th></tr></thead>
           <tbody>
             <tr v-for="r in ps.rows" :key="r.name" class="row" tabindex="0" :data-slip="r.name" @click="open = r" @keydown.enter.prevent="open = r">
               <td><b>{{ slipPeriod(r) }}</b></td>
-              <td>{{ r.pay_day ? whenText(r.pay_day) : '-' }}</td>
+              <td class="hs">{{ r.pay_day ? whenText(r.pay_day) : '-' }}</td>
               <td><span class="pill" :class="slipStatus(r.status).theme">{{ slipStatus(r.status).label }}</span></td>
-              <td style="text-align: right">{{ pkr(r.gross_pay || 0) }}</td>
-              <td style="text-align: right">{{ pkr(r.total_deduction || 0) }}</td>
+              <td class="hs" style="text-align: right">{{ pkr(r.gross_pay || 0) }}</td>
+              <td class="hs" style="text-align: right">{{ pkr(r.total_deduction || 0) }}</td>
               <td style="text-align: right"><b>{{ pkr(r.net_pay || 0) }}</b></td>
             </tr>
           </tbody>

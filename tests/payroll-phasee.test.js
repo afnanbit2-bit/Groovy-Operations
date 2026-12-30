@@ -150,6 +150,7 @@ function mkW(o){
   const loadSrc=(code,n)=>vm.runInContext(code,app.ctx,{filename:n});
   const load=(f,n)=>loadSrc(fs.readFileSync(f,'utf8'),n||path.basename(f));
   loadSrc(o.noHook?fs.readFileSync(HRM_SRC,'utf8'):HOOKED.src,'hrm.js');
+  app.ctx._payCheckGate=()=>null;   // the second check (js/hrm.js) is off in this older suite: tests/payroll-check.test.js tests it for real
   load(CORE);
   load(IND);
   loadSrc(o.pieceOff?'':'PIND_PIECE_ENGINE_ON=true;','piece-engine-switch');   // js/payroll-individual.js ships the piece rate engine OFF; these tests exercise it ON (o.pieceOff keeps it off)
