@@ -249,7 +249,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
-        if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
+        if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
@@ -426,7 +426,7 @@ async function phQcClose(poId,opts){
         // pieces still at a vendor stop the close, pieces lost there are not expected: judged on the passes as the server has them in this transaction
         let lost=0,lostWhy='',drop=[];
         if(po.flow===2){
-          const l=await vgpTxPasses(tx,poId),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
+          const l=await vgpTxPasses(tx,poId,po),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
           // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
           drop=vgpUndone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
           if(drop.length&&!(phCanManage(a.u)&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.');

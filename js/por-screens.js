@@ -162,8 +162,8 @@ function _prsOldHTML(D){
 function _prsWhere(f){
   const m=f.mile,d=_porMsDay(m.sinceMs),since=d?', since '+d:'',who=f.vendor&&m.how==='pass'&&f.vendor.dest||(PRS_ASK[m.id]||{}).who;
   if(!f.live||m.id==='unknown')return _porSay(f);
-  if(m.how==='back'&&m.id==='qc')return`at QC, back from ${f.vendor.dest||'the vendor'}${since}. QC has to count it again`;
-  if(m.how==='back')return`back from ${f.vendor.dest||'the vendor'}${since}. Nobody said where it went`;
+  if(m.how==='back'&&m.id==='qc')return`at QC, back from ${f.vendor&&f.vendor.dest||'the vendor'}${since}. QC has to count it again`;
+  if(m.how==='back')return`back from ${f.vendor&&f.vendor.dest||'the vendor'}${since}. Nobody said where it went`;
   if(m.id==='cut')return`since the cut${d?' on '+d:''}. Nobody said where it went`;
   return(m.id==='draft'?'in Draft':'at '+m.label+(who?', '+who:''))+since;
 }

@@ -132,11 +132,64 @@ describe('Holidays: owner suggests, confirms, saves', () => {
     await settle()
     q('[data-testid="add-holiday"]')!.click()
     await settle()
-    expect(qa('[data-row] [data-source]')[0].textContent).toBe('Added by hand')
+    expect(qa('[data-row] [data-source]').pop()!.textContent).toBe('Added by hand')
     q('[data-testid="discard"]')!.click()
     await settle()
     expect(q('[data-testid="draft"]')).toBeNull()
     expect((f as any).calls.filter((c: any) => c.op === 'update' || c.op === 'set' || c.op === 'add')).toEqual([])
+  })
+})
+
+describe('Holidays: Add holiday keeps the saved list', () => {
+  it('adding one day to 2026 keeps the other holidays of that year (the draft starts from the stored list)', async () => {
+    const f = adapter()
+    await boot({ role: 'owner', path: '/holidays', adapter: f })
+    await settle()
+    qa('[data-tab="2026"]')[0].click()
+    await settle()
+    q('[data-testid="add-holiday"]')!.click()
+    await settle()
+    const rows = qa('[data-row]')
+    expect(rows).toHaveLength(11) // the 10 saved + the blank one
+    const last = rows[rows.length - 1]
+    const name = last.querySelectorAll('input')[0] as HTMLInputElement
+    name.value = 'One new day'
+    name.dispatchEvent(new Event('input'))
+    const date = last.querySelectorAll('input')[1] as HTMLInputElement
+    date.value = '2026-12-31'
+    date.dispatchEvent(new Event('change'))
+    await settle(2)
+    q('[data-testid="save"]')!.click()
+    await settle()
+    expect(q('[data-testid="summary"]')!.textContent).not.toMatch(/removed/)
+    expect(q('[data-testid="summary"]')!.textContent).toMatch(/added 31 Dec 2026/)
+    ;(q('#hol-reason') as HTMLTextAreaElement).value = 'One extra day.'
+    q('#hol-reason')!.dispatchEvent(new Event('input'))
+    q('[data-testid="save-ok"]')!.click()
+    await settle(8)
+    const w = (f as any).calls.filter((c: any) => c.op === 'update' || c.op === 'set')
+    const saved = w[0].data.holidays as Array<{ date: string; name: string }>
+    expect(saved.filter((h) => h.date.startsWith('2026'))).toHaveLength(11)
+  })
+  it('the confirm text says what the save writes: a notice in every employee\'s Notifications list', async () => {
+    await boot({ role: 'owner', path: '/holidays', adapter: adapter() })
+    await settle()
+    qa('[data-tab="2026"]')[0].click()
+    await settle()
+    q('[data-testid="add-holiday"]')!.click()
+    await settle()
+    const last = qa('[data-row]').pop()!
+    const name = last.querySelectorAll('input')[0] as HTMLInputElement
+    name.value = 'One new day'
+    name.dispatchEvent(new Event('input'))
+    const date = last.querySelectorAll('input')[1] as HTMLInputElement
+    date.value = '2026-12-31'
+    date.dispatchEvent(new Event('change'))
+    await settle(2)
+    q('[data-testid="save"]')!.click()
+    await settle()
+    expect(q('[data-testid="notify-note"]')!.textContent).toMatch(/adds a notice to the Notifications list of every employee/)
+    expect(q('[data-testid="notify-note"]')!.textContent).not.toMatch(/will notify/)
   })
 })
 

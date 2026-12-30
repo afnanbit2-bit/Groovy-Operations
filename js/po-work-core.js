@@ -341,6 +341,8 @@ const ponFrozen=S=>{const Z=JSON.parse(JSON.stringify(S));['tried','before'].for
 const _ponStr=v=>v==null||v===''?'':JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort()):x);
 const ponSame=(po,f)=>Object.keys(f).every(k=>k==='suggestion'||k==='embellishment'||_ponStr(po[k])===_ponStr(f[k]));
 const ponOwns=po=>!!po&&po.flow===2&&po.sheetVersion>0;                    // made by this form
+// Made by the form before it (no sheetVersion) and still to be cut, in part or in whole: the same sheet is drawn for it (js/po-new.js ponSheetNow), and nothing is written to it.
+const ponOldToCut=po=>!!po&&po.flow===2&&!(po.sheetVersion>0)&&['draft','in_progress'].includes(poeStageOf(po));
 const ponDraft=po=>ponOwns(po)&&po.poStatus==='reserved'&&!po.currentStage&&!po.cutEntry&&!po.entryStartedAt&&!po.cutAt;
 const PON_STARTED='Cutting has started, so the quantity is fixed.',PON_OTHER='Someone else changed this PO first. Nothing was saved.';
 function ponFromPO(po){   // a draft PO back in the form
@@ -466,4 +468,4 @@ const powOld=(at,now)=>at!=null&&now-at>864e5;                              // s
 
 if(typeof module!=='undefined'&&module.exports)module.exports={PON_SZ,PON_WORK,PON_JOBS,ponWorkOf,ponJobs,PON_TEST,PON_CAP,PON_PRIO,PON_REASON,PON_NEXT,PON_NOTE,PON_NOTE_LINES,PON_BIG,POW_LAYER,powLay,powLayers,powRatioText,powSplit,powFit,powFitOf,powFitOff,powFitSay,ponBlank,ponLocked,ponSet,ponSizesOf,ponCount,ponLay,ponRefit,ponLoose,ponTotal,ponSaid,ponBig,
   ponFacts,PON_ASKS,ponWith,ponLib,ponFrom,ponBase,ponSync,ponDyed,ponMades,ponFrozen,ponTold,ponPick,ponCapped,ponCheck,ponNoteLen,ponRest,ponWarn,
-  ponFields,ponEmb,ponSame,ponOwns,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};
+  ponFields,ponEmb,ponSame,ponOwns,ponOldToCut,ponDraft,PON_STARTED,PON_OTHER,ponFromPO,ponOwnItem,ponKept,ponSlim,ponPrinted,ponClash,ponMoved,ponUnseen,powSample,powSmall,ponChanges,ponRecipe,ponSell,POW_SOON,POW_LEVELS,POW_TRAIN,powLate,powSuggest,powShow,powNoWhy,powWhy,powRowOf,powPrefill,powPoSig,powOld};
