@@ -168,8 +168,8 @@ function _suggestNextCode(prefix){
 }
 
 // ── Helpers ──
-function renderInventory(){
-  const lowStock=allItems.filter(i=>getStatus(i)!=='green');
+function _storeInventoryOldHtml(){
+  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
   const cats=_allCats();
   const catCounts={};
   for(const c of cats)catCounts[c]=0;
@@ -191,7 +191,7 @@ function renderInventory(){
   if(lowStock.length){
     h+=`<div class="card" style="border-left:3px solid #dc2626;margin-bottom:16px">
       <div class="card-title">⚠ Low / Out of Stock (${lowStock.length} items)</div>
-      ${lowStock.map(i=>`<div class="info-row"><span><strong>${i.code}</strong> — ${i.name}</span><span class="badge badge-${getStatus(i)}">${getBalance(i)} ${i.unit}</span></div>`).join('')}
+      ${lowStock.map(i=>`<div class="info-row"><span><strong>${i.code}</strong> — ${i.name}</span><span class="badge badge-${gvdStockStatus(i)}">${gvdBalance(i)} ${i.unit}</span></div>`).join('')}
     </div>`;
   }
   const chip=(key,label,count,active)=>`<button onclick="window.invSetCat('${key}')" style="padding:6px 12px;border:1px solid ${active?'var(--dark)':'var(--border)'};border-radius:999px;background:${active?'var(--dark)':'var(--surface)'};color:${active?'var(--on-dark)':'var(--text)'};font-size:13px;cursor:pointer;font-family:inherit;font-weight:${active?'600':'500'}">${label}${count!=null?` <span style="opacity:.7;font-weight:400">${count}</span>`:''}</button>`;
@@ -216,9 +216,9 @@ function renderInventory(){
   if(_invSearchQ){const q=_invSearchQ.toLowerCase();list=list.filter(i=>(i.code||'').toLowerCase().includes(q)||(i.name||'').toLowerCase().includes(q));}
   if(_invSort==='az')list.sort((a,b)=>(a.name||'').localeCompare(b.name||''));
   else if(_invSort==='za')list.sort((a,b)=>(b.name||'').localeCompare(a.name||''));
-  else if(_invSort==='low')list.sort((a,b)=>getBalance(a)-getBalance(b));
+  else if(_invSort==='low')list.sort((a,b)=>gvdBalance(a)-gvdBalance(b));
   else if(_invSort==='recent')list.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  const cardHTML=(item)=>{const s=getStatus(item),b=getBalance(item);const img=item.imageUrl?`<div onclick="window._invImgPreview('${item.imageUrl}','${(item.code||'').replace(/'/g,'')}')" style="width:42px;height:42px;border-radius:6px;background:url('${item.imageUrl}') center/cover no-repeat,#fafafa;border:1px solid var(--border);flex-shrink:0;cursor:zoom-in"></div>`:'';return`<div class="item-card status-${s}">
+  const cardHTML=(item)=>{const s=gvdStockStatus(item),b=gvdBalance(item);const img=item.imageUrl?`<div onclick="window._invImgPreview('${item.imageUrl}','${(item.code||'').replace(/'/g,'')}')" style="width:42px;height:42px;border-radius:6px;background:url('${item.imageUrl}') center/cover no-repeat,#fafafa;border:1px solid var(--border);flex-shrink:0;cursor:zoom-in"></div>`:'';return`<div class="item-card status-${s}">
     <div style="display:flex;gap:8px;align-items:flex-start">
       ${img}
       <div style="min-width:0;flex:1">
@@ -261,15 +261,15 @@ window._invImgPreview=function(url,code){
   lb.innerHTML=`<div style="max-width:90vw;max-height:85vh;display:flex;flex-direction:column;align-items:center;gap:8px"><img src="${url}" style="max-width:100%;max-height:80vh;object-fit:contain;border-radius:8px;background:var(--surface)"><div style="color:var(--on-dark);font-size:13px">${code||''}</div></div>`;
   document.body.appendChild(lb);
 };
-window.invSetCat=function(c){_invFilterCat=c;const m=document.getElementById('main-content');if(m)m.innerHTML=renderInventory();};
+window.invSetCat=function(c){_invFilterCat=c;const m=document.getElementById('main-content');if(m)m.innerHTML=_storeInventoryOldHtml();};
 window.invSetSearch=function(v){
   _invSearchQ=v||'';
   clearTimeout(window._invSearchTo);
   window._invSearchTo=setTimeout(()=>{
-    const m=document.getElementById('main-content');if(m){m.innerHTML=renderInventory();const i=document.getElementById('inv-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
+    const m=document.getElementById('main-content');if(m){m.innerHTML=_storeInventoryOldHtml();const i=document.getElementById('inv-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}}
   },180);
 };
-window.invSetSort=function(v){_invSort=v;const m=document.getElementById('main-content');if(m)m.innerHTML=renderInventory();};
+window.invSetSort=function(v){_invSort=v;const m=document.getElementById('main-content');if(m)m.innerHTML=_storeInventoryOldHtml();};
 
 function renderStoreReceive(){
   _rcvNewMode=false;
@@ -388,7 +388,7 @@ function onRcvItemChange(){
         <input type="number" min="0" placeholder="0" id="rcv-${safeId(sz)}">
         <div class="stk">Stk: ${item.sizes[sz]||0}</div></div>`).join('')}</div></div>`;
   }else{
-    wrap.innerHTML=`<div class="field"><label>Qty received (${item.unit}) · Current stock: ${getBalance(item)}</label>
+    wrap.innerHTML=`<div class="field"><label>Qty received (${item.unit}) · Current stock: ${gvdBalance(item)}</label>
       <input type="number" id="rcv-flat" min="0" placeholder="0"></div>`;
   }
 }
@@ -463,7 +463,7 @@ async function _rcvCreateNewItem(){
   const code=v('rcvn-code').toUpperCase();
   const name=v('rcvn-name');
   const unit=_rcvNewUnit();
-  const thresh=_parseThreshold(document.getElementById('rcvn-thresh')?.value,200);
+  const thresh=_parseThreshold(document.getElementById('rcvn-thresh')?.value,_STORE_DEFAULT_LOW);
   const sized=document.getElementById('rcvn-sized')?.checked;
   const imgStatus=document.getElementById('rcvn-img-status')?.value;
   const imageUrl=document.getElementById('rcvn-img-url')?.value||'';
@@ -498,7 +498,10 @@ async function _rcvCreateNewItem(){
 // and says what moved, and the stock, the movements and the request are saved together or not at all. This page's own copy of an item
 // can be old: writing it back put stock back that somebody else had just issued.
 // judge(live) changes live.items[code] and gives {moves:[...], req?:{fields to change}, short?:[...]}. It throws to refuse everything.
+// o.opKey (js/store-stock-core.js) names the action: its movements get the ids opKey-0, opKey-1... and if opKey-0 is already in the log the
+// action already happened (a retry after an unclear failure, a second press, a reload): nothing is written and the result says dup:true.
 let _storeBusy=false;
+const _storeAttempts={};   // intent -> attempt id, kept until that action has landed (ssAttempt)
 async function _storeOnce(fn){
   if(_storeBusy){showToast('Still saving. Please wait.');return;}
   _storeBusy=true;
@@ -517,6 +520,7 @@ async function _storeStockTx(codes,o,judge){
       const refs={},live={items:{},req:null,po:null};
       for(const c of new Set(codes)){refs[c]=doc(db,'store_items',c);const d=await tx.get(refs[c]);if(d.exists())live.items[c]=d.data();}
       seen=Object.fromEntries(Object.entries(live.items).map(([c,it])=>[c,{...it}]));
+      if(o.opKey&&(await tx.get(doc(db,'store_transactions',ssMoveId(o.opKey,0)))).exists()){out={items:{},moves:[],short:[],req:null,dup:true};return;}
       const reqRef=o.reqId?doc(db,'po_issue_requests',o.reqId):null;
       if(reqRef){const d=await tx.get(reqRef);live.req=d.exists()?d.data():null;}
       if(o.poId){
@@ -524,7 +528,7 @@ async function _storeStockTx(codes,o,judge){
         live.po=d.exists()?d.data():mine;
         if(_storePoCancelled(live.po))throw new Error(o.poId+' is cancelled. Nothing was issued.');
       }
-      const r=judge(live),moves=r.moves.map(m=>({..._storeClean(m),_id:_storeNewId()})),short=(r.short||[]).map(x=>({..._storeClean(x),_id:_storeNewId()}));
+      const r=judge(live),moves=r.moves.map((m,i)=>({..._storeClean(m),_id:o.opKey?ssMoveId(o.opKey,i):_storeNewId()})),short=(r.short||[]).map(x=>({..._storeClean(x),_id:_storeNewId()}));
       const items={};moves.forEach(m=>{items[m.itemCode]=live.items[m.itemCode];});
       Object.entries(items).forEach(([c,it])=>{if(o.create)tx.set(refs[c],_storeClean(it));else tx.update(refs[c],it.sizeSpecific?{sizes:_storeClean(it.sizes)}:{balance:it.balance});});
       moves.forEach(({_id,...m})=>tx.set(doc(db,'store_transactions',_id),m));
@@ -537,6 +541,7 @@ async function _storeStockTx(codes,o,judge){
     Object.entries(seen).forEach(([c,it])=>_storeHold(c,it));   // the screen shows the stock as it is now
     throw e;
   }
+  if(out.dup&&!o.create)Object.entries(seen).forEach(([c,it])=>_storeHold(c,it));   // it was already saved: show the stock as it is now
   Object.entries(out.items).forEach(([c,it])=>{if(o.create)allItems.push({...it,_id:c});else _storeHold(c,it);});
   allTransactions.unshift(...out.moves.slice().reverse());
   allPoShortfalls.push(...out.short);
@@ -575,13 +580,16 @@ async function submitReceive(){
         add['']=_storeNum(document.getElementById('rcv-flat')?.value);
         if(!add['']){showToast('Enter quantity received.',true);return;}
       }
-      await _storeStockTx([code],{},live=>{
-        const it=live.items[code];
-        if(!it||!!it.sizeSpecific!==!!item.sizeSpecific)throw new Error(code+' was changed or removed meanwhile. Open the Store again. Nothing was saved.');
-        if(it.sizeSpecific){it.sizes={...it.sizes};Object.entries(add).forEach(([z,v])=>{it.sizes[z]=_storeNum(_storeNum(it.sizes[z])+v);});}
-        else it.balance=_storeNum(_storeNum(it.balance)+add['']);
-        return{moves:[move(it,_storeNum(Object.values(add).reduce((a,b)=>a+b,0)))]};
+      const intent=['receive',code,add,supplier,date,notes,session.name];
+      await _storeStockTx([code],{opKey:ssOpKey('rcv',ssAttempt(_storeAttempts,intent))},live=>{
+        const it=live.items[code],st=ssStaleItem(item,it);
+        if(!st.ok)throw new Error(st.why);
+        const r=ssApplyDelta(it,it.sizeSpecific?add:add['']);
+        if(!r.ok)throw new Error(r.why);
+        live.items[code]=r.item;
+        return{moves:[move(r.item,_storeNum(Object.values(add).reduce((a,b)=>a+b,0)))]};
       });
+      ssAttemptDone(_storeAttempts,intent);
       showToast('Stock received ✓');
       _checkShortfallsOnReceive(code).catch(()=>{});
       renderStoreSection('receive');
@@ -661,7 +669,7 @@ function _miRowCells(l,idx){
     // Size-specific label: show total stock, and one qty box per size so a
     // single row issues e.g. S=10 M=20 — each logged as its own sized movement.
     const szKeys=Object.keys(item.sizes||{});
-    const total=getBalance(item);
+    const total=gvdBalance(item);
     stockCell=`<span style="color:${total>0?G:R}">${total}</span>`;
     qtyCell=`<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">${szKeys.map(sz=>{
       const av=_storeNum(item.sizes[sz]);
@@ -671,7 +679,7 @@ function _miRowCells(l,idx){
         <input type="number" min="0" value="${v}" placeholder="0" ${av>0?'':'disabled'} style="width:50px;padding:4px;border:1px solid ${av>0?'var(--border)':'#eee'};border-radius:6px;font-size:13px;text-align:center" onchange="window._miChangeSizeQty(${idx},'${sz}',this.value)"></div>`;
     }).join('')}</div>`;
   }else{
-    const stock=item?getBalance(item):0;
+    const stock=item?gvdBalance(item):0;
     stockCell=item?`<span style="color:${stock>0?G:R}">${stock}</span>`:'—';
     qtyCell=`<input type="number" min="1" value="${l.qty!=null?l.qty:''}" placeholder="0" style="width:80px;padding:5px;border:1px solid var(--border);border-radius:6px;font-size:13px" onchange="window._miChangeQty(${idx},this.value)">`;
   }
@@ -848,7 +856,7 @@ function renderPoIssueBody(po,tpl){
     const item=allItems.find(i=>i.code===req.itemCode);
     if(!item){if(req.bySize)rows+=`<div class="issue-row"><div><strong>${_ilEsc(req.itemCode)}</strong> is not in the Store any more. Need: ${req.required}${_trimSizeNote(req.bySize)}</div></div>`;continue;}
     const needed=req.required,take=trimTake(item,req);
-    const bal=getBalance(item);const ok=take?take.full:bal>=needed;
+    const bal=gvdBalance(item);const ok=take?take.full:bal>=needed;
     rows+=`<div class="issue-row">
       <div style="flex:1;min-width:0"><div><strong>${item.code}</strong> — ${item.name}</div>
         <div style="font-size:12px;color:var(--muted)">Need: ${needed} ${item.unit}${_trimSizeNote(req.bySize)} · Stock: <span class="${ok?'stock-ok':'stock-low'}">${take?formatSizes(item):bal}</span></div></div>
@@ -913,13 +921,15 @@ async function submitPoIssue(){
   if(!toIssue.length){showToast('No items selected.',true);return;}
   return _storeOnce(async()=>{try{
     const reqId='PIR-'+po.id;
-    await _storeStockTx(toIssue.map(r=>r.itemCode).filter(_findItem),{reqId,poId:po.id,poKey:po._id},live=>{
+    const out=await _storeStockTx(toIssue.map(r=>r.itemCode).filter(_findItem),{reqId,poId:po.id,poKey:po._id,opKey:ssPoIssueKey(po.id)},live=>{
       if(live.req)throw new Error(po.id+' has an issue request. Issue its trims there. Nothing was issued.');
+      const gone=ssStaleNeed(toIssue,live.po?trimNeed(tpl.items,live.po).lines:[]);
+      if(live.po&&gone.length)throw new Error(po.id+' changed since you opened it ('+gone.join(', ')+'). Open the PO again. Nothing was issued.');
       const moves=[];
       for(const req of toIssue){
         const item=live.items[req.itemCode];if(!item)continue;
         const needed=req.required,take=trimTake(item,req);
-        if(take?!take.full:getBalance(item)<needed)throw new Error(item.code+' has too few now. Open the PO again. Nothing was issued.');
+        if(take?!take.full:gvdBalance(item)<needed)throw new Error(item.code+' has too few now. Open the PO again. Nothing was issued.');
         if(take)item.sizes=take.sizes;
         else if(item.sizeSpecific)item.sizes=_trimSizeDeduction(item,needed,live.po||po).sizes;
         else item.balance=_storeNum(_storeNum(item.balance)-needed);
@@ -927,6 +937,7 @@ async function submitPoIssue(){
       }
       return{moves};
     });
+    if(out.dup){showToast(`The trims for ${po.id} were already issued. Nothing was issued again. For anything extra, use Manual issue.`,true);return;}
     showToast(`Items issued for ${po.id} ✓`);_poIssueData=null;
     document.getElementById('iss-po').value='';
     document.getElementById('iss-po-status').innerHTML='';
@@ -1009,14 +1020,15 @@ async function submitIssueManual(){
     }else{
       const qty=_storeNum(l.qty);
       if(!(qty>0)){showToast(`Row ${i+1}: quantity must be > 0.`,true);return;}
-      if(qty>getBalance(it)){showToast(`Row ${i+1}: insufficient stock for ${l.itemCode} (have ${getBalance(it)}).`,true);return;}
+      if(qty>gvdBalance(it)){showToast(`Row ${i+1}: insufficient stock for ${l.itemCode} (have ${gvdBalance(it)}).`,true);return;}
       plan.push({item:it,flatQty:qty});
     }
   }
   return _storeOnce(async()=>{
     const btn=document.getElementById('mi-submit-btn');if(btn){btn.disabled=true;btn.textContent='Issuing…';}
     try{
-      const out=await _storeStockTx(plan.map(p=>p.item.code),{},live=>{
+      const intent=['issue',poRef,issuedTo,purpose,date,session.name,plan.map(p=>[p.item.code,p.flatQty,p.entries])];
+      const out=await _storeStockTx(plan.map(p=>p.item.code),{opKey:ssOpKey('iss',ssAttempt(_storeAttempts,intent))},live=>{
         const moves=[];
         for(const p of plan){
           const code=p.item.code,it=live.items[code];
@@ -1038,8 +1050,9 @@ async function submitIssueManual(){
         }
         return{moves};
       });
+      ssAttemptDone(_storeAttempts,intent);
       _miLines=[{itemCode:'',qty:''}];
-      showToast(`${out.moves.length} movement(s) issued ✓`);renderStoreSection('issue');
+      showToast(out.dup?'This issue was already saved. Nothing was issued again.':`${out.moves.length} movement(s) issued ✓`);renderStoreSection('issue');
     }catch(e){
       showToast('Error: '+e.message,true);
       if(btn){btn.disabled=false;btn.textContent=_miSubmitLabel();}
@@ -1247,7 +1260,7 @@ async function deleteTemplate(id){
   }catch(e){showToast('Error: '+e.message,true);}
 }
 
-function renderStoreLog(){
+function _storeLogOldHtml(){
   const err=_storeLoadFailed('store_transactions');
   return`<div class="page-head"><div class="page-title">Log</div><div class="page-sub">${err?'could not be loaded':allTransactions.length+' movements'}</div></div>
   <div class="card">
@@ -1294,7 +1307,7 @@ window.ilRetryLoad=async function(){
   if(body)body.innerHTML=gvLoaderSection('Loading');
   await loadStoreTransactions('full',true);
   const m=document.getElementById('main-content');
-  if(m&&currentPage==='store-log'){m.innerHTML=renderStoreLog();refreshIssueLog();}
+  if(m&&currentPage==='store-log'){m.innerHTML=_storeLogOldHtml();refreshIssueLog();}
 };
 function refreshIssueLog(){
   const loadErr=_storeLoadFailed('store_transactions');
@@ -1346,8 +1359,8 @@ function refreshIssueLog(){
   }
 }
 
-function renderStoreDashboard(){
-  const lowStock=allItems.filter(i=>getStatus(i)!=='green');
+function _storeDashboardOldHtml(){
+  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
   const pendingPirs=allPoIssueRequests.filter(_pirOpen);
   const recent=allTransactions.slice(0,10);
   return`<div class="page-head"><div class="page-title">Store Dashboard</div><div class="page-sub">Welcome, ${session.name}</div></div>
@@ -1367,7 +1380,7 @@ function renderStoreDashboard(){
     <div class="card-title">⚠ Low / Out of Stock (${lowStock.length})</div>
     ${lowStock.slice(0,10).map(i=>`<div class="info-row">
       <span><strong>${i.code}</strong> — ${i.name}</span>
-      <span class="badge badge-${getStatus(i)}">${getBalance(i)} ${i.unit}</span>
+      <span class="badge badge-${gvdStockStatus(i)}">${gvdBalance(i)} ${i.unit}</span>
     </div>`).join('')}
     ${lowStock.length>10?`<div style="font-size:12px;color:var(--muted);padding-top:6px">+${lowStock.length-10} more items below threshold</div>`:''}
   </div>`:'<div class="alert-banner alert-green">All items are in stock ✓</div>'}
@@ -1489,8 +1502,8 @@ window.reconstructStockPreview=async function(){
   const rows=[];
   for(const cur of allItems){
     const r=recon.get(cur.code);
-    const curBal=getBalance(cur);
-    const reconBal=r?getBalance(r):null;
+    const curBal=gvdBalance(cur);
+    const reconBal=r?gvdBalance(r):null;
     const delta=reconBal===null?null:reconBal-curBal;
     rows.push({code:cur.code,name:cur.name,unit:cur.unit||'pcs',current:curBal,reconstructed:reconBal,delta,sized:!!cur.sizeSpecific,curSizes:cur.sizes||null,reconSizes:r?.sizes||null,inSeed:!!INITIAL_ITEMS.find(s=>s.code===cur.code)});
   }
@@ -1763,27 +1776,73 @@ async function fsQueryOrdered(col,orderField,limit=100,page=500){
   }
   return out;
 }
-// ── Store utilities ──
-function getBalance(item){
-  if(item.sizeSpecific)return _storeNum(Object.values(item.sizes||{}).reduce((s,v)=>s+_storeNum(v),0));
-  return _storeNum(item.balance);
+// ── New look (ui-kit/src/screens/StoreRoom.tsx): Store Dashboard, Inventory and Log ──────────────────────────────────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled(), off for everyone). Flag off, or the kit fails to load / throws: the three
+// _store*OldHtml() functions above draw today's pages, byte for byte. js/shared.js sets the string with innerHTML, so with the flag on the
+// render function returns an empty host and mounts the kit one tick later. READ-ONLY: the model is the data this file already loaded;
+// every action is the function today's button calls (showPage, showAddItemForm, editStoreItem, openPoIssueDetail, ilRetryLoad's reload).
+function _storeKitOn(){return typeof kitEnabled==='function'&&kitEnabled();}
+function _storeKitErr(col){
+  const err=_storeLoadFailed(col);if(!err)return null;
+  const why=err&&err.quota
+    ?'The Firestore read quota or rate limit is exhausted. Check Firebase Console → Usage.'
+    :_storeIsPermission(err)
+      ?'The read was refused. Check that the published firestore.rules match the repo.'
+      :'The read did not come back.';
+  return{why,message:(err&&err.message)||'unknown error'};
 }
+function _storeKitItem(i){return{code:i.code||'',name:i.name||'',category:i.category||'',unit:i.unit||'',balance:gvdBalance(i),min:gvdThresholdOf(i),level:gvdStockStatus(i),sizes:i.sizeSpecific?formatSizes(i):'',imageUrl:i.imageUrl||'',createdAt:i.createdAt||0};}
+function _storeKitTx(t,n){return{id:t.id||t._id||('tx'+n),type:t.type||'',qty:t.qty,unit:t.unit||'',itemCode:t.itemCode||'',itemName:t.itemName||'',size:t.size||'',poRef:t.poRef||t.poId||'',supplier:t.supplier||'',issuedTo:t.issuedTo||'',purpose:t.purpose||'',notes:t.notes||'',date:t.date||'',by:t.by||''};}
+function _storeKitModel(view){
+  const cats=_allCats();
+  return{view,userName:(session&&session.name)||'',isSuper:view==='dashboard'&&_storeIsSuper(),
+    items:allItems.map(_storeKitItem),itemsError:_storeKitErr('store_items'),
+    cats:cats.map(c=>({key:c,label:_catLabel(c)})),catError:(_storeLoadFailed('store_categories')&&(_storeLoadFailed('store_categories').message||'unknown error'))||'',
+    pirs:view==='dashboard'?allPoIssueRequests.filter(_pirOpen).map(r=>({id:r.id,poId:r.poId||'',poName:r.poName||'',poQty:r.poQty||0,remaining:(r.snapshot||[]).filter(l=>l.issued<l.required).length})):[],
+    txs:view==='inventory'?[]:allTransactions.slice(0,view==='dashboard'?10:_STORE_TXN_FULL).map((t,n)=>_storeKitTx(t,n)),
+    txError:view==='inventory'?null:_storeKitErr('store_transactions')};
+}
+// The old page for a view, drawn into the main area (the fallback, and "Open today's ...").
+function _storeOldInto(view){
+  const m=document.getElementById('main-content');if(!m)return;
+  if(view==='dashboard')m.innerHTML=_storeDashboardOldHtml();
+  else if(view==='inventory')m.innerHTML=_storeInventoryOldHtml();
+  else{m.innerHTML=_storeLogOldHtml();refreshIssueLog();}
+}
+function _storeKitActions(view){
+  const page='store-'+view;
+  return{
+    go:p=>window.showPage(p),
+    addItem:()=>window.showAddItemForm(),
+    edit:code=>window.editStoreItem(code),
+    preview:(url,code)=>window._invImgPreview(url,code),
+    issuePo:id=>window.openPoIssueDetail(id),
+    openOld:()=>{const h=document.getElementById('store-kit-host');if(h)kitUnmount(h);_storeOldInto(view);},
+    // Retry = the same reads today's Retry makes, then the page is drawn again.
+    retry:async()=>{
+      if(view==='log')await loadStoreTransactions('full',true);
+      else{if(view==='dashboard'&&_storeLoadFailed('store_transactions')&&!_storeLoadFailed('store_items'))await loadStoreTransactions('recent',true);else await loadStoreData();}
+      if(currentPage===page)window.showPage(page);
+    },
+  };
+}
+function _storeKitMount(view){
+  const host=document.getElementById('store-kit-host');
+  if(!host||currentPage!=='store-'+view)return;
+  kitMount(host,'StoreRoom',{vm:_storeKitModel(view),actions:_storeKitActions(view)},()=>{if(host.isConnected!==false&&currentPage==='store-'+view)_storeOldInto(view);});
+}
+function _storeKitHost(view){setTimeout(()=>_storeKitMount(view),0);return'<div id="store-kit-host"></div>';}
+function renderStoreDashboard(){return _storeKitOn()?_storeKitHost('dashboard'):_storeDashboardOldHtml();}
+function renderInventory(){return _storeKitOn()?_storeKitHost('inventory'):_storeInventoryOldHtml();}
+function renderStoreLog(){return _storeKitOn()?_storeKitHost('log'):_storeLogOldHtml();}
+
+// ── Store utilities ──
 // Parse a low-stock threshold from raw input, preserving an explicit 0
 // (0 = "never flag as low"). Blank / invalid falls back to the default.
+const _STORE_DEFAULT_LOW=200;   // the one low-stock default: form, parse fallback and status
 function _parseThreshold(v,dflt){
   const t=parseInt(v,10);
-  return(Number.isFinite(t)&&t>=0)?t:(dflt==null?200:dflt);
-}
-// Effective threshold for an item — honours an explicit 0, only defaults
-// to 500 when no threshold has been set at all.
-function _thresholdOf(item){
-  return(item&&item.lowStockThreshold!=null)?item.lowStockThreshold:500;
-}
-function getStatus(item){
-  const b=getBalance(item);
-  if(b<=0)return'red';
-  if(b<_thresholdOf(item))return'amber';
-  return'green';
+  return(Number.isFinite(t)&&t>=0)?t:(dflt==null?_STORE_DEFAULT_LOW:dflt);
 }
 function formatSizes(item){return Object.entries(item.sizes||{}).map(([k,v])=>`${k}: ${v}`).join(' · ');}
 function todayStr(){return new Date().toISOString().split('T')[0];}
@@ -1935,9 +1994,9 @@ function renderStoreSection(id){window.showPage('store-'+id);}
 // PO ISSUE REQUESTS · EDIT REQUESTS · SHORTFALLS · APPROVER INBOX
 // ══════════════════════════════════════════════════════════════════════
 const _EDIT_APPROVERS=['ammar','arfat','mustafa'];
-function _canApproveEdits(){return _EDIT_APPROVERS.includes(session&&session.u);}
+function _canApproveEdits(){return _EDIT_APPROVERS.includes(session&&session.u)||(typeof qaCanLook==='function'&&qaCanLook());}   // QA looks; its approve / edit saves are refused by the write guard
 function _findItem(code){return allItems.find(i=>i.code===code);}
-function _itemStockOf(code){const it=_findItem(code);return it?getBalance(it):0;}
+function _itemStockOf(code){const it=_findItem(code);return it?gvdBalance(it):0;}
 function _lineId(){return 'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 function _pirLineHasOpenEdit(reqId,lineId){return allPoEditRequests.some(r=>r.issueRequestId===reqId&&r.lineId===lineId&&r.status==='pending');}
 // Is there still something to issue? Read from the lines, not from the saved status: a line added after everything was issued left the status at "fully_issued".
@@ -2014,7 +2073,7 @@ function renderPoIssuePickList(){
     ${(req.snapshot||[]).map(l=>{
       const item=_findItem(l.itemCode);
       const take=trimTake(item,l);   // by size: only what the right boxes hold
-      const stock=take?take.qty:item?getBalance(item):0;
+      const stock=take?take.qty:item?gvdBalance(item):0;
       const willIssue=Math.min(l.required-l.issued,stock);
       const short=Math.max(0,(l.required-l.issued)-stock);
       const frozen=_pirLineHasOpenEdit(req.id,l.lineId);
@@ -2053,7 +2112,7 @@ window.submitPoBatchIssue=async function(reqId){
         const moves=[],short=[],open=(l,n)=>short.push({poId:req.poId,issueRequestId:reqId,lineId:l.lineId,itemCode:l.itemCode,itemName:l.itemName,shortfall:n,createdAt:Date.now(),status:'open'});
         for(const l of toIssue){
           const item=live.items[l.itemCode];if(!item)continue;
-          const take=trimTake(item,l),stock=take?take.qty:getBalance(item);
+          const take=trimTake(item,l),stock=take?take.qty:gvdBalance(item);
           const qty=Math.min(l.required-l.issued,stock);
           if(qty<=0){open(l,l.required-l.issued);continue;}
           if(take)item.sizes=take.sizes;
@@ -2076,7 +2135,7 @@ async function _checkShortfallsOnReceive(itemCode){
   const open=allPoShortfalls.filter(sf=>sf.itemCode===itemCode&&sf.status==='open');
   if(!open.length)return;
   const item=_findItem(itemCode);if(!item)return;
-  const stock=getBalance(item);
+  const stock=gvdBalance(item);
   // A record is written at every short issue and none is ever closed: each line counts once, with what its request still needs now.
   const byPO={};
   for(const sf of open){
@@ -2424,7 +2483,7 @@ function _buildItemModal(title,item,onSave){
       <div class="field"><label>Name *</label><input id="_im-name" value="${item?item.name:''}"></div>
       <div class="field"><label>Category *</label><select id="_im-cat" onchange="window._imCatChange()">${cats}</select></div>
       <div class="field"><label>Unit *</label><select id="_im-unit">${unitOpts}</select></div>
-      <div class="field"><label>Low Stock Threshold</label><input id="_im-thresh" type="number" min="0" value="${item&&item.lowStockThreshold!=null?item.lowStockThreshold:200}"></div>
+      <div class="field"><label>Low Stock Threshold</label><input id="_im-thresh" type="number" min="0" value="${item&&item.lowStockThreshold!=null?item.lowStockThreshold:_STORE_DEFAULT_LOW}"></div>
       <div style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="_im-sized" ${item&&item.sizeSpecific?'checked':''} onchange="document.getElementById('_im-sized-row').style.display=this.checked?'block':'none';document.getElementById('_im-bal-row').style.display=this.checked?'none':'block'"><label for="_im-sized" style="cursor:pointer;font-size:14px">Size-specific</label></div>
       <div id="_im-sized-row" style="display:${item&&item.sizeSpecific?'block':'none'}">
         <div class="field"><label>Sizes (e.g. XS:100 S:200 M:300)</label><input id="_im-sizes" value="${sizesStr}" placeholder="XS:100 S:200 M:300 L:400"></div>
@@ -2490,7 +2549,7 @@ window.showAddItemForm=function(){
     if(allItems.some(i=>(i.code||'').toUpperCase()===code))return showToast('Code '+code+' already exists.',true);
     const sized=document.getElementById('_im-sized').checked;
     const imageUrl=document.getElementById('_im-img-url')?.value||'';
-    const item={code,name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,200),sizeSpecific:sized,imageUrl};
+    const item={code,name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,_STORE_DEFAULT_LOW),sizeSpecific:sized,imageUrl};
     if(sized){item.sizes=_parseSizesInput(document.getElementById('_im-sizes').value);}
     else{item.balance=_storeNum(document.getElementById('_im-bal').value);}
     try{
@@ -2525,7 +2584,7 @@ function _storeItemEdited(live,snap,form){
   const moved=what=>new Error(`the stock of ${what} changed while this was open. Close it, open it again, and type the new count.`);
   const num=v=>v==null?null:_storeNum(v),a=snap.sizes||{},b=form.sizes||{},now=live.sizes||{};
   if(form.sizeSpecific!==!!snap.sizeSpecific){
-    if(!!live.sizeSpecific!==!!snap.sizeSpecific||_storeNum(getBalance(live))!==_storeNum(getBalance(snap)))throw moved(snap.code);
+    if(!!live.sizeSpecific!==!!snap.sizeSpecific||_storeNum(gvdBalance(live))!==_storeNum(gvdBalance(snap)))throw moved(snap.code);
     out.sizeSpecific=form.sizeSpecific;
     if(form.sizeSpecific){out.sizes=b;delete out.balance;}else{out.balance=form.balance;delete out.sizes;}
   }else if(!!live.sizeSpecific!==form.sizeSpecific)return out;   // somebody else switched it: this person did not touch the stock
@@ -2586,7 +2645,7 @@ window.editStoreItem=function(code){
     }
     const sized=document.getElementById('_im-sized').checked;
     const imageUrl=document.getElementById('_im-img-url')?.value||'';
-    const form={name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,200),sizeSpecific:sized,imageUrl};
+    const form={name,category:document.getElementById('_im-cat').value,unit:document.getElementById('_im-unit').value,lowStockThreshold:_parseThreshold(document.getElementById('_im-thresh').value,_STORE_DEFAULT_LOW),sizeSpecific:sized,imageUrl};
     const typed=document.getElementById('_im-sizes').value;
     if(sized)form.sizes=typed===sizesWere&&snap.sizeSpecific?snap.sizes||{}:_parseSizesInput(typed);
     else form.balance=_storeNum(document.getElementById('_im-bal').value);
@@ -2766,7 +2825,7 @@ function renderStoreAnalytics(){
 
   // Items never issued (in stock, never had an outbound entry)
   const issuedCodes=new Set(issued.map(t=>t.itemCode));
-  const neverIssued=allItems.filter(i=>!issuedCodes.has(i.code)&&getBalance(i)>0);
+  const neverIssued=allItems.filter(i=>!issuedCodes.has(i.code)&&gvdBalance(i)>0);
 
   const kpi=(label,val,sub,color='var(--dark)')=>`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
     <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">${label}</div>

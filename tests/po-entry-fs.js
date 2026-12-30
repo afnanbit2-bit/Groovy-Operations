@@ -13,7 +13,7 @@
    runs after the callback and before the check, so a test can commit "someone
    else's" write in that window.
 
-   Also: getDoc, query/where (equality and 'in'), a metadata.fromCache flag, an
+   Also: getDoc, query/where (equality, 'in' and '>='), a metadata.fromCache flag, an
    offline switch, rejected paths. Proves LOGIC only, never real Firestore. */
 'use strict';
 const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
@@ -40,7 +40,7 @@ function makeFs(){
   const refuse=ws=>{const bad=ws.find(w=>st.rejectPaths.indexOf(w.ref.path)>-1);if(bad)throw new Error('Missing or insufficient permissions ('+bad.ref.path+')');};
   const api={
     db:{__db:1},
-    collection:(_d,name)=>({__coll:name}),
+    collection:(_d,...p)=>({__coll:p.join("/")}),
     doc:(a,...segs)=>(a&&a.__coll)?ref(a.__coll+'/auto'+(++auto)):ref(segs.join('/')),
     where:(f,op,v)=>({__w:[f,op,v]}),
     orderBy:()=>({}),limit:()=>({}),
@@ -85,8 +85,8 @@ function makeFs(){
     getDocs:async c=>{
       st.reads.push('getDocs '+c.__coll+(c.wheres&&c.wheres.length?' where':''));
       if(st.offline&&!st.cacheOnly)throw new Error('offline');
-      let keys=[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')&&k.split('/').length===2);
-      (c.wheres||[]).forEach(([f,op,v])=>{keys=keys.filter(k=>{const x=(store.get(k)||{})[f];return op==='in'?v.includes(x):op==='=='&&x===v;});});
+      let keys=[...store.keys()].filter(k=>k.startsWith(c.__coll+'/')&&k.split('/').length===c.__coll.split('/').length+1);
+      (c.wheres||[]).forEach(([f,op,v])=>{keys=keys.filter(k=>{const x=(store.get(k)||{})[f];return op==='in'?v.includes(x):op==='>='?x>=v:op==='=='&&x===v;});});
       return{metadata:{fromCache:!!(st.cacheOnly||st.offline)},docs:keys.map(k=>({id:k.split('/').pop(),data:()=>clone(store.get(k))}))};
     },
     setDoc:async(r,d)=>{refuse([{ref:r}]);st.plain.push('set '+r.path);put(r.path,d);},

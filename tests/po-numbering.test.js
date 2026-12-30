@@ -23,7 +23,7 @@ const fs=require('fs');
 const path=require('path');
 const {loadApp,suite,ROOT}=require('./harness');
 
-const FILES=['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/ph-write.js','js/po-flow-create.js'];
+const FILES=['js/shared.js','js/pos.js','js/ph-core.js','js/po-flow.js','js/por-core.js','js/po-registry.js','js/ph-write.js','js/po-track.js','js/po-flow-create.js'];
 const J=v=>JSON.stringify(v);
 // Null-safe read of a document: an assertion should NAME a missing document,
 // not crash the whole suite on `undefined.pos` (a revert would then show as
@@ -112,6 +112,7 @@ function mkApp(seed,opts){
   // shared.js defines its own showToast/logActivity/uploadToCloudinary/loadData
   // (pos.js defines loadData), which shadow the harness stubs — replace them
   // AFTER load. None of the four is what is under test.
+  a.run('prsHTML=()=>"";prsShow=()=>{};');   // the screens: tests/po-registry.test.js
   a.run('globalThis.__toasts=[];showToast=function(m){__toasts.push(String(m));};');
   a.run('globalThis.__acts=[];logActivity=async function(x,d){__acts.push(x+" | "+d);};');
   a.run("uploadToCloudinary=async function(){return 'https://res.cloudinary.com/x/up.jpg';};");
@@ -519,22 +520,10 @@ module.exports=async function(){
     s.eq('the cutting queue (currentStage==="cutting") no longer has it',a.run('allPOs.filter(p=>p.currentStage==="cutting").map(p=>p.id).join()'),'PO-011');
     s.eq('the in-production list no longer has it',a.run('allPOs.filter(p=>poStatusOf(p)===PO_STATUS.IN_PRODUCTION).map(p=>p.id).join()'),'PO-011');
     s.eq('nor does the reserved list',a.run('allPOs.filter(p=>poStatusOf(p)===PO_STATUS.RESERVED).map(p=>p.id).join()'),'PO-012');
-    const html=a.run('renderRegistry()');
-    s.ok('the registry still lists it',html.indexOf('PO-010')>=0);
-    s.ok('with a Cancelled chip',/stage-badge[^>]*>Cancelled</.test(html),html.slice(html.indexOf('PO-010')-80,html.indexOf('PO-010')+400));
-    s.ok('and the chip is not mislabelled Completed',!/PO-010<\/span>\s*<span class="stage-badge"[^>]*>Completed/.test(html));
-    s.ok('the header counts live orders apart from cancelled: "2 production orders"',/2 production orders/.test(html)&&/1 cancelled/.test(html),html.slice(html.indexOf('page-sub'),html.indexOf('page-sub')+330));
-    s.ok('the stage filter offers Cancelled (1)',/<option value="cancelled">Cancelled \(1\)<\/option>/.test(html));
-    a.run('window.filterStage("cancelled")');
-    const listed=a.el('po-list-wrap').innerHTML;
-    s.ok('filtering Cancelled lists only it',listed.indexOf('PO-010')>=0&&listed.indexOf('PO-011')<0&&listed.indexOf('PO-012')<0);
-    a.run('window.filterStage("cutting")');
-    s.ok('filtering Cutting does not',a.el('po-list-wrap').innerHTML.indexOf('PO-010')<0);
-    a.run('window.filterStage("")');
-    s.ok('All stages still shows it',a.el('po-list-wrap').innerHTML.indexOf('PO-010')>=0);
-    const noCancel=mkApp({});noCancel.run('allPOs='+J([po(1)]));
-    const h2=noCancel.run('renderRegistry()');
-    s.ok('with no cancelled PO there is no Cancelled option and no chip text',!/Cancelled/.test(h2));
+    const m=JSON.parse(a.run('JSON.stringify((m=>({live:m.live.map(f=>f.id),old:m.old.map(f=>[f.id,f.mile.id])}))(porBuild()))'));
+    s.ok('the registry keeps it with the old POs, as cancelled',m.live.indexOf('PO-010')<0&&m.old.some(x=>x[0]==='PO-010'&&x[1]==='cancelled'),J(m));
+    const row=a.run('porRowHTML(_porOf(allPOs[0]))');
+    s.ok('its row says so with the reason',/>Cancelled</.test(row)&&/Out of fabric/.test(row)&&!/Completed|Finished/.test(row));
   }
 
   s.section('the detail page says it, escapes the reason and hides the buttons');
@@ -542,24 +531,21 @@ module.exports=async function(){
     const evil=po(10,{poStatus:'cancelled',currentStage:null,cancelledBy:'Afnan',cancelledAt:'2026-10-09T10:00:00.000Z',cancelledReason:'<img src=x onerror=alert(1)>'});
     const a=mkApp({'pos/PO-010':evil});
     a.run('allPOs='+J([evil])+';viewingPO="PO-010"');
-    a.run('renderDetailPage()');
-    const h=a.el('main-content').innerHTML;
+    const h=a.run('poMoreHTML(allPOs[0])');
     s.ok('banner says Cancelled',/Cancelled — nothing was removed/.test(h));
     s.ok('the reason is escaped',h.indexOf('&lt;img src=x onerror=alert(1)&gt;')>=0&&h.indexOf('<img src=x')<0,h.slice(h.indexOf('Cancelled —'),h.indexOf('Cancelled —')+400));
     s.ok('no Cancel button on an already-cancelled PO',h.indexOf('window.cancelPO')<0);
     s.ok('Delete is still there (it will refuse if linked)',h.indexOf('window.deletePO')>=0);
     const live=po(10,{poStatus:'in_production',currentStage:'cutting'});
-    const b=mkApp({'pos/PO-010':live});b.run('allPOs='+J([live])+';viewingPO="PO-010"');b.run('renderDetailPage()');
-    const hb=b.el('main-content').innerHTML;
+    const b=mkApp({'pos/PO-010':live});b.run('allPOs='+J([live])+';viewingPO="PO-010"');const hb=b.run('poMoreHTML(allPOs[0])');
     s.ok('a live PO offers Cancel PO to an owner',hb.indexOf("window.cancelPO('PO-010','PO-010')")>=0);
     s.ok('and has no cancelled banner',hb.indexOf('Cancelled — nothing')<0);
-    const c=mkApp({'pos/PO-010':live},{session:ARFAT});c.run('allPOs='+J([live])+';viewingPO="PO-010"');c.run('renderDetailPage()');
-    s.ok('Arfat is not offered Cancel PO',c.el('main-content').innerHTML.indexOf('window.cancelPO')<0);
+    const c=mkApp({'pos/PO-010':live},{session:ARFAT});c.run('allPOs='+J([live])+';viewingPO="PO-010"');s.ok('Arfat is not offered Cancel PO',c.run('poMoreHTML(allPOs[0])').indexOf('window.cancelPO')<0);
   }
 
   // ── cancelled POs must not look active anywhere else ──────────────────
   const wide=(session)=>{
-    const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/fabric.js','js/embellishments.js','js/activity.js'],currentPage:'dashboard',
+    const a=loadApp({files:['js/shared.js','js/auth.js','js/pos.js','js/por-core.js','js/fabric.js','js/embellishments.js','js/activity.js'],currentPage:'dashboard',
       globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
     a.run('session='+J(session||{uid:'u1',u:'afnan',name:'Afnan',role:'owner',stages:[]}));
     a.run(ESC_SRC);

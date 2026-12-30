@@ -392,7 +392,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
-  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanSettings())?tab:'analytics');}
+  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanLookSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
   // rejection — that is what js/diagnostics.js records. Catching it here made
@@ -405,9 +405,9 @@ window.showFulfillTab=function(tab){
 function _fulfillCanAccounts(){return typeof whsCanView==='function'&&whsCanView();}
 // The Purchases section (employee purchases, js/purchases.js — Phase D): Umair, Mustafa and the owners, by USERNAME (Arfat shares the
 // manager role and gets nothing). typeof-guarded, fails closed: a build without that file shows the page exactly as before.
-function _fulfillCanPurchases(){return typeof pbuyCanSee==='function'&&pbuyCanSee();}
+function _fulfillCanPurchases(){return typeof pbuyCanLook==='function'&&pbuyCanLook();}
 // The Returns section (courier returns received at the warehouse, js/warehouse-returns.js): Umair, Mustafa and the owners, by USERNAME. typeof-guarded, fails closed.
-function _fulfillCanReturns(){return typeof wrtCanSee==='function'&&wrtCanSee();}
+function _fulfillCanReturns(){return typeof wrtCanLook==='function'&&wrtCanLook();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
@@ -430,15 +430,17 @@ function _fulfillMarkNav(){
 
 // ── Data loading ──
 async function loadFulfillmentData(){
+  // New look: while the reports are being read, the kit's off-switch, manifest and script are fetched and run too (kitPrepare), so the screen does not wait for them after the data
+  try{if(typeof kitPrepare==='function'&&typeof currentPage!=='undefined'&&currentPage==='fulfillment'&&_fulfillSection==='reporting'&&['analytics','entry','log'].includes(_fulfillTab)&&_fulfillKitOn(_fulfillTab))kitPrepare('Courier:'+_fulfillTab);}catch(e){}
   const settingsP=_fulfillLoadSettings(); // never rejects
   try{
     const q=query(collection(db,'fulfillment_reports'),orderBy('date','desc'),limit(400));
     const snap=await getDocs(q);
     fulfillReports=snap.docs.map(d=>({id:d.id,...d.data()}));
-    fulfillReportsLoaded=true;
+    fulfillReportsLoaded=true;_fulfillReadErr='';
   }catch(e){
     console.warn('[fulfillment] load failed',e);
-    fulfillReports=[];fulfillReportsLoaded=true;
+    fulfillReports=[];fulfillReportsLoaded=true;_fulfillReadErr=String((e&&(e.code||e.message))||'read refused');   // _fulfillReadErr: only the new-look screens show it (an error, not an empty list)
   }
   await settingsP;
 }
@@ -465,6 +467,8 @@ let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record 
 let _fulfillEntryBase=null;    // {date,at}: the saved day the open form was drawn from (at = its updatedAt; null = nothing was saved yet)
 let _fulfillClash=null;        // {date,live,pdf}: somebody else saved this day while the form was open; the person has to choose
 
+/** View only (28 Dec 2026): the Settings tab OPENS for the QA harness (qaCanLook, js/shared.js); every save below still asks _fulfillCanSettings() and is refused. */
+function _fulfillCanLookSettings(){return _fulfillCanSettings()||(typeof qaCanLook==='function'&&qaCanLook());}
 function _fulfillCanSettings(){
   return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
 }
@@ -686,7 +690,8 @@ function _fulfillTouch(){
   if(_fulfillSetNotice){_fulfillSetNotice=null;const e=document.getElementById('fs-notice');if(e)e.style.display='none';}
 }
 function _renderFulfillSettings(){
-  if(!_fulfillCanSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(!_fulfillCanLookSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(typeof brgScheduleConnectionCard==='function')brgScheduleConnectionCard();   // bridge hook: mounts the Bridge connection card (js/bridge.js)
   const w=_fulfillSetStart();
   const cfgNow=_fulfillCfg();
   const notice=[];
@@ -708,7 +713,7 @@ function _renderFulfillSettings(){
       <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
       <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
       ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
-      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>`;
+      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>${typeof brgMountHtml==='function'?`<div style="margin-top:16px">${brgMountHtml()}</div>`:''}`;
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
@@ -941,9 +946,9 @@ function _postexDayIndex(){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day))continue;
     const e=idx[day]||(idx[day]={ship:0,cod:0,delivered:0,returned:0,inTransit:0});
     e.ship++;e.cod+=Number(o.cod||0);
-    const c=o.statusCategory;
-    if(c==='delivered')e.delivered++;
-    else if(c==='returned')e.returned++;
+    const k=psStage(o);   // by STAGE: a parcel still on its way back is not "returned" (the stock is not here yet), it stays unresolved
+    if(psStageInfo(k).kind==='delivered')e.delivered++;
+    else if(k==='returned')e.returned++;
     else e.inTransit++;
   }
   _postexIdxCache=idx;return idx;
@@ -961,16 +966,23 @@ function _postexAgo(ts){
 
 // Whole-portfolio status tally across every cached parcel.
 function _postexOverview(){
-  const s={total:0,delivered:0,returned:0,in_transit:0,pending:0,cancelled:0,dispatched:0,cod:0,codDelivered:0,codInTransit:0};
+  // Counted by STAGE (psStage, js/parcel-stage.js), the same truth as the Pipeline tab: returned = stage `returned` only; a parcel still coming
+  // back is `back` (not returned, not in flight); in_transit + pending (not booked) = in flight.
+  const s={total:0,delivered:0,returned:0,back:0,in_transit:0,pending:0,cancelled:0,dispatched:0,cod:0,codDelivered:0,codInTransit:0};
   for(const o of postexOrders){
     s.total++;
-    const c=o.statusCategory;
-    if(s[c]!=null)s[c]++;
+    const k=psStage(o),kind=psStageInfo(k).kind;
+    if(kind==='delivered')s.delivered++;
+    else if(k==='returned')s.returned++;
+    else if(k==='out_for_return')s.back++;
+    else if(kind==='cancelled')s.cancelled++;
+    else if(kind==='pre')s.pending++;
+    else if(kind==='transit')s.in_transit++;
     const cod=Number(o.cod||0);
     s.cod+=cod;
     if(o.dispatched)s.dispatched++;
-    if(c==='delivered')s.codDelivered+=cod;
-    else if(c==='in_transit'||c==='pending')s.codInTransit+=cod;
+    if(kind==='delivered')s.codDelivered+=cod;
+    else if(PS_FLIGHT_KINDS.includes(kind))s.codInTransit+=cod;
   }
   return s;
 }
@@ -1008,6 +1020,11 @@ function _renderPostexTab(){
       <div style="height:8px;background:var(--soft);border-radius:6px;overflow:hidden">
         <div id="postex-progress-fill" style="height:100%;width:${Math.max(6,_postexProgressPct)}%;background:var(--dark);border-radius:6px;transition:width .25s ease"></div>
       </div></div>`;
+  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above, the Pipeline, COD and CPR views stay today's.
+  if((_postexTab==='overview'||_postexTab==='cohort')&&_postexKitOn()){setTimeout(_postexKitMount,0);return '<div id="postex-kit-host"></div>';}
+  return _postexOldTab();
+}
+function _postexOldTab(){
   // Read failed outright (permissions, timeout, etc.).
   if(_postexError)
     return `${_postexSyncBar()}<div class="card" style="border-left:3px solid var(--accent-urgent)">
@@ -1055,7 +1072,8 @@ function _renderPostexOverview(){
   const segs=[
     {k:'delivered',label:'Delivered',c:'#14532D'},
     {k:'in_transit',label:'In transit',c:'#B47512'},
-    {k:'pending',label:'Pending',c:'#9CA3AF'},
+    {k:'pending',label:'Unbooked',c:'#9CA3AF'},
+    {k:'back',label:'On the way back',c:'#B91C1C'},
     {k:'returned',label:'Returned',c:'#7B1F2A'},
     {k:'cancelled',label:'Cancelled',c:'#4B5563'},
   ].map(x=>({...x,v:s[x.k]})).filter(x=>x.v>0);
@@ -1069,10 +1087,11 @@ function _renderPostexOverview(){
 
   const sec=(title,body)=>`<div class="card" style="margin-bottom:14px"><div class="card-title" style="font-size:13px">${title}</div>${body}</div>`;
   return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
-      ${_pxKpi('Total parcels',_fnum(s.total),`${_fnum(s.dispatched)} dispatched`,'#111')}
+      <div style="grid-column:1/-1">${_pxKpi('Total parcels',_fnum(s.total),`${_fnum(s.dispatched)} dispatched`,'#111')}</div>
       ${_pxKpi('Delivered',_fnum(s.delivered),`${delRate}% of completed`,'#14532D')}
       ${_pxKpi('Returned',_fnum(s.returned),`${retRate}% return rate`,retRate>=15?'#7B1F2A':retRate>=8?'#B47512':'#14532D')}
-      ${_pxKpi('In transit',_fnum(s.in_transit+s.pending),'still moving','#B47512')}
+      ${_pxKpi('On the way back',_fnum(s.back),'not back yet','#B91C1C')}
+      ${_pxKpi('In flight now',_fnum(s.in_transit+s.pending),'still moving','#B47512')}
     </div>
     ${sec('Status distribution — all synced parcels',bar)}
     ${sec('COD value',`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1082,34 +1101,15 @@ function _renderPostexOverview(){
 }
 
 // ── PostEx › Pipeline ──
-// Ordered shipment-journey stages. A parcel is placed in the first stage whose
-// matcher hits its raw PostEx status; unknown statuses fall back to their coarse
-// statusCategory so every parcel lands somewhere sensible.
-const _POSTEX_PIPELINE=[
-  {key:'unbooked', label:'Unbooked',         kind:'pre',      color:'#9CA3AF', match:s=>s.includes('unbooked')},
-  {key:'booked',   label:'Booked',           kind:'transit',  color:'#94A3B8', match:s=>s.includes('booked')&&!s.includes('un')},
-  {key:'warehouse',label:'At warehouse',     kind:'transit',  color:'#CA8A04', match:s=>s.includes('warehouse')||s.includes('picked')},
-  {key:'transit',  label:'In transit',       kind:'transit',  color:'#B47512', match:s=>s.includes('transit')||s.includes('route')||s.includes('arrived')||s.includes('on the way')||s.includes('dispatch')},
-  {key:'ofd',      label:'Out for delivery', kind:'transit',  color:'#D97706', match:s=>s.includes('out for delivery')},
-  {key:'attempted',label:'Attempted',        kind:'transit',  color:'#EA580C', match:s=>s.includes('attempt')||s.includes('under review')},
-  {key:'delivered',label:'Delivered',        kind:'delivered',color:'#14532D', match:s=>s.includes('delivered')},
-  {key:'ofr',      label:'Out for return',   kind:'rto',      color:'#B91C1C', match:s=>s.includes('out for return')},
-  {key:'returned', label:'Returned',         kind:'rto',      color:'#7B1F2A', match:s=>s.includes('return')&&!s.includes('out for')},
-  {key:'cancelled',label:'Cancelled',        kind:'cancelled',color:'#4B5563', match:s=>s.includes('cancel')||s.includes('expired')||s.includes('un-assigned')||s.includes('unassigned')},
-];
-const _POSTEX_FLIGHT_KINDS=['pre','transit'];   // non-terminal = still moving
-function _postexStageFor(o){
-  const raw=String(o.status||'').toLowerCase();
-  const hit=_POSTEX_PIPELINE.find(x=>x.match(raw));
-  if(hit)return hit.key;
-  const cat=o.statusCategory;                     // fallback by coarse category
-  return cat==='pending'?'unbooked':cat==='in_transit'?'transit':cat==='delivered'?'delivered':cat==='returned'?'returned':cat==='cancelled'?'cancelled':'transit';
-}
+// Shipment-journey stages. WHICH stage a parcel is in comes from js/parcel-stage.js (psStage; the stages, their order, labels and kinds are PS_STAGES),
+// the same truth order-lookup uses. Only the bar colour (and the one label this screen kept, "Unbooked") is this screen's.
+const _POSTEX_COLORS={unbooked:'#9CA3AF',booked:'#94A3B8',picked_up:'#CA8A04',at_warehouse:'#CA8A04',in_transit:'#B47512',out_for_delivery:'#D97706',attempted:'#EA580C',delivered:'#14532D',out_for_return:'#B91C1C',returned:'#7B1F2A',cancelled:'#4B5563',unknown:'#6B7280'};
+const _postexLabel=st=>st.key==='unbooked'?'Unbooked':st.key==='out_for_return'?'On the way back':st.label;
 function _postexPipeline(){
   const counts={},cod={};
-  _POSTEX_PIPELINE.forEach(st=>{counts[st.key]=0;cod[st.key]=0;});
+  PS_STAGES.forEach(st=>{counts[st.key]=0;cod[st.key]=0;});
   for(const o of postexOrders){
-    const k=_postexStageFor(o);
+    const k=psStage(o);
     counts[k]++;cod[k]+=Number(o.cod||0);
   }
   return {counts,cod};
@@ -1122,21 +1122,21 @@ window.setPostexPipeMode=function(m){
 function _renderPostexPipeline(){
   const {counts,cod}=_postexPipeline();
   const total=postexOrders.length||1;
-  const byKind=k=>_POSTEX_PIPELINE.filter(s=>s.kind===k).reduce((a,s)=>a+counts[s.key],0);
-  const inFlight=_POSTEX_FLIGHT_KINDS.reduce((a,k)=>a+byKind(k),0);
-  const codFlight=_POSTEX_PIPELINE.filter(s=>_POSTEX_FLIGHT_KINDS.includes(s.kind)).reduce((a,s)=>a+cod[s.key],0);
-  const delivered=byKind('delivered'),returned=byKind('rto'),cancelled=byKind('cancelled');
+  const byKind=k=>PS_STAGES.filter(s=>s.kind===k).reduce((a,s)=>a+counts[s.key],0);
+  const inFlight=PS_FLIGHT_KINDS.reduce((a,k)=>a+byKind(k),0);
+  const codFlight=PS_STAGES.filter(s=>PS_FLIGHT_KINDS.includes(s.kind)).reduce((a,s)=>a+cod[s.key],0);
+  const delivered=byKind('delivered'),returned=counts.returned,onTheWayBack=counts.out_for_return,cancelled=byKind('cancelled');   // Returned = stage returned only; a parcel still coming back is its own figure and is not in flight
 
   const mode=_postexPipeMode;
-  const stages=_POSTEX_PIPELINE.filter(s=>counts[s.key]>0&&(mode==='all'||_POSTEX_FLIGHT_KINDS.includes(s.kind)));
+  const stages=PS_STAGES.filter(s=>counts[s.key]>0&&(mode==='all'||PS_FLIGHT_KINDS.includes(s.kind)));
   const maxV=Math.max(1,...stages.map(s=>counts[s.key]));
   const rows=stages.map(s=>{
     const v=counts[s.key],pct=total?Math.round(100*v/total):0;
-    const term=!_POSTEX_FLIGHT_KINDS.includes(s.kind);
+    const term=!PS_FLIGHT_KINDS.includes(s.kind);
     return `<div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
-        <div style="width:104px;flex-shrink:0;font-size:13.5px;font-weight:600;line-height:1.2">${s.label}${term?'':' <span style="color:var(--muted);font-weight:400">•</span>'}</div>
+        <div style="width:104px;flex-shrink:0;font-size:13.5px;font-weight:600;line-height:1.2">${_postexLabel(s)}${term?'':' <span style="color:var(--muted);font-weight:400">•</span>'}</div>
         <div style="flex:1;min-width:0;background:var(--soft);border-radius:6px;height:22px;overflow:hidden">
-          <div style="width:${Math.max(2,100*v/maxV).toFixed(1)}%;background:${s.color};height:100%;border-radius:6px"></div>
+          <div style="width:${Math.max(2,100*v/maxV).toFixed(1)}%;background:${_POSTEX_COLORS[s.key]};height:100%;border-radius:6px"></div>
         </div>
         <div style="width:88px;flex-shrink:0;text-align:right;font-size:13.5px"><b>${_fnum(v)}</b> <span style="color:var(--muted)">${pct}%</span></div>
       </div>`;
@@ -1146,23 +1146,23 @@ function _renderPostexPipeline(){
 
   // Transparency: the exact raw PostEx status strings and where each one maps.
   const raw={};
-  for(const o of postexOrders){const k=o.status||'(blank)';raw[k]=(raw[k]||0)+1;}
-  const rawRows=Object.entries(raw).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{
-    const st=_POSTEX_PIPELINE.find(x=>x.match(String(k).toLowerCase()));
-    const label=st?st.label:'<span style="color:var(--accent-warning)">In transit (fallback)</span>';
+  for(const o of postexOrders){const k=o.status||'(blank)';const e=raw[k]||(raw[k]={n:0,stages:{}});e.n++;e.stages[psStage(o)]=1;}
+  const rawRows=Object.entries(raw).sort((a,b)=>b[1].n-a[1].n).map(([k,e])=>{
+    const labels=Object.keys(e.stages).map(sk=>sk==='unknown'?'<span style="color:var(--accent-warning)">Unknown</span>':_postexLabel(psStageInfo(sk))).join(' / ');
     return `<tr style="border-bottom:1px solid var(--border);font-size:13.5px">
         <td style="padding:5px 6px">${_fulfillEsc(k)}</td>
-        <td style="padding:5px 6px;color:var(--muted)">→ ${label}</td>
-        <td style="padding:5px 6px;text-align:right;font-weight:600">${_fnum(v)}</td></tr>`;
+        <td style="padding:5px 6px;color:var(--muted)">→ ${labels}</td>
+        <td style="padding:5px 6px;text-align:right;font-weight:600">${_fnum(e.n)}</td></tr>`;
   }).join('');
 
   return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
       ${_pxKpi('In flight now',_fnum(inFlight),'still moving','#B47512')}
       ${_pxKpi('COD in flight',_fRs(codFlight),'not yet collected','#B47512')}
     </div>
-    <div style="display:flex;gap:10px;margin-bottom:14px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
       ${_pxKpi('Delivered',_fnum(delivered),'terminal','#14532D')}
-      ${_pxKpi('Returned',_fnum(returned),'RTO','#7B1F2A')}
+      ${_pxKpi('Returned',_fnum(returned),'back with us','#7B1F2A')}
+      ${_pxKpi('On the way back',_fnum(onTheWayBack),'not back yet','#B91C1C')}
       ${_pxKpi('Cancelled',_fnum(cancelled),'terminal','#4B5563')}
     </div>
     <div class="card" style="margin-bottom:14px">
@@ -1179,7 +1179,7 @@ function _renderPostexPipeline(){
         <thead><tr style="text-align:left"><th style="padding:5px 6px;font-size:12px;color:var(--muted)">PostEx status</th><th style="padding:5px 6px;font-size:12px;color:var(--muted)">Mapped stage</th><th style="padding:5px 6px;font-size:12px;color:var(--muted);text-align:right">Count</th></tr></thead>
         <tbody>${rawRows}</tbody>
       </table></div>
-      <div style="font-size:12px;color:var(--muted);margin-top:6px">Any "In transit (fallback)" row is a status with no specific stage matcher — tell me and I'll add it.</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px">Any "Unknown" row is a status js/parcel-stage.js does not recognise — tell me and I'll add it. The stage also reads the PostEx category, so one status can map to two stages.</div>
     </details>`;
 }
 
@@ -1292,10 +1292,10 @@ function _postexCOD(){
   const r={collected:0,inflight:0,lost:0,delFee:0,delTax:0,revFee:0,revTax:0,
            released:0,reserve:0,balance:0,deliveredN:0,inflightN:0,returnedN:0};
   for(const o of postexOrders){
-    const c=o.statusCategory,cod=Number(o.cod||0);
-    if(c==='delivered'){r.collected+=cod;r.delFee+=Number(o.transactionFee||0);r.delTax+=Number(o.transactionTax||0);r.deliveredN++;}
-    else if(c==='in_transit'||c==='pending'){r.inflight+=cod;r.inflightN++;}
-    else if(c==='returned'){r.lost+=cod;r.revFee+=Number(o.reversalFee||0);r.revTax+=Number(o.reversalTax||0);r.returnedN++;}
+    const kind=psStageInfo(psStage(o)).kind,cod=Number(o.cod||0);   // by STAGE, not the courier's category (a Delivered parcel with a stale category is still collected)
+    if(kind==='delivered'){r.collected+=cod;r.delFee+=Number(o.transactionFee||0);r.delTax+=Number(o.transactionTax||0);r.deliveredN++;}
+    else if(PS_FLIGHT_KINDS.includes(kind)){r.inflight+=cod;r.inflightN++;}
+    else if(kind==='rto'){r.lost+=cod;r.revFee+=Number(o.reversalFee||0);r.revTax+=Number(o.reversalTax||0);r.returnedN++;}
     r.released+=Number(o.upfrontPayment||0);
     r.reserve+=Number(o.reservePayment||0);
     r.balance+=Number(o.balancePayment||0);
@@ -1338,7 +1338,7 @@ function _renderPostexCOD(){
     ${sec('Return cost',
       row('COD lost to returns (not collected)',r.lost,'','#7B1F2A')+
       row('Reversal charges paid on returns',r.revFee+r.revTax,'','#7B1F2A')+
-      `<div style="font-size:13px;color:var(--muted);margin-top:8px">${_fnum(r.returnedN)} returned parcels — you neither collect their COD nor recover the reversal handling charge.</div>`)}
+      `<div style="font-size:13px;color:var(--muted);margin-top:8px">${_fnum(r.returnedN)} parcels returned or on their way back — you neither collect their COD nor recover the reversal handling charge.</div>`)}
     <div style="font-size:12px;color:var(--muted);margin:-4px 2px 8px">Figures are summed from parcel records. Settlement releases follow PostEx's payout cycle, so "Outstanding" reflects timing as well as amounts.</div>`;
 }
 
@@ -1351,20 +1351,20 @@ function _postexCPRs(){
   const map={};
   let withCpr=0,eligible=0;
   for(const o of postexOrders){
-    const c=o.statusCategory;
-    if(c==='delivered'||c==='returned')eligible++;
+    const kind=psStageInfo(psStage(o)).kind;   // by STAGE: delivered, or a return (back or still coming)
+    if(kind==='delivered'||kind==='rto')eligible++;
     const cpr=o.cprNumber_1||o.cprNumber_2;      // the order's CPR (either field)
     if(!cpr)continue;
     withCpr++;
     // Per-order net exactly as the CPR computes it: collected COD (0 on a
     // return) minus PostEx's shipping charge (transactionFee) and GST
     // (transactionTax). Delivered orders net positive; returns net negative.
-    const delivered=c==='delivered';
+    const delivered=kind==='delivered';
     const gross=delivered?Number(o.cod||0):0;
     const net=gross-Number(o.transactionFee||0)-Number(o.transactionTax||0);
     const m=map[cpr]||(map[cpr]={cpr,n:0,delivered:0,returned:0,gross:0,net:0,settled:0,date:null});
     m.n++;
-    if(delivered)m.delivered++;else if(c==='returned')m.returned++;
+    if(delivered)m.delivered++;else if(kind==='rto')m.returned++;
     m.gross+=gross;m.net+=net;
     if(o.settle===true)m.settled++;
     // A receipt shows its OWN date: the upfront date for a group keyed by the
@@ -1501,11 +1501,19 @@ window.fulfillSyncPostex=async function(){
 
 // ── Page shell + tab switch ──
 function _fulfillBody(){
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // fails closed
-  return _fulfillTab==='settings'?_renderFulfillSettings()
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // fails closed
+  if(_fulfillKitHand&&_fulfillKitHand.tab!==_fulfillTab)_fulfillKitHand=null;   // a hand-off to today's screen lasts for that tab only
+  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log. Settings and everything else stay today's.
+  if((_fulfillTab==='analytics'||_fulfillTab==='entry'||_fulfillTab==='log')&&_fulfillKitOn(_fulfillTab)){setTimeout(_fulfillKitMount,0);return '<div id="fulfill-kit-host"></div>';}
+  return _fulfillOldBody();
+}
+function _fulfillOldBody(){
+  const body=_fulfillTab==='settings'?_renderFulfillSettings()
         :_fulfillTab==='entry'?_renderFulfillEntry()
         :_fulfillTab==='log'?_renderFulfillLog()
         :_renderFulfillAnalytics();
+  if(_fulfillKitHand&&_fulfillKitHand.tab===_fulfillTab)return `<div style="margin-bottom:10px"><button class="btn-outline" onclick="window.fulfillKitBack()">‹ Back to the new look</button></div>${body}`;
+  return body;
 }
 
 // Is the most recent working day (yesterday, skipping Sunday) still unrecorded?
@@ -1533,7 +1541,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
     </div>`;
 }
 
@@ -1580,6 +1588,15 @@ function _renderFulfillmentPage(){
     _fulfillSection='reporting';
   }
 
+  // ── Bridge section (js/bridge.js) ──  // bridge hook
+  if(_fulfillSection==='bridge'){
+    if(typeof brgCanSee==='function'&&brgCanSee()&&typeof brgSectionHTML==='function')
+      return `${head('Bridge courier: parcels booked from Order Lookup, with their status')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${brgSectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+
   // ── PostEx section (API-driven) ──
   if(_fulfillSection==='postex'){
     _postexSchedule();  // load + fill once innerHTML is set
@@ -1589,20 +1606,20 @@ function _renderFulfillmentPage(){
   }
 
   // ── Daily Reporting section (manual) ──
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
   const tab=(id,label)=>`<button class="tab-btn${_fulfillTab===id?' active':''}" onclick="window.switchFulfillTab('${id}')">${label}</button>`;
   return `${head('Daily reporting — dispatch &amp; returns recorded per day, analysed over time')}
     ${_fulfillSectionBar()}
     ${_fulfillMissedBanner()}
     <div class="tab-bar">
-      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanSettings()?tab('settings','Settings'):''}
+      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanLookSettings()?tab('settings','Settings'):''}
     </div>
     <div id="fulfill-body">${_fulfillBody()}</div>`;
 }
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();
@@ -1638,8 +1655,9 @@ async function _fulfillDashboardInject(){
 }
 
 window.switchFulfillTab=function(tab){
-  if(tab==='settings'&&!_fulfillCanSettings())tab='analytics';
+  if(tab==='settings'&&!_fulfillCanLookSettings())tab='analytics';
   _fulfillTab=tab;
+  if(_fulfillKitHand&&_fulfillKitHand.tab!==tab)_fulfillKitHand=null;
   const body=document.getElementById('fulfill-body');
   document.querySelectorAll('#main-content .tab-bar .tab-btn').forEach(b=>b.classList.remove('active'));
   const btn=document.querySelector(`#main-content .tab-bar .tab-btn[onclick*="'${tab}'"]`);
@@ -2362,3 +2380,156 @@ window.fulfillShareWa=async function(date){
   if(!out||!out.blob)return showToast('Could not build the PDF.',true);
   return phShareFile(out.blob,out.filename||`daily-performance-${date}.pdf`,fulfillWaText(data));
 };
+
+// ══════════════════════════════════════════════════════════════════════
+//  NEW LOOK (kit screens CourierReports and Postex; flag per user, off for everyone)
+//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview and Return rate. Settings, Pipeline, COD and CPR stay today's.
+//  READ ONLY: the screens are handed numbers computed here with the SAME helpers the old tabs use (_sumFulfill, _fulfillWeekly, _postexOverview,
+//  _postexCohorts ...), nothing new is read or written. Every button is today's function. Saving a day stays on today's Record Day:
+//  "Record or edit this day" hands over to it (_fulfillKitHand) with a "Back to the new look" link. A kit failure draws the old body.
+// ══════════════════════════════════════════════════════════════════════
+let _fulfillReadErr='';    // set when the reports read was refused: the kit shows an error (today's tabs show an empty list)
+let _fulfillKitHand=null;  // {tab}: today's screen is shown for that tab (Record Day edit, "more charts") until the person goes back
+function _fulfillKitOn(tab){
+  return typeof kitEnabled==='function'&&kitEnabled('Courier:'+tab)&&_canViewFulfillment()&&!(_fulfillKitHand&&_fulfillKitHand.tab===tab);
+}
+window.fulfillKitBack=function(){
+  _fulfillKitHand=null;
+  const body=document.getElementById('fulfill-body');
+  if(body)body.innerHTML=_fulfillBody();
+};
+function _fulfillKitHandOff(tab,date){
+  _fulfillKitHand={tab};
+  if(date)_fulfillEntryDate=date;
+  const body=document.getElementById('fulfill-body');
+  if(body){body.innerHTML=_fulfillBody();if(tab==='entry')window._fulfillRecalc();}
+}
+// A kit change of range / trend is mirrored into the old tab's own variables, so today's Analytics opens on the same range.
+function _fulfillKitRemember(p){
+  if(p.rangeKey){_fulfillRangeKey=p.rangeKey;if(p.rangeKey==='custom'){_fulfillFrom=p.from;_fulfillTo=p.to;}else{const r=_fulfillPreset(p.rangeKey);if(r){_fulfillFrom=r.from;_fulfillTo=r.to;}}}
+  if(p.mode)_fulfillTrend=(['weekly','monthly'].includes(p.mode)?p.mode:'daily');
+}
+const _fulfillKitPct=(cur,prev,invert)=>{   // the arrow chip of _deltaChip as plain data: null = no chip, {isNew}, or {pct,good}
+  if(prev==null)return null;
+  if(prev===0)return cur>0?{isNew:true}:null;
+  const pct=Math.round(100*(cur-prev)/prev);
+  return {pct,good:pct===0?null:(invert?pct<0:pct>0)};
+};
+function _fulfillKitAnalytics(p){
+  p=p||{};
+  const key=p.rangeKey||_fulfillRangeKey;
+  let from,to;
+  if(key==='custom'){from=p.from!==undefined?p.from:_fulfillFrom;to=p.to!==undefined?p.to:_fulfillTo;}
+  else{const r=_fulfillPreset(key)||_fulfillPreset('30d');from=r.from;to=r.to;}
+  const mode=['weekly','monthly'].includes(p.mode||_fulfillTrend)?(p.mode||_fulfillTrend):'daily';
+  const out={rangeKey:key,from,to,mode,empty:'',label:'',cmp:''};
+  if(!fulfillReports.length){out.empty='none';return out;}
+  if(from&&to){
+    const len=_fulfillDaysBetween(from,to),pTo=_fulfillAddDays(from,-1),pFrom=_fulfillAddDays(pTo,-(len-1));
+    out.label=`${_fulfillFmtDate(from)} → ${_fulfillFmtDate(to)} · ${len} days`;out.cmp=`vs ${_fulfillFmtDate(pFrom)} → ${_fulfillFmtDate(pTo)}`;
+  }else out.label='All time';
+  const reps=fulfillReports.filter(r=>(from==null||r.date>=from)&&(to==null||r.date<=to));
+  if(!reps.length){out.empty='range';return out;}
+  const repsAsc=[...reps].sort((a,b)=>a.date.localeCompare(b.date));
+  const cur=_sumFulfill(reps),days=reps.length,avg=days?Math.round(cur.dShip/days):0;
+  const best=repsAsc.reduce((m,r)=>{const v=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0;return v>m.val?{val:v,date:r.date}:m;},{val:0,date:null});
+  const recRate=list=>{const rec=list.filter(r=>r.returnsRecorded!==false);const d=rec.reduce((s,r)=>s+((r.dispatchedTotal&&r.dispatchedTotal.shipments)||0),0);const rr=rec.reduce((s,r)=>s+((r.returnsTotal&&r.returnsTotal.shipments)||0),0);return d?100*rr/d:0;};
+  const retRate=recRate(reps),naDays=reps.filter(r=>r.returnsRecorded===false).length;
+  let prev=null,prevRate=null;
+  if(from&&to){
+    const len=_fulfillDaysBetween(from,to),pTo=_fulfillAddDays(from,-1),pFrom=_fulfillAddDays(pTo,-(len-1));
+    const prevReps=fulfillReports.filter(r=>r.date>=pFrom&&r.date<=pTo);
+    if(prevReps.length){prev=_sumFulfill(prevReps);prevRate=recRate(prevReps);}
+  }
+  const net=cur.dAmt-cur.rAmt;
+  out.tiles={dShip:cur.dShip,dAmt:cur.dAmt,rShip:cur.rShip,rAmt:cur.rAmt,net,rate:retRate,naDays,rateDiff:prevRate!=null&&!naDays?retRate-prevRate:null,avg,days,bestVal:best.val,bestDate:best.date?_fulfillFmtDate(best.date):'',
+    dDelta:prev?_fulfillKitPct(cur.dShip,prev.dShip,false):null,rDelta:prev?_fulfillKitPct(cur.rShip,prev.rShip,true):null,nDelta:prev?_fulfillKitPct(net,prev.dAmt-prev.rAmt,false):null};
+  let buckets;
+  if(mode==='weekly')buckets=_fulfillWeekly(repsAsc).map(w=>({...w,label:'Wk of '+_fulfillFmtDateShort(w.week),chart:_fulfillFmtDateShort(w.week)}));
+  else if(mode==='monthly')buckets=_fulfillMonthly(repsAsc).map(m=>({...m,label:_fulfillMonthLabel(m.month),chart:_fulfillMonthLabel(m.month)}));
+  else buckets=repsAsc.slice(-31).map(r=>{const dS=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0;const recd=r.returnsRecorded!==false;return {
+    date:r.date,label:_fulfillFmtDate(r.date)+' '+_fulfillDayName(r.date),chart:_fulfillFmtDateShort(r.date),days:1,rec:recd,recDisp:recd?dS:0,dShip:dS,dAmt:(r.dispatchedTotal&&r.dispatchedTotal.amount)||0,
+    rShip:(r.returnsTotal&&r.returnsTotal.shipments)||0,rAmt:(r.returnsTotal&&r.returnsTotal.amount)||0};});
+  const bucketRate=b=>{const rd=b.recDisp!=null?b.recDisp:(b.rec===false?0:b.dShip);return rd?Math.round(100*b.rShip/rd):(b.rec===false||(b.recDisp===0)?null:0);};
+  out.buckets=buckets.map((b,i)=>({label:b.label,chart:b.chart,days:b.days,dShip:b.dShip,dAmt:b.dAmt,rShip:b.rShip,rAmt:b.rAmt,net:b.dAmt-b.rAmt,rate:bucketRate(b),delta:i>0?_fulfillKitPct(b.dShip,buckets[i-1].dShip,false):null})).reverse();
+  out.unit=buckets.length+' '+(mode==='weekly'?'week':mode==='monthly'?'month':'day')+(buckets.length===1?'':'s');
+  const rank=map=>Object.entries(map).sort((a,b)=>b[1].dShip-a[1].dShip).map(([name,v])=>({name,dShip:v.dShip,dAmt:v.dAmt,rShip:v.rShip,rate:v.dShip?Math.round(100*v.rShip/v.dShip):0}));
+  out.brand=rank(cur.brand);out.courier=rank(cur.courier);
+  return out;
+}
+function _fulfillKitLog(){
+  return [...fulfillReports].sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{
+    const ds=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0,da=(r.dispatchedTotal&&r.dispatchedTotal.amount)||0,rs=(r.returnsTotal&&r.returnsTotal.shipments)||0,ra=(r.returnsTotal&&r.returnsTotal.amount)||0;
+    const who=r.enteredBy||r.updatedBy||'—';
+    return {date:r.date,dayName:_fulfillDayName(r.date,true),dateText:_fulfillFmtDate(r.date),ds,da,rs,ra,rr:ds?Math.round(100*rs/ds):0,rec:r.returnsRecorded!==false,who,
+      hay:`${_fulfillFmtDate(r.date)} ${_fulfillDayName(r.date,true)} ${r.date} ${who}`.toLowerCase()};
+  });
+}
+// Record Day, as a VIEW: the saved day (or the blank rows today's form would offer) without priming any of the form's save state.
+function _fulfillKitEntry(date){
+  date=date||_fulfillEntryDate||_fulfillToday();
+  const existing=fulfillReports.find(r=>r.date===date),cfg=_fulfillCfg();
+  const side=(saved,list)=>{const rows=fulfillMergeRows(saved,fulfillTemplate(cfg,list),cfg.aliases).map((r,i)=>{const s=(saved&&saved[i])||{};return {brand:r.brand,courier:r.courier,ship:s.shipments!=null?s.shipments:null,amt:s.amount!=null?s.amount:null};});return {rows,totShip:rows.reduce((a,r)=>a+(r.ship||0),0),totAmt:rows.reduce((a,r)=>a+(r.amt||0),0)};};
+  const warn=_fulfillCanSettings()?(_fulfillSettings.error?'the saved rows could not be read':''):'';
+  return {date,today:_fulfillToday(),dayName:_fulfillDayName(date,true),dateText:_fulfillFmtDate(date),saved:!!existing,who:existing?(existing.updatedBy||existing.enteredBy||''):'',
+    d:side(existing&&existing.dispatched,'d'),r:side(existing&&existing.returns,'r'),retNA:!!(existing&&existing.returnsRecorded===false),canEdit:_canEditFulfillment(),warn};
+}
+function _fulfillKitModel(tab){
+  const m={tab,error:_fulfillReadErr,canExport:true,canEdit:_canEditFulfillment(),page:25};
+  if(m.error)return m;
+  if(tab==='analytics'){m.analytics=_fulfillKitAnalytics({rangeKey:_fulfillRangeKey,from:_fulfillFrom,to:_fulfillTo,mode:_fulfillTrend});m.today=_fulfillToday();}
+  else if(tab==='log')m.log=_fulfillKitLog();
+  else m.entry=_fulfillKitEntry();
+  return m;
+}
+const _fulfillKitActions={
+  analytics:p=>{_fulfillKitRemember(p);return _fulfillKitAnalytics(p);},
+  entry:d=>_fulfillKitEntry(d),
+  recordDay:date=>_fulfillKitHandOff('entry',date),          // today's Record Day (the only place a day is saved)
+  editDay:date=>{_fulfillKitHand={tab:'entry'};window.fulfillEditDate(date);},   // Log "Edit": today's form for that day
+  moreCharts:()=>_fulfillKitHandOff('analytics'),            // weekday, calendar, waterfall, courier trend: not in the new look yet
+  openTab:t=>window.switchFulfillTab(t),
+  exportExcel:()=>window.fulfillExport(),
+  retry:()=>{fulfillReportsLoaded=false;loadFulfillmentData().then(()=>{const b=document.getElementById('fulfill-body');if(b&&currentPage==='fulfillment')b.innerHTML=_fulfillBody();});}
+};
+function _fulfillKitMount(){
+  const host=document.getElementById('fulfill-kit-host');
+  if(!host)return;
+  const tab=_fulfillTab;
+  kitMount(host,'CourierReports',{vm:_fulfillKitModel(tab),actions:_fulfillKitActions},()=>{if(host.isConnected!==false){host.innerHTML=_fulfillOldBody();if(tab==='entry')window._fulfillRecalc();}},'Courier:'+tab);
+}
+
+// ── PostEx, new look ──
+function _postexKitOn(){return typeof kitEnabled==='function'&&kitEnabled('Courier:postex')&&_canViewFulfillment();}
+function _postexKitCohort(period){
+  const cohorts=_postexCohorts(period);
+  if(!cohorts.length)return {period,rows:[]};
+  const S=f=>cohorts.reduce((a,c)=>a+f(c),0);
+  const totShip=S(c=>c.ship),totDel=S(c=>c.delivered),totRet=S(c=>c.returned),totIn=S(c=>c.inTransit),totRes=totDel+totRet;
+  const portfolio=totRes?100*totRet/totRes:0;
+  const mature=cohorts.filter(_postexMature);
+  const mRet=mature.reduce((a,c)=>a+c.returned,0),mRes=mature.reduce((a,c)=>a+c.delivered+c.returned,0);
+  const trueRate=mRes?100*mRet/mRes:portfolio;
+  return {period,totShip,totDel,totRet,totIn,totRes,portfolio,trueRate,mRes,
+    rows:[...cohorts].reverse().map(c=>{const resolved=c.delivered+c.returned;return {key:c.key,label:period==='monthly'?_fulfillMonthLabel(c.key):'Wk '+_fulfillFmtDateShort(c.key),ship:c.ship,delivered:c.delivered,returned:c.returned,inTransit:c.inTransit,
+      rate:resolved?100*c.returned/resolved:null,mature:_postexMature(c),resolvedPct:c.ship?Math.round(100*resolved/c.ship):0};})};
+}
+function _postexKitModel(){
+  const s=_postexOverview(),settled=s.delivered+s.returned;
+  const wrote=postexMeta&&(postexMeta.written||postexMeta.fetched)||0;
+  return {tab:_postexTab==='cohort'?'cohort':'overview',error:_postexError||'',parcels:postexOrders.length,syncedAgo:postexMeta&&postexMeta.lastRun?_postexAgo(postexMeta.lastRun):'never',syncing:_postexSyncing,wrote,
+    overview:{total:s.total,dispatched:s.dispatched,delivered:s.delivered,returned:s.returned,back:s.back,inTransit:s.in_transit,pending:s.pending,cancelled:s.cancelled,
+      delRate:settled?Math.round(100*s.delivered/settled):0,retRate:settled?Math.round(100*s.returned/settled):0,codDelivered:s.codDelivered,codInFlight:s.codInTransit},
+    cohort:{weekly:_postexKitCohort('weekly'),monthly:_postexKitCohort('monthly')},period:_postexCohortPeriod};
+}
+const _postexKitActions={
+  sync:()=>window.fulfillSyncPostex(),
+  retry:()=>window.fulfillRetryPostex(),
+  tab:t=>window.switchPostexTab(t),                                   // Pipeline, COD and CPR are today's views
+  remember:st=>{if(st.tab)_postexTab=(st.tab==='cohort'?'cohort':'overview');if(st.period)_postexCohortPeriod=(st.period==='monthly'?'monthly':'weekly');}
+};
+function _postexKitMount(){
+  const host=document.getElementById('postex-kit-host');
+  if(!host)return;
+  kitMount(host,'Postex',{vm:_postexKitModel(),actions:_postexKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_postexOldTab();},'Courier:postex');
+}

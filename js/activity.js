@@ -4,12 +4,23 @@
    window by the bootstrap module in index.html before __bootApp() runs.
    Code is byte-identical to the original single-file index.html. */
 
+// The rows the new-look Activity screen shows: what the old page showed (same 150 rows), plus each row's type and watched flag from
+// this file's own _monitorCategorize / _monitorIsWatched. Plain data in, plain data out; nothing is written.
+function _activityKitModel(docs){
+  return{now:Date.now(),rows:docs.map(d=>{
+    const a=d.data();
+    const c=_monitorCategorize(a.action);
+    return{id:d.id,user:a.user||'?',action:a.action||'',detail:a.detail||'',ts:a.ts||0,dateText:a.date||'',typeKey:c.key,typeLabel:c.label,watched:_monitorIsWatched(a)};
+  })};
+}
+
 async function loadActivity(){
   const m=document.getElementById('main-content');
   m.innerHTML='<div class="page-head"><div class="page-title">Activity Log</div></div>'+gvLoaderSection('Loading');
   try{
     const snap=await getDocs(query(collection(db,'activity'),orderBy('ts','desc'),limit(150)));
     const items=snap.docs.map(d=>d.data());
+    const drawOld=()=>{
     m.innerHTML=`<div class="page-head"><div class="page-title">Activity Log</div><div class="page-sub">${items.length} recent actions</div></div>
     <div class="card">${items.length?items.map(a=>`<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
       <div style="width:28px;height:28px;border-radius:50%;background:var(--dark);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--on-dark);flex-shrink:0">${(a.user||'?')[0].toUpperCase()}</div>
@@ -18,6 +29,14 @@ async function loadActivity(){
         <div style="font-size:11px;color:var(--muted);margin-top:1px">${a.ts?new Date(a.ts).toLocaleString('en-GB'):a.date||''}</div>
       </div></div>`).join(''):'<div class="empty">No activity yet.</div>'}
     </div><div style="height:80px"></div>`;
+    };
+    // New look (ui-kit/src/screens/Activity.tsx), behind the per-user flag in js/kit-mount.js: same rows, same query, read-only.
+    // Flag off (everyone today) or the kit fails to load / throws: drawOld() runs, byte for byte the page above.
+    if(typeof kitEnabled==='function'&&kitEnabled()){
+      m.innerHTML='<div id="activity-kit-host"></div>';
+      const host=document.getElementById('activity-kit-host');
+      kitMount(host,'Activity',{vm:_activityKitModel(snap.docs)},()=>{if(host.isConnected!==false)drawOld();});
+    }else drawOld();
   }catch(e){m.innerHTML=`<div class="empty">Error: ${e.message}</div>`;}
 }
 
@@ -155,11 +174,26 @@ async function loadMonitor(){
     _monitorPerson=null;
     _monitorExpanded=new Set();
     _monitorAuthExpanded=false;
-    _renderMonitorPage();
+    // New look (ui-kit/src/screens/Monitor.tsx), behind the per-user flag in js/kit-mount.js: the same fetched rows, read-only.
+    // Flag off (everyone today) or the kit fails to load / throws: _renderMonitorPage() draws today's page, unchanged.
+    if(typeof kitEnabled==='function'&&kitEnabled()){
+      m.innerHTML='<div id="monitor-kit-host"></div>';
+      const host=document.getElementById('monitor-kit-host');
+      kitMount(host,'Monitor',{vm:_monitorKitModel()},()=>{if(host.isConnected!==false)_renderMonitorPage();});
+    }else _renderMonitorPage();
   }catch(e){
     const timedOut=e&&e.message==='timeout';
     m.innerHTML=`<div class="empty">${timedOut?'Taking too long to load. If another Groovy Ops tab/window is open, close it and try again.':'Error: '+_monitorEsc(e.message)}<div style="margin-top:12px"><button class="btn-primary" style="width:auto;padding:8px 16px;margin-top:0" onclick="window.loadMonitor()">Retry</button></div></div>`;
   }
+}
+
+// The rows the new-look Monitor shows: the rows loadMonitor() just fetched (same query, same limit), each with its category, watched flag
+// and role tier decided by this file's own _monitorCategorize / _monitorIsWatched / _monitorRoleTier. Plain data; nothing is written.
+function _monitorKitModel(){
+  return{now:Date.now(),fetchLimit:_MONITOR_FETCH_LIMIT,watchLabel:_monitorWatchLabel(),
+    cats:_MONITOR_CATEGORIES.map(c=>({key:c.key,label:c.label})),
+    rows:_monitorItems.map(a=>{const c=_monitorCategorize(a.action);
+      return{id:a._id,user:a.user||'',u:a.u||'',action:a.action||'',detail:a.detail||'',ts:a.ts,dateText:a.date||'',typeKey:c.key,typeLabel:c.label,watched:_monitorIsWatched(a),tier:_monitorRoleTier(a.user,a.u)};})};
 }
 
 function _monitorRangeMs(){
@@ -438,3 +472,82 @@ async function _monitorPopulateDashboard(){
 }
 
 // ── Users page ──
+
+// ── Bug Tracker, new look (kit screen BugTracker; flag per user, off for everyone) ──
+// The page and its actions live in js/shared.js (renderBugTrackerPage, window.bug*), which is not edited: the two functions below are wrapped HERE.
+// Flag off (or the Fix sessions tab, or a role the page refuses) = the original function runs, byte for byte. Flag on = a host div and the kit screen,
+// handed the bug list the page already loaded (allBugs, the same query) and today's own filter / sort / open cards. Every button calls today's window.bug*
+// function (the same writes as today); nothing new is read or written. A kit failure draws today's page into the host.
+const _bugOldRenderPage=typeof renderBugTrackerPage==='function'?renderBugTrackerPage:null;   // typeof: a build or test without js/shared.js just skips the wrap
+const _bugOldLoad=typeof loadBugReports==='function'?loadBugReports:null;
+let _bugKitReadErr='';   // set only when the kit flag is on: shared.js swallows a refused read (it shows an empty list), the kit shows an error instead
+function _bugKitOn(){
+  if(typeof kitEnabled!=='function'||!kitEnabled('BugTracker'))return false;
+  if(!session)return false;
+  const isOM=['owner','manager'].includes(session.role);
+  return isOM||session.role==='worker';
+}
+if(_bugOldRenderPage)renderBugTrackerPage=function(){
+  if(!_bugKitOn()||_bugTab==='sessions')return _bugOldRenderPage();
+  setTimeout(_bugKitMount,0);
+  return'<div id="bug-kit-host"></div>';
+};
+if(_bugOldLoad)loadBugReports=async function(){
+  if(!_bugKitOn())return _bugOldLoad.apply(this,arguments);
+  _bugKitReadErr='';
+  try{
+    const snap=await getDocs(query(collection(db,'bug_reports'),orderBy('reportedAt','desc')));
+    allBugs=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    bugsLoaded=true;
+    if(typeof _populateOwnerBugBanner==='function')_populateOwnerBugBanner();
+  }catch(e){
+    console.warn('loadBugReports failed:',e.message);
+    _bugKitReadErr=String(e&&(e.code||e.message)||'read refused');
+    allBugs=[];bugsLoaded=true;
+  }
+};
+const _BUG_KIT_PAGE=25;
+function _bugKitModel(){
+  const isOM=['owner','manager'].includes(session.role);
+  const visible=isOM?allBugs.slice():allBugs.filter(b=>b.reportedBy===session.u);
+  const ago=t=>typeof _hrmTimeAgo==='function'?_hrmTimeAgo(t):'';
+  const bugs=visible.map(b=>{
+    const comments=Array.isArray(b.comments)?b.comments:[];
+    const cc=comments.find(c=>(c.text||'').startsWith('[CLAUDE_CODE_FIXED]'));
+    return{
+      id:String(b._id),title:String(b.title||''),description:String(b.description||''),expected:String(b.expectedBehavior||''),
+      severity:String(b.severity||''),status:String(b.status||''),category:String(b.category||'other'),
+      reporter:String(b.reporterName||''),role:String(b.reporterRole||''),page:String(b.pageWhereOccurred||''),
+      ago:ago(b.reportedAt),reportedAt:b.reportedAt||0,resolvedAt:b.resolvedAt||0,
+      upvotes:Array.isArray(b.upvotes)?b.upvotes.map(String):[],screenshot:String(b.screenshotUrl||''),
+      assignedTo:String(b.assignedTo||''),resolution:String(b.resolution||''),duplicateOf:String(b.duplicateOfBugId||''),
+      verified:!!b.verified,fixedByClaude:cc?ago(cc.at):'',
+      comments:comments.map(c=>({by:String(c.by||''),text:String(c.text||''),ago:ago(c.at)}))
+    };
+  });
+  return{isOM,me:session.u,bugs,now:Date.now(),error:_bugKitReadErr,filter:_bugFilter,sort:_bugSort,open:Object.keys(_bugExpanded).filter(k=>_bugExpanded[k]),page:_BUG_KIT_PAGE};
+}
+const _bugKitActions={
+  report:()=>window.openBugReportModal(),
+  setTab:t=>window.bugSetTab(t),
+  retry:()=>{bugsLoaded=false;_bugKitReadErr='';window.showPage('bug-tracker');},
+  exportFix:()=>window.exportBugsForFix(),
+  upvote:id=>window.bugUpvote(id),
+  comment:id=>window.bugAddComment(id),
+  assign:id=>window.bugAssign(id),
+  status:(id,s)=>window.bugUpdateStatus(id,s),
+  duplicate:id=>window.bugMarkDuplicate(id),
+  verify:id=>window.verifyFix(id),
+  openUrl:u=>window.open(u,'_blank'),
+  // the screen keeps its own filter / sort / open cards; these three mirror them into the page's own variables so a re-render (after an action) keeps them
+  remember:st=>{
+    if(st.filter!==undefined)_bugFilter=st.filter;
+    if(st.sort!==undefined)_bugSort=st.sort;
+    if(st.open)_bugExpanded=Object.fromEntries(st.open.map(k=>[k,true]));
+  }
+};
+function _bugKitMount(){
+  const host=document.getElementById('bug-kit-host');
+  if(!host)return;
+  kitMount(host,'BugTracker',{vm:_bugKitModel(),actions:_bugKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_bugOldRenderPage();},'BugTracker');
+}

@@ -5,7 +5,7 @@ import { FakeAdapter } from '@/data/fakeAdapter'
 import { FakeAttendanceSource } from '@/data/attendanceSource'
 import { ScopedStore } from '@/data/scope'
 import { storedRow } from '@/data/registry'
-import { approveSlip, saveDraft, recalculateDraft, draftStatus, markPaid, type PayEnv, type Row } from '@/stores/payrollWriter'
+import { approveSlip, checkSlip, saveDraft, recalculateDraft, draftStatus, markPaid, type PayEnv, type Row } from '@/stores/payrollWriter'
 import { freshSpanReader, stampOf, canon, hashOf, cyrb53 } from '@/logic/payrollDraft'
 import * as S from '@/logic/shifts'
 
@@ -212,6 +212,7 @@ describe('"inputs changed since the draft" detector and the approve refusal', ()
   it('a paid slip is never touched: save, recalculate and draftStatus leave it byte for byte', async () => {
     const id = await draft()
     await approveSlip(env(), id)
+    expect(await checkSlip(env({ u: 'ammar', name: 'Ammar' }), id)).toMatchObject({ ok: true }) // the second check, by someone other than the approver
     const m = await markPaid(env(), id, { paidOn: '2026-12-02', handedOverBy: 'Afnan' })
     expect(m.ok).toBe(true)
     const paid = JSON.stringify(fake.peek('payslips', id))

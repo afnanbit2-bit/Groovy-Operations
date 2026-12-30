@@ -182,25 +182,23 @@ function DRIVE(){
         var errs=window.__errs.slice(e0).filter(function(e){return!/ERR_|Failed to load resource/.test(e);});
         res.push({page:id||'(landing: '+currentPage+')',issues:probe().concat(errs.map(function(e){return'threw: '+e;}))});
       }
-      // The PO Registry (js/po-registry.js, RG3/RG4): the new body is the one drawn, every row is a button at least 44px tall inside the
-      // screen, the view tabs are 34px+ tap targets, and a tap on a row opens the PO's detail (with the timeline).
+      // The PO Registry (js/por-screens.js): full screen, every control 44px, the menu button brings the app's own menu and gives it back, and a place opens a PO with its track.
       if(PAGES.indexOf('po-registry')>=0){
-        var rg=[];
+        var rg=[],q=function(x){return document.querySelector(x);},seen=function(x){var e=q(x);return!!e&&vis(e)&&e.getBoundingClientRect().height>0;};
+        var tall=function(w){[].slice.call(document.querySelectorAll('#prs :is(button,input,select)')).filter(vis).forEach(function(v){if(v.closest('.moreb'))return;var h=v.getBoundingClientRect().height;if(h<43.5)rg.push(w+': a '+Math.round(h)+'px control: '+nm(v));});};
         try{
           window.showPage('po-registry');await wait(600);
-          var body=document.getElementById('por-body');
-          if(!body)rg.push('the new registry body (#por-body) is not drawn');
+          if(!q('#prs main h1'))rg.push('the first screen is not drawn');
           else{
-            var rws=[].slice.call(body.querySelectorAll('button.por-row'));
-            if(!rws.length)rg.push('no PO rows');
-            rws.forEach(function(r){var b=r.getBoundingClientRect();if(b.height<44)rg.push('a row is '+Math.round(b.height)+'px tall');if(b.right>innerWidth+1)rg.push('a row runs past the edge');});
-            [].slice.call(body.querySelectorAll('.por-view,.por-chip')).filter(vis).forEach(function(v){var h=v.getBoundingClientRect().height;if(h<33.5)rg.push('a '+Math.round(h)+'px view or chip: '+nm(v));});
-            [].slice.call(body.querySelectorAll('img')).forEach(function(im){if(!im.getAttribute('alt'))rg.push('a picture with no alt text');});
-            if(rws.length){rws[0].click();await wait(600);
-              if(currentPage!=='po-detail')rg.push('a tap on a row did not open the PO (page '+currentPage+')');
-              else if(typeof porDetailBodyHTML==='function'&&!document.querySelector('#por-detail .por-tl'))rg.push('the detail has no timeline');
-              else{var issues=probe();issues.forEach(function(x){rg.push('detail: '+x);});}
-            }
+            tall('first screen');if(seen('#mob-nav'))rg.push('the bottom bar stands over the screen');
+            q('#prs [data-do="menu"]').click();await wait(300);
+            if(!seen('#sidebar'))rg.push('the menu button does not open the app menu');
+            document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(200);if(seen('#sidebar'))rg.push('Escape does not close the menu');
+            var pl=q('#prs .prs-pl:not([disabled])');if(!pl)rg.push('no place with a PO');
+            else{pl.click();await wait(300);tall('a place');q('#prs [data-do="open"]').click();await wait(400);
+              if(currentPage!=='po-detail'||!q('#prs .po .big'))rg.push('a press on a PO did not open it (page '+currentPage+')');
+              tall('a PO');q('#prs [data-do="more"]').click();await wait(400);if(!q('#por-detail .por-trk'))rg.push('More has no track');
+              probe().forEach(function(x){rg.push('a PO: '+x);});}
           }
         }catch(e){rg.push('the registry check threw: '+e.message);}
         res.push({page:'(po registry)',issues:rg});
@@ -237,10 +235,9 @@ function DRIVE(){
         res.push({page:'(inventory takeover)',issues:tk});
       }
       // Production Ops' full-view takeover (12 Oct 2026), in the real shell on a phone: the same checks as Inventory Intel's, for js/ph-ui.js.
-      // Afnan sees ten tabs, Uzaib (a viewer, no More sheet) six (Overview, PO Queue for the drafts, Today's Cutting, then WP-15's hosted PO Registry, Pattern updates and Fabric Inventory; ph-mod-queue.js widens the queue tab to him); Escape and the #prodops deep link work; leaving removes every trace.
+      // A manager sees seven tabs, Uzaib (a viewer, no More sheet) three (Cutting, PO Registry, Fabric Inventory); Escape and the #prodops deep link work; leaving removes every trace.
       if(PAGES.indexOf('prod-ops')>=0){
-        // the managers' rail is ten tabs (Afloat POs was removed); Uzaib is unchanged (5)
-        var pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?5:10;
+        var pk=[],who=window.__SESSION&&window.__SESSION.u,want=who==='uzaib'?3:7;
         try{
           window.showPage('prod-ops');await wait(900);
           var pb=document.getElementById('ph-tk-bar'),pr=document.getElementById('ph-tk-rail'),pm=document.getElementById('main-content');
@@ -265,7 +262,6 @@ function DRIVE(){
           location.hash='#prodops/cutting';await wait(900);
           if(currentPage!=='prod-ops'||!document.body.classList.contains('ph-fullscreen'))pk.push('the #prodops/cutting link did not open the page');
           if(location.hash!=='#prodops/cutting')pk.push('the hash is '+location.hash);
-          if(want===5){location.hash='#prodops/patterns';await wait(700);if(!document.getElementById('ph-panel')||!document.querySelector('#ph-tk-rail .ph-tk-item.on, #ph-tk-rail .ph-tk-item[aria-current]'))pk.push('the old #prodops/patterns link did not open a tab');}
           window.showPage('dashboard');await wait(500);
           if(document.body.classList.contains('ph-fullscreen')||document.documentElement.classList.contains('ph-fullscreen')||document.getElementById('main-content').classList.contains('ph-takeover'))pk.push('leaving by showPage left the class behind');
           if(/^#prodops/.test(location.hash))pk.push('leaving by showPage left the hash behind');

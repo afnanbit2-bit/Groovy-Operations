@@ -16,6 +16,7 @@ function app(o){
       history:{replaceState(s,t,u){const i=String(u).indexOf('#');A.ctx.location.hash=i<0?'':String(u).slice(i);}},
       localStorage:{getItem:k=>ls[k]==null?null:ls[k],setItem:(k,v)=>{ls[k]=String(v);},removeItem:k=>{delete ls[k];}}}});
   vm.runInContext(o.si||SI,A.ctx,{filename:'shopify.js'});vm.runInContext(o.ad||AD,A.ctx,{filename:'stock-plan-data.js'});vm.runInContext(o.sp||SP,A.ctx,{filename:'stock-plan.js'});
+  ['po-flow.js','po-work-core.js','po-suggest.js'].forEach(f=>vm.runInContext(F(f),A.ctx,{filename:f}));   // New PO's rules lay the pieces to make
   const R=c=>A.run(c),lines=[],prods=[],snaps=[];let id=0;
   const li=(sku,q,n)=>lines.push({order_id:++id,line_item_id:id,sku,quantity:q,price:3000,order_created_at:D(n)+'T12:00:00+05:00',financial_status:'paid',status_synced_at:'x'});
   const pr=(c,z,t)=>prods.push({_id:c+z,sku:c+'-'+z,product_title:'Name of '+c,product_type:t||'Hoodie',size:z,color:'Black',price:'3000',status:'active',published_at:'2025-10-01T10:00:00+05:00'});
@@ -51,7 +52,7 @@ async function checks(si,sp){
   let a=X();const first=a.html();
   o['loading: the first paint says the library copy is being read, with no number']=/Reading the Product library/.test(first)&&!/stkp-list/.test(first)&&/role="status"/.test(first);
   await a.tick();let h=a.html();const plan=a.R('stkPlanNow()');
-  o['headline: a question, then a sentence with the numbers of the plan']=/What should we make next\?/.test(h)&&h.includes('Up to '+plan.T.now.pcs+' pieces in '+plan.T.now.n+' product')&&h.includes('A careful count is '+plan.T.now.care+'.');
+  o['headline: a question, then a sentence with the numbers of the plan']=/What should we make next\?/.test(h)&&(t=>t.pcs>0&&h.includes('Up to '+t.pcs+' pieces in '+plan.T.now.n+' product')&&h.includes('A careful count is '+t.care+'.'))(a.R('stkpSum(stkPlanNow().make.now)'));
   const SUBS={make:['now','next','small','empty','order'],sell:['end','long','rest','dead']};let same=true,seen=0;
   for(const sec of ['make','sell'])for(const sub of SUBS[sec]){await a.go('#inventory/'+sec+'/'+sub);const x=a.html(),t=tabs(x),n=plan[sec][sub].length,m=/data-n="(\d+)"/.exec(x),rows=(x.match(/<li class="stkp-row"/g)||[]).length;
     seen+=n;if(Object.keys(t).length!==SUBS[sec].length||t[sub]!==n||(m?Number(m[1]):0)!==n||rows!==n||(!n&&!/Nothing here\./.test(x)))same=false;}
@@ -70,7 +71,9 @@ async function checks(si,sp){
   await a.go('#inventory/sell/end/p/GH901');h=a.html();
   o['product: its own address, the table by size with every count, and the three links']=a.R('stkpKey()')==='sell/end/p/GH901'&&/class="stkp-t"/.test(h)&&/Days in stock, of 30/.test(h)&&/id="stkp-sales"[^>]*onclick="window\._siSkuOpen\(this\.dataset\.code\)"/.test(h)&&/id="stkp-details" href="#library\/p\/GH901"/.test(h)&&/id="stkp-ignore"/.test(h)&&!h.includes('<img src=x');
   o['product: opens at its top; Previous and Next walk the list it came from']=a.el('main-content').scrollTop===0&&/id="stkp-prev"/.test(h)&&/id="stkp-next"/.test(h)&&/1 of \d+ in Left at season end/.test(h);
-  o['product: a size that is not known says "Not known", never 0']=/data-h="Make">Not known</.test(h);
+  const L=a.R('stkpPcs(stkPlanNow().by.get("GH901"))');
+  o['product: the counted pieces beside the laid ones of every size, an empty size as an estimate, and the ratio']=L.fit.est.join()==='M'&&(e=>e>0&&h.includes('data-h="Counted">about '+e+'<')&&h.includes('data-h="Make"><b>'+L.sizes.M+'</b><'))(plan.by.get('GH901').sizes.find(z=>z.z==='M').estMake)&&/its count is an estimate/.test(h)&&h.includes('Make '+L.n+' pieces')&&h.includes(a.R('powFitSay(stkpPcs(stkPlanNow().by.get("GH901")).fit).join(". ")'));
+  {const u=X();u.R('for(const c of ["GH902","GH903","GH904","GH905"])delete _plibD.art[c].seasons;_plibM=null');await u.ready();await u.go('#inventory/make/now/p/GH901');o['product: a size that is not known says "Not known", never 0']=/data-h="Counted">Not known</.test(u.html());}
   o['Escape on a product goes back to its list, not out of Inventory Intel']=a.R('stkpEsc()')===true&&a.A.ctx.location.hash==='#inventory/sell/end';
   await a.go('#inventory/sell/end');
   o['Back: the list again, at the same place, with the focus on the row that was open']=a.R('stkpKey()')==='sell/end'&&a.el('main-content').scrollTop===730&&a.A.state.activeElement===a.el('stkp-r-GH901');
@@ -181,7 +184,7 @@ module.exports=async function(){
   await brk('the rail reads the library too',"if(!quiet)_stkpFresh","_stkpFresh",'the library is read for');
   await brk('another page reads the library',"_stkp.fresh||!_siLoadAlive()||","_stkp.fresh||",'the library is read for');
   await brk('missing library shows lists anyway',"if(!s.library)return{st:'nolib',plan};","",'a device with no copy');
-  await brk('not known is drawn as 0',"z.make==null?(z.off?'None':nk):_stkpN(z.make)","_stkpN(z.make||0)",'product: a size that is not known');
+  await brk('not known is drawn as 0',":n(z[k]);",":_stkpN(z[k]||0);",'product: a size that is not known');
   await brk('the address ignores the product',"if(a[1]==='p'&&a[2])","if(false)",'product: its own address');
   return s;
 };

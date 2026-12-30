@@ -19,7 +19,7 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const ALLOWED=['afnan','ammar','mustafa','faizan','haris'];
-const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
+const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
 const GOLDEN=path.join(__dirname,'fixtures','qc-retire-nav-golden.json');
 const md5=s=>crypto.createHash('md5').update(String(s)).digest('hex');
 
@@ -146,7 +146,7 @@ module.exports=async function(){
   }
 
   /* ── 4. the PO page, the registry timeline, My Work ── */
-  s.section('PO page, registry timeline and My Work: flow:2 shows the lifecycle, never stage-work buttons; legacy is unchanged');
+  s.section('PO page and My Work: flow:2 shows the lifecycle and the track, never stage-work buttons; legacy is unchanged');
   {
     const files=['js/ph-core.js','js/po-flow.js','js/shared.js','js/auth.js','js/por-core.js','js/pos.js','js/po-registry.js','js/embellishments.js'];
     const mk=(sess,extra)=>{
@@ -157,51 +157,33 @@ module.exports=async function(){
     const owner={uid:'u',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op',stages:[]};
     const b=mk(owner);
     const BAD=/Go to stage|Force advance|openStageWork|ownerAdvance/;
-    for(const k of ['draft','prog','overdue','live','qc','done3']){
-      const html=b.run('(function(po){return _poLifecycleHTML(po,poFlowLifecycle(po,{now:'+NOW+'}),true);})('+J(PO[k])+')');
-      s.ok('PO page, '+k+': five lifecycle steps, no legacy stage-work or force-advance button',(html.match(/data-life=/g)||[]).length===5&&!BAD.test(html));
-    }
-    const lv=b.run('_poLifecycleHTML('+J(PO.live)+',poFlowLifecycle('+J(PO.live)+',{now:'+NOW+'}),true)');
-    s.ok('PO page, Live: one button, "Open in QC Department" (for a user who has the department)',/Open in QC Department/.test(lv));
-    const mkCut=mk(Object.assign({},owner,{stages:['cutting']}));
-    const pg=mkCut.run('_poLifecycleHTML('+J(PO.prog)+',poFlowLifecycle('+J(PO.prog)+',{now:'+NOW+'}),true)');
-    s.ok('PO page, In progress, cutting staff: "Open data entry (PC)" is offered (data entry is not stage work)',/Open data entry \(PC\)/.test(pg)||typeof mkCut.run('window.poeOpen')==='undefined');
-    s.ok('PO page source: the legacy stage list is still built for a PO with no lifecycle (legacy keeps Go to stage / Force advance)',/const stagesHTML=_lc\?_poLifecycleHTML\(po,_lc,isOwner\):STAGES\.map/.test(read('js/pos.js'))&&/Go to stage/.test(read('js/pos.js')));
-    // registry timeline
-    const tl=(po,sess)=>{const c=mk(sess||owner,{});return c.run('(function(po){const f=porFacts(po,null,{now:'+NOW+'});return _porTimelineHTML(po,f);})('+J(po)+')');};
-    for(const k of ['draft','prog','live','qc','done3']){
-      const html=tl(PO[k]);
-      s.ok('registry timeline, '+k+': the lifecycle (Draft..Done), no stage-work / force-advance button',/por-tl-life/.test(html)&&/>Draft</.test(html)&&/>Done</.test(html)&&!BAD.test(html)&&!/Bundling|Stitching|Final QC/.test(html));
+    // the PO page body of js/po-registry.js: the track for a new-style PO; the old stage list only for an older one
+    const tl=(po,sess)=>{const c=mk(sess||owner,{});return c.run('_porDetailInner('+J(po)+')');};
+    // qc: Start receiving was pressed, QC has not counted the whole cut
+    const NOW_AT={draft:'Draft',prog:'Cutting',live:'After the cut',qc:'After the cut',done3:'Finished'};
+    for(const k of Object.keys(NOW_AT)){
+      const html=tl(PO[k]),now=((k==='done3'?/<li class="done"><b>([^<]+)<\/b>(?:<small>[^<]*<\/small>)*<\/li><\/ol>/:/<li class="now[^"]*"[^>]*><b>([^<]+)/).exec(html)||[])[1];   // a finished PO has no "now": Finished is the last step, done
+      s.ok('PO page body, '+k+': the track, now at '+NOW_AT[k]+', no stage-work / force-advance button, no old stage list',/<ol class="por-trk"/.test(html)&&now===NOW_AT[k]&&!BAD.test(html)&&!/Old stage list|Bundling/.test(html),now+' '+(html.match(BAD)||'')+(/<ol class="por-trk"[\s\S]*?<\/ol>/.exec(html)||[''])[0].replace(/<[^>]+>/g,' '));
     }
     const legTl=tl(PO.legacy,Object.assign({},owner,{role:'manager',stages:['bundling']}));
-    s.ok('registry timeline, a LEGACY PO at bundling: the old stages and its Go to stage / Force advance buttons, exactly as before',/Bundling/.test(legTl)&&/Stitching/.test(legTl)&&/Final QC/.test(legTl)&&/Go to stage/.test(legTl)&&!/por-tl-life/.test(legTl));
+    s.ok('PO page body, a LEGACY PO at bundling: the old stages and its Go to stage / Force advance buttons, exactly as before',/Old stage list/.test(legTl)&&/Bundling/.test(legTl)&&/Stitching/.test(legTl)&&/Final QC/.test(legTl)&&/Go to stage/.test(legTl),legTl.replace(/<[^>]+>/g,' ').slice(0,900));
     // My Work
     const mw=(stagesList,pos)=>{const c=mk(Object.assign({},owner,{role:'worker',u:'someone',stages:stagesList}),{});c.run('allPOs='+J(pos)+';hrmDataLoaded=true;printingDataLoaded=true;window.poeOpen=function(){};window.isPrintWorker=function(){return false;};');return c.run('_renderMyWorkInner()');};
     const w=mw(['qc','bundling'],[PO.live,PO.qc,PO.legacy]);
     s.ok('My Work (a line worker with qc / bundling stages): the flow:2 live PO has NO card, the legacy PO keeps its stage card and button',!/PO-604|PO-605/.test(w)&&/PO-500/.test(w)&&/Mark Bundles/.test(w));
     const k=mw(['cutting'],[PO.prog,PO.draft]);
     s.ok('My Work (Kashif, cutting): the flow:2 in-progress PO is a data-entry card, not a stage-work card',/PO-602/.test(k)&&!/openStageWork/.test(k));
+    // Waqas (stitcher): embellishment jobs at stitching must not hide his PO stitching list
+    const ws=(jobs,pos,stg)=>{const c=mk(Object.assign({},owner,{role:'worker',u:'waqas',stages:stg||['stitching']}),{});c.run('allPOs='+J(pos)+';allPrintingJobs='+J(jobs)+';hrmDataLoaded=true;printingDataLoaded=true;');return c.run('_renderMyWorkInner()');};
+    const stPO=Object.assign({},PO.legacy,{id:'PO-777',fbKey:'PO-777',currentStage:'stitching'});
+    const ej={_id:'j1',poNumber:'PO-888',articleCode:'ART1',articleName:'Emb Tee',totalQty:5,currentStage:'stitching'};
+    const both=ws([ej],[stPO]);
+    s.ok('My Work (Waqas): embellishment stitching job AND PO stitching order both show',/PO-888/.test(both)&&/PO-777/.test(both)&&/Mark Stitched/.test(both),both.slice(0,200));
+    const onlyPO=ws([],[stPO]);
+    s.ok('My Work (Waqas): with no embellishment job at stitching the PO list is unchanged',/PO-777/.test(onlyPO)&&!/PO-888/.test(onlyPO)&&/My Work/.test(onlyPO)&&!/Orders in Stitching/.test(onlyPO));
+    const onlyEmb=ws([ej],[]);
+    s.ok('My Work (Waqas): embellishment job and no PO stitching order shows the job without an empty-queue message',/PO-888/.test(onlyEmb)&&!/No orders in your queue/.test(onlyEmb));
     s.ok('My Work source: the filter is by stage AND by flow:2 not-live',/stages\.includes\(p\.currentStage\)&&!\(p\.flow===2&&!\(typeof poFlow2NotLive==='function'&&poFlow2NotLive\(p\)\)\)/.test(read('js/embellishments.js')));
-  }
-
-  /* ── 5. the board classification ── */
-  s.section('PO Queue board: five-step classification on a fixture of every case');
-  {
-    const b=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/po-flow.js','js/pos.js'],globals:{Date:FixedDate,localStorage:LS,allPOs:[]}});
-    const dom=domkit.install(b.ctx);
-    b.ctx.console={warn(){},log(){},error(){}};
-    vm.runInContext(read('js/ph-mod-queue.js'),b.ctx,{filename:'ph-mod-queue.js'});
-    const all=Object.keys(PO).map(k=>PO[k]);
-    const m=JSON.parse(b.run('JSON.stringify((function(rows){const m=phqModel(rows,[],{now:'+NOW+',settings:{},jobsLoaded:true});return{lanes:Object.fromEntries(Object.keys(m.lanes).map(k=>[k,m.lanes[k].map(t=>t.id)])),older:m.doneOlder,legacy:m.legacy,cancelled:m.cancelled,od:m.tiles.filter(t=>t.delay.delayed).map(t=>t.id)};})('+J(all)+'))'));
-    s.eq('Draft',J(m.lanes.draft),J(['PO-601']));
-    s.eq('In progress (overdue data entry first)',J(m.lanes.inprogress),J(['PO-603','PO-602','PO-608']));
-    s.eq('Live = made live, QC not started',J(m.lanes.live),J(['PO-604']));
-    s.eq('QC = receiving started',J(m.lanes.qc),J(['PO-605']));
-    s.eq('Done = closed in the last 7 days (3 days ago yes, 10 days ago no)',J(m.lanes.done),J(['PO-606']));
-    s.ok('the PO closed 10 days ago is counted apart, an older PO is counted as older, a cancelled PO is counted and hidden',m.older===1&&m.legacy===1&&m.cancelled===1);
-    s.ok('overdue data entry is the one flagged delay',J(m.od)===J(['PO-603']));
-    const held=JSON.parse(b.run('JSON.stringify((function(){phPoOnHold=function(id){return id==="PO-608";};const m=phqModel('+J(all)+',[],{now:'+NOW+',settings:{},jobsLoaded:true});return m.tiles.filter(t=>t.onHold).map(t=>t.id);})())'));
-    s.ok('a held PO keeps its step (In progress) and is marked held',J(held)===J(['PO-608']));
   }
 
   /* ── 6. guards: each reverted once ── */
@@ -283,9 +265,9 @@ module.exports=async function(){
     // PO page / My Work / registry source guards
     const PS=read('js/pos.js'),EM=read('js/embellishments.js'),RG=read('js/po-registry.js');
     const src=(label,text,from,to,fn)=>{if(text.split(from).length<2){s.ok('break target exists: '+label,false);return;}s.ok('break "'+label+'" fails its check',fn(text.split(from).join(to))===false);};
-    src('the PO page draws the legacy stages for flow:2 too',PS,"const stagesHTML=_lc?_poLifecycleHTML(po,_lc,isOwner):STAGES.map","const stagesHTML=false?_poLifecycleHTML(po,_lc,isOwner):STAGES.map",t=>/const stagesHTML=_lc\?/.test(t));
+
     src('My Work lists live flow:2 POs',EM,"&&!(p.flow===2&&!(typeof poFlow2NotLive==='function'&&poFlow2NotLive(p))));","));",t=>/p\.flow===2&&!\(typeof poFlow2NotLive/.test(t));
-    src('the registry timeline ignores the lifecycle',RG,"if(_lc)return _porLifecycleHTML(po,f,_lc);","",t=>/if\(_lc\)return _porLifecycleHTML/.test(t));
+    src('the PO page body draws the old stage list for a new-style PO too',RG,"(f.flow?'':f.visits.some(","(false?'':f.visits.some(",t=>/\(f\.flow\?'':f\.visits\.some\([^\n]*Old stage list/.test(t));
   }
   return s;
 };

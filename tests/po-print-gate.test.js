@@ -49,6 +49,7 @@ function app(src,opt){
     updateDoc:async r=>{rec.writes.push('updateDoc '+r.path);},setDoc:async r=>{rec.writes.push('setDoc '+r.path);},addDoc:async()=>{rec.writes.push('addDoc');},deleteDoc:async()=>{rec.writes.push('deleteDoc');},writeBatch:()=>{rec.writes.push('writeBatch');return{set(){},update(){},delete(){},commit:async()=>{}};}};
   const a=loadApp({files:[],currentPage:'dashboard',globals:Object.assign({},api,{Date:FixedDate,localStorage:{getItem:()=>null,setItem(){},removeItem(){}}})});
   [s.shared,s.auth,s.pos].forEach(x=>a.run(x));
+  ['js/production.js','js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-extras.js','js/vendor-pass.js','js/po-work-core.js','js/fabric.js','js/po-entry.js'].forEach(f=>a.run(read(f)));
   if(o.noPrint!==true)a.run(s.print);
   a.run('session='+J({uid:'u1',u:'afnan',name:'Afnan',role:'owner',stages:null}));
   a.ctx.__rec=rec;
@@ -145,13 +146,9 @@ async function checks(src){
     reset(t2);
     await t2.run('window.generatePOPdf("PO-205")');await settle();
     const twin=clone(t2.rec.printed[0]);
-    // 16 Dec 2026 (owner-approved): a live flow:2 PO also carries the printed-PO extras (data.cut.flow2, tests/po-print-flow2.test.js).
-    // With exactly those keys removed the payload is deep-equal to the legacy after-cut one.
-    const liveBase=clone(live);
-    if(liveBase.data&&liveBase.data.cut){['flow2','master','cutDay','gpId','ordered','weightText','rolls','rollTotal','unit','fabricUsed'].forEach(k=>{delete liveBase.data.cut[k];});}
-    if(liveBase.data)delete liveBase.data.fabricCodeDerived;
-    if(twin&&twin.data&&twin.data.cut)delete twin.data.cut.fabricUsed;
-    o['payload: a LIVE flow:2 PO is printed with the same data a legacy after-cut PO with the same numbers gets (deep equal, `flow` leaks nowhere)']=!!live&&!!twin&&J(liveBase)===J(twin)&&J(live).indexOf('"flow"')<0&&live.data.cut&&live.data.cut.sizes&&!live.data.qtyBasis&&live.data.cut.flow2===true;
+    // A live flow:2 PO has its own sheet (data.final, tests/po-print-flow2.test.js); without it the payload is the legacy after-cut one.
+    const liveBase=clone(live);if(liveBase.data)delete liveBase.data.final;
+    o['payload: a LIVE flow:2 PO is printed with the same data a legacy after-cut PO with the same numbers gets (deep equal, `flow` leaks nowhere)']=!!live&&!!twin&&J(liveBase)===J(twin)&&J(live).indexOf('"flow"')<0&&live.data.cut&&live.data.cut.sizes&&!live.data.qtyBasis&&live.data.final.cut===100;
     o['payload: it is the AFTER-cut print (actual cut block, bundles read), never the ordered one']=live.data.cut&&live.data.cut.bundles&&live.data.cut.bundles.length===2;
   }
 
@@ -159,13 +156,14 @@ async function checks(src){
   {
     const t=app(src);
     const btn=po=>t.run('window.poPrintButtonHTML('+J(po)+',false)');
+    t.run("povPapers=()=>[{pass:{id:'GP-1'}}];if(typeof allPasses==='undefined')allPasses=[]");
     const jc=po=>t.run('_poJobCopiesHTML('+J(po)+')');
     const bd=btn(FX.draft),jd=jc(FX.draft);
     o['button: a not-live flow:2 PO has a DISABLED print button with the reason as visible text and no onclick']=/<button[^>]*disabled/.test(bd)&&bd.indexOf('onclick')<0&&bd.indexOf(REASON)>-1&&/<span class="pofl-why">/.test(bd);
-    o['job copies: a not-live flow:2 PO has three DISABLED buttons, the reason as visible text, no onclick, no call to the print functions']=(jd.match(/<button[^>]*disabled/g)||[]).length===3&&jd.indexOf('onclick')<0&&jd.indexOf(REASON)>-1&&jd.indexOf('poJobCopyPrint')<0&&jd.indexOf('Print all')<0;
+    o['job copies: a not-live flow:2 PO has none to print, with no call to the print functions']=jd==='';
     o['button: a cancelled flow:2 PO that never went live is disabled too (the cancelled branch is not a way round)']=/disabled/.test(t.run('window.poPrintButtonHTML('+J(FX.cancelledNever)+',true)'));
     o['button: a LIVE flow:2 PO gets the enabled "Print PO - after cut" button']=/Print PO - after cut/.test(btn(FX.live))&&btn(FX.live).indexOf('disabled')<0;
-    o['job copies: a LIVE flow:2 PO gets the three enabled buttons and "Print all selected"']=(jc(FX.live).match(/onclick="window\.poJobCopyPrint\(/g)||[]).length===3&&/Print all selected/.test(jc(FX.live));
+    o['job copies: a LIVE flow:2 PO gets its gate passes and only the garment dye sheet']=/generateGPPdf/.test(jc(FX.live))&&(jc(FX.live).match(/onclick="window\.poJobCopyPrint\(/g)||[]).length===1&&/data-jobcopy="washing"/.test(jc(FX.live));
     o['legacy: the legacy buttons are the old ones (enabled, before-cut wording for an uncut PO)']=/Print PO \(before cut\)/.test(btn(FX.legacyCut))&&btn(FX.legacyCut).indexOf('disabled')<0&&jc(FX.legacyCut).indexOf('disabled')<0&&/Print all selected/.test(jc(FX.legacyCut));
   }
 
@@ -197,7 +195,7 @@ const BREAKS=[
   ['gate: a flow:2 draft, an in-progress PO and a cancelled PO that never went live are CLOSED, with the reason','js/po-print.js',"if (poPrintWentLive(po)) return { ok: true };\n  return { ok: false, reason: PO_PRINT_GATE_REASON };","return { ok: true };"],
   ['gate: a legacy PO is ALWAYS open (reserved, cutting, done, cancelled, junk)','js/po-print.js',"if (!po || po.flow !== 2) return { ok: true };","if (!po || po.flow !== 2) return { ok: po && po.poStatus !== 'reserved' };"],
   ['button: a not-live flow:2 PO has a DISABLED print button with the reason as visible text and no onclick','js/po-print.js',"if (!gate.ok) return '<span class=\"pofl-gated\"","if (false) return '<span class=\"pofl-gated\""],
-  ['job copies: a not-live flow:2 PO has three DISABLED buttons, the reason as visible text, no onclick, no call to the print functions','js/pos.js',"if(!_g.ok){\n    // flow:2 and not live yet","if(false){\n    // flow:2 and not live yet"],
+  ['job copies: a not-live flow:2 PO has none to print, with no call to the print functions','js/pos.js',"if(v2&&poFlow2NotLive(po))return'';",""],
   ['no before-cut: a flow:2 PO with no recorded cut is refused (never printed as "ordered quantities")','js/po-print.js',"if (po && po.flow === 2 && !poPrintCutRecorded(po))","if (false)"]
 ];
 
