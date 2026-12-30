@@ -900,12 +900,19 @@ function _renderGeneric(doc, data) {
   doc.__groovyY = y;
 }
 
+/* A row of Code 128 bars (1 and 0) that ends at `right`, at most 230 wide. Gives back its middle, for the text under it. */
+function _peBars(doc, bars, right, y, h) {
+  const X = Math.min(1.7, 230 / bars.length), bx = right - bars.length * X;
+  doc.setFillColor(0, 0, 0);
+  for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, y, (j - i) * X, h, 'F'); i = j; }
+  return bx + bars.length * X / 2;
+}
 /* ── Stock Transfer variant ────────────────────────────────────────────────
    Faizan's finished-goods handoff receipt: header + title + info table +
    an items-by-size table with a bold total (the summary), + issue/receive
    signatures. English-only (urduLevel 'minimal') — an internal transfer doc.
    data: { poId, poName, productCode, items:[{size,qty}], total, fromLabel,
-           toLabel, documentNumber/id, issuedBy, issuedDate }. */
+           toLabel, documentNumber/id, issuedBy, issuedDate, barcode (Code 128 of the PO number, 1 and 0, or null) }. */
 function _renderStockTransfer(doc, data) {
   data = data || {};
   const sess = (typeof session !== 'undefined' && session) ? session : null;
@@ -919,11 +926,18 @@ function _renderStockTransfer(doc, data) {
     issuedDate: data.issuedDate || today,
     issuedBy: by
   });
+  const titleY = doc.__groovyY, sub = (data.poId || '') + (data.poName ? ('  —  ' + data.poName) : '');
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.greyAccent);
   _renderTitleBlock(doc, {
     title: 'STOCK TRANSFER',
-    subtitle: (data.poId || '') + (data.poName ? ('  —  ' + data.poName) : ''),
+    subtitle: Array.isArray(data.barcode) ? _psClipLine(doc, sub, W - 240) : sub,   // clear of the barcode
     startY: doc.__groovyY
   });
+  if (Array.isArray(data.barcode)) {   // the PO number: the warehouse scans it to open this batch (js/wh-receive.js)
+    const mid = _peBars(doc, data.barcode, L + W, titleY + 4, 34);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 10, PRINT_COLORS.text); doc.text(String(data.poId || ''), mid, titleY + 50, { align: 'center' });
+    doc.__groovyY = Math.max(doc.__groovyY, titleY + 54);
+  }
   _renderInfoTable(doc, {
     startY: doc.__groovyY + 8,
     rows: [
@@ -3403,10 +3417,8 @@ function _pdsHead(doc, d) {
   if (d.version) { const vx = L + doc.getTextWidth(String(d.id || '')) + 12; _setFont(doc, B, 'bold', 16, K); doc.text('Version ' + d.version, vx, y + 58); }   // the final sheet has none
   const bars = Array.isArray(d.barcode) ? d.barcode : null;
   if (bars) {
-    const X = Math.min(1.7, 230 / bars.length), bx = R - bars.length * X;
-    doc.setFillColor(0, 0, 0);
-    for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, y + 13, (j - i) * X, 38, 'F'); i = j; }
-    _setFont(doc, B, 'normal', 10, K); doc.text(String(d.id), bx + bars.length * X / 2, y + 63, { align: 'center' });
+    const mid = _peBars(doc, bars, R, y + 13, 38);
+    _setFont(doc, B, 'normal', 10, K); doc.text(String(d.id), mid, y + 63, { align: 'center' });
   }
   return y + 74;
 }
