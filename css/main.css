@@ -8709,6 +8709,84 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qcd-banner[hidden]{display:none}
 @media (max-width:600px){.qcd-head{flex-wrap:wrap}.qcd-live{margin-left:0}}
 /* qc-dept END */
+/* qc-dye START — Garment dye tab, scan box, stitching batches (js/qc-dye.js); inside .grvy-studio, its variables only */
+#main-content:has(.qdy) .qcd-wrap{max-width:none}
+.qdy{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:16px;align-items:start;font-size:15px;line-height:1.5;color:var(--foreground)}
+.qdy-list{display:flex;flex-direction:column;gap:8px;position:sticky;top:0;max-height:calc(100dvh - 150px);overflow-y:auto;min-width:0;padding:2px}
+.qdy-views{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.qdy-btn,.qdy-view{appearance:none;min-height:var(--touch);padding:0 16px;border:1px solid var(--input);border-radius:var(--radius);background:var(--card);color:var(--foreground);font:inherit;font-weight:600;cursor:pointer}
+.qdy-view{padding:0 12px;font-size:14px}
+.qdy-view.on,.qdy-main{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+.qdy-small{padding:0 12px;font-size:14px}
+.qdy-btn:disabled{opacity:.55;cursor:default}
+.qdy-btn:focus-visible,.qdy-view:focus-visible,.qdy-row:focus-visible,.qdy-in:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+.qdy-row{appearance:none;flex:none;box-sizing:border-box;display:flex;gap:12px;align-items:flex-start;text-align:start;width:100%;min-height:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--foreground);font:inherit;cursor:pointer}
+.qdy-row.on{border-color:var(--primary);box-shadow:inset 4px 0 0 var(--primary)}
+.qdy-rt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.qdy-rt b{font-size:16px}
+.qdy-name{overflow-wrap:anywhere;margin:0}
+.qdy-say,.qdy-mute{color:var(--muted-foreground);font-size:14px;margin:0;overflow-wrap:anywhere}
+.qdy-pic{flex:none;width:56px;height:70px;border-radius:6px;border:1px solid var(--border);background:var(--muted);color:var(--muted-foreground);display:grid;place-items:center;text-align:center;font-size:12px;line-height:1.2;overflow:hidden}
+.qdy-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.qdy-chips{display:flex;flex-wrap:wrap;gap:6px}
+.qdy-chip{display:inline-flex;align-items:baseline;gap:5px;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;background:var(--secondary);color:var(--secondary-foreground);max-width:100%}
+.qdy-ok{background:var(--success-soft);color:var(--success-soft-foreground)}
+.qdy-wait{background:var(--warning-soft);color:var(--warning-soft-foreground)}
+.qdy-bad{background:var(--destructive-soft);color:var(--destructive-soft-foreground)}
+.qdy-po{scroll-margin-top:72px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.qdy-none{min-height:200px;display:grid;place-items:center;border:1px dashed var(--border);border-radius:var(--radius);color:var(--muted-foreground);padding:16px;text-align:center}
+.qdy-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.qdy-tt{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.qdy-h{font-size:22px;line-height:1.2;font-weight:700;margin:0;color:var(--foreground)}
+.qdy-h3{font-size:15px;font-weight:700;margin:0;color:var(--foreground)}
+.qdy-card{background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.qdy-card p{margin:0}
+.qdy-now{border-color:var(--primary)}
+.qdy-big{font-size:18px;font-weight:700}
+.qdy-okay{color:var(--success-soft-foreground);font-weight:600}
+.qdy-acts{display:flex;flex-wrap:wrap;gap:8px}
+.qdy-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.qdy-steps li{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:13px;line-height:1.25;color:var(--muted-foreground);min-width:0;overflow-wrap:anywhere}
+.qdy-steps i{font-style:normal;font-weight:700;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--border);background:var(--card)}
+.qdy-steps .done i{background:var(--success);border-color:var(--success);color:var(--success-foreground)}
+.qdy-steps .now{color:var(--foreground);font-weight:700}
+.qdy-steps .now i{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.qdy-scroll{overflow-x:auto;min-width:0}
+.qdy-t{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.qdy-t th,.qdy-t td{padding:8px;border-bottom:1px solid var(--border);text-align:start;font-weight:400;color:var(--foreground)}
+.qdy-t thead th{font-weight:700}
+.qdy-t th.qdy-n,.qdy-t td.qdy-n{text-align:center;min-width:44px}
+.qdy-t td.qdy-zero{color:var(--muted-foreground)}
+.qdy-t .qdy-strong th,.qdy-t .qdy-strong td,.qdy-t .qdy-sum{font-weight:700}
+.qdy-in{min-height:var(--touch);width:100%;box-sizing:border-box;padding:0 10px;border:1px solid var(--input);border-radius:8px;background:var(--card);color:var(--foreground);font:inherit}
+.qdy-num{text-align:center;padding:0 2px;min-width:44px;font-weight:700}
+.qdy-field{display:flex;flex-direction:column;gap:4px;max-width:520px}
+.qdy-total{font-weight:700}
+.qdy-badt,.qdy-err{color:var(--destructive-soft-foreground)}
+.qdy-err:not(:empty){background:var(--destructive-soft);border-radius:8px;padding:8px 10px}
+.qdy-err:empty,.qdy-total:empty{display:none}
+.qdy-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
+.qdy-line>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;flex:1 1 220px}
+.qdy-off .qdy-lt{text-decoration:line-through;color:var(--muted-foreground)}
+.qdy-scan{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.qdy-scan .qdy-in{flex:0 1 420px;font-size:16px}
+.qcd-sheet.grvy-studio{background:var(--card);color:var(--foreground)}
+.qcd-sheet.grvy-studio .qcd-sh-title{color:var(--foreground)}
+@media (max-width:1099px){
+  .qdy{grid-template-columns:minmax(0,1fr)}
+  .qdy-list{position:static;max-height:none}
+  .qdy[data-open="1"] .qdy-list,.qdy[data-open="0"] .qdy-none{display:none}
+}
+@media (min-width:1100px){.qdy-top>[data-qdy="back"]{display:none}}
+@media (max-width:760px){
+  .qdy-steps{grid-template-columns:repeat(10,28px);justify-content:space-between}
+  .qdy-steps{position:relative}
+  .qdy-steps span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .qdy-t th,.qdy-t td{padding:8px 4px}
+  .qdy-acts .qdy-btn{flex:1 1 auto}
+  .qdy-scan .qdy-in{flex:1 1 100%}
+}
+/* qc-dye END */
 /* qc-datacheck START — QC data check panel (M0.5); classes .qcdc-, tokens only */
 .qcdc-open{appearance:none;margin-left:auto;min-height:40px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
 .qcdc-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;max-width:1000px}

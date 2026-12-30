@@ -10,13 +10,13 @@
    WHAT: the Live POs tab is the list of NEW-STYLE (flow:2) POs at QC and those closed in the last 7 days. It decides nothing itself: stage,
    received total and tolerance come from js/ph-core.js through phqcModel (js/qc-shared.js). The Live POs tab and the PO detail also
    write, behind qcdCan: receiving (phQcStartReceiving, phQcAddLot), closing / reopening a PO (phQcClose, phQcReopen), and voiding a lot or an entry (phQcVoidLot, qcwVoidEntry). The other
-   four tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them). */
+   tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them), except Garment dye, which is js/qc-dye.js, with the scan box above every tab. */
 
-const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older']);
+const QCD_ALL_TABS=Object.freeze(['live','dye','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
 const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
-const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
+const QCD_TAB_LABELS=Object.freeze({live:'Live POs',dye:'Garment dye',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
 const QCD_GROUPS=Object.freeze([
@@ -261,6 +261,7 @@ function qcdRenderPage(m){
   if(typeof qclStatusEl==='function')head.appendChild(qclStatusEl());   // QC M1: Live / Offline / Reconnecting (js/qc-live.js)
   if(typeof qcdcHeaderButton==='function'){const qb=qcdcHeaderButton();if(qb)head.appendChild(qb);}
   wrap.appendChild(head);
+  if(typeof qdyScanEl==='function')wrap.appendChild(qdyScanEl());
   const tabs=_qcdEl('div','qcd-tabs');
   tabs.setAttribute('role','tablist');tabs.id='qcd-tabs';
   wrap.appendChild(tabs);
@@ -277,6 +278,7 @@ function qcdRenderPage(m){
 function _qcdTabCount(id){
   try{
     if(id==='live')return typeof _qcd.liveCount==='number'?_qcd.liveCount:null;
+    if(id==='dye'&&typeof qdyCount==='function')return qdyCount();
     if(id==='barcode'&&typeof _bcOpenPOs==='function')return _bcOpenPOs().length;
     if(id==='disposition'&&typeof _qcOpenPOs==='function')return _qcOpenPOs().length;
   }catch(e){}
@@ -321,6 +323,7 @@ function qcdPaintBody(){
   if(_qcd.detail){if(typeof qclWant==='function')qclWant('qc');_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
   const tab=_qcd.tab;
   if(tab==='live'){if(typeof qclWant==='function')qclWant('qc');_qcdPaintLive(host);return;}
+  if(tab==='dye'){while(host.firstChild)host.removeChild(host.firstChild);if(typeof qdyRender==='function')qdyRender(host);return;}
   // hosted classic screens
   while(host.firstChild)host.removeChild(host.firstChild);
   if(tab==='barcode'||tab==='older'){
@@ -396,6 +399,7 @@ function qcdLiveRepaint(){
     // the list sits beside (not around) the search box: it is rebuilt, the box and its caret are not
     _qcdRepaintLive();return true;
   }
+  if(_qcd.tab==='dye')return typeof qdyLive==='function'?qdyLive():true;
   if(_qcdDirty(host))return false;
   _qcdPaintHosted(_qcd.tab);
   return true;
@@ -676,6 +680,8 @@ function _qcdPaintDetail(host){
   fact('Gate pass',(po.cutEntry&&po.cutEntry.passId)||'not recorded');
   const out=vgpOutside(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]);
   if(out.open.length)fact('At a vendor',vgpOutText(out));
+  const few=typeof qcfFewer==='function'&&_qcdIsManager()?qcfFewer(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):null;
+  if(few)fact('⚠ Fewer passed than on Shopify',few.passed+' of '+few.ordered+', '+few.fewer+' too few');
   if(out.lostLate)fact('Lost after QC counted',out.lostLate+(out.lostLate===1?' piece':' pieces'));
   head.appendChild(facts);
   const bar=_qcdEl('div','qcd-d-actions');
@@ -700,6 +706,7 @@ function _qcdPaintDetail(host){
   const vc=_qcdVendorCard(po);if(vc)left.appendChild(vc);
   // receive sheet (inline on a desktop, bottom sheet on a phone)
   if(_qcdUi.sheet&&canRecv&&!closed)left.appendChild(_qcdSheetEl(d));
+  const sent=typeof qdyBatchesEl==='function'?qdyBatchesEl(po,canRecv&&!closed?function(b){qdyCountBatch(b.id);}:null):null;if(sent){sent.classList.add('grvy-studio');left.appendChild(sent);}   // what stitching sent (js/qc-dye.js)
   // the bundle table
   left.appendChild(_qcdBundleCard(d));
   // right: running total + receipts
@@ -904,7 +911,7 @@ function qcdSheetOpen(bundleId){
 }
 function qcdSheetClose(){_qcdUi.sheet=null;_qcdRepaintDetail();}
 function _qcdSheetEl(d){
-  const S=_qcdUi.sheet;
+  const S=_qcdUi.sheet;if(S.batch)return qdySheetEl(d);
   const back=_qcdEl('div','qcd-sheetwrap');
   const sh=_qcdEl('div','qcd-sheet');sh.setAttribute('role','dialog');sh.setAttribute('aria-label','Receive pieces');sh.id='qcd-sheet';
   sh.appendChild(_qcdEl('div','qcd-sh-title','Receive pieces'));
@@ -1236,6 +1243,7 @@ function qcdRetry(){_qcdKick(true);_qcdRepaintLive();}
 // async data landed: repaint the LIST only when it is on screen (the search box keeps its caret), else the whole tab
 function _qcdRepaintLive(){
   if(_qcd.detail&&currentPage==='qc-dept'){_qcdRepaintDetail();return;}
+  if(_qcdStillHere('dye')&&typeof qdyLive==='function'){qdyLive();return;}
   if(!_qcdStillHere('live')||!_qcdHostEl())return;
   if(document.getElementById('qcd-list'))_qcdPaintList();else _qcdPaintLive(_qcdHostEl());
 }

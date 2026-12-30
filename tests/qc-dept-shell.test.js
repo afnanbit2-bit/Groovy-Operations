@@ -92,9 +92,9 @@ module.exports=async function(){
   {
     const b=harness.loadApp({files:['js/qc-dept.js'],globals:{currentPage:'dashboard'}});
     const acc=u=>J(b.run('qcdAccess('+J(u)+')'));
-    s.eq('afnan: all five tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
+    s.eq('afnan: all six tabs, receives, records disposition',b.run('JSON.stringify(qcdAccess("afnan"))'),J({tabs:['live','dye','barcode','bstock','disposition','older'],receive:true,dispRecord:true}));
     s.ok('ammar and mustafa are the same as afnan',['ammar','mustafa'].every(u=>b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
-    s.ok('M2: faizan, haris and shahmeer have EQUAL rights: five tabs, receive, record disposition',['faizan','haris','shahmeer'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
+    s.ok('M2: faizan, haris and shahmeer have EQUAL rights: six tabs, receive, record disposition',['faizan','haris','shahmeer'].every(u=>b.run('qcdCan("receive","'+u+'")')===true&&b.run('qcdCan("disposition-record","'+u+'")')===true&&b.run('JSON.stringify(qcdAccess("'+u+'"))')===b.run('JSON.stringify(qcdAccess("afnan"))')));
     const none=['arfat','raees','umair','uzaib','sami','daniyal','abbas','','constructor','__proto__','toString','AFNAN '];
     s.ok('nobody else: '+none.join(', '),none.every(u=>b.run('qcdAccess('+J(u)+')')===null&&b.run('qcdCan("receive",'+J(u)+')')===false&&b.run('qcdCanSee('+J(u)+')')===false));
     s.ok('a username is matched case-insensitively and trimmed only through the session (not a role): role owner without the name is refused',
@@ -151,7 +151,7 @@ module.exports=async function(){
   s.section('the page: allowed accounts get their tabs; a refused account gets a note and nothing else');
   {
     const tabsOf=p=>p.dom.all(p.dom.body,n=>n.tagName==='BUTTON'&&String(n.className).indexOf('qcd-tab')>-1).map(n=>n.getAttribute('data-qcd-tab'));
-    for(const [w,want] of [['afnan',['live','barcode','bstock','disposition','older']],['mustafa',['live','barcode','bstock','disposition','older']],['faizan',['live','barcode','bstock','disposition','older']],['haris',['live','barcode','bstock','disposition','older']]]){
+    for(const [w,want] of [['afnan',['live','dye','barcode','bstock','disposition','older']],['mustafa',['live','dye','barcode','bstock','disposition','older']],['faizan',['live','dye','barcode','bstock','disposition','older']],['haris',['live','dye','barcode','bstock','disposition','older']]]){
       const p=loadPage(U[w]);await p.render();
       s.eq(w+': tabs in order',J(tabsOf(p)),J(want));
       const on=p.dom.all(p.dom.body,n=>String(n.className).indexOf('qcd-tab')>-1&&n.getAttribute('aria-selected')==='true').map(n=>n.getAttribute('data-qcd-tab'));

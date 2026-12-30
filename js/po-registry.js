@@ -115,7 +115,9 @@ function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(m
 // QC's numbers, in words: what it counted, what is still open there, what never came.
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
 // "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
-const _porQcOf=f=>'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'');
+const _porQcOf=f=>{const n=typeof qcfShort==='function'?qcfShort(f.po,f.out,Date.now()):0;return'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'')+(n?', '+_porNum(n)+' short':'');};
+// A garment dye PO between QC and the barcode (js/qc-flow.js): where its lot is, in the words of the QC tab, or ''.
+function _porDyeText(f){const d=typeof qcfDye==='function'&&f.live&&f.flow&&f.fabric.state!=='unread'&&qcfIsDye(f.po)?qcfDye(f.po,f.out,Date.now()):null;return d&&d.step>2?`Garment dye, step ${d.step} of 10: ${d.say}`:'';}
 function _porOpenText(f){const Q=f.qc;return Q.odd?"QC's numbers do not add up":[[Q.sort,'to sort'],[Q.repair,'in repair'],[Q.ready,'ready, not sent'],[Q.box,'B-stock not boxed']].filter(x=>x[0]>0).map(x=>_porNum(x[0])+' '+x[1]).join(', ');}
 function _porShortText(f){const Q=f.qc,n=Q.cut!==null?Q.cut-Math.max(0,Q.rec):0;return n>0&&(f.flow||Q.rec>0)?_porNum(n)+' not received':'';}
 // The gate pass to the vendor, in words: how much came back, what never will. Damage has no field on a pass, so it is said as not counted, never as 0.
@@ -152,6 +154,7 @@ function _porBadges(f){
   if(f.held)out.push(b('amb','On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:'')));
   const own=f.mark.row&&f.mark.row.marks&&f.mark.row.marks.label;if(own)out.push(b('',own));      // a text mark from the old PO Queue
   if(f.po.oversell===true)out.push(b('bad','Overselling'));
+  const few=typeof qcfFewer==='function'&&typeof poCanCreateNow==='function'&&poCanCreateNow()?qcfFewer(f.po,f.out):null;if(few)out.push(b('bad','Fewer passed than on Shopify: '+few.passed+' of '+few.ordered));
   if(typeof poFlowFloor==='function'&&poFlowFloor(f.po).sample)out.push(b('','Sample'));
   if(due)out.push(b(late>0?'bad':'','Due '+_porDayShort(due)+(late>0?', '+_porCount(late,'day')+' late':'')));
   if(f.flow&&f.flow.overdue)out.push(b('bad','Entry late'));
@@ -167,11 +170,11 @@ function _porDots(f){
   return'<span class="por-dots" role="img" aria-label="'+_porEsc(s.map(x=>x.label+(x.sure?'':'?')+': '+said[x.state]).join(', '))+'">'+s.map(x=>'<i class="'+x.state+(x.id==='cut'?' ask':'')+'"></i>').join('')+'</span>';
 }
 function porRowHTML(f){
-  const k=_porEsc(f.fb),by=[f.code,f.creator,f.createdDay?'made '+_porDayShort(f.createdDay):''].filter(Boolean).join(' · ');
+  const dye=_porDyeText(f),short=/ short$/.test(_porQcOf(f)),k=_porEsc(f.fb),by=[f.code,f.creator,f.createdDay?'made '+_porDayShort(f.createdDay):''].filter(Boolean).join(' · ');
   return'<div class="por-row" data-mile="'+f.mile.id+'">'+porImageHTML(f.po,'tile')
     +'<div class="por-nm"><button type="button" class="por-open" id="prs-o-'+k+'" data-por="'+k+'" onclick="window.porOpen(this.getAttribute(\'data-por\'))"><b class="por-num">'+_porEsc(f.id)+'</b> <span class="por-name">'+_porEsc(f.name||'No name')+'</span></button><small class="por-code">'+_porEsc(by)+'</small><span class="por-tags">'+_porBadges(f)+'</span>'+(typeof pomLastHTML==='function'?pomLastHTML(f):'')+'</div>'
-    +'<div class="por-pl"><b>'+_porEsc(f.place)+'</b>'+_porDots(f)+'<small>'+_porEsc(_porSay(f))+'</small>'+_porNextHTML(f)+'</div>'
-    +'<div class="por-pcs"><b>'+(f.cut!==null?_porNum(f.cut)+' cut':_porNum(f.ordered)+' ordered')+'</b>'+(f.cut!==null&&f.ordered!==null?'<small>of '+_porNum(f.ordered)+' ordered</small>':'')+(f.qc.rec>0?'<small>QC received '+_porNum(f.qc.rec)+'</small>':'')+'</div>'
+    +'<div class="por-pl"><b>'+_porEsc(f.place)+'</b>'+_porDots(f)+'<small>'+_porEsc(_porSay(f))+'</small>'+(dye?'<small class="por-dye">'+_porEsc(dye)+'</small>':'')+_porNextHTML(f)+'</div>'
+    +'<div class="por-pcs"><b>'+(f.cut!==null?_porNum(f.cut)+' cut':_porNum(f.ordered)+' ordered')+'</b>'+(f.cut!==null&&f.ordered!==null?'<small>of '+_porNum(f.ordered)+' ordered</small>':'')+(f.qc.rec>0?'<small>'+_porEsc(short?_porQcOf(f):'QC received '+_porNum(f.qc.rec))+'</small>':'')+'</div>'
     +'<div class="por-days">'+(f.live&&f.days!==null?(f.days?'<b>'+_porCount(f.days,'day')+'</b><small>here</small>':'<b>Today</b>'):'')+(f.live?_porStuckTag(f):'')+'</div></div>';
 }
 

@@ -115,6 +115,7 @@ const _PRINT_DOC_LABELS = {
   'mood-board': 'Mood Board',
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
+  'qc-check': 'QC Check Sheet',
   'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
@@ -155,6 +156,7 @@ const _PRINT_URDU_DEFAULTS = {
   'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
+  'qc-check': 'none',   // English only
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -3915,6 +3917,51 @@ function _renderBstockCarton(doc, data) {
   });
 }
 
+/* ── QC check sheet — one A4 page, black on white, no grey fill ─────────────
+   QC prints it, fills it by hand and types it in later: a batch from stitching, or pieces back from a vendor. js/qc-flow.js qcfSheet makes the data:
+   data = { documentNumber, title, article, facts:[[label, value]], cols:[3 names], faults:[up to 5 names], tail:[names], rows:[{size, sent}], total, productImage, barcode:[1|0...], printedAt, printedBy }
+   Only size and sent are printed; every other box is empty to write in, and so is the head of an unused fault column. */
+function _renderQcCheck(doc, data) {
+  const d = data || {}, P = _pageBox(doc), L = P.marginLeft, W = P.contentWidth, R = L + W, ink = PRINT_COLORS.black, str = _bscStr;
+  const line = function (w) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w); };
+  const put = function (t, x, y, size, o) { _setFont(doc, o && o.b ? PRINT_FONTS.bodyBold : PRINT_FONTS.bodyRegular, o && o.b ? 'bold' : 'normal', size, ink); doc.text(o && o.w ? _bscFit(doc, t, o.w) : str(t), x, y, o && o.a ? { align: o.a } : undefined); };
+  let y = P.marginTop;
+  _setFont(doc, PRINT_FONTS.display, 'bold', 24, ink); doc.text('GROOVY', L, y + 18);
+  put(d.title, L, y + 36, 13, { b: 1, w: 300 });
+  const bars = Array.isArray(d.barcode) ? d.barcode : [];
+  if (bars.length) {
+    const X = Math.min(1.5, 200 / bars.length), bx = R - bars.length * X; doc.setFillColor(0, 0, 0);
+    for (let i = 0; i < bars.length;) { if (!bars[i]) { i++; continue; } let j = i; while (j < bars.length && bars[j]) j++; doc.rect(bx + i * X, y, (j - i) * X, 34, 'F'); i = j; }
+  }
+  put(d.documentNumber, R, y + 50, 14, { b: 1, a: 'right' });
+  y += 58; line(1.2); doc.line(L, y, R, y); y += 10;
+  // picture and facts
+  const ph = 104, pw = 84, im = d.__productImg && d.__productImg.dataUrl ? d.__productImg : null; line(0.7); doc.rect(L, y, pw, ph, 'S');
+  if (im) { const k = Math.min((pw - 4) / (im.w || 1), (ph - 4) / (im.h || 1)), iw = (im.w || 1) * k, ih = (im.h || 1) * k; doc.addImage(im.dataUrl, 'JPEG', L + (pw - iw) / 2, y + (ph - ih) / 2, iw, ih); }
+  else { _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, ink); doc.text(_prNoPic(doc, !!d.productImage, pw - 12), L + 6, y + 16); }
+  const fx = L + pw + 16; put(d.article, fx, y + 13, 14, { b: 1, w: R - fx });
+  (d.facts || []).slice(0, 8).forEach(function (f, i) { const cx = fx + (i % 2) * 205, cy = y + 32 + Math.floor(i / 2) * 18; put(f[0] + ':', cx, cy, 10); put(f[1] || '', cx + 76, cy, 11, { b: 1, w: 124 }); });
+  put('Counted on:', fx, y + ph - 4, 10); line(0.7); doc.line(fx + 60, y + ph - 2, fx + 195, y + ph - 2);
+  y += ph + 14;
+  // the table
+  const faults = (d.faults || []).slice(0, 5); while (faults.length < 5) faults.push('');
+  const heads = ['Size'].concat(d.cols || [], faults, d.tail || []), first = 50, cw = (W - first) / (heads.length - 1), at = function (i) { return i ? L + first + (i - 1) * cw : L; };
+  const f0 = 1 + (d.cols || []).length, n = Math.max(1, (d.rows || []).length), hh = 44, rh = Math.min(34, Math.floor((P.pageHeight - 210 - y - hh) / (n + 1))), rows = (d.rows || []).concat({ size: 'Total', sent: d.total });
+  line(0.7); doc.rect(at(f0), y, cw * 5, 15, 'S'); put('Faults: pieces with this fault', at(f0) + cw * 2.5, y + 10.5, 8.5, { b: 1, a: 'center' }); y += 15;
+  heads.forEach(function (h, i) { _setFont(doc, PRINT_FONTS.bodyBold, 'bold', 8.5, ink); const t = doc.splitTextToSize(str(h), (i ? cw : first) - 5).slice(0, 4); doc.text(t, at(i) + (i ? cw : first) / 2, y + 11, { align: 'center' }); });
+  rows.forEach(function (row, k) {
+    const ry = y + hh + k * rh, b = ry + rh / 2 + 5;
+    put(row.size, L + first / 2, b, 13, { b: 1, a: 'center', w: first - 4 }); put(row.sent, at(1) + cw / 2, b, 13, { a: 'center' });
+    line(k === rows.length - 1 ? 1.2 : 0.7); doc.line(L, ry, R, ry);
+  });
+  const ey = y + hh + rows.length * rh; line(1.2); doc.rect(L, y, W, ey - y, 'S'); line(0.7); for (let i = 1; i < heads.length; i++) doc.line(at(i), y, at(i), ey);
+  // notes and names
+  y = ey + 20; put('Notes:', L, y, 10); line(0.5); [0, 22].forEach(function (g) { doc.line(L + 40, y + 2 + g, R, y + 2 + g); });
+  y = Math.max(y + 66, P.pageHeight - 96); const sw = (W - 32) / 3; line(0.8);
+  ['Counted by', 'Checked by', 'Typed in the app by'].forEach(function (t, i) { const x = L + i * (sw + 16); doc.line(x, y, x + sw, y); put(t, x, y + 12, 9.5); });
+  put('Printed ' + str(d.printedAt) + (d.printedBy ? ' by ' + d.printedBy : ''), R, y + 28, 8, { a: 'right' });
+}
+
 /* ── Master Accounts — five variants (M1.4, MASTER_ACCOUNTS_PLAN.md §31) ──
      ma-ledger            A4 LANDSCAPE · urdu none    one account, a range
      ma-statement-party   A4 portrait  · minimal      their account + paid directly
@@ -4896,7 +4943,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'po-draft', 'bstock-carton', 'consumable-log', 'qc-check', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -4912,6 +4959,7 @@ window.printDocument = async function (opts) {
     'mood-board': _renderMoodBoard,
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
+    'qc-check': _renderQcCheck,
     'ma-ledger': _renderMaLedger,
     'ma-statement-party': _renderMaStatementParty,
     'ma-statement-holder': _renderMaStatementHolder,
