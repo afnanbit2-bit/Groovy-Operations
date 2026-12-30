@@ -256,7 +256,7 @@ module.exports=async function(){
   s.section('the ledger — its head repeats on every page, and it prints what it is handed');
   {
     const {d}=await print(e,'ma-ledger',LEDGER);
-    const HEAD=['Date','No.','Kind','Vendor, other or holder','Particulars','Debit','Credit','Balance'];
+    const HEAD=['Date','No.','Kind','Party / holder','Particulars','Debit','Credit','Balance'];
     const rowNos=new Set(LEDGER.rows.map(r=>r.no));
     const rowPages=pagesWith(d,t=>rowNos.has(t.t));
     s.ok('the rows run over '+rowPages.length+' pages',rowPages.length>=2);

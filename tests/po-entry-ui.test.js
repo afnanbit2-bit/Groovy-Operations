@@ -249,7 +249,8 @@ module.exports=async function(){
   {
     const d=await K.boot({}),run=(fn,...a)=>{d.a.ctx.__x=a;return JSON.parse(d.a.run('JSON.stringify('+fn+'(...__x))'));},T=K.NOW;
     d.open('sheet');
-    s.ok('a draft made before sheets had versions: its facts in words, no drawing',/Black Hoodie/.test(textOf(d.host()))&&!byId(d,'pov-paper')&&!!btnWith(d,/Start entering the cut/));
+    s.ok('a draft of the old form: the drawn sheet, with Print sheet and Start entering the cut for Kashif',!!byId(d,'pov-paper')&&!!btnWith(d,/^Print sheet$/)&&!!btnWith(d,/Start entering the cut/)&&!/made before sheets/.test(textOf(d.host())));
+    s.ok('nothing is said about versions or prints of it',!/version|printed/i.test(textOf(d.host())),textOf(d.host()).slice(0,300));
     s.eq('never printed',run('povPrinted',{}).state,'never');
     s.eq('printed after the last change',run('povPrinted',{editedAt:T-50,printLog:[{stage:'draft',at:T}]}).state,'ok');
     s.eq('changed after it was printed: the paper is old',run('povPrinted',{editedAt:T+50,printLog:[{stage:'draft',at:T}]}).state,'old');

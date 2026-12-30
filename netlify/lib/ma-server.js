@@ -162,13 +162,6 @@ async function accessToken(app) {
 
 // → {owner:{uid,email,u}} or {error:<response>}.
 async function verifyOwner(event, app) {
-  const who = await verifyCaller(event, app);
-  if (who.error || MA_OWNER_EMAILS.indexOf(who.caller.email) >= 0) return who.error ? who : { owner: who.caller };
-  return { error: fail(403, 'forbidden', 'Master Accounts is for Afnan and Ammar only.') };
-}
-// Anyone with a valid token: it says WHO, never that they may do something.
-// → {caller:{uid,email,u}} or {error:<response>}.
-async function verifyCaller(event, app) {
   const token = bearer(event);
   if (!token) return { error: fail(401, 'auth', 'Sign in again — this request carried no sign-in token.') };
   let decoded;
@@ -178,7 +171,8 @@ async function verifyCaller(event, app) {
   // the rules' username (maUser: the part before the @), so an email the
   // rules would refuse is refused here too, whatever its case.
   const email = decoded && typeof decoded.email === 'string' ? decoded.email : '';
-  return { caller: { uid: decoded.uid, email, u: email.split('@')[0] } };
+  if (MA_OWNER_EMAILS.indexOf(email) < 0) return { error: fail(403, 'forbidden', 'Master Accounts is for Afnan and Ammar only.') };
+  return { owner: { uid: decoded.uid, email, u: email.split('@')[0] } };
 }
 
 // ── Cloudinary ──────────────────────────────────────────────────────────
@@ -335,7 +329,7 @@ module.exports = {
   MA_OWNER_EMAILS, CLOUDINARY_CLOUD, CLOUDINARY_PRESET, CLOUDINARY_API, CLOUDINARY_CDN,
   MA_MAX_BYTES, MA_TYPES, MA_EXTS, MA_FORMATS, URL_TTL_SECONDS, SIGN_TTL_SECONDS, CLOUDINARY_UNSIGNED,
   PUBLIC_OPT_IN, NOT_SET_UP, SERVER_AUDIT_ACTIONS,
-  json, fail, header, bearer, readBody, serviceAccount, getAdmin, startAdmin, accessToken, verifyOwner, verifyCaller,
+  json, fail, header, bearer, readBody, serviceAccount, getAdmin, startAdmin, accessToken, verifyOwner,
   cloudinaryConfig, attachNotSetUp, cloudinaryToSign, cloudinarySignature, newPublicId, newToken, assetRef, fileCheck,
   privateDownloadUrl, publicUrl, deliveryUrl, auditRow, auditId, esc, core
 };

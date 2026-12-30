@@ -1335,6 +1335,17 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
+## Second check on payslips (27 Dec 2026, branch claude/project-thread-tup518, sw v538; NOT pushed)
+- Decision (Ammar): Mustafa prepares, Afnan/Ammar checks, Mustafa marks paid. Status gate only; fields checkedBy/ByName/At/Net; statuses unchanged.
+- Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
+- Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
+- Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.
+
+## Second check: UI fixes (27 Dec 2026, sw.js v539)
+- Legacy bulk Check/Pay selected: toast kind follows the outcome (all ok plain, partial amber `warn`, none done red); showToast(msg,'warn') + `.toast.warn` (js/shared.js, css/main.css).
+- Bulk ticks (legacy + portal Due tab): processed rows unticked, skipped rows stay ticked. Portal: `untickDone` in views/Payroll.vue.
+- Portal PayslipDialog footer: two groups (`.pf-grp`), one row at 1280, two rows at 360.
+
 ## Shahmeer sees what Haris sees (27 Dec 2026, branch claude/project-thread-j45zot, sw v580 after the 29 Dec merge of main v578; posMyStages kept in js/pos.js, the flow:2 PO page moved to main's version)
 ### Goal
 - Sign-up account shahmeer (worker, stages []) gets Haris's QC reach, nothing outside QC.
@@ -1460,6 +1471,19 @@
 - js/shopify.js (`_SI_PO`, `_siPoRow`, `_siPoClean`, `_siPoCalc`, `_siPoList`, `_siPoChipTitle`), js/stock-plan-data.js (`up`), js/stock-plan.js (`_stkpPoSays`), tests/shopify-on-order.test.js, tests/shopify-po-live.test.js, docs/claude/inventory-intel.md.
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
+
+## Second check: toast contrast + merge (28 Dec 2026, sw v543)
+- Merged origin/main (sw v541 + ours v539 -> v542; main.css ?v= -> 20261228paycheck4). Main has NO change to firestore.rules/firestore.hrm.rules since our base; rules-diet is only a publish request file (87e10f5a). PATCHED-DRAFTs still apply cleanly (patch --dry-run, output identical to drafts).
+- Fix: `.toast.warn` text was white on amber (3.8:1 light, 2:1 dark); now #1A1205; test checks >=4.5:1 in both themes (tests/payroll-check.test.js).
+- hrm-db emulator (28 Dec): tests/rules-emulator-hrm-db.js, unpatched firestore.hrm.rules: hrm.js 943 pass/21 fail, employees 59/2, other 8 suites 0 fail. Patched draft (CHECK_RULE=on): hrm.js 951/21 (same 21). All 23 failures pre-exist (loan-policy/purchase/umair cases whose collections are not in hrm rules, plus the 107-cell differentials). Original test on unpatched hrm rules: 929/26; our test fixes 5, adds none.
+
+## Second check: pay without a check, with a reason (28 Dec 2026, Ammar; sw v545; NOT pushed)
+- Rule change: Mustafa/afnan/ammar may pay an unchecked approved slip (or one whose net moved since the check) by typing a reason (5-200 chars). Owner check stays the normal route. Others (Arfat, QA, workers) stay blocked.
+- Code: js/hrm.js (`_payUnchecked`, `_payNoCheckReason`, `_payCheckGate(slip,reason)`, flag fields + history line in `_payMarkPaidTx`), js/payroll-individual.js (reason passed through, activity "Payslip paid without check", `_pindAskNoCheck` bulk confirm), js/payslip-screen.js (amber notice, reason field, "Paid without check" line), js/payroll-history.js (chip + amber tag), portal payrollWriter.ts / payroll.ts / PayslipDialog.vue / Payroll.vue / registry.ts, css/main.css, portal.css.
+- Changed old assertions (they asserted the old block): old code `check-stale` is now `not-checked`; old message "has not been checked yet..." is now "Not checked. Add a reason to pay it anyway."; Mark paid no longer disabled on an unchecked slip (payslip-screen, portal screens); legacy+portal Pay selected now asks instead of skipping silently. tests/harness.js gate-off sandbox also stubs `_payUnchecked`.
+- Rules draft only (not in repo): reason route added to payroll-check/rules-draft/*; full variant +1,340 B main / +1,291 B hrm (grew from +1,022/+973). Emulator payslip-check 34/34 on both drafts.
+- Gotcha: the vitest parity world (tests/payWorld.ts) must list every hrm.js helper the gate calls (`_canManagePayslips`, `_payUnchecked`, `_payNoCheckReason`).
+- Verified 28 Dec: node tests/run.js 40642 passed; hrm-portal vitest 4435 passed (129 files); vue-tsc clean; browser walks (legacy 136 steps x 4 views, portal 28 steps x 4 views) 0 fail; rules emulator tests/rules-emulator-hrm.js on patched main draft (CHECK_RULE=on) 977 pass / 2 fail (pre-existing D and E differentials); payslip-check.emulator.js 34/34 on both drafts.
 
 ## Bridge courier (server side, Dec 2026)
 - Statuses in `BRG_STATUS_MAP` are portal-UI words, NOT verified from API responses; API fields/shapes still unverified.
@@ -1644,6 +1668,12 @@
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
 
+## Payslip second check: no info banner (28 Dec 2026, Ammar's rule: no blue/green info banners in HRM)
+- PayslipDialog.vue: the blue `bn blue` check-note is now a plain muted `<p data-testid=check-note>`; wording unchanged; amber pay-form warning kept. Legacy js/payslip-screen.js already used plain text, unchanged.
+- Test: hrm-portal/tests/payroll.screens.test.ts asserts no `bn`/`blue` class, "Prepared by" present, dashed tag text. No sw.js bump: no served file changed (portal is not precached).
+- Rules emulator (hrm-db suite, patched hrm draft CHECK_RULE=on vs repo CHECK_RULE=off): hrm.js 958/21 vs 943/21 (same 21 fails, +15 new passes); excuse suite has a random-date flake.
+- "zero unintended differences" D and E (107 cells): fail on clean origin/main too; laterExpected in tests/rules-emulator-hrm.js lacks collections added after Phase C (order_holds etc.).
+
 ## Make next shows whole layers (28 Dec 2026, branch local/lay, sw v582)
 ### Decisions
 - Every quantity to make in Inventory Intel is New PO's fitted one: `powFitOf` (js/po-work-core.js) through `stkpPcs` / `stkpSum` (js/stock-plan.js). `make` in js/stock-calc.js stays the raw count.
@@ -1791,6 +1821,22 @@
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
 
+# Article rollup: the memory crash (30 Dec 2026, branch claude/rollup-survives-early-death, PR 281)
+### Decisions
+- Cause proven, not guessed: out of memory while encoding one commit of 400 year docs (docs/claude/inventory-intel.md). Commits are bounded by values, not documents.
+- Retry cap in the rollup itself, so the schedule and the watchdog share it.
+### Files touched
+- netlify/functions/shopify-article-rollup-background.js, shopify-sync-watchdog-background.js, their two suites, tests/article-rollup-emulator.js (by hand, needs the emulator).
+### Gotchas
+- The Firestore emulator refuses requests over 4 MB; the OLD code's 11 MB commit needs a proxy that splits it, or its retries blur the result.
+- On a Windows checkout with CRLF many suites that match source text fail; run them on Linux or with LF.
+### Next
+- After the merge: start one run with the owners' button, then read shopify_rollup_meta/status (state done, memory).
+
+## Second check: merge of origin/main (30 Dec 2026, sw v589)
+- Merged origin/main (sw v588 vs ours v549 -> v589). Conflicts: sw.js, index.html (main's ?v= tags kept; main.css/shared.js/hrm.js got a `paycheck` suffix so they stay distinct), NOTES.md (both kept).
+- Main changed no payroll screen files; js/hrm.js only gains QC-ask notifications; portal data layer (registry/gate/scope/devFixtures) changed.
+
 # Draft PO tag in Cutting (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v589)
 ### Goal
 - Afnan, 30 Dec: "there should be a tag of draft po in cutting".
@@ -1809,20 +1855,41 @@
 - Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
 - Nothing is written to a PO. Test: tests/po-print-picture.test.js.
 
-# Vendor accounts, the foundation (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v593)
-### Goal
-- Accounts of the outside vendors for Afnan, Ammar and Mustafa. This step: rule draft, arithmetic, server, Master Accounts link, Parties renamed Vendors. Next step: the screens.
+# The full sheet for POs of the old New PO form (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v593)
+- Afnan, 30 Dec: a PO "made before sheets had versions" gets the same sheet as a new one, "but for these po only": those still to be cut.
+- Rule: `ponOldToCut` (js/po-work-core.js): flow 2, no sheetVersion, draft or cut in part. Cut, cancelled and old-style POs are as before (a cancelled one keeps the facts in words, `pov.no_sheet`).
+- `ponSheetNow` (js/po-new.js) gives the data for screen (js/po-sheet.js) and print (`ponPrint`); the size chart is the product's in the Product Library now. `_ponOldLines`: fabric code, pattern, extra work (ticked job copies, or a locked recipe), recipe, parts, size ratio, supply store, made by.
+- `embellishment.required` was also set when the old form knew nothing: such a PO says "Extra work: Not written on this PO", never "None" and never a job.
+- Nothing is written to these POs: no version, and the print is not noted on them.
+- No place on the sheet: recipe tier and rate (money), recipe status, totalRoll. Test: tests/po-old-sheet.test.js.
+
+# Outside work of the older POs (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v597)
 ### Decisions (Afnan, 30 Dec)
-- Units as the PO states, then the final cut; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once. Adjustments: plus or minus, always on a bill, with a reason. After cutting the bill follows the cut by itself. The four leave Store > Accounts for everyone.
-- Ours: one document per PO and job; price memory read from the book, never in `articles`; a new cut is a traced change saved by `vadAuto`, a person is asked only when more is already paid; a bill with live adjustments is voided only after they are cancelled; the mark is set only by the set-up step; every login knows a moved vendor by `acct_vendors.moved` (day, time, who; no money).
-### Files
-- New: js/vendor-accounts-core.js, js/vendor-accounts-data.js (reads and saves, prefix vad), tests/vendor-accounts-data.test.js, rules-candidates/vendor-book.edits.json, tests/vendor-accounts-core.test.js, tests/master-accounts-vendors.test.js, tests/rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), js/ma-core.js, js/master-accounts.js, js/shared.js, js/print-engine.js, netlify/lib/ma-server.js, netlify/functions/ma-attach.js, ma-backup.js. Reference: docs/claude/master-accounts.md, "Vendor accounts".
+- No outside job: 372 374 375, and the cut ones 365 366 367 368 370 373 376 382 386 387. Printing: 378 379 381, cut 369 371 377 380 383 384. Embroidery: 388 389 391 (413 has it already), cut 385. Garment dye: cut 390.
+- "can you update the pos as well with the detail i provided so they can be updated to the newer form": done by an owner's own press in the app, panel "Update older POs" on top of Cutting (js/older-pos.js).
+### How
+- js/po-outside.js (stays): the general window and the one writer `pwoSave`. js/older-pos.js (for once): the list with the answers, what the live record and the gate passes say, one button.
+- Written: jobs, work, jobCopies, embellishment.required; for a job sent before the app made passes also jobsBefore. No sheetVersion (it would claim a priority, a version and a missing size chart). Backup: the history row of the PO, `data.was`.
+- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-older-pos.js, 48 checks. No rules change.
 ### Gotchas
-- The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `ma_vendor_book`.
+- Printing jobs that the app made by itself for POs with no outside work (embellishment.required was true) stay on the printing screens: cancel them there.
+- "Edit PO" of these POs is still the old edit page.
+### Next
+- WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
+
+# Vendor accounts, the groundwork (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v598)
+### Goal
+- Accounts of the outside vendors for Afnan, Ammar and Mustafa. This step: rule draft, arithmetic, proof server, reader and saver, Store > Accounts without them. Next step: the screens. Reference: docs/claude/vendor-accounts.md.
+### Decisions (Afnan, 30 Dec)
+- Units as the PO states, then the final cut, which the bill follows by itself; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once. Adjustments: plus or minus, always on a bill, with a reason. The four leave Store > Accounts for everyone.
+- 15:12: "no current accounts, just ask for proof of payment; if cash is selected it stays as paid in cash"; "not talking about master accounts yet". So a payment has a method, proof is required unless cash, and the Master Accounts link is parked (patch and README in the project files, vendor-accounts/parked-master-accounts).
+- Ours: one collection `vendor_book`; the vendor's own row holds its start day and opening; one proof per payment, the replaced one stays in the history; the file goes up before the save; proof is private or refused; a bill with live adjustments is voided only after they are cancelled; every login knows a moved vendor by `acct_vendors.moved` (day, time, who; no money).
+### Files
+- New: js/vendor-accounts-core.js, js/vendor-accounts-data.js, netlify/functions/vendor-proof.js, rules-candidates/vendor-book.edits.json, docs/claude/vendor-accounts.md, tests vendor-accounts-core, vendor-accounts-data, vendor-proof, rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), netlify/functions/ma-backup.js (one name). js/ma-core.js, js/master-accounts.js and js/print-engine.js are as on main.
+### Gotchas
+- The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
+- Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
 - `propose.js` run by hand says CONFLICT on the shortened live text (it does not pass the readable copy); the workflow does.
-- A rule may evaluate 1000 expressions per request: vbEdit has room for about 20 more helper calls, not 40.
-- js/ma-core.js changed: a copy sits in ui-kit on PR 279, so whoever merges second runs `node ui-kit/scripts/sync-ma-core.mjs`.
-- An automatic change of a bill in a locked quarter is refused by the rule; `vadAuto` returns it in `failed`.
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
 ### Next
-- Screens (Mustafa: Accounts > Vendors; owners: the vendor's page) with the set-up step, the rule's publish request.
+- Screens (Mustafa and the owners: Accounts > Vendors) with the set-up step, the rule's publish request.

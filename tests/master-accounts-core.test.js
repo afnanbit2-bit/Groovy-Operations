@@ -662,7 +662,7 @@ module.exports=async function(){
     s.eq('ledger: a party\'s line names the party',(L.rows.find(r=>r.no===wht.no)||{}).who,'Asghar Printers');
     s.eq('ledger: no single account → nothing to print (null)',M.maPdfLedgerData(X,{from:FROM,to:TO}),null);
     const L2=M.maPdfLedgerData(X,{from:FROM,to:TO,account:'2010',party:'p_asg',dt:'journal',q:'part'});
-    s.ok('ledger: the page\'s filters are named on it',L2.filters.join('|')==='Vendor or other: Asghar Printers|Documents: Journals|Search: “part”',L2.filters.join('|'));
+    s.ok('ledger: the page\'s filters are named on it',L2.filters.join('|')==='Party: Asghar Printers|Documents: Journals|Search: “part”',L2.filters.join('|'));
     s.eq('ledger: a filtered ledger is the filtered maLedger',JSON.stringify([L2.opening,L2.closing,L2.totals.count]),JSON.stringify((l=>[l.opening,l.closing,l.count])(M.maLedger(lines,{from:FROM,to:TO,account:'2010',party:'p_asg',dt:'journal',q:'part'},IDX))));
 
     // ── the holder statement

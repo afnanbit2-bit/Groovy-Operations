@@ -543,7 +543,7 @@ const IL_PER=15,IL_MAX_PAGES=1000;   // effectively uncapped — page through al
 // to 9s), and a new toast cancels the old one's timer — otherwise an earlier
 // toast's timeout hides the newer one early.
 let _toastTimer=null;
-function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
+function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr==='warn'?' warn':isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
 
 // ── Silent version swap (no bar, no banner, no button) ──
 // Netlify serves /version.json = {"build":"<id>","min":"<id|number>"}, written at build time by scripts/write-version.mjs
@@ -1984,8 +1984,8 @@ const BUG_PAGE_NAMES={
   'ma-holder':'Master Accounts · Holder',
   'ma-in':'Master Accounts · Money in',
   'ma-out':'Master Accounts · Money out',
-  'ma-parties':'Master Accounts · Vendors',
-  'ma-party':'Master Accounts · Vendor or other',
+  'ma-parties':'Master Accounts · Parties',
+  'ma-party':'Master Accounts · Party',
   'ma-ledger':'Master Accounts · Ledger',
   'ma-close':'Master Accounts · Close & audit',
   'mkt-creators':'Marketing — Creator Database',

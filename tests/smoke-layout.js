@@ -587,7 +587,7 @@ async function _phMarksFragment(o){
 // PO flow Phase 3: the data-entry screen (js/po-entry.js) in its states, over the REAL module, an in-memory Firestore and tests/ph-dom.js.
 async function _poEntryFragment(o){
   const K=require('./po-entry-ui-kit'),domkit=require('./ph-dom');
-  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks,po:o.jobs?K.po2({jobs:o.jobs}):undefined});
+  const d=await K.boot({who:o.who,ua:o.phone?K.PHONE:undefined,width:o.phone?390:1400,entry:o.entry,live:o.live,marks:o.marks,po:o.po?K.po2(o.po):o.jobs?K.po2({jobs:o.jobs}):undefined});
   if(o.jobs&&o.live)d.a.ctx.allPasses.push(JSON.parse(JSON.stringify(d.f.store.get('gatepasses/GP-302'))));
   if(o.overdue){d.f.store.get('pos/PO-120').entryStartedAt=K.NOW-5*86400000;d.pushPo();}
   if(o.marks)await d.a.run("phLoadStage('marks')");
@@ -4206,7 +4206,8 @@ const FRAGMENTS={
   'po entry — too many pieces: outside the gate, the ask-a-manager button':()=>_poEntryFragment({entry:{master:'Alam',sizes:{S:'80',M:'80'},split:{S:[80],M:[80]},rolls:[{rollCode:'A1',invKey:'jersey__220gsm__black',weight:20,useWeight:20,unit:'kg'}]},widths:[1900,1280],need:[/poe-gate-bad/,/Ask a manager to approve this cut/]}),
   'po entry — ready: summary open, and the second confirm':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,summary:2,widths:[1900,1280],need:[/Summary: check before going live/,/cannot be undone/]}),
   'po entry — overdue and on hold (a manager\'s hold, read in words)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,overdue:true,marks:{marks:{hold:{reason:'Waiting for the rib to arrive'}}},widths:[1900,1280],need:[/poe-chip-over/,/poe-chip-hold/,/A manager has put this PO on hold/]}),
-  'po entry — a draft with no sheet of its own: its facts':()=>_poEntryFragment({view:'sheet',need:[/pov-plain/,/Start entering the cut/]}),
+  'po entry — a draft of the old form: its sheet and its buttons':()=>_poEntryFragment({view:'sheet',need:[/pov-paper/,/Print sheet/,/Start entering the cut/]}),
+  'po entry — a cancelled PO of the old form: its facts':()=>_poEntryFragment({view:'sheet',po:{poStatus:'cancelled'},need:[/pov-plain/]}),
   'po entry — live: read-only for everyone':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,need:[/poe-chip-live/,/Final PO/,/25-25/]}),
   'po entry — outside work, before live: which gate pass will be made (a very long vendor name)':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/will be made/,/next, after these come back/]}),
   'po entry — outside work, live: the pass with its print button':()=>_poEntryFragment({entry:require('./po-entry-ui-kit').GOOD,live:true,jobs:[{kind:'printing',vendor:'A Very Long Outside Vendor Name (Private) Limited, Industrial Estate'},{kind:'sublimation',vendor:'Aqib Sublimation'}],need:[/GP-302 · 100 pcs/,/After these come back/,/Final PO/]}),

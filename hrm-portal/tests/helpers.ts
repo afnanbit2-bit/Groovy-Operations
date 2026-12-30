@@ -60,3 +60,8 @@ export function stubSwitchesOff(keys?: string[]) {
   const names = keys ?? [...Object.values(FEATURE_ENV), 'VITE_SIGNUP_BACKEND']
   for (const n of names) vi.stubEnv(n, 'off')
 }
+
+/** Switch the signed-in test session to a person who may check payslips (afnan or ammar), keeping the owner role and the mounted app: the second check is by a named person, and the dev roles are not named. */
+export function asChecker(username: 'afnan' | 'ammar' = 'ammar') {
+  __setSessionForTest({ status: 'signedIn', uid: 'u-' + username, username, email: username + '@groovy.op', name: username === 'ammar' ? 'Ammar' : 'Afnan', title: '', role: 'owner', rawRole: 'owner', empId: null, source: 'dev', dev: true })
+}

@@ -282,9 +282,8 @@ out this month, owed to us less we owe, Needs attention, cash by holder,
 the next 30 days and a day-by-day strip) · **Money** `ma-money` (holders,
 pending transfers, counts; a holder's statement is `ma-holder`) · **Money
 out** `ma-out` (in M1 the cost register only — commitments with their
-state, and *Record payment* prefilling a Money out) · **Vendors**
-`ma-parties` (called Parties until v592; the other kinds are on its second tab,
-Other accounts; one is `ma-party`: terms and rate card with history,
+state, and *Record payment* prefilling a Money out) · **Parties**
+`ma-parties` (a party is `ma-party`: terms and rate card with history,
 documents, ledger) · **Ledger** `ma-ledger` (postings, documents, the
 Unlabelled and review queues, and a document rail with its edit history,
 edit / void / confirm / review, files, PDF and share) · **Close & audit**
@@ -1494,21 +1493,3 @@ name. Each fix was undone once and a named assertion failed — B 31 undos, A 22
   Bykea and a Blue-Ex statement against the form.
 - [ ] **The Cloudinary keys** (M1's checklist), so a receipt can be attached.
 - [ ] **A first look on a real screen** — nobody has.
-
-## Vendor accounts, the foundation (30 Dec 2026) · not merged, rule not published, screens not built
-
-- What: the accounts of the outside vendors, kept by the owners and Mustafa. Lines come from the jobs of the POs, a price per piece makes the bill, payments count at once.
-- **`js/vendor-accounts-core.js`** (prefix `vac`, pure): its header is the reference for the shapes. A write is `{id,data,was}`.
-- **`js/vendor-accounts-data.js`** (prefix `vad`): the only reader and saver. `vadLoad`, `vadLines`, `vadSave(write or writes)` (one transaction, only where the stored document still is `was`), `vadAuto`, `vadSetupRead`, `vadSetup`, `vadStoreBook`.
-- **`ma_vendor_book`**: `bill` (id `PO-1404-printing`, one per PO and job), `payment` (`VP-yymmdd-XXXXXX`), `adjust` (`VA-yymmdd-XXXXXX`), `opening` (`OPEN-<party>`, owners only). Nothing is deleted; every change of a bill is a row in `edits` with the values before it.
-- **Adjustments** (Afnan, 30 Dec 2026): plus or minus, always on a bill, with a reason and a date. The bill never changes; bill + adjustments is `line.total`, and `left`, `state` and the allocation use it. A minus never goes above what is left. "Billed" stays bills only, `adjusted` stands beside it. Any of the three cancels one; a bill with live adjustments cannot be voided before they are cancelled.
-- **Marked vendors only**: `ma_parties.desk`, `deskFrom` (the first PO day that counts), `deskNames` (other spellings on POs), `deskStores` (its Store Accounts records). A PO's vendor is matched by NAME. Only the set-up step marks one; the vendor's form leaves the mark alone.
-- **Set up** (owners): `vacSetupPlan` gives a row per process with the names on the POs, records it could be, and what the store owes; `vacSetup` refuses while a similar record exists and nobody chose. Mark, opening balance, `acct_vendors.moved` and the audit row are one save, so a vendor is always in exactly one place. Run again to correct the day or the opening, with a reason.
-- **The remembered price** is read out of the book (`vacPrice`: product and process, whichever vendor). It is never in `articles`, which every login can read.
-- **The cut becomes final after the bill**: `vadAuto`, when one of the three opens the page, saves the traced change "Cutting is final" by itself (`vacPieceEdits().save`), and the bills with a remembered price. `ask` is where more is paid than the new amount: a person says yes, and what is over shows as paid ahead.
-- **Posting** (`maPost`, dt `vendor`): bill Dr 5030 (garment dye 5050) Cr 2010; an adjustment the same accounts as its bill, a minus turned round; payment Dr 2010 Cr holder; opening Dr 3090 Cr 2010. `open` (no price yet) and `void` post nothing. Money out to a marked vendor on 2010, 5030 or 5050 is refused (`vendor.desk`), so nothing counts twice.
-- **In the owners' pages** a row opens in the rail and is changed only in the vendor's account. Today lists what Mustafa paid in the last 7 days. If the book cannot be read, cash and postings say incomplete.
-- **Mustafa's screen never calls `maLoad`**: it reads `ma_parties` where `desk == true`, `ma_vendor_book` and the POs.
-- **Proof**: save the payment first, then ma-attach `sign` with `payment:'VP-…'`, upload, then `vacProof`. For Mustafa the server signs only for a payment that counts and opens only a file that is on it.
-- **The rule** is a draft: `rules-candidates/vendor-book.edits.json`, tested on the live text by `tests/rules-emulator-vendor-book.js`. It goes out BEFORE this code; until `firestore.rules` holds it, `tests/invariants.test.js` fails on `ma_vendor_book`, on purpose.
-- The rule does not check: a future day, that the pieces are the PO's, that payments for one bill or several adjustments stay within it, that a voided bill has no live adjustments. The core does. It does guard `acct_vendors.moved`: only an owner sets it, and no old page can save it away.
