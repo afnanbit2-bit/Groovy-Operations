@@ -18,6 +18,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
+- **Vendor accounts, the groundwork (Built on a branch, not live, 30 Dec).** The arithmetic, a draft database rule, the link into Master Accounts, and Parties shown as Vendors there. The screens come next.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
@@ -72,9 +73,10 @@ None at the moment.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.
 - Ammar's 11 proposed additions to the PO and product screens. Asked, no answer yet.
 
-## Claims (29 Dec 2026)
+## Claims (30 Dec 2026)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
-- No open claim now. `index.html` and `sw.js` are claimed only at the moment of a merge.
+- Vendor accounts: `js/ma-core.js`, `js/master-accounts.js`, `netlify/functions/ma-attach.js`, `netlify/lib/ma-server.js`. Ammar's PR 279 holds a copy of `js/ma-core.js`: whoever merges second makes the copy again.
+- No other open claim. `index.html` and `sw.js` are claimed only at the moment of a merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers

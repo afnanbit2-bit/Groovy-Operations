@@ -632,7 +632,7 @@ module.exports=async function(){
     const p5=app.run('window.maSaveForm()');
     app.run('window.maCloseModal()');release();await p5;
     t=toasts().slice(t0);
-    s.ok('a party closed while saving says so',t.some(x=>/^Not saved: the new party Mill Two — /.test(x)),J(t));
+    s.ok('a party closed while saving says so',t.some(x=>/^Not saved: the new account Mill Two — /.test(x)),J(t));
   }
 
   /* ── 8. Backups, share links, the books, "5.000", In and Out ─────────── */

@@ -1808,3 +1808,19 @@
 - Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
 - Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
 - Nothing is written to a PO. Test: tests/po-print-picture.test.js.
+
+# Vendor accounts, the foundation (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v592)
+### Goal
+- Accounts of the outside vendors for Afnan, Ammar and Mustafa. This step: rule draft, arithmetic, server, Master Accounts link, Parties renamed Vendors. Next step: the screens.
+### Decisions (Afnan, 30 Dec)
+- Units as the PO states, then the final cut; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once.
+- Ours: one document per PO and job; price memory read from the book, never in `articles`; a new cut is a traced change of the bill, asked first when more is already paid.
+### Files
+- New: js/vendor-accounts-core.js, rules-candidates/vendor-book.edits.json, tests/vendor-accounts-core.test.js, tests/master-accounts-vendors.test.js, tests/rules-emulator-vendor-book.js. Changed: js/ma-core.js, js/master-accounts.js, js/shared.js, js/print-engine.js, netlify/lib/ma-server.js, netlify/functions/ma-attach.js, ma-backup.js. Reference: docs/claude/master-accounts.md, "Vendor accounts".
+### Gotchas
+- The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `ma_vendor_book`.
+- `propose.js` run by hand says CONFLICT on the shortened live text (it does not pass the readable copy); the workflow does.
+- A rule may evaluate 1000 expressions per request: vbEdit has room for about 20 more helper calls, not 40.
+- js/ma-core.js changed: a copy sits in ui-kit on PR 279, so whoever merges second runs `node ui-kit/scripts/sync-ma-core.mjs`.
+### Next
+- Screens (Mustafa: Accounts > Vendors; owners: the vendor's page), leaving the four out of Store > Accounts, the rule's publish request.

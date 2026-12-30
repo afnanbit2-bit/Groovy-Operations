@@ -4271,7 +4271,7 @@ function _renderMaLedger(doc, data) {
   body.push({ cells: bal(['', '', '', '', 'Period totals · ' + (t.count || 0) + ' posting' + (t.count === 1 ? '' : 's'),
     _prMaRs(doc, t.dr), _prMaRs(doc, t.cr)], ''), strong: true, rule: true });
   if (!hid) body.push({ cells: [_prMaDay(r.to), '', '', '', 'Closing balance', '', '', _prMaRs(doc, data.closing)], strong: true });
-  const cols = [{ h: 'Date', w: 80 }, { h: 'No.', w: 62 }, { h: 'Kind', w: 92, wrap: true }, { h: 'Party / holder', w: 118, wrap: true },
+  const cols = [{ h: 'Date', w: 80 }, { h: 'No.', w: 62 }, { h: 'Kind', w: 92, wrap: true }, { h: 'Vendor, other or holder', w: 118, wrap: true },
     { h: 'Particulars', w: 'flex', wrap: true }, { h: 'Debit', w: 76, a: 'right' }, { h: 'Credit', w: 76, a: 'right' }];
   if (!hid) cols.push({ h: 'Balance', w: 84, a: 'right' });
   _prMaTable(doc, {
@@ -4423,9 +4423,9 @@ function _renderMaStatementParty(doc, data) {
   const rows = data.rows || [];
   const r = data.range || {};
   const dir = data.direct || {};
-  const who = p.name || 'this party';
+  const who = p.name || 'this account';
   _prMaHeader(doc, 'Statement of Account', p.code, data);
-  _prMaTitle(doc, p.name || 'Party', [[p.kind, p.code, p.terms, p.phone].filter(Boolean).join(' · '), _prMaRange(r)]);
+  _prMaTitle(doc, p.name || 'Vendor or other', [[p.kind, p.code, p.terms, p.phone].filter(Boolean).join(' · '), _prMaRange(r)]);
   _prMaFigures(doc, [['Opening', _prMaSide(doc, data.opening)], ['Debits', _prMaRs(doc, t.dr)],
     ['Credits', _prMaRs(doc, t.cr)], ['Closing', _prMaSide(doc, data.closing)]]);
   _prMaNote(doc, 'Cr — Groovy owes ' + who + '. Dr — ' + who + ' owes Groovy. Their account is every bill, payment, advance and opening balance booked against them.');

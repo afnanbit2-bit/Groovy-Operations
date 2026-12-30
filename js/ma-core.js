@@ -200,7 +200,11 @@ const MA_DOC_TYPES={
   // nightly rollup (ids of their own, no counter), TCS and Bykea TYPED
   // (CS-27-0001) — and the collection of one or several of them (CL-27-0001).
   cpr:{col:'ma_cpr',prefix:'CS',label:'Courier statement'},
-  collection:{col:'ma_collection',prefix:'CL',label:'Collection'}
+  collection:{col:'ma_collection',prefix:'CL',label:'Collection'},
+  // The vendor accounts: bills, payments and opening balances of the vendors
+  // marked `desk`. Written by js/vendor-accounts-core.js only (its own ids, no
+  // counter, no audit row: each document carries its history), read here.
+  vendor:{col:'ma_vendor_book',prefix:'VB',label:'Vendor account'}
 };
 /* The journal's kinds, in plain words (§5 "Journal"). `holder` kinds move
    money through one holder; `lines` kinds carry their own lines. */
@@ -838,7 +842,7 @@ function maPost(doc,idx,settings){
   // `before` (a PostEx receipt dated before the books start, kept only so a
   // collection can name it) and `undated` (a receipt PostEx gave no date)
   // post nothing either (M2).
-  if(!doc||doc.status==='void'||doc.status==='pending'||doc.status==='before'||doc.status==='undated')return [];
+  if(!doc||doc.status==='void'||doc.status==='pending'||doc.status==='before'||doc.status==='undated'||doc.status==='open')return [];
   const out=[];
   const base={
     book:doc.book||'groovy',
@@ -912,6 +916,12 @@ function maPost(doc,idx,settings){
     _maPostCpr(doc,push,s);
   }else if(doc.dt==='collection'){
     _maPostCollection(doc,push,s);
+  }else if(doc.dt==='vendor'){
+    // A minus opening is money we had paid too much: push turns it around.
+    const a=doc.amount||0;
+    if(doc.kind==='bill'){push(doc.job==='dye'?'5050':'5030',a,0);push('2010',0,a);}
+    else if(doc.kind==='payment'){push('2010',a,0);push(doc.holder,0,a);}
+    else if(doc.kind==='opening'){push('3090',a,0);push('2010',0,a);}
   }
   return out;
 }
@@ -1236,12 +1246,12 @@ function maPartyCode(name,taken){
 function maPartyIssues(p,ctx){
   const out=[];const c=ctx||{};
   const bad=(rule,message,field)=>out.push({rule,level:'refuse',field,message});
-  if(!p||MA_PARTY_KINDS.indexOf(p.kind)<0)bad('party.kind','A party is a vendor, customer, courier, gateway, employee, owner or bank.','kind');
-  if(!p||maStr(p.name,120).length<2)bad('party.name','Give the party a name.','name');
+  if(!p||MA_PARTY_KINDS.indexOf(p.kind)<0)bad('party.kind','Pick a kind: vendor, customer, courier, gateway, employee, owner or bank.','kind');
+  if(!p||maStr(p.name,120).length<2)bad('party.name','Give them a name.','name');
   if(p&&!/^[A-Z0-9]{2,12}$/.test(String(p.code||'')))bad('party.code','A code is 2 to 12 capital letters or digits.','code');
   const others=(c.parties||[]).filter(x=>x&&x.id!==(p&&p.id));
   if(p&&p.code&&others.some(x=>String(x.code||'').toUpperCase()===String(p.code).toUpperCase()))bad('party.code_taken','The code '+p.code+' is taken.','code');
-  if(p&&p.name&&others.some(x=>maNorm(x.name)===maNorm(p.name)&&x.kind===p.kind))out.push({rule:'party.same_name',level:'flag',field:'name',message:'Another '+(MA_PARTY_KIND_LABELS[p.kind]||'party').toLowerCase()+' has this name.'});
+  if(p&&p.name&&others.some(x=>maNorm(x.name)===maNorm(p.name)&&x.kind===p.kind))out.push({rule:'party.same_name',level:'flag',field:'name',message:'Another '+(MA_PARTY_KIND_LABELS[p.kind]||'account').toLowerCase()+' has this name.'});
   if(p&&p.vendor){
     if(p.vendor.terms)maTermsIssues(p.vendor.terms).forEach(x=>out.push(x));
     const roles=p.vendor.roles||[];
@@ -1250,12 +1260,14 @@ function maPartyIssues(p,ctx){
     if(tx&&tx.regime&&['none','sales','services'].indexOf(tx.regime)<0)bad('party.tax','A tax regime is none, sales or services.','tax');
     if(tx&&tx.withholdingPct!==undefined&&tx.withholdingPct!==null&&!(Number.isFinite(tx.withholdingPct)&&tx.withholdingPct>=0&&tx.withholdingPct<=100))bad('party.wht','Withholding is 0 to 100%.','tax');
   }
+  // A vendor account counts POs from a named day: older work is in its opening balance.
+  if(p&&p.desk===true&&!maIsDay(p.deskFrom))bad('party.deskFrom','Say the first PO day that counts in this vendor’s account.','deskFrom');
   if(p&&p.courier&&p.courier.cycle&&MA_COURIER_CYCLES.indexOf(p.courier.cycle)<0)bad('party.cycle','Unknown courier cycle.','cycle');
   // A party kept on a cost centre removed from Settings since may keep it
   // through an edit (M1.6b, money F1); a new choice must be on the list.
   const was=p&&(c.parties||[]).find(x=>x&&x.id===p.id);
   if(p&&p.costCentre&&c.settings&&c.settings.costCentres.indexOf(p.costCentre)<0&&!(was&&was.costCentre===p.costCentre))bad('party.costCentre','Unknown cost centre.','costCentre');
-  if(p&&p.owner&&p.kind==='owner'&&MA_OWNERS.indexOf(p.owner.username)<0)bad('party.owner','An owner party is Afnan or Ammar.','owner');
+  if(p&&p.owner&&p.kind==='owner'&&MA_OWNERS.indexOf(p.owner.username)<0)bad('party.owner','An owner is Afnan or Ammar.','owner');
   return out;
 }
 function maItemIssues(it,ctx){
@@ -1292,7 +1304,7 @@ function maCommitmentIssues(c,ctx){
   }
   if(c&&c.from&&!maIsDay(c.from))bad('commit.from','It starts on a real day.','from');
   if(c&&c.to&&(!maIsDay(c.to)||(c.from&&c.to<c.from)))bad('commit.to','It ends on a real day after it starts.','to');
-  if(c&&c.party&&x.parties&&!x.parties.some(p=>p.id===c.party))bad('commit.party','That party does not exist.','party');
+  if(c&&c.party&&x.parties&&!x.parties.some(p=>p.id===c.party))bad('commit.party','That vendor or other account does not exist.','party');
   return out;
 }
 function _maClampDay(month,day){return month+'-'+maPad(Math.min(day,maDaysInMonth(month)));}
@@ -1540,7 +1552,7 @@ function maValidate(doc,ctx){
   const partyOk=()=>{
     if(doc.party){
       const p=(c.parties||[]).find(x=>x.id===doc.party);
-      if(!p){refuse('party.exists','That party does not exist.','party');return null;}
+      if(!p){refuse('party.exists','That vendor or other account does not exist.','party');return null;}
       if(p.active===false){refuse('party.active',p.name+' is inactive.','party');return null;}
       return p;
     }
@@ -1593,7 +1605,9 @@ function maValidate(doc,ctx){
       }
       if(def.payee){
         const p=partyOk();
-        if(!doc.party&&!maStr(doc.payee))refuse('payee.named','Name who was paid (or who paid) — a party, or a name for a one-off.','payee');
+        // One place per vendor: written here, the vendor's own account would not know it and it could be paid twice.
+        if(p&&p.desk===true&&k==='money_out'&&!c.before&&['2010','5030','5050'].indexOf(String(doc.account))>=0)refuse('vendor.desk',p.name+'’s bills and payments are recorded in the vendor’s own account, not here.','party');
+        if(!doc.party&&!maStr(doc.payee))refuse('payee.named','Name who was paid (or who paid) — a vendor or other account, or a name for a one-off.','payee');
         if(p&&p.vendor&&p.vendor.tax&&p.vendor.tax.regime&&p.vendor.tax.regime!=='none'&&doc.tax&&doc.tax.kind==='none')
           flag('tax.default',p.name+'’s usual tax is '+(MA_TAX_LABELS[p.vendor.tax.regime]||p.vendor.tax.regime).toLowerCase()+' — this says no tax.','tax');
         if(p&&p.vendor&&p.vendor.tax&&(!p.vendor.tax.regime||p.vendor.tax.regime==='none')&&doc.tax&&doc.tax.kind&&doc.tax.kind!=='none'&&doc.tax.kind!=='withholding')
@@ -1656,7 +1670,7 @@ function maValidate(doc,ctx){
           dr+=d;cr+=x;
           if(MA_UNLABELLED.indexOf(a.code)>=0&&!l.memo)flag('unlabelled','Line '+(i+1)+' goes to '+a.name+' — say what it is so it can be named later.','lines');
         }
-        if(l.party&&!(c.parties||[]).some(p=>p.id===l.party)){refuse('line.party','Line '+(i+1)+': that party does not exist.','lines');bad=true;}
+        if(l.party&&!(c.parties||[]).some(p=>p.id===l.party)){refuse('line.party','Line '+(i+1)+': that vendor or other account does not exist.','lines');bad=true;}
       });
       if(k==='general'&&!bad&&dr!==cr)refuse('journal.balanced','Debits '+maRs(dr)+' and credits '+maRs(cr)+' must be equal.','lines');
       if(k==='opening'&&maIsDay(doc.date)&&doc.date!==s.historyFrom)flag('opening.date','Openings are usually dated '+maDayLabel(s.historyFrom,true)+', the day the books start.','date');
@@ -1724,7 +1738,7 @@ function maValidate(doc,ctx){
   if(c.before){
     if(!maStr(c.reason))refuse('edit.reason','Say why this is being changed.','reason');
     if(c.before.dt!==doc.dt||(c.before.kind||null)!==(doc.kind||null))refuse('edit.type','A document cannot change its kind — void it and record the right one.');
-    if((c.before.party||null)!==(doc.party||null))refuse('edit.party','A document cannot change its party — void it and record it against the right one.','party');
+    if((c.before.party||null)!==(doc.party||null))refuse('edit.party','A document cannot change who it is with — void it and record it against the right one.','party');
     if(c.before.status==='void')refuse('edit.void','A void document cannot be edited.');
     // The receiver decides who confirms (confirmBy, confirmPaper), and an
     // edit never touches a confirmation — so changing it would leave a
@@ -2061,12 +2075,13 @@ function maDocTitle(doc,idx){
     return c+' CPR '+(doc.ref||doc.no||'');
   }
   if(doc.dt==='collection')return 'Collection · '+(MA_COURIERS[doc.courier]||{name:doc.courier||'courier'}).name;
+  if(doc.dt==='vendor')return doc.kind==='bill'?'Vendor bill · '+(doc.job==='dye'?'garment dye':doc.job):doc.kind==='payment'?'Vendor payment':'Vendor opening balance';
   return doc.dt;
 }
 function maDocText(doc,idx,partyName){
   return maNorm([doc.no,maDocTitle(doc,idx),partyName,doc.payee,doc.note,doc.date,
     doc.account&&maAccLabel(idx,doc.account),doc.holder&&maAccLabel(idx,doc.holder),
-    doc.from&&maAccLabel(idx,doc.from),doc.to&&maAccLabel(idx,doc.to),doc.ref,doc.collectedBy,
+    doc.from&&maAccLabel(idx,doc.from),doc.to&&maAccLabel(idx,doc.to),doc.ref,doc.collectedBy,doc.articleName,
     doc.refs&&Array.isArray(doc.refs.cprNos)?(doc.covers||[]).map(c=>c&&c.no).join(' '):'',(doc.tags||[]).join(' ')].join(' '));
 }
 
@@ -2124,7 +2139,7 @@ function _maPdfIndex(x){
 /* Who a posting was with: the party, the payee, the owner — or, for a
    handover, the holder on the other side. */
 function _maPdfWho(x,l,d){
-  if(l.party){const p=_maPdfParty(x,l.party);return p?p.name:'Unknown party';}
+  if(l.party){const p=_maPdfParty(x,l.party);return p?p.name:'Unknown';}
   if(l.payee)return l.payee;
   if(!d)return '';
   if(d.dt==='transfer')return _maPdfAccName(x,l.account===d.to?d.from:d.to);
@@ -2177,7 +2192,7 @@ function maPdfLedgerData(x,filter){
   const a=maAcc(x.idx,code);
   const ix=_maPdfIndex(x);
   const filters=[];
-  if(f.party){const p=_maPdfParty(x,f.party);filters.push('Party: '+(p?p.name:'Unknown party'));}
+  if(f.party){const p=_maPdfParty(x,f.party);filters.push('Vendor or other: '+(p?p.name:'Unknown'));}
   if(f.dt)filters.push('Documents: '+(MA_DOC_TYPES[f.dt]?MA_DOC_TYPES[f.dt].label+'s':String(f.dt)));
   ['category','spendGroup','costCentre','source','kind'].forEach(k=>{if(f[k])filters.push(k.replace(/[A-Z]/g,c=>' '+c.toLowerCase()).replace(/^./,c=>c.toUpperCase())+': '+f[k]);});
   if(f.q)filters.push('Search: “'+maStr(f.q,60)+'”');
@@ -2378,7 +2393,7 @@ function maShareState(sh,nowMs){
    the postings and the trial balance derived from it, then every collection
    as a sheet. Every ma_* collection the rules let an owner read. */
 const MA_BOOK_COLS=['ma_settings','ma_accounts','ma_sv_accounts','ma_parties','ma_items','ma_commitments','ma_counters',
-  'ma_journal','ma_transfer','ma_counts','ma_cpr','ma_collection','ma_claims','ma_closes','ma_audit','ma_backups','ma_runs','ma_shares','ma_feedback'];
+  'ma_journal','ma_transfer','ma_counts','ma_cpr','ma_collection','ma_vendor_book','ma_claims','ma_closes','ma_audit','ma_backups','ma_runs','ma_shares','ma_feedback'];
 // ma_cpr, ma_collection and ma_runs joined with the rules that let an owner
 // read them (M2.4). Until those rules are PUBLISHED a read of them is
 // refused, and the download says so by name — ma_cpr and ma_collection
@@ -2387,7 +2402,7 @@ const MA_BOOK_COLS=['ma_settings','ma_accounts','ma_sv_accounts','ma_parties','m
 // a restore needs it beside the collections it names.
 // The postings and the trial balance are built from these; without one of
 // them they are not the whole book, and they say so.
-const _maBookCore=['ma_settings','ma_accounts','ma_journal','ma_transfer','ma_counts','ma_cpr','ma_collection'];
+const _maBookCore=['ma_settings','ma_accounts','ma_journal','ma_transfer','ma_counts','ma_cpr','ma_collection','ma_vendor_book'];
 /* A share link's token IS its document id, and whoever holds it can open
    the PDF while it is live: the books carry the link's state in its place,
    never the token (M1.6b). */
@@ -2419,7 +2434,7 @@ function maBooksSheets(o){
   const idx=maChartIndex(maChart('groovy',of('ma_accounts')));
   const docs=of('ma_journal').map(d=>Object.assign({dt:'journal'},d)).concat(
     of('ma_transfer').map(d=>Object.assign({dt:'transfer'},d)),of('ma_counts').map(d=>Object.assign({dt:'count'},d)),
-    of('ma_cpr').map(d=>Object.assign({dt:'cpr'},d)),of('ma_collection').map(d=>Object.assign({dt:'collection'},d)));
+    of('ma_cpr').map(d=>Object.assign({dt:'cpr'},d)),of('ma_collection').map(d=>Object.assign({dt:'collection'},d)),of('ma_vendor_book').map(d=>Object.assign({dt:'vendor'},d)));
   const lines=maPostAll(docs,idx,s).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.doc&&a.doc.no||'').localeCompare(String(b.doc&&b.doc.no||'')));
   const parties={};of('ma_parties').forEach(p=>{parties[p.id]=p.name;});
   const broken=failed.filter(f=>_maBookCore.indexOf(f.col)>=0).map(f=>f.col);
@@ -2429,7 +2444,7 @@ function maBooksSheets(o){
   else if(failed.length)contents.push(['INCOMPLETE — '+failed.map(f=>f.col).join(', ')+' could not be read; everything else is whole.'],[]);
   contents.push(['Collection','Documents','Read']);
   MA_BOOK_COLS.forEach(c=>contents.push([c,cols[c]?cols[c].length:'',cols[c]?'yes':(failedBy[c]!==undefined?'NO — '+failedBy[c]:'not asked for')]));
-  const post=[['Date','Document','Account','Debit','Credit','Holder','Party','Payee','Category','Cost centre','Kind','Channel','Status','Source','By']]
+  const post=[['Date','Document','Account','Debit','Credit','Holder','Vendor or other','Payee','Category','Cost centre','Kind','Channel','Status','Source','By']]
     .concat(lines.map(l=>[l.date,l.doc&&l.doc.no||'',maAccLabel(idx,l.account),l.dr,l.cr,l.holder||'',l.party?(parties[l.party]||l.party):'',l.payee||'',l.category||'',l.costCentre||'',l.kind||'',l.channel||'',l.status||'',l.source||'',l.by||'']));
   const tb=maTrialBalance(lines,idx,{book:'groovy'});
   const tbRows=[['Code','Account','Type','Debits','Credits','Debit balance','Credit balance']]

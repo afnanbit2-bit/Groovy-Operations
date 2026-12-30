@@ -43,7 +43,7 @@ const MA_PAGES=[
   {id:'ma-money',label:'Money'},
   {id:'ma-in',label:'Money in'},
   {id:'ma-out',label:'Money out'},
-  {id:'ma-parties',label:'Parties'},
+  {id:'ma-parties',label:'Vendors'},
   {id:'ma-ledger',label:'Ledger'},
   {id:'ma-close',label:'Close & audit'}
 ];
@@ -90,12 +90,14 @@ const _MA_LOADS=[
   // every figure that depends on it says so.
   {key:'cpr',col:'ma_cpr',core:false,dt:'cpr',q:()=>collection(db,'ma_cpr')},
   {key:'collection',col:'ma_collection',core:false,dt:'collection',q:()=>collection(db,'ma_collection')},
-  {key:'runs',col:'ma_runs',core:false,q:()=>collection(db,'ma_runs')}
+  {key:'runs',col:'ma_runs',core:false,q:()=>collection(db,'ma_runs')},
+  // The vendor accounts (js/vendor-accounts-core.js). Not core, for the same reason.
+  {key:'vendorbook',col:'ma_vendor_book',core:false,dt:'vendor',q:()=>collection(db,'ma_vendor_book')}
 ];
-const _MA_DOC_KEY={journal:'journal',transfer:'transfer',count:'counts',cpr:'cpr',collection:'collection'};
+const _MA_DOC_KEY={journal:'journal',transfer:'transfer',count:'counts',cpr:'cpr',collection:'collection',vendor:'vendorbook'};
 
 /* ── State ─────────────────────────────────────────────────────────────── */
-let maData={parties:[],commitments:[],accounts:[],settings:[],journal:[],transfer:[],counts:[],closes:[],items:[],audit:[],backups:[],cpr:[],collection:[],runs:[]};
+let maData={parties:[],commitments:[],accounts:[],settings:[],journal:[],transfer:[],counts:[],closes:[],items:[],audit:[],backups:[],cpr:[],collection:[],runs:[],vendorbook:[]};
 let maLoaded=false;
 let _maLoading=null;
 let _maLoadErrs=[];           // [{key,col,core,message,code}]
@@ -154,18 +156,20 @@ function _maMissingSay(cols){return cols.length?'incomplete — '+_maList(cols)+
    is short by what an unreadable one held. The statements (ma_cpr) are
    accruals (a receivable): they move no cash, so a cash figure is NOT
    incomplete for want of them. What is owed, and what is expected in, needs
-   both. */
-function _maCollMissing(){return _maMissing().indexOf('ma_collection')>=0;}
-function _maCollSay(){return _maCollMissing()?_maMissingSay(['ma_collection']):'';}
+   both. A vendor's account (ma_vendor_book) holds payments out of a holder and
+   bills we owe, so it counts in both. */
+const _MA_CASH_COLS=['ma_collection','ma_vendor_book'];
+function _maCashMissing(){return _MA_CASH_COLS.filter(col=>_maLoadErrs.some(e=>e.col===col));}
+function _maCashSay(){return _maMissingSay(_maCashMissing());}
 /* Why a CASH total is short, for its title and the Dashboard card: the
    drawer when a holder could not be read (maCashInHand's `complete`) and the
-   collections when they could not be — '' when neither. One text, so a total
+   collections or the vendor accounts when they could not be — '' when neither. One text, so a total
    is never marked twice for one cause. */
 function _maCashWhy(cih){
-  return [cih&&cih.complete===false?'the drawer was not read':'',_maCollMissing()?'ma_collection could not be read':''].filter(Boolean).join(' and ');
+  return [cih&&cih.complete===false?'the drawer was not read':'',_maCashMissing().length?_maList(_maCashMissing())+' could not be read':''].filter(Boolean).join(' and ');
 }
-/* The two reads that feed postings: the ledger's count needs both. */
-function _maFeedMissing(){return _maMissing().filter(x=>x!=='ma_runs');}
+/* The optional reads that feed postings: the ledger's count needs them all. */
+function _maFeedMissing(){return ['ma_cpr'].concat(_MA_CASH_COLS).filter(col=>_maLoadErrs.some(e=>e.col===col));}
 /* ma_runs/rollup: the nightly rollup's last run; null when it has none,
    undefined when it could not be read. */
 function _maRun(){return _maMissing().indexOf('ma_runs')>=0?undefined:(maData.runs.find(r=>r&&r.id==='rollup')||null);}
@@ -235,7 +239,7 @@ function _maCtx(){
   const stored=maData.settings.find(x=>x.id==='main')||null;
   const s=maSettings(stored);
   const idx=maChartIndex(maChart('groovy',maData.accounts));
-  const docs=maData.journal.concat(maData.transfer,maData.counts,maData.cpr,maData.collection);
+  const docs=maData.journal.concat(maData.transfer,maData.counts,maData.cpr,maData.collection,maData.vendorbook.filter(d=>d.status!=='open'));
   const lines=maPostAll(docs,idx,s);
   const mirrorBalances={};
   Object.keys(s.mirrors||{}).forEach(code=>{if(s.mirrors[code]==='store'&&_maMirror.ok)mirrorBalances[code]=_maMirror.cash;});
@@ -266,7 +270,7 @@ function _maWhen(ms){
   return maDayLabel(maDay(d),true)+' '+maPad(d.getHours())+':'+maPad(d.getMinutes());
 }
 function _maParty(id){return maData.parties.find(p=>p.id===id)||null;}
-function _maPartyName(id){const p=_maParty(id);return p?p.name:(id?'Unknown party':'');}
+function _maPartyName(id){const p=_maParty(id);return p?p.name:(id?'Unknown':'');}
 function _maCommit(id){return maData.commitments.find(x=>x.id===id)||null;}
 function _maDoc(dt,id){const k=_MA_DOC_KEY[dt];return k?maData[k].find(d=>d.id===id)||null:null;}
 function _maAccName(c,code){const a=maAcc(c.idx,code);return a?a.name:String(code||'');}
@@ -292,6 +296,7 @@ function _maDocDesc(d,c){
   }
   if(d.dt==='transfer')return _maShortHolder(c,d.from)+' → '+_maShortHolder(c,d.to);
   if(d.dt==='count')return _maShortHolder(c,d.holder)+' counted '+maRs(d.counted);
+  if(d.dt==='vendor')return [_maPartyName(d.party),d.po,d.articleName||d.article].filter(Boolean).join(' · ');
   if(d.dt==='collection')return _maCourierName(d.courier)+' → '+_maShortHolder(c,d.holder)+' · '+_maPl(((d.refs&&d.refs.cprNos)||[]).length,'statement');
   if(d.dt==='cpr')return _maCourierName(d.courier)+(d.kind==='statement'?'':' · '+(d.derived?'from PostEx':'typed'));
   return '';
@@ -1100,8 +1105,8 @@ function _maMonthFlows(c){
   c.lines.forEach(l=>{
     if(l.month!==month||!l.holder||l.account!==l.holder||!l.doc||!inHand(l.holder))return;
     // A courier collection is money in (M2): it lands in a holder and moves
-    // nothing else that is one.
-    if((l.doc.dt!=='journal'&&l.doc.dt!=='collection'&&l.doc.dt!=='transfer')||l.doc.kind==='opening')return;
+    // nothing else that is one. A vendor payment is money out.
+    if(['journal','collection','transfer','vendor'].indexOf(l.doc.dt)<0||l.doc.kind==='opening')return;
     const k=l.doc.dt+'/'+l.doc.id;net[k]=(net[k]||0)+(l.dr||0)-(l.cr||0);
   });
   Object.keys(net).forEach(k=>{if(net[k]>0)inM+=net[k];else outM-=net[k];});
@@ -1235,7 +1240,7 @@ function _maTodayHTML(){
   // be read. A STATEMENT (ma_cpr) is an accrual and moves no cash, so an
   // unreadable ma_cpr never marks a cash figure (review, M2 screens #4). What
   // is OWED needs both reads; what is EXPECTED IN needs the rollup as well.
-  const collSay=_maCollSay();
+  const collSay=_maCashSay();
   const missSay=_maMissingSay(_maFeedMissing());
   const cihSub=(cih.complete?cih.holders+' holders':'drawer not read — incomplete')
     +(collSay?` · <span class="ma-word warn">${_maE(collSay)}</span>`:'')
@@ -1263,9 +1268,12 @@ function _maTodayHTML(){
       <dt>Leaves</dt><dd>${_maRsCell(cal.end)}${incW}${cal.varies?` <span class="ma-muted">before ${cal.varies>1?'those '+cal.varies+' bills':'that bill'}</span>`:''}</dd>
       <dt>First short day</dt><dd>${inc?(first?'<span class="ma-word warn">can’t judge — the drawer’s balance could not be read</span>':'<span class="ma-muted">none, even without the drawer</span>'):first?`<span class="ma-word urgent">${maDayLabel(first)}</span>`:'<span class="ma-muted">none</span>'}</dd>
     </dl>`);
+  // Mustafa's vendor payments count at once; the owners see each one here for a week.
+  const byDesk=c.docs.filter(d=>d.dt==='vendor'&&d.kind==='payment'&&d.by==='mustafa'&&maDay(new Date(d.ts||0))>=maDayAdd(c.today,-6)).sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const desk=byDesk.length?_maSec('Paid by Mustafa','recorded in the last 7 days','',_maDocsTable(c,byDesk)):'';
   const strip=_maSec('Day by day',inc?'the drawer’s balance could not be read — these leave it out':'the cost register’s dues against cash and bank','',_maCalHTML(cal),'ma-cal');
   const meta=_maE(maDayLabel(c.today,true))+' · '+_maE(maQuarterLabel(maQuarterOf(c.today,c.s.fiscalYearStart),c.s.fiscalYearStart));
-  return _maHead('Today',meta,{excel:'today'})+stats+attention+`<div class="ma-cols2">${holders}${next}</div>`+strip;
+  return _maHead('Today',meta,{excel:'today'})+stats+attention+desk+`<div class="ma-cols2">${holders}${next}</div>`+strip;
 }
 
 /* ═══ Money — the holders ════════════════════════════════════════════════ */
@@ -1296,7 +1304,7 @@ function _maMoneyHTML(){
   // The holders' balances are short by what an unreadable ma_collection held —
   // said once, on the page's meta line; the total row below carries the short
   // word (review, M2 screens #4).
-  const collSay=_maCollSay();
+  const collSay=_maCashSay();
   return _maHead('Money',c.holders.length+' holders'+(mirrorLine?' · '+mirrorLine:'')+(collSay?' · <span class="ma-word warn">'+_maE(collSay)+'</span>':''),{excel:'holders'})
     +_maSec('Holders','',`${_maLink('Transfer','window.maRecordKind(\'transfer\')')} ${_maLink('Count','window.maRecordKind(\'count\')')}`,_maHolderRowsHTML(c,c.holders,{full:true}))
     +_maSec('Waiting to be confirmed',pend.length?String(pend.length):'','',_maPendingHTML(c,pend))
@@ -1314,7 +1322,7 @@ function _maHolderHTML(){
   // A balance is short by an unreadable ma_collection — said once. A drawer's
   // balance is Raees's, read from Store Accounts, so it is the STATEMENT that
   // is short there (a collection into the drawer would be one of its lines).
-  const collSay=_maCollSay(),collW=collSay?' · <span class="ma-word warn">'+_maE(collSay)+'</span>':'';
+  const collSay=_maCashSay(),collW=collSay?' · <span class="ma-word warn">'+_maE(collSay)+'</span>':'';
   const meta=(h.balance===null?'balance not read':'balance '+maRs(h.balance))+(h.person?' · with '+_maE(_maWho(h.person)):'')+(h.lastCount?' · counted '+maDayLabel(h.lastCount.date):'')+(h.mirror?'':collW);
   const banner=h.mirror?`<div class="ma-note">Raees’s drawer is his book in Store Accounts until M8 — the balance is read from there${_maMirror.ok?' ('+[maRs(_maMirror.cash),_maMirrorAsOf()].filter(Boolean).join(', ')+')':', and the read failed ('+_maE(_maMirror.why)+')'}. Only handovers to and from it are recorded here.</div>`:'';
   const cols=[{h:'Date',cls:'ma-date'},{h:'Document'},{h:'What'},{h:'In',cls:'ma-num',l:'In'},{h:'Out',cls:'ma-num',l:'Out'}];
@@ -2208,8 +2216,8 @@ window.maPayCommitment=function(id,period){
 };
 window.maOpenCommitment=function(id){_maRail={kind:'commitment',id:String(id)};_maPaint();};
 
-/* ═══ Parties ════════════════════════════════════════════════════════════ */
-let _maPartyKind='all';
+/* ═══ Vendors, and the other accounts on a second tab (ma_parties) ═══════ */
+let _maPartyKind='vendor';    // 'vendor' (the first tab) · 'other' (every other kind) · one other kind
 let _maPartyQ='';
 let _maPartyId=null;
 let _maPartyQT=null;
@@ -2226,18 +2234,21 @@ function _maPartyFlows(c){
   c.docs.forEach(d=>{if(d.party&&d.status!=='void'){const o=out[d.party]||(out[d.party]={paid:0,got:0,last:''});if(d.date>o.last)o.last=d.date;}});
   return out;
 }
+function _maPartyShown(p){return _maPartyKind==='other'?p.kind!=='vendor':p.kind===_maPartyKind;}
 function _maPartyListRows(c){
   const flows=_maPartyFlows(c);
   const q=maNorm(_maPartyQ);
-  return maData.parties.filter(p=>(_maPartyKind==='all'||p.kind===_maPartyKind)&&(!q||maNorm([p.name,p.code,p.kind,p.notes].join(' ')).indexOf(q)>=0))
+  return maData.parties.filter(p=>_maPartyShown(p)&&(!q||maNorm([p.name,p.code,p.kind,p.notes].join(' ')).indexOf(q)>=0))
     .sort((a,b)=>(a.active===false)-(b.active===false)||String(a.name).localeCompare(String(b.name)))
     .map(p=>{const f=flows[p.id]||{paid:0,got:0,last:''};return {p,f};});
 }
+function _maPartyNewCall(){return `window.maPartyForm('','${_maPartyKind==='other'?'customer':_maPartyKind}')`;}
 function _maPartyTableHTML(c){
   const rows=_maPartyListRows(c);
-  if(!maData.parties.length)return _maEmpty('No parties yet.',_maLink('Add the first','window.maPartyForm()'));
-  if(!rows.length)return _maEmpty('No party matches.');
-  const cols=[{h:'Party'},{h:'Kind',l:'Kind'},{h:'Terms',l:'Terms'},{h:'Paid out this year',cls:'ma-num',l:'Paid out'},{h:'Received this year',cls:'ma-num',l:'Received'},{h:'Last activity',cls:'ma-nw',l:'Last'}];
+  const vend=_maPartyKind==='vendor';
+  if(!maData.parties.some(_maPartyShown))return _maEmpty(vend?'No vendors yet.':'No other accounts yet.',_maLink('Add the first',_maPartyNewCall()));
+  if(!rows.length)return _maEmpty(vend?'No vendor matches.':'No account matches.');
+  const cols=[{h:vend?'Vendor':'Account'},{h:'Kind',l:'Kind'},{h:'Terms',l:'Terms'},{h:'Paid out this year',cls:'ma-num',l:'Paid out'},{h:'Received this year',cls:'ma-num',l:'Received'},{h:'Last activity',cls:'ma-nw',l:'Last'}];
   return _maTable(cols,rows.map(({p,f})=>({cells:[
     `${_maE(p.name)}<span class="ma-l2">${_maE(p.code||'')}${p.active===false?' · inactive':''}</span>`,
     _maE(MA_PARTY_KIND_LABELS[p.kind]||p.kind),
@@ -2247,22 +2258,26 @@ function _maPartyTableHTML(c){
 }
 function _maPartiesHTML(){
   const c=_maCtx();
-  const kinds=MA_PARTY_KINDS.filter(k=>maData.parties.some(p=>p.kind===k));
-  const seg=kinds.length>1?`<div class="ma-period" role="group" aria-label="Kind"><button class="${_maPartyKind==='all'?'on':''}" onclick="window.maPartyKindSet('all')">All</button>${kinds.map(k=>`<button class="${_maPartyKind===k?'on':''}" onclick="window.maPartyKindSet('${k}')">${MA_PARTY_KIND_LABELS[k]}s</button>`).join('')}</div>`:'';
-  const filters=`<div class="ma-filters">${seg}<input class="ma-in ma-search" id="ma-party-q" type="search" placeholder="Search parties" value="${_maE(_maPartyQ)}" oninput="window.maPartyQSet(this.value)"></div>`;
-  return _maHead('Parties',maData.parties.length+' parties',{excel:'parties'})
-    +_maSec('Everyone we deal with','',_maLink('New party','window.maPartyForm()'),filters+`<div id="ma-party-list">${_maPartyTableHTML(c)}</div>`);
+  const vend=_maPartyKind==='vendor';
+  const kinds=vend?[]:MA_PARTY_KINDS.filter(k=>k!=='vendor'&&maData.parties.some(p=>p.kind===k));
+  const n=maData.parties.filter(p=>(p.kind==='vendor')===vend).length;
+  const seg=kinds.length>1?`<div class="ma-period" role="group" aria-label="Kind"><button class="${_maPartyKind==='other'?'on':''}" onclick="window.maPartyKindSet('other')">All</button>${kinds.map(k=>`<button class="${_maPartyKind===k?'on':''}" onclick="window.maPartyKindSet('${k}')">${MA_PARTY_KIND_LABELS[k]}s</button>`).join('')}</div>`:'';
+  const filters=`<div class="ma-filters">${seg}<input class="ma-in ma-search" id="ma-party-q" type="search" placeholder="${vend?'Search vendors':'Search other accounts'}" value="${_maE(_maPartyQ)}" oninput="window.maPartyQSet(this.value)"></div>`;
+  return _maHead('Vendors',vend?_maPl(n,'vendor'):_maPl(n,'other account'),{excel:'parties'})
+    +_maTabs(vend?'vendor':'other',[['vendor','Vendors'],['other','Other accounts']],'maPartyKindSet')
+    +_maSec(vend?'Everyone we buy from':'Couriers, customers, employees and the rest','',_maLink(vend?'New vendor':'New account',_maPartyNewCall()),filters+`<div id="ma-party-list">${_maPartyTableHTML(c)}</div>`);
 }
-window.maPartyKindSet=function(k){_maPartyKind=MA_PARTY_KINDS.indexOf(k)>=0?k:'all';_maPaint();};
+window.maPartyKindSet=function(k){_maPartyKind=k==='other'||MA_PARTY_KINDS.indexOf(k)>=0?k:'vendor';_maPaint();};
 window.maPartyQSet=function(v){
   _maPartyQ=String(v||'');clearTimeout(_maPartyQT);
   _maPartyQT=setTimeout(()=>{if(!_maMayPaint())return;const el=document.getElementById('ma-party-list');if(el)el.innerHTML=_maPartyTableHTML(_maCtx());},180);
 };
-window.maOpenParty=function(id){_maPartyId=String(id);window.showPage('ma-party');};
+// "Back" lands on the tab the account belongs to.
+window.maOpenParty=function(id){const p=_maParty(id);if(p&&!_maPartyShown(p))_maPartyKind=p.kind==='vendor'?'vendor':'other';_maPartyId=String(id);window.showPage('ma-party');};
 function _maPartyHTML(){
   const c=_maCtx();
   const p=_maParty(_maPartyId);
-  if(!p)return _maHead('Party','',{back:['ma-parties','Parties']})+_maEmpty('That party is not in the master.',_maLink('Back to Parties','window.showPage(\'ma-parties\')'));
+  if(!p)return _maHead('Vendor','',{back:['ma-parties','Vendors']})+_maEmpty('That vendor or other account is not in the list.',_maLink('Back to Vendors','window.showPage(\'ma-parties\')'));
   const r=_maRange(c);
   const f=_maPartyFlows(c)[p.id]||{paid:0,got:0,last:''};
   const docs=c.docs.filter(d=>d.party===p.id).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
@@ -2273,6 +2288,7 @@ function _maPartyHTML(){
     ['Contact',[p.contact&&p.contact.person,p.contact&&p.contact.phone].filter(Boolean).join(' · ')],
     ['Provides',v&&v.roles&&v.roles.length?v.roles.map(x=>x.replace(/_/g,' ')).join(', '):''],
     ['Tax',v&&v.tax&&v.tax.regime?(MA_TAX_LABELS[v.tax.regime]||v.tax.regime)+(v.tax.withholdingPct?' · withholding '+v.tax.withholdingPct+'%':''):'No tax'],
+    ['Vendor account',p.desk===true?'kept with Mustafa, POs from '+maDayLabel(p.deskFrom,true):''],
     ['Notes',p.notes]].filter(x=>x[1]);
   const details=_maSec('Details','',_maLink('Edit','window.maPartyForm(\''+_maQ(p.id)+'\')'),`<dl class="ma-dl">${det.map(([k,x])=>`<dt>${_maE(k)}</dt><dd>${_maE(x)}</dd>`).join('')}</dl>`);
   let terms='',rates='';
@@ -2293,7 +2309,7 @@ function _maPartyHTML(){
     inR.length?_maDocsTable(c,inR):_maEmpty('Nothing with '+_maE(p.name)+' '+_maE(r.span)+'.'));
   const led=maLedger(c.lines,{party:p.id,from:r.from,to:r.to},c.idx);
   const ledger=_maSec('Ledger',led.count+' posting'+(led.count===1?'':'s'),'',led.count?_maPostingsTable(c,led,false):_maEmpty('No postings '+_maE(r.span)+'.'));
-  return _maHead(p.name,meta,{back:['ma-parties','Parties'],period:true,excel:'party',pdf:'party'})+stats+details+terms+rates+cm+acts+ledger;
+  return _maHead(p.name,meta,{back:['ma-parties',p.kind==='vendor'?'Vendors':'Other accounts'],period:true,excel:'party',pdf:'party'})+stats+details+terms+rates+cm+acts+ledger;
 }
 
 /* ═══ Ledger ═════════════════════════════════════════════════════════════ */
@@ -2390,9 +2406,9 @@ function _maLedgerHTML(){
   if(_maLedgerTab==='postings'||_maLedgerTab==='documents'){
     const hs=[['','Every holder']].concat(maMoneyAccounts(c.idx,{all:true}).map(a=>[a.code,a.name]));
     const as=[['','Every account']].concat(c.idx.list.filter(a=>!a.money).map(a=>[a.code,a.code+' · '+a.name]));
-    const ps=[['','Every party']].concat(maData.parties.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(p=>[p.id,p.name]));
-    const ds=[['','Every document'],['journal','Journals'],['transfer','Transfers'],['count','Counts'],['cpr','Courier statements'],['collection','Collections']];
-    filters=`<div class="ma-filters">${_maLedgerTab==='postings'?_maSelect('ma-lf-holder',hs,_maLF.holder,"window.maLedgerFilter('holder',this.value)",'Holder')+_maSelect('ma-lf-account',as,_maLF.account,"window.maLedgerFilter('account',this.value)",'Account'):''}${_maSelect('ma-lf-party',ps,_maLF.party,"window.maLedgerFilter('party',this.value)",'Party')}${_maSelect('ma-lf-dt',ds,_maLF.dt,"window.maLedgerFilter('dt',this.value)",'Document type')}<input class="ma-in ma-search" id="ma-lf-q" type="search" placeholder="Search" value="${_maE(_maLF.q)}" oninput="window.maLedgerSearch(this.value)">${Object.keys(_maLF).some(k=>_maLF[k])?_maLink('Clear','window.maLedgerClear()'):''}</div>`;
+    const ps=[['','Every vendor and other account']].concat(maData.parties.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(p=>[p.id,p.name]));
+    const ds=[['','Every document'],['journal','Journals'],['transfer','Transfers'],['count','Counts'],['cpr','Courier statements'],['collection','Collections'],['vendor','Vendor bills and payments']];
+    filters=`<div class="ma-filters">${_maLedgerTab==='postings'?_maSelect('ma-lf-holder',hs,_maLF.holder,"window.maLedgerFilter('holder',this.value)",'Holder')+_maSelect('ma-lf-account',as,_maLF.account,"window.maLedgerFilter('account',this.value)",'Account'):''}${_maSelect('ma-lf-party',ps,_maLF.party,"window.maLedgerFilter('party',this.value)",'Vendor or other')}${_maSelect('ma-lf-dt',ds,_maLF.dt,"window.maLedgerFilter('dt',this.value)",'Document type')}<input class="ma-in ma-search" id="ma-lf-q" type="search" placeholder="Search" value="${_maE(_maLF.q)}" oninput="window.maLedgerSearch(this.value)">${Object.keys(_maLF).some(k=>_maLF[k])?_maLink('Clear','window.maLedgerClear()'):''}</div>`;
   }
   // The posting count is short by an unreadable statement or collection (both
   // post lines) — said once, on the meta line (review, M2 screens #4).
@@ -2434,6 +2450,7 @@ function _maFieldVal(c,d,f){
   if(f==='amount'||f==='counted'||f==='bookBalance'||f==='difference')return maRs(v);
   if(f==='party')return _maPartyName(v);
   if(f==='courier')return _maCourierName(v);
+  if(f==='rate')return maRsRate(v);
   if(f==='expected')return maRs(v);
   if(f==='tax')return v.kind==='none'?'No tax':(MA_TAX_LABELS[v.kind]||v.kind)+' '+v.rate+'% · '+maRs(v.amount);
   if(f==='commitmentId')return (_maCommit(v)||{name:v}).name;
@@ -2444,7 +2461,7 @@ function _maFieldVal(c,d,f){
   return String(v);
 }
 function _maDocRailHTML(c,d){
-  const F=[['date','Date'],['holder','Holder'],['from','From'],['to','To'],['account','For'],['party','Party'],['payee','Paid to / by'],['owner','Owner'],['courier','Courier'],['collectedBy','Collected by'],['expected','Net of what it covers'],['amount','Amount'],['counted','Counted'],['bookBalance','Book said'],['difference','Difference'],['tax','Tax'],['costCentre','Cost centre'],['labelKind','Kind'],['channel','Channel'],['commitmentId','Commitment'],['commitmentPeriod','Period'],['po','PO'],['article','Article'],['note','Note']];
+  const F=[['date','Date'],['holder','Holder'],['from','From'],['to','To'],['account','For'],['party',d.party&&(_maParty(d.party)||{}).kind!=='vendor'?'Account with':'Vendor'],['payee','Paid to / by'],['owner','Owner'],['courier','Courier'],['collectedBy','Collected by'],['expected','Net of what it covers'],['amount','Amount'],['counted','Counted'],['bookBalance','Book said'],['difference','Difference'],['tax','Tax'],['costCentre','Cost centre'],['labelKind','Kind'],['channel','Channel'],['commitmentId','Commitment'],['commitmentPeriod','Period'],['po','PO'],['article','Article'],['pieces','Pieces'],['rate','Price a piece'],['note','Note']];
   const dl=F.map(([f,l])=>{const v=_maFieldVal(c,d,f);return v?`<dt>${_maE(l)}</dt><dd>${_maE(v)}</dd>`:'';}).join('');
   const posts=maPost(Object.assign({},d,{status:d.status==='void'||d.status==='pending'?'posted':d.status}),c.idx,c.s);
   const postT=posts.length?`<table class="ma-table ma-mini"><thead><tr><th>Account</th><th class="ma-num">Debit</th><th class="ma-num">Credit</th></tr></thead><tbody>${posts.map(l=>`<tr><td>${_maE(maAccLabel(c.idx,l.account))}</td><td class="ma-num">${l.dr?maRs(l.dr):''}</td><td class="ma-num">${l.cr?maRs(l.cr):''}</td></tr>`).join('')}</tbody></table>`:_maEmpty('Posts nothing.');
@@ -2452,12 +2469,13 @@ function _maDocRailHTML(c,d){
   // shown as answered, not as a flag — it has left the review queue.
   const live=maLiveFlags(d),answered=maAnsweredFlags(d);
   const flags=live.length||answered.length?`<h4>Flags</h4><ul class="ma-flaglist">${live.map(x=>`<li><span class="ma-dot warn"></span>${_maE(x.message)}</li>`).join('')}${answered.map(x=>`<li class="ma-answered"><span class="ma-dot fine"></span><span>${_maE(x.message)} <span class="ma-muted">— answered: the document has it now</span></span></li>`).join('')}</ul>${d.reviewedAt?`<div class="ma-muted">Reviewed by ${_maE(_maWho(d.reviewedBy))} · ${_maWhen(d.reviewedAt)}</div>`:''}`:'';
-  const hist=(d.edits||[]).slice().reverse().map(e=>`<li><b>${_maE(_maWho(e.by))}</b> · ${_maWhen(e.at)}<div>${_maE(e.reason||'')}</div>${(e.fields||[]).map(f=>`<div class="ma-muted">${_maE(f)}: ${_maE(_maFieldVal(c,e.before||{},f)||'—')} → ${_maE(_maFieldVal(c,e.after||{},f)||'—')}</div>`).join('')}</li>`).join('');
+  const hist=(d.dt==='vendor'?vacHistory(d):d.edits||[]).slice().reverse().map(e=>`<li><b>${_maE(_maWho(e.by))}</b> · ${_maWhen(e.at)}<div>${_maE(e.reason||'')}</div>${(e.fields||[]).map(f=>`<div class="ma-muted">${_maE(f)}: ${_maE(_maFieldVal(c,e.before||{},f)||'—')} → ${_maE(_maFieldVal(c,e.after||{},f)||'—')}</div>`).join('')}</li>`).join('');
   const voided=d.status==='void'?`<div class="ma-note">Void — ${_maE(d.voidReason||'')} · ${_maE(_maWho(d.voidedBy))} · ${_maWhen(d.voidedAt)}</div>`:'';
   const locked=maQuarterLocked(d,{closes:maData.closes,settings:c.s});
   const pending=d.status==='pending'?`<div class="ma-note">Waiting for ${_maE(_maWho(d.confirmBy))} to confirm${d.confirmPaper?' — an owner confirms on paper with the signed receipt':''}. It counts in neither holder until then.${maConfirmWarning(d)?' Confirm it only once Raees has recorded it in Store Accounts.':''}${locked?' '+_maE(locked)+' is closed, so it cannot be confirmed until the quarter is reopened.':''}</div>`:'';
+  // A vendor's bill or payment is changed in the vendor's own account, never here.
   const acts=[];
-  if(d.status!=='void'){
+  if(d.status!=='void'&&d.dt!=='vendor'){
     acts.push(`<button class="ma-btn" onclick="window.maEditDoc('${_maQ(d.dt)}','${_maQ(d.id)}')">Edit</button>`);
     if(d.status==='pending'&&!maConfirmPatch(d,session.u,{at:0},{closes:maData.closes,settings:c.s}).error)acts.push(`<button class="ma-btn primary" onclick="${_maConfirmCall(d)}">Confirm</button>`);
     if(live.length&&!d.reviewedAt&&!locked)acts.push(`<button class="ma-btn" onclick="window.maReviewDoc('${_maQ(d.dt)}','${_maQ(d.id)}')">Mark reviewed</button>`);
@@ -2481,7 +2499,7 @@ function _maCommitRailHTML(c,x){
   const hist=(x.history||[]).slice().reverse().slice(0,10);
   return `<div class="ma-kicker">Commitment</div><h3 class="ma-rail-title">${_maE(x.name)}</h3><span class="ma-word ${w[0]}">${w[1]}</span>
     <dl class="ma-dl"><dt>Kind</dt><dd>${_maE(_maKindLabel(x.kind))}</dd><dt>Schedule</dt><dd>${_maE(maCommitmentText(x))}</dd><dt>Expected</dt><dd>${x.amountExpected?maRs(x.amountExpected):'varies'}</dd>
-      <dt>Booked to</dt><dd>${_maE(maAccLabel(c.idx,x.account))}</dd>${x.holder?`<dt>Paid from</dt><dd>${_maE(maAccLabel(c.idx,x.holder))}</dd>`:''}${x.party?`<dt>Party</dt><dd>${_maE(_maPartyName(x.party))}</dd>`:''}
+      <dt>Booked to</dt><dd>${_maE(maAccLabel(c.idx,x.account))}</dd>${x.holder?`<dt>Paid from</dt><dd>${_maE(maAccLabel(c.idx,x.holder))}</dd>`:''}${x.party?`<dt>Vendor or other</dt><dd>${_maE(_maPartyName(x.party))}</dd>`:''}
       <dt>Cost centre</dt><dd>${_maE(x.costCentre||c.s.defaultCostCentre)}</dd>${st.due?`<dt>This period</dt><dd>${_maE(per(st.period))} · due ${_maDayY(c,st.due)} · paid ${maRs(st.amountPaid||0)}</dd>`:''}${st.next?`<dt>Next</dt><dd>${maDayLabel(st.next,true)}</dd>`:''}
       ${x.from?`<dt>From</dt><dd>${maDayLabel(x.from,true)}</dd>`:''}${x.to?`<dt>Until</dt><dd>${maDayLabel(x.to,true)}</dd>`:''}${x.note?`<dt>Note</dt><dd>${_maE(x.note)}</dd>`:''}</dl>
     <h4>Paid by</h4>${paid.length?`<ul class="ma-hist">${paid.slice(0,12).map(d=>`<li><button class="ma-doclink" onclick="window.maOpenDoc('${_maQ(d.dt)}','${_maQ(d.id)}')">${_maE(d.no)}</button> · ${maDayLabel(d.date)} · ${maRs(d.amount)} · ${_maE(d.commitmentPeriod?per(d.commitmentPeriod):'')}</li>`).join('')}</ul>`:_maEmpty('Nothing recorded against it yet.')}
@@ -2844,7 +2862,7 @@ function _maPartyOpts(cur,o){
   const ps=maData.parties.filter(p=>p.active!==false||p.id===cur).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   const gone=cur&&cur!=='__new'&&!ps.some(p=>p.id===cur);
   return _maOpt('',o.blank||'— none, name them below —',cur)+ps.map(p=>_maOpt(p.id,p.name+' · '+(MA_PARTY_KIND_LABELS[p.kind]||p.kind),cur)).join('')
-    +(gone?_maOpt(cur,'A party that is not loaded ('+cur+')',cur):'')+(o.noNew?'':_maOpt('__new','+ New party…',cur));
+    +(gone?_maOpt(cur,'An account that is not loaded ('+cur+')',cur):'')+(o.noNew?'':_maOpt('__new','+ New vendor or other…',cur));
 }
 /* The tax a party usually carries (§12): the form starts on it, and says
    where it came from until the owner picks a treatment themselves. A sales
@@ -2913,7 +2931,7 @@ function _maLinesHTML(c){
     <select class="ma-in" id="ma-l-acc-${i}" aria-label="Line ${i+1} account" onchange="window.maLineSet(${i},'account',this.value)">${_maAccountOpts(c,'any',l.account,{money:true})}</select>
     ${k==='opening'?`<select class="ma-in ma-in-side" aria-label="Line ${i+1} side" onchange="window.maLineSet(${i},'side',this.value)">${_maOpt('dr','Debit',l.side)}${_maOpt('cr','Credit',l.side)}</select><input class="ma-in ma-in-num" aria-label="Line ${i+1} amount" inputmode="numeric" placeholder="Amount" value="${_maE(l.amount||'')}" oninput="window.maLineSet(${i},'amount',this.value)">`
       :`<input class="ma-in ma-in-num" aria-label="Line ${i+1} debit" inputmode="numeric" placeholder="Debit" value="${_maE(l.dr||'')}" oninput="window.maLineSet(${i},'dr',this.value)"><input class="ma-in ma-in-num" aria-label="Line ${i+1} credit" inputmode="numeric" placeholder="Credit" value="${_maE(l.cr||'')}" oninput="window.maLineSet(${i},'cr',this.value)">`}
-    <select class="ma-in" aria-label="Line ${i+1} party" onchange="window.maLineSet(${i},'party',this.value)">${_maPartyOpts(l.party,{blank:'No party',noNew:true})}</select>
+    <select class="ma-in" aria-label="Line ${i+1} vendor or other" onchange="window.maLineSet(${i},'party',this.value)">${_maPartyOpts(l.party,{blank:'No vendor or other',noNew:true})}</select>
     <input class="ma-in" aria-label="Line ${i+1} memo" placeholder="Memo" value="${_maE(l.memo||'')}" oninput="window.maLineSet(${i},'memo',this.value)">
     <button type="button" class="ma-x sm" aria-label="Remove line ${i+1}" onclick="window.maLineDrop(${i})">×</button></div>`).join('');
 }
@@ -3023,9 +3041,9 @@ function _maOpenDocForm(kind,pre,edit){
     body=`<div class="ma-grid2">${date}${amount}</div>
       <div class="ma-grid2">${_maFld('holder',kind==='money_out'?'Paid from':'Arrived in',_maSel('holder',_maHolderOpts(c,p.holder),p.holder),_maE(_MA_MIRROR_LINE))}
       ${_maFld('account',kind==='money_out'?'What it was for':'What it was',_maSel('account',_maAccountOpts(c,kind,p.account),p.account))}</div>
-      <div class="ma-grid2">${_maFld('party',kind==='money_out'?'Paid to':'Paid by',_maSel('party',_maPartyOpts(p.party),p.party,{dis:partyLocked,on:'window.maPartyPicked(this.value)'}),partyLocked?'A document cannot change its party — void it and record it again.':'')}
+      <div class="ma-grid2">${_maFld('party',kind==='money_out'?'Paid to':'Paid by',_maSel('party',_maPartyOpts(p.party),p.party,{dis:partyLocked,on:'window.maPartyPicked(this.value)'}),partyLocked?'A document cannot change who it is with — void it and record it again.':'')}
       <label class="ma-field" id="ma-w-payee"${p.party?' hidden':''}><span class="ma-lbl">Or a name, for a one-off</span>${_maIn('payee',p.payee,{ph:'Who was paid',dis:partyLocked})}<span class="ma-ferr" id="ma-e-payee"></span></label></div>
-      <div class="ma-np" id="ma-f-np" hidden><div class="ma-grid2">${_maFld('npname','New party’s name',_maIn('npname',''))}${_maFld('npkind','Kind',_maSel('npkind',MA_PARTY_KINDS.map(k=>_maOpt(k,MA_PARTY_KIND_LABELS[k],'vendor')).join(''),'vendor'))}</div><button type="button" class="ma-btn sm" onclick="window.maInlineParty()">Create party</button></div>
+      <div class="ma-np" id="ma-f-np" hidden><div class="ma-grid2">${_maFld('npname','Their name',_maIn('npname',''))}${_maFld('npkind','Kind',_maSel('npkind',MA_PARTY_KINDS.map(k=>_maOpt(k,MA_PARTY_KIND_LABELS[k],'vendor')).join(''),'vendor'))}</div><button type="button" class="ma-btn sm" onclick="window.maInlineParty()">Add</button></div>
       ${_maTaxHTML(tax.value,tax.from)}
       <div class="ma-grid3">${_maFld('costCentre','Cost centre',_maSel('costCentre',_maCcOpts(s,edit?(p.costCentre||''):(p.costCentre||s.defaultCostCentre)),''))}
       ${_maFld('labelKind','Kind',_maSel('labelKind',_maOptsKeep(MA_LABEL_KINDS.filter(x=>x!=='transfer').map(x=>[x,x.replace('_','-')]),p.labelKind,{blank:'From the account',gone:v=>String(v).replace('_','-')}),''))}
@@ -3287,7 +3305,7 @@ function _maCommitForm(x,pre){
     ${_maFld('dueMonth','Month',_maIn('dueMonth',v.dueMonth,{num:true,ph:'yearly: 1–12 · quarterly: 1–3'}))}</div>
     <div class="ma-grid2">${_maFld('account','Booked to',_maSel('account',_maAccountOpts(c,'money_out',v.account),v.account))}
     ${_maFld('holder','Usually paid from',_maSel('holder',_maHolderOpts(c,v.holder,{blank:'Not fixed'}),v.holder),_maE(_MA_MIRROR_LINE.replace(' A handover to or from it is a Transfer.',' What Raees pays is recorded there.')))}</div>
-    <div class="ma-grid2">${_maFld('party','Party',_maSel('party',_maPartyOpts(v.party,{blank:'None',noNew:true}),v.party))}
+    <div class="ma-grid2">${_maFld('party','Vendor or other',_maSel('party',_maPartyOpts(v.party,{blank:'None',noNew:true}),v.party))}
     ${_maFld('costCentre','Cost centre',_maSel('costCentre',_maCcOpts(s,x?(x.costCentre||''):v.costCentre),''))}</div>
     <div class="ma-grid2">${_maFld('from','From',_maIn('from',v.from,{type:'date'}))}${_maFld('to','Until',_maIn('to',v.to,{type:'date'}))}</div>
     ${_maFld('note','Note',`<textarea class="ma-in" id="ma-f-note" rows="2">${_maE(v.note||'')}</textarea>`)}`;
@@ -3341,9 +3359,9 @@ window.maCommitToggle=async function(id){
 
 /* ── Parties: the form, inline creation, terms and rates (§4.2) ───────── */
 function _maPartyCodes(){return maData.parties.map(p=>p.code).filter(Boolean);}
-window.maPartyForm=function(id){
+window.maPartyForm=function(id,kind){
   const c=_maCtx();const p=id?_maParty(id):null;
-  const v=p?_maClean(p):{kind:'vendor',active:true,costCentre:c.s.defaultCostCentre,vendor:{roles:[],tax:{regime:'none'}}};
+  const v=p?_maClean(p):{kind:MA_PARTY_KINDS.indexOf(kind)>=0?kind:'vendor',active:true,costCentre:c.s.defaultCostCentre,vendor:{roles:[],tax:{regime:'none'}}};
   const vd=v.vendor||{roles:[],tax:{regime:'none'}};
   _maF={kind:'party',edit:p,ack:false};
   const t=(vd.terms)||{mode:'cash'};
@@ -3359,9 +3377,11 @@ window.maPartyForm=function(id){
       <div class="ma-grid2">${_maFld('regime','Usual tax',_maSel('regime',['none','sales','services'].map(k=>_maOpt(k,MA_TAX_LABELS[k],vd.tax&&vd.tax.regime||'none')).join(''),''))}
       ${_maFld('wht','Withholding %',_maIn('wht',vd.tax&&vd.tax.withholdingPct,{num:true,ph:'none'}))}</div>
       ${p?'':_maTermsFields(t)}
+      <div class="ma-grid2"><label class="ma-field"><span class="ma-lbl">Vendor account</span><label class="ma-chk"><input type="checkbox" id="ma-f-desk"${v.desk===true?' checked':''}> Mustafa keeps it with us; its POs come in by themselves</label></label>
+      ${_maFld('deskFrom','First PO day that counts',_maIn('deskFrom',v.deskFrom,{type:'date'}),'older work goes in the opening balance')}</div>
     </div>
     ${_maFld('pnotes','Notes',`<textarea class="ma-in" id="ma-f-pnotes" rows="2">${_maE(v.notes||'')}</textarea>`)}`;
-  _maModal(p?'Edit '+p.name:'New party',body,`<button class="ma-btn" onclick="window.maCloseModal()">Cancel</button><button class="ma-btn primary" id="ma-f-save" onclick="window.maSaveForm()">${p?'Save':'Add party'}</button>`);
+  _maModal(p?'Edit '+p.name:v.kind==='vendor'?'New vendor':'New account',body,`<button class="ma-btn" onclick="window.maCloseModal()">Cancel</button><button class="ma-btn primary" id="ma-f-save" onclick="window.maSaveForm()">${p?'Save':'Add'}</button>`);
 };
 window.maPartyKindPicked=function(k){const el=document.getElementById('ma-f-vendor');if(el)el.hidden=k!=='vendor';};
 window.maPartyAutoCode=function(){
@@ -3400,15 +3420,16 @@ async function _maSaveParty(){
     vd.tax={regime:_maVal('ma-f-regime')||'none'};if(w!==null)vd.tax.withholdingPct=w;
     if(!before){vd.terms=Object.assign(_maTermsRead(),{from:c.today});vd.termsHistory=[];vd.rateCard=[];}
     p.vendor=vd;
-  }
+    if(_maChecked('ma-f-desk',p.desk===true)){p.desk=true;p.deskFrom=_maVal('ma-f-deskFrom');}else{delete p.desk;delete p.deskFrom;}
+  }else{delete p.desk;delete p.deskFrom;}
   const iss=maPartyIssues(p,{parties:maData.parties,settings:c.s});
-  const res={refuses:iss.filter(i=>i.level==='refuse').map(i=>Object.assign({},i,{field:i.field==='name'||i.field==='code'||i.field==='costCentre'?i.field:null})),flags:iss.filter(i=>i.level==='flag')};
+  const res={refuses:iss.filter(i=>i.level==='refuse').map(i=>Object.assign({},i,{field:['name','code','costCentre','deskFrom'].indexOf(i.field)>=0?i.field:null})),flags:iss.filter(i=>i.level==='flag')};
   res.ok=!res.refuses.length;
   _maShowIssues(res);
   if(!res.ok)return;
   if(res.flags.length&&!f.ack){f.ack=true;const b=document.getElementById('ma-f-save');if(b)b.textContent='Save anyway';return;}
   if(_maNeedsNet())return;
-  const fields=before?Object.keys(p).filter(k=>['history','updatedAt','updatedBy'].indexOf(k)<0&&JSON.stringify(p[k])!==JSON.stringify(before[k])):['created'];
+  const fields=before?Object.keys(Object.assign({},before,p)).filter(k=>['history','updatedAt','updatedBy'].indexOf(k)<0&&JSON.stringify(p[k])!==JSON.stringify(before[k])):['created'];
   if(before&&!fields.length){_maToast('Nothing changed.');return;}
   p.history=(p.history||[]).concat([{at:Date.now(),by:session.u,fields}]).slice(-50);
   p.updatedAt=Date.now();p.updatedBy=session.u;
@@ -3419,9 +3440,9 @@ async function _maSaveParty(){
     _maInvalidate();window.maCloseModal();_maToast(p.name+(before?' saved.':' added.'));
     if(!before){_maPartyId=p.id;if(typeof window.showPage==='function'&&_maPage==='ma-parties'){window.showPage('ma-party');return;}}
     _maPaint();
-  }catch(e){_maFormFail(f,(before?'the edit to ':'the new party ')+(p.name||'—'),e);}finally{_maBusy=false;}
+  }catch(e){_maFormFail(f,(before?'the edit to ':'the new account ')+(p.name||'—'),e);}finally{_maBusy=false;}
 }
-/* "+ New party" from any party field: name and kind, the rest later (§14). */
+/* "+ New vendor or other" from any such field: name and kind, the rest later (§14). */
 window.maInlineParty=async function(){
   if(_maBusy||_maNeedsNet())return;
   const c=_maCtx();const f=_maF;
@@ -3438,7 +3459,7 @@ window.maInlineParty=async function(){
     maData.parties.push(p);_maInvalidate();
     const sel=document.getElementById('ma-f-party');if(sel){sel.innerHTML=_maPartyOpts(p.id);sel.value=p.id;}
     window.maPartyPicked(p.id);_maToast(name+' added — the rest of their details can wait.');
-  }catch(err){if(e&&_maF===f)e.textContent=_maWriteError(err);else _maToast('Not saved: the new party '+name+' — '+_maWriteError(err));}finally{_maBusy=false;}
+  }catch(err){if(e&&_maF===f)e.textContent=_maWriteError(err);else _maToast('Not saved: the new account '+name+' — '+_maWriteError(err));}finally{_maBusy=false;}
 };
 window.maTermsForm=function(pid){
   const p=_maParty(pid);if(!p)return;const c=_maCtx();
@@ -3540,7 +3561,7 @@ window.maPdf=function(key){
   }
   if(key==='party'){
     const p=_maParty(_maPartyId);
-    if(!p){_maToast('That party is not in the master.');return false;}
+    if(!p){_maToast('That vendor or other account is not in the list.');return false;}
     return _maPdfPrint('ma-statement-party',()=>maPdfPartyStatementData(_maPdfCtx(c),p.id,r),_maPdfFile('Statement-'+(p.code||p.id)+'-'+span));
   }
   _maToast('This page has no PDF.');return false;
@@ -3589,11 +3610,11 @@ window.maExcel=function(key){
     return _maXlsx('master-accounts_'+key+'_'+c.today,sheets);
   }
   if(key==='holder'){const {led}=_maHolderStatement(c,_maHolderCode);return _maXlsx('master-accounts_holder-'+_maHolderCode+'_'+rng,[{name:'Statement',rows:postRows(led)}]);}
-  if(key==='parties'){const rows=[['Code','Party','Kind','Terms','Paid out this year','Received this year','Last activity']].concat(_maPartyListRows(c).map(({p,f})=>[p.code,p.name,p.kind,p.vendor&&p.vendor.terms?maTermsText(p.vendor.terms):'',f.paid,f.got,f.last]));return _maXlsx('master-accounts_parties'+(_maPartyKind!=='all'?'_'+_maPartyKind:'')+(_maPartyQ?'_q-'+_maPartyQ:''),[{name:'Parties',rows}]);}
+  if(key==='parties'){const rows=[['Code',_maPartyKind==='vendor'?'Vendor':'Account','Kind','Terms','Paid out this year','Received this year','Last activity']].concat(_maPartyListRows(c).map(({p,f})=>[p.code,p.name,p.kind,p.vendor&&p.vendor.terms?maTermsText(p.vendor.terms):'',f.paid,f.got,f.last]));return _maXlsx('master-accounts_'+(_maPartyKind==='vendor'?'vendors':_maPartyKind==='other'?'other-accounts':_maPartyKind+'s')+(_maPartyQ?'_q-'+_maPartyQ:''),[{name:_maPartyKind==='vendor'?'Vendors':'Other accounts',rows}]);}
   if(key==='party'){const p=_maParty(_maPartyId);if(!p)return;const docs=c.docs.filter(d=>d.party===p.id&&d.date>=r.from&&d.date<=r.to);const led=maLedger(c.lines,{party:p.id,from:r.from,to:r.to},c.idx);
     const card=(p.vendor&&p.vendor.rateCard||[]).map(x=>[x.item,x.unit,x.rate,x.validFrom||'',x.validTo||'']);
-    return _maXlsx('master-accounts_party-'+p.code+'_'+rng,[{name:'Documents',rows:[docHead].concat(docs.map(docRow))},{name:'Ledger',rows:postRows(led)},{name:'Rate card',rows:[['Item','Unit','Rate','From','To']].concat(card)}]);}
-  if(key==='commitments'){const rows=[['Commitment','Kind','Schedule','Expected','State','Due','Account','Party','Active']].concat(maData.commitments.map(x=>{const st=maCommitmentStatus(x,c.docs,c.today,c.s);return [x.name,x.kind,maCommitmentText(x),x.amountExpected||'varies',st.state,st.due||'',maAccLabel(c.idx,x.account),_maPartyName(x.party),x.active===false?'no':'yes'];}));return _maXlsx('master-accounts_commitments_'+c.today,[{name:'Commitments',rows}]);}
+    return _maXlsx('master-accounts_'+p.kind+'-'+p.code+'_'+rng,[{name:'Documents',rows:[docHead].concat(docs.map(docRow))},{name:'Ledger',rows:postRows(led)},{name:'Rate card',rows:[['Item','Unit','Rate','From','To']].concat(card)}]);}
+  if(key==='commitments'){const rows=[['Commitment','Kind','Schedule','Expected','State','Due','Account','Vendor or other','Active']].concat(maData.commitments.map(x=>{const st=maCommitmentStatus(x,c.docs,c.today,c.s);return [x.name,x.kind,maCommitmentText(x),x.amountExpected||'varies',st.state,st.due||'',maAccLabel(c.idx,x.account),_maPartyName(x.party),x.active===false?'no':'yes'];}));return _maXlsx('master-accounts_commitments_'+c.today,[{name:'Commitments',rows}]);}
   if(key==='audit'){const rows=[['When','Who','Action','Document','Detail']].concat(maData.audit.slice().sort((a,b)=>(b.at||0)-(a.at||0)).map(x=>[new Date(x.at||0).toISOString(),_maWho(x.by),x.action,x.target&&(x.target.no||x.target.id)||'',x.detail||'']));return _maXlsx('master-accounts_audit_'+c.today,[{name:'Audit trail',rows}]);}
 };
 
@@ -3752,6 +3773,7 @@ function _maDocKey(d){return d.dt+'/'+d.id;}
 function _maRailAttInner(d){
   const st=_maRailAtt&&_maRailAtt.key===_maDocKey(d)?_maRailAtt:{busy:0,err:'',note:''};
   const list=maAttachList(d.attachments);
+  if(d.dt==='vendor')return list.length?_maAttListHTML(list,'rail',false):'<div class="ma-empty">No file attached.</div>';
   const blocked=maAttachIssues(d,{settings:_maCtx().s,closes:maData.closes,adding:0}).filter(x=>x.rule==='attach.void'||x.rule==='attach.closed');
   return (list.length?_maAttListHTML(list,'rail',false):'<div class="ma-empty">No file attached.</div>')
     +(blocked.length?`<div class="ma-hint ma-block">${_maE(blocked[0].message)}</div>`:_maAttPickHTML('rail',st));
@@ -3762,7 +3784,7 @@ function _maPaintRailAtt(){
 }
 async function _maRailAttach(files){
   const r=_maRail;const d=r&&r.kind==='doc'?_maDoc(r.dt,r.id):null;
-  if(!d)return false;
+  if(!d||d.dt==='vendor')return false;
   const key=_maDocKey(d);
   const st=_maRailAtt=_maRailAtt&&_maRailAtt.key===key?_maRailAtt:{key,busy:0,err:'',note:''};
   const c=_maCtx();
@@ -3926,7 +3948,7 @@ function _maShareSpec(kind,id){
   }
   if(kind==='party'){
     const p=_maParty(_maPartyId);
-    if(!p)return {error:'That party is not in the master.'};
+    if(!p)return {error:'That vendor or other account is not in the list.'};
     return {type:'ma-statement-party',what:'Statement · '+p.name+' · '+r.label,filename:_maPdfFile('Statement-'+(p.code||p.id)+'-'+span),build:()=>maPdfPartyStatementData(x(),p.id,r),
       subject:{type:'party',id:String(p.id),no:'Statement '+(p.code||'')+' · '+r.label},to:{party:p.name,phone:p.contact&&p.contact.phone||''},listOf:'this party’s statements'};
   }
