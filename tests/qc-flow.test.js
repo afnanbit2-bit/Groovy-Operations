@@ -66,6 +66,7 @@ module.exports=async function(){
     s.eq('three went again: two are left that may',J(r([row('a','rafu',5)],[again('a',3)]).map(g=>[g.open,g.second,g.more])),'[[5,3,2]]');
     s.eq('all in the second repair: no third',J(r([row('a','rafu',5)],[again('a',5)]).map(g=>[g.more,g.round])),'[[0,2]]');
     s.eq('one fixed in the first repair: four may still go again',J(r([row('a','rafu',5),row('x','rework_to_barcode',1,{src:'a'})]).map(g=>[g.open,g.more])),'[[4,4]]');
+    s.eq('a result row with round:2 is taken off the second repair (rows of js/qc-bstock.js)',J(r([row('a','rafu',5),row('x','rework_to_barcode',2,{src:'a',round:2})],[again('a',3)]).map(g=>[g.open,g.second,g.more])),'[[3,1,2]]');
     s.eq('an old result without a group is taken off the oldest',J(r([row('a','rafu',2),row('b','washing',2),row('x','rework_to_bstock',3)]).map(g=>g.open)),'[0,1]');
     s.ok('the check says so',/at most twice/.test(Q.qcfCheck(po({qcDispositions:[row('a','rafu',5)],qcLog:[again('a',5)]}),e('again',{id:'n',src:'a',size:'S',qty:1}),[],T)));
   }

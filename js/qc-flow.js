@@ -78,13 +78,13 @@ function _qcfSorted(po){   // {kind:{S:n}}
   const o={};_qcfList(po&&po.qcDispositions).forEach(e=>{if(e.size&&e.kind)_qcfAdd(o[e.kind]=o[e.kind]||{},{[e.size]:e.qty});});return o;
 }
 /* Every repair group of a PO: {id, size, kind, faults, qty, done, open, mended, second, more, round}. A group is one repair row of qcDispositions, less what was cancelled. second: how many of the open
-   ones are in their second repair. more: how many may be sent once more. A result row may carry rd:2 (these pieces came from the second repair); without it the first repairs are finished first. */
+   ones are in their second repair. more: how many may be sent once more. A result row may carry round:2 (these pieces came from the second repair); without it the first repairs are finished first. */
 function qcfRepairs(po){
   const rows=_qcfList(po&&po.qcDispositions),isRes=e=>e.kind==='rework_to_barcode'||e.kind==='rework_to_bstock',sum=(l,f)=>l.filter(f).reduce((n,e)=>n+_qcfN(e.qty),0);
   const L=qcfEntries(po),gs=rows.filter(e=>QCF_REPAIR.includes(e.kind)&&_qcfN(e.qty)>=0).map(e=>{
     const mine=x=>x.src===e.id&&x.size===e.size;
     return{id:e.id,size:e.size,kind:e.kind,faults:Array.isArray(e.faults)?e.faults:[],at:_qcfMs(e.at||e.ts),by:e.by||'',qty:_qcfN(e.qty)+sum(rows,x=>mine(x)&&QCF_REPAIR.includes(x.kind)&&_qcfN(x.qty)<0),
-      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&x.rd===2),againQ:sum(L,x=>x.what==='again'&&mine(x)),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
+      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&x.round===2),againQ:sum(L,x=>x.what==='again'&&mine(x)),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
   }).filter(g=>g.qty>0);
   const loose={};rows.filter(e=>isRes(e)&&!gs.some(g=>g.id===e.src&&g.size===e.size)).forEach(e=>_qcfAdd(loose,{[e.size]:e.qty}));   // old results name no group: they are taken off the oldest
   gs.forEach(g=>{const t=Math.min(Math.max(0,g.qty-g.done),Math.max(0,loose[g.size]||0));g.done+=t;loose[g.size]=(loose[g.size]||0)-t;});
