@@ -7,7 +7,8 @@
 //
 // POST JSON {action, …} with `Authorization: Bearer <Firebase ID token>`,
 // verified here (netlify/lib/ma-server.js: owners only, revoked sessions
-// refused). Actions:
+// refused; Mustafa for the proof of a vendor payment only, see deskCheck).
+// Actions:
 //
 //   status  → which of the three states attachments are in (`state`):
 //             'signed' (200, mode 'authenticated'), 'public' (200, mode
@@ -65,13 +66,19 @@ async function handle(event, nowMs) {
   const boot = lib.startAdmin('ma-attach');
   if (boot.error) return boot.error;
   const app = boot.app;
-  const who = await lib.verifyOwner(event, app);
+  const who = await lib.verifyCaller(event, app);
   if (who.error) return who.error;
+  const owner = lib.MA_OWNER_EMAILS.indexOf(who.caller.email) >= 0;
+  if (!owner && who.caller.email !== DESK_EMAIL) return forbidden();
   const rb = lib.readBody(event);
   if (rb.error) return rb.error;
   const body = rb.body;
   const cfg = lib.cloudinaryConfig(process.env);
   try {
+    if (!owner) {
+      const no = await deskCheck(app, cfg, body);
+      if (no) return no;
+    }
     if (body.action === 'status') return status(cfg);
     if (body.action === 'sign') return sign(cfg, body, nowMs);
     if (body.action === 'url') return url(cfg, body, nowMs);
@@ -80,6 +87,31 @@ async function handle(event, nowMs) {
     console.error('[ma-attach]', body.action, (e && e.stack) || e);
     return lib.fail(500, 'server', 'The attachment server failed: ' + ((e && e.message) || e));
   }
+}
+
+// The proof of a vendor payment (js/vendor-accounts-core.js, ma_vendor_book).
+// Mustafa records those payments, so he may add a file to one and open the
+// files that are on one. He names the payment, and the SERVER reads it:
+//   sign  the payment exists and counts;
+//   url   the file asked for is one of that payment's own files.
+// Everything else (status, a file with no payment, a file of a journal, a
+// payment that is not there) is refused like any other login. Owners never
+// come here. → a refusal, or null.
+const DESK_EMAIL = 'mustafa@groovy.op';
+const forbidden = () => lib.fail(403, 'forbidden', 'Master Accounts is for Afnan and Ammar only.');
+async function deskCheck(app, cfg, body) {
+  const id = typeof body.payment === 'string' ? body.payment : '';
+  if ((body.action !== 'sign' && body.action !== 'url') || !/^VP-[0-9]{6}-[0-9A-Z]{6}$/.test(id)) return forbidden();
+  const snap = await app.firestore().collection('ma_vendor_book').doc(id).get();
+  const p = snap.exists ? snap.data() : null;
+  if (!p || p.kind !== 'payment') return forbidden();
+  if (body.action === 'sign') {
+    if (p.status !== 'posted') return lib.fail(409, 'void', 'This payment is void. Proof goes on a payment that counts.');
+    return cfg.state === 'not_configured' ? lib.fail(503, 'not_configured', 'Proof cannot be uploaded yet. Ask Afnan or Ammar to switch attachments on.') : null;
+  }
+  const f = body.file || {};
+  const own = (p.attachments || []).some(a => a && a.publicId === f.publicId && a.type === f.type && a.format === f.format);
+  return own && f.publicId ? null : forbidden();
 }
 
 // `configured` keeps its M1.5a meaning — the Cloudinary key is set, i.e.

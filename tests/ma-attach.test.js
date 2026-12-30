@@ -89,6 +89,24 @@ module.exports=async function(){
       s.eq('the header is read whatever its case',hdr.status,200);
     }
 
+    s.section('Mustafa: the proof of a vendor payment, and nothing else');
+    {
+      const own={publicId:PID_D,format:'jpg',type:'authenticated'},other=Object.assign({},own,{publicId:'ma/'+'e'.repeat(64)});
+      const P='VP-261230-7K2F9A',X='VP-261230-000000',docs={['ma_vendor_book/'+P]:{kind:'payment',status:'posted',attachments:[own]},['ma_vendor_book/'+X]:{kind:'payment',status:'void',attachments:[own]},
+        'ma_vendor_book/VP-261230-111111':{kind:'bill',status:'posted',attachments:[own]},'ma_journal/JV-27-0001':{kind:'payment',status:'posted',attachments:[other]}};
+      const fn=loadFn('netlify/functions/ma-attach.js',{tokens:TOKENS,docs}),as=token=>async body=>{const r=await call(fn,body,{token});return r.status+' '+(r.body.code||'ok');},m=as('t_mustafa');
+      s.eq('he gets an upload for a payment that counts',await m({action:'sign',file:FILE,payment:P}),'200 ok');
+      s.eq('… and opens a file that is on it',await m({action:'url',file:own,payment:P}),'200 ok');
+      s.eq('a file of a void payment still opens',await m({action:'url',file:own,payment:X}),'200 ok');
+      s.eq('… but it takes no new one',await m({action:'sign',file:FILE,payment:X}),'409 void');
+      for(const [name,b] of [['an upload without a payment',{action:'sign',file:FILE}],['a payment that is not there',{action:'sign',file:FILE,payment:'VP-261230-ZZZZZZ'}],['a journal number',{action:'sign',file:FILE,payment:'JV-27-0001'}],
+        ['a path in the payment',{action:'url',file:other,payment:'../ma_journal/JV-27-0001'}],['a bill',{action:'sign',file:FILE,payment:'VP-261230-111111'}],['a file that is not on that payment',{action:'url',file:other,payment:P}],
+        ['the same file under another type',{action:'url',file:Object.assign({},own,{type:'upload'}),payment:P}],['no file',{action:'url',payment:P}],['the status page',{action:'status',payment:P}],['an unknown action',{action:'delete',payment:P}]])
+        s.eq('refused: '+name,await m(b),'403 forbidden');
+      s.eq('Raees is refused with a real payment too',await as('t_raees')({action:'sign',file:FILE,payment:P}),'403 forbidden');
+      await withEnv(NONE_ENV,async()=>{const r=await call(fn,{action:'sign',file:FILE,payment:P},{token:'t_mustafa'});s.eq('not set up: he is told to ask, without the server\'s settings',J([r.status,/CLOUDINARY|MA_ALLOW/.test(r.raw)]),J([503,false]));});
+    }
+
     s.section('the request');
     {
       const st={tokens:TOKENS};const fn=loadFn('netlify/functions/ma-attach.js',st);
