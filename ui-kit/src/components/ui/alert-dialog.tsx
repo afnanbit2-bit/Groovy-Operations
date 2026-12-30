@@ -16,10 +16,7 @@ function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
 }
 
 function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
-  const container = useKitContainer()
-  return (
-    <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" container={container} {...props} />
-  )
+  return <AlertDialogPrimitive.Portal container={useKitContainer()} data-slot="alert-dialog-portal" {...props} />
 }
 
 function AlertDialogOverlay({
