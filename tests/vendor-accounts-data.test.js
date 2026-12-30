@@ -37,6 +37,8 @@ module.exports=async function(){
     const [a,b]=await Promise.all([app.run('vadAuto()'),app.run('vadAuto()')]);
     eq('opening the page saves the remembered price and the cut, once',[a.saved,a===b,a.ask.length,db.vendor_book['PO-1405-printing'].amount,db.vendor_book['PO-1404-printing'].amount,db.vendor_book['PO-1404-printing'].edits[0].reason],[2,true,0,500,5900,'Cutting is final']);
     eq('… and then nothing more',(await app.run('vadAuto()')).saved,0);
+    app.run("allPOs[0].fbKey='PO-1404';allPOs[0].cutQty={S:90}");db.pos={'PO-1404':JSON.parse(app.run("JSON.stringify(Object.assign({},allPOs[0],{cutQty:{S:118}}))"))};
+    eq('an old open tab holds an old cut: the PO is read again, the bill stays',[(await app.run('vadAuto()')).saved,db.vendor_book['PO-1404-printing'].pieces],[0,118]);
     ctl.before=()=>{Object.assign(db.vendor_book['PO-1404-printing'],{rev:9});ctl.before=null;};
     s.ok('somebody saved in between: refused, and read again',/Somebody else changed/.test(await fails(price(app,60)))&&app.run('vadData.book.find(b=>b.no==="PO-1404-printing").rev')===9);
     ctl.before=()=>{throw new Error('offline');};

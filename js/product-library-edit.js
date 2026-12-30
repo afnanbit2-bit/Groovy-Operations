@@ -521,7 +521,7 @@ const _PLIB_PTS={
     const zs=it.group===_PLIB_OLD||off?[]:v.kind==='Headwear'?['One size']:_PLIB_MADE.filter(z=>z!=='One size'&&(_PLIB_SIZES.indexOf(z)>1&&_PLIB_SIZES.indexOf(z)<8||v.sizes.includes(z)));
     return all('sizes',zs.length?`${_plibOpts('sizes',arguments[0])}<h3>Or tick them one by one</h3><div class="plib-cks big">${[...zs,...v.sizes.filter(z=>!zs.includes(z)&&_PLIB_MADE.includes(z))].map(z=>tick('sizes',z,'on',z,v.sizes.includes(z))).join('')}</div><p class="plib-mute">${isNew?'Each size gets its own barcode by itself: the code and the size.':'A size that is switched off keeps its pieces and its barcode.'}</p>`:`<b>${_plibEsc(v.sizes.join(' '))||'No sizes known yet'}</b>`);
   },
-  work:X=>X.all('work',_plibWorkPick(X)),
+  work:X=>X.all('work',_plibWorkPick(X)+(typeof vnaLibHTML==='function'?vnaLibHTML(X.it):'')),
   chart({it,v,off,dis,file,all}){
     const sizes=_plibChartSizes(it,v),ch=v.sizeChart||{img:'',rows:[]};
     return all('sizeChart',`${_plibImg(ch.img,900)?`<figure class="plib-chp"><a href="${_plibEsc(ch.img)}" target="_blank" rel="noopener"><img src="${_plibEsc(_plibImg(ch.img,900))}" alt="Size chart" loading="lazy"></a>${off?'':'<button data-k="nochart">Remove the picture</button>'}</figure>`:''}

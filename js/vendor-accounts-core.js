@@ -71,9 +71,9 @@ function vacAllocate(book,vendor){
 }
 
 /* ── The lines: every job of every PO at a vendor, and what was added by hand. o: {pos,book}. Newest PO first.
-   {id,po,job,jobLabel,vendor: its id,vendorName,day,article,articleName,ordered,cut,pieces,hand,row,voided,price,rate,amount,adjust,adjusts,total,paid,left,state,warn}
+   {id,po,job,jobLabel,vendor: its id,vendorName,day,article,articleName,ordered,cut,pieces,hand,inApp,row,voided,price,rate,amount,adjust,adjusts,total,paid,left,state,warn}
    amount: the bill. adjust: the net of its adjustments; adjusts: their rows, cancelled ones too. total: what is to be paid, amount + adjust.
-   row: its bill in the book, or null. voided: it had one, and somebody voided it. price: the remembered one. vendor '': the PO names a vendor that is not kept here.
+   inApp: the app has the PO. row: its bill in the book, or null. voided: it had one, and somebody voided it. price: the remembered one. vendor '': the PO names a vendor that is not kept here.
    state: price (needs a price) | unpaid | part | paid. warn: cancelled (the PO) | vendor (the PO names another one now) | job (the PO has no such job any more) ── */
 function vacLines(o){
   const vendors=vacVendors(o.book),byName={},rows={},pos={},out=[],shares={},net=_vacAdj(o.book),adjs={};
@@ -86,7 +86,7 @@ function vacLines(o){
     const n=po?vacPieces(po):{ordered:row.pieces,cut:null},article=row?row.article:vacArticle(po.code,po.name),price=vacPrice(o.book,article,job);
     const billed=!!row&&row.status==='posted',amount=billed?row.amount:0,adjust=billed&&net[id]||0,total=amount+adjust,paid=billed&&(shares[row.vendor]||{})[id]||0;
     out.push({id,po:po?vacPoKey(po.id):row.po,job,jobLabel:vacJobLabel(job),vendor:p?p.no:'',vendorName:p&&p.name||name||'',day,article,articleName:row?row.articleName:maStr(po.name,200),
-      ordered:n.ordered,cut:n.cut,pieces:n.cut||n.ordered||(row?row.pieces:0),hand:!!row&&row.hand,row,voided:was&&!row?was:null,price,
+      ordered:n.ordered,cut:n.cut,pieces:n.cut||n.ordered||(row?row.pieces:0),hand:!!row&&row.hand,inApp:!!po,row,voided:was&&!row?was:null,price,
       rate:billed?row.rate:price?price.rate:0,amount,adjust,adjusts:(adjs[id]||[]).slice().sort(_vacOrder),total,paid,left:total-paid,state:!billed?'price':paid>=total?'paid':paid?'part':'unpaid',
       warn:!row?'':off?'cancelled':po&&!row.hand?(!name?'job':own!==p?'vendor':''):''});
   };

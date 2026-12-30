@@ -1877,19 +1877,23 @@
 ### Next
 - WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
 
-# Vendor accounts, the groundwork (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v598)
+# Vendor accounts (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v599)
 ### Goal
-- Accounts of the outside vendors for Afnan, Ammar and Mustafa. This step: rule draft, arithmetic, proof server, reader and saver, Store > Accounts without them. Next step: the screens. Reference: docs/claude/vendor-accounts.md.
+- Accounts of the outside vendors for Afnan, Ammar and Mustafa: rule draft, arithmetic, proof server, reader and saver, Store > Accounts without them, and the screen Accounts > Vendors. Reference: docs/claude/vendor-accounts.md.
 ### Decisions (Afnan, 30 Dec)
 - Units as the PO states, then the final cut, which the bill follows by itself; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once. Adjustments: plus or minus, always on a bill, with a reason. The four leave Store > Accounts for everyone.
 - 15:12: "no current accounts, just ask for proof of payment; if cash is selected it stays as paid in cash"; "not talking about master accounts yet". So a payment has a method, proof is required unless cash, and the Master Accounts link is parked (patch and README in the project files, vendor-accounts/parked-master-accounts).
 - Ours: one collection `vendor_book`; the vendor's own row holds its start day and opening; one proof per payment, the replaced one stays in the history; the file goes up before the save; proof is private or refused; a bill with live adjustments is voided only after they are cancelled; every login knows a moved vendor by `acct_vendors.moved` (day, time, who; no money).
 ### Files
 - New: js/vendor-accounts-core.js, js/vendor-accounts-data.js, netlify/functions/vendor-proof.js, rules-candidates/vendor-book.edits.json, docs/claude/vendor-accounts.md, tests vendor-accounts-core, vendor-accounts-data, vendor-proof, rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), netlify/functions/ma-backup.js (one name). js/ma-core.js, js/master-accounts.js and js/print-engine.js are as on main.
+- The screen: new js/vendor-accounts.js, css/vendor-accounts.css, tests/vendor-accounts-screen.test.js, tests/vendor-accounts-seed.js. Changed: js/shared.js (menu, phone menu, page), js/product-library-edit.js (one line), index.html, sw.js, tests/smoke-layout.js (two pages; its contrast check now reads oklch).
+- js/vendor-accounts-data.js: `vadAuto` reads the POs it acts on again, so an old open tab cannot take a bill back to old pieces.
 ### Gotchas
+- css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
+- A payment above what is owed is allowed and shows as "paid ahead".
 - The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
 - Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
 - `propose.js` run by hand says CONFLICT on the shortened live text (it does not pass the readable copy); the workflow does.
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
 ### Next
-- Screens (Mustafa and the owners: Accounts > Vendors) with the set-up step, the rule's publish request.
+- Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.

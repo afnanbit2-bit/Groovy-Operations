@@ -25,14 +25,22 @@ async function vadSave(w){
   if(vadData)writes.filter(x=>x.col==='vendor_book').forEach(x=>{const b=vadData.book,i=b.findIndex(d=>d.no===x.id);if(i<0)b.push(x.data);else b[i]=x.data;});
   return writes[0].data;
 }
-/* What needs no person, saved when one of the three opens the page: bills with a remembered price, and pieces after cutting. {saved: how many, failed:[{id,error}], ask: the changes that need a yes, see vacPieceEdits} */
+/* What needs no person, saved when one of the three opens the page: bills with a remembered price, and pieces after cutting. {saved: how many, failed:[{id,error}], ask: the changes that need a yes, see vacPieceEdits}
+   The POs it is about are read again first (one read each): a page that is open since the morning may hold them as they were before cutting, and would take a bill back to the old pieces. */
 let _vadAutoRun=null;
+const _vadDue=()=>{const l=vadLines(),e=vacPieceEdits(l,vadMeta());return{ask:e.ask,save:vacAutoBills(l,vadMeta()).concat(e.save)};};
+async function _vadFresh(keys){
+  const old=allPOs.filter(p=>p&&p.fbKey&&keys.includes(vacPoKey(p.id)));
+  (await Promise.all(old.map(p=>getDoc(doc(db,'pos',p.fbKey))))).forEach((d,i)=>{const at=allPOs.indexOf(old[i]);if(at>=0&&d.exists())allPOs[at]=Object.assign({},d.data(),{fbKey:old[i].fbKey});});
+}
 function vadAuto(){
   return _vadAutoRun=_vadAutoRun||(async()=>{
     const out={saved:0,failed:[],ask:[]};
     try{
-      const l=vadLines(),e=vacPieceEdits(l,vadMeta());out.ask=e.ask;
-      if(vadCanWrite())for(const w of vacAutoBills(l,vadMeta()).concat(e.save))try{await vadSave(w);out.saved++;}catch(x){if(!x.stale)out.failed.push({id:w.id,error:x.message});}   // stale: another phone saved the same
+      let due=_vadDue();
+      if(vadCanWrite()&&due.save.length+due.ask.length){await _vadFresh(due.save.map(w=>w.data.po).concat(due.ask.map(x=>x.line.po)));due=_vadDue();}
+      out.ask=due.ask;
+      if(vadCanWrite())for(const w of due.save)try{await vadSave(w);out.saved++;}catch(x){if(!x.stale)out.failed.push({id:w.id,error:x.message});}   // stale: another phone saved the same
     }finally{_vadAutoRun=null;}
     return out;
   })();
@@ -82,6 +90,7 @@ async function vadSetup(x){
   const r=vacSetup(x,vadMeta(),_vadPlan);
   if(r.error)return r;
   await vadSave(r.writes);
+  _vadPlan.stores.forEach(v=>{if(r.vendor.stores.includes(v.id))v.moved=v.moved||{day:x.day};});   // not offered to the next vendor of the step
   _acctLoaded=false;   // Store Accounts reads again, and shows the vendor no more
   return r.vendor;
 }
