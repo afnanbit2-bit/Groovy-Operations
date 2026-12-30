@@ -136,9 +136,9 @@ function stcSentWords(po){
 }
 
 /* ── the lists ── */
-/* The rows of To sew or Labels: {here, coming}. here: started, urgent, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO} */
+/* The rows of To sew or Labels: {here, coming}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO} */
 function stcRows(pos,lot,o){
-  const out={here:[],coming:[]},rank=r=>r.s.started?0:r.urgent?1:r.high?2:3;
+  const out={here:[],coming:[]},rank=r=>r.urgent?0:r.s.started?1:r.high?2:3;
   (pos||[]).forEach(po=>{
     if(!po||po.flow!==2||lot==='labels'&&!stcHasDye(po)||!_stcFits(po,o.q))return;
     const s=stcState(po,lot,o.passes);if(!out[s.list])return;

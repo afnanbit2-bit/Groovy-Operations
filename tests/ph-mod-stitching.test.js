@@ -29,10 +29,10 @@ module.exports=async function(){
     const d=await screen(all,{passes:[pass('G1','PO-132','Printing'),pass('G2','PO-133','Garment dye',Object.assign({dest:'Febknit'},back()))]});
     s.eq('four sub-tabs with their counts',J(d.dom.byClass(d.host(),'phs-tog').map(b=>b.textContent)),J(['To sew3','Labels1','Repairs1','Output']));
     const row=id=>d.dom.all(d.host(),n=>n.tagName==='LI'&&n.textContent.includes(id)).map(n=>n.textContent)[0]||'';
-    s.ok('a row: urgent, the reason of the stop, the numbers, the days',/Stopped: Machine down/.test(row('PO-131'))&&/Urgent/.test(row('PO-131'))&&/60 short/.test(row('PO-131'))&&/120Came60Received0Finished60Still sewing/.test(row('PO-131'))&&/Since today/.test(row('PO-131'))&&/10 days here/.test(row('PO-130')),row('PO-131'));
+    s.ok('a row: urgent, the reason of the stop, the numbers, the days',/Stopped: Machine down/.test(row('PO-131'))&&/Urgent/.test(row('PO-131'))&&/60 short/.test(row('PO-131'))&&/120Sent here60Received0Finished60Still sewing/.test(row('PO-131'))&&/Since today/.test(row('PO-131'))&&/10 days here/.test(row('PO-130')),row('PO-131'));
     s.ok('at a vendor: under "Not here yet", with where it is',/Not here yet \(1\)/.test(d.txt())&&/120 still at Asghar Printing \(Printing\)/.test(row('PO-132')),row('PO-132'));
     s.ok('an old-style PO and one QC counted are not in it',!/PO-134|PO-135/.test(d.txt()));
-    await d.press(/^Labels/);s.ok('Labels: the garment dye PO',/PO-133/.test(d.txt())&&!/PO-130/.test(d.txt()));
+    await d.press(/^Labels/);s.ok('Labels: the garment dye PO',/PO-133/.test(d.txt())&&!/PO-130/.test(d.txt())&&/Still here/.test(d.txt())&&!/Still sewing/.test(d.txt()));
     await d.press(/^Repairs/);s.ok('Repairs: what QC marked, and that QC writes the return',/PO-135Rafu/.test(d.txt())&&/QC writes/.test(d.txt()),d.txt());
     d.a.run("allPOs.forEach(p=>(p.stitch||[]).forEach(e=>{e.day=porDay(Date.now());}))");await d.press('Output');
     s.ok('Output: today, by day and by PO',/60/.test(d.txt())&&/PO-131/.test(d.txt()),d.txt());
@@ -68,8 +68,8 @@ module.exports=async function(){
     s.eq('its boxes are empty again',d.dom.find('phs-out-S').value+d.dom.find('phs-bad-S').value,'');
     d.type('phs-out-S','abc');s.eq('a word is no number',d.btn(/^Finished, to QC: /)[0].textContent,'Finished, to QC: ?');
     await d.press('Finished, to QC: ?');s.ok('it says so and saves nothing',/whole numbers/.test(d.said())&&d.log('PO-130').length===2);
-    d.type('phs-out-S','99');await d.press('Finished, to QC: 99');s.ok('more than is being sewn is refused, the typed number stays',/only 28 are being sewn/.test(d.said())&&d.dom.find('phs-out-S').value==='99',d.said());
-    d.type('phs-in-M','5');await d.press('Received: 5');s.ok('more than came: asked',/123 received, but only 120 came/.test(d.said())&&d.log('PO-130').length===2,d.said());
+    d.type('phs-out-S','99');await d.press('Finished, to QC: 99');s.ok('more than is being sewn is refused, the typed number stays',/only 28 are still here/.test(d.said())&&d.dom.find('phs-out-S').value==='99',d.said());
+    d.type('phs-in-M','5');await d.press('Received: 5');s.ok('more than came: asked',/123 received, but only 120 were sent here/.test(d.said())&&d.log('PO-130').length===2,d.said());
     await d.press('Yes, save it');s.eq('after the yes',d.log('PO-130')[2].extra,true);
     await d.press('Work stopped');await d.press('Trims missing');s.ok('stopped, with the reason',d.log('PO-130')[3].why==='trims'&&/Stopped: Trims missing/.test(d.txt()));
     await d.press('Work goes on');s.ok('goes on',!/Stopped:/.test(d.txt())&&d.log('PO-130')[4].what==='go');

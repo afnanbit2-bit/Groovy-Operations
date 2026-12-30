@@ -90,7 +90,7 @@ Answers to Ammar's asks:
 
 For Ammar:
 - Please look at the Stitching test copy as the mockup before it goes live. Afnan passes it on.
-- Stitching is the first screen that links `css/grvy-studio.css`, so the line "not linked from any page yet" in `plans/design.md` can go once it is live.
+- Stitching is the first screen that links `css/grvy-studio.css`. Please take out the line in `plans/design.md` that says it is not linked from any page yet, once Stitching is live.
 - `main` is at cache version v585. Every open branch needs a number above that when it merges, and should take in `main` before editing `index.html`, `sw.js`, `css/main.css`, `css/workbench.css` or the files named above.
 - The new-look Overview and Calendar in `js/ph-mod-classic.js` went away together with the tabs Afnan removed (Decided, 28 Dec). `ui-kit/src/screens/ProdOps.tsx` still holds the old views, and `dev/emulator/prodops-screen.js` still tests them, so both need trimming on your side.
 - Pull request 224 repairs Today's Cutting, a tab that is gone now. Please check whether it can be closed.

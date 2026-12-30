@@ -62,7 +62,8 @@ module.exports=async function(){
   {
     const P=(id,x)=>live(id,x),started={stitch:[ev('in','sew',{S:60})]};
     const l=[P('PO-11',{liveAt:T+2*DAY}),P('PO-12',{liveAt:T}),P('PO-13',{priority:'high'}),P('PO-14',{liveAt:T+DAY}),P('PO-15',started),P('PO-16',{jobs:PR})];
-    s.eq('started, urgent, high, the rest, each with the oldest first; what has not come is apart',J(row(l,'sew',{marks:{'PO-14':{priority:'urgent'}}})),J({here:['PO-15','PO-14','PO-13','PO-12','PO-11'],coming:['PO-16']}));
+    s.eq('urgent on top, then started, high, the rest, each with the oldest first; what has not come is apart',J(row(l,'sew',{marks:{'PO-14':{priority:'urgent'}}})),J({here:['PO-14','PO-15','PO-13','PO-12','PO-11'],coming:['PO-16']}));
+    s.eq('urgent and started, urgent and not: the oldest first',J(row([P('PO-17',Object.assign({priority:'urgent',liveAt:T+3*DAY},started)),P('PO-18',{priority:'urgent'})],'sew').here),'["PO-18","PO-17"]');
     s.eq('a PO on hold stays in the list',row([P('PO-11')],'sew',{marks:{'PO-11':{hold:{reason:'x'}}}}).here.length,1);
     s.eq('the box narrows by number, code, name',J([row(l,'sew',{q:'po-12'}).here,row(l,'sew',{q:'ghd012 hoodie'}).here.length,row(l,'sew',{q:'zebra'}).here]),J([['PO-12'],5,[]]));
     s.eq('Labels has garment dye POs only',J(row(l,'labels').here),'[]');

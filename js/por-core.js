@@ -390,7 +390,7 @@ const _POR_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','
    straight to 'qc'. So currentStage says nothing about the place after the cut. The place is what a PERSON said last (po.moves, js/po-track.js).
    A gate pass to a vendor (printing, embroidery, sublimation; js/vendor-pass.js) that names its PO (poId; one typed by hand on the Gate Pass page does not) is a record of the same weight: at that vendor since the pass day, until a
    later word or QC. Fully back = "Back from X", never the next place. QC's own counts are the third: the first pieces COUNTED move the PO to QC (28 Dec 2026), and
-   "QC has 5 of 146" is said with it. Pressing "Start receiving" moves nothing. A later word wins, until QC counts pieces after it. Nobody said and QC counted nothing = "After the cut".
+   "QC has 5 of 146" is said with it. Pressing "Start receiving" moves nothing. A later word wins, until QC counts pieces after it. A receipt at Stitching moves it there, but one for sewing not after QC's first count. Nobody said and QC counted nothing = "After the cut".
    Garment dye with a gate pass is ended by that pass coming back: then the pieces are at QC, and so they are after every job behind it. Late pieces QC counts meanwhile do not end it.
    docs/claude/po-flow.md. */
 const POR_MILES=Object.freeze([['draft','Draft'],['cutting','Cutting'],['cut','After the cut'],['either','Next job not known'],['printing','Printing'],
@@ -459,7 +459,8 @@ function porEvents(po,qc,passes){
     if(b.was==='back')ev.push({id:qcFirst?'qc':'cut',how:'back',of:k,at:said,sinceMs:b.p?porMs(b.p.closedAt):null,by:''});
   });
   Q.counts.forEach(c=>ev.push({id:'qc',how:'qc',counted:true,at:c.ms||0,sinceMs:c.ms,by:c.by}));
-  if(typeof stcStands==='function')stcStands(P).filter(e=>e.what==='in').forEach(e=>ev.push({id:'stitching',how:'stitch',lot:e.lot,at:porMs(e.at)||0,sinceMs:porMs(e.day),by:_porStr(e.byName||e.by)}));   // received at the machines (js/stitch-core.js)
+  const counted=Math.min(...Q.counts.filter(c=>c.ms).map(c=>c.ms));                // QC's first count (Infinity: none yet). Part deliveries sewn after it do not take the PO back; labels do
+  if(typeof stcStands==='function')stcStands(P).filter(e=>e.what==='in'&&(e.lot==='labels'||(porMs(e.at)||0)<counted)).forEach(e=>ev.push({id:'stitching',how:'stitch',lot:e.lot,at:porMs(e.at)||0,sinceMs:porMs(e.day),by:_porStr(e.byName||e.by)}));   // received at the machines (js/stitch-core.js)
   if(back!==null&&!Q.closed)ev.push({id:'qc',how:'qc',at:back,sinceMs:back,by:_porStr(P.qcReopenedBy)});   // QC closed it and opened it again: the pieces are there
   if(porStageOf(P)==='completed'&&!(Q.closed&&Q.open)){           // closed by QC AND nothing open there: finished. A new-style PO with pieces open stays where it is
     const st=_porObj(P.stages)&&_porObj(P.stages.qc)?porMs(P.stages.qc.doneAt):null,ms=Q.closed?Math.max(Q.closedMs||0,st||0,_porLastOut(P))||null:st!==null?st:Q.closedMs;

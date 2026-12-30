@@ -1886,11 +1886,12 @@
 - QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
 - No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
 - Repairs are look only: QC writes both ends in `qcDispositions`.
+- Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
 ### Files touched
 - New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
 - Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
 ### Gotchas
-- A receipt written after QC began to count puts the PO back at Stitching in the Registry (as the spec says).
+- Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
 - A vendor return has a total, no sizes: the boxes stay empty then.
 - The old My Work page of the stitching login stays for old-style POs.
 ### Next

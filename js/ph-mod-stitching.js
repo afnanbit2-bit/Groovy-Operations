@@ -16,6 +16,7 @@ const _phsJob=k=>phI18nD('poe.job_'+k);
 function _phsSince(ms){const n=ms?Math.max(0,porDaysBetween(porDay(ms),porDay(Date.now()))):null;return n===null?'':_phsD(n===0?'today_in':n===1?'day_in':'days_in',{n});}
 function _phsPic(po){const pic=phEl('span','phs-pic'),src=_plibImg(po.imgFront,160);if(src){const i=document.createElement('img');i.src=src;i.alt='';i.loading='lazy';pic.appendChild(i);}return pic;}
 const _phsNum=(key,n,cls)=>phEl('span','phs-num '+(cls||''),null,[phEl('b','',String(n)),phEl('span','',_phsD(key))]);
+const _phsStill=lot=>lot==='labels'?'still_here':'sewing';                        // what is received and not finished: labels are not sewing
 function _phsName(po){return phEl('span','phs-name',null,[phEl('b','',po.name||'—'),phEl('span','phs-mute',[po.code,po.colour].filter(Boolean).join(' · '))]);}
 const _phsNo=po=>{const b=phEl('button','phs-no',po.id);b.setAttribute('type','button');b.addEventListener('click',()=>phsOpen(po.id));return b;};
 /* Where the rest is, in words: at a vendor, not sent yet. */
@@ -79,7 +80,7 @@ async function phsRefresh(){
 function _phsRow(r){
   const po=r.po,s=r.s,first=!s.started&&s.come.n>0&&phCanStitch();
   return phEl('li','phs-row'+(r.urgent?' urgent':''),null,[_phsPic(po),phEl('span','phs-id',null,[_phsNo(po),phEl('span','phs-tags',null,_phsTags(r))]),_phsName(po),
-    phEl('span','phs-nums',null,[_phsNum('came',s.come.n),_phsNum('received',s.rec),_phsNum('finished',s.fin),_phsNum('sewing',s.sewing,s.sewing?'on':'')]),
+    phEl('span','phs-nums',null,[_phsNum('came',s.come.n),_phsNum('received',s.rec),_phsNum('finished',s.fin),_phsNum(_phsStill(s.lot),s.sewing,s.sewing?'on':'')]),
     phEl('span','phs-mute phs-since',_phsSince(s.sinceMs)),_phsBtn(first?'key':'',first?'receive':'open',()=>phsOpen(po.id,s.lot))]);
 }
 function _phsGroup(title,rows){return phEl('section','phs-group',null,[phEl('h2','',title),phEl('ul','',null,rows)]);}
@@ -203,7 +204,7 @@ function _phsOne(box,po){
   const line=(cls,head,cells)=>{const row=phEl('div','phs-line '+cls);row.setAttribute('role','row');[head].concat(cells).forEach((c,i)=>{const n=phEl('span',i?'n':'h',c);n.setAttribute('role',i&&cls!=='top'?'cell':i?'columnheader':'rowheader');row.appendChild(n);});grid.appendChild(row);};
   const by=(m2,total,known)=>sizes.map(z=>known===false?'?':String(m2[z]||0)).concat(String(total)),still={};sizes.forEach(z=>{still[z]=(s.in[z]||0)-(s.out[z]||0)-(s.bad[z]||0);});
   line('top',_phsD('size'),sizes.concat(_phsD('total')));
-  line('',_phsD('came'),by(s.come.sizes,s.come.n,s.come.sure));line('',_phsD('received'),by(s.in,s.rec));line('',_phsD('finished'),by(s.out,s.fin));line('',_phsD('damaged'),by(s.bad,s.dam));line('on',_phsD('sewing'),by(still,s.sewing));
+  line('',_phsD('came'),by(s.come.sizes,s.come.n,s.come.sure));line('',_phsD('received'),by(s.in,s.rec));line('',_phsD('finished'),by(s.out,s.fin));line('',_phsD('damaged'),by(s.bad,s.dam));line('on',_phsD(_phsStill(s.lot)),by(still,s.sewing));
   box.appendChild(grid);
   if(can)box.appendChild(phEl('div','phs-two',null,[_phsReceive(po,s,sizes),_phsFinish(po,s,sizes)]));
   box.appendChild(_phsLog(po));
