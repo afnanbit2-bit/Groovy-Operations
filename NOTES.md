@@ -1880,3 +1880,15 @@
 - "Edit PO" of these POs is still the old edit page.
 ### Next
 - WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
+
+## Warehouse receiving "From QC" (branch claude/project-thread-lslu22, 30 Dec 2026)
+- Goal: Umair counts in what QC sends by STN, on its own screen; the PO then goes QC > Warehouse > Finished by itself.
+- Files: js/wh-core.js (rules), js/wh-receive.js (screen, saves), css/wh-receive.css, docs/claude/warehouse-receiving.md; hooks in js/fulfillment.js, js/shared.js (Umair's menu), js/por-core.js, js/po-registry.js, js/por-screens.js, js/scan-box.js.
+- Decision: only `po.whIn` is written (append-only); no stock figure, no stage, no history row, no rules change.
+- Decision: Warehouse is not in `POR_MOVE_TO`; it comes from the records only.
+- STN paper carries the PO barcode (`_peBars`, js/print-engine.js, shared with the PO sheet).
+- Gotcha: `WHI_FROM` in js/wh-core.js must be set to the release day before the merge to main.
+- Gotcha: #main-content is overflow:auto but the window scrolls; the sticky scan box needs overflow:visible there (css/wh-receive.css).
+- Gotcha: tests/smoke-layout.js could not read oklch colours; `rgbaOf` does now.
+- Ammar's draft PRs 289/290 (js/receive-*.js, prefix whr) are a different job; not touched.
+- Next: Afnan's yes, set `WHI_FROM`, merge.
