@@ -1784,3 +1784,4 @@
 - `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
+- 30 Dec 2026 branch claude/gvd-store-step2-v2 (from parcelstage-step1): store.js getBalance/_thresholdOf/getStatus deleted, callers use gvdBalance/gvdThresholdOf/gvdStockStatus (js/gvd-core.js loads first); product-library-trims stock line uses gvdBalance. Redone on current store.js after the kit refactor.

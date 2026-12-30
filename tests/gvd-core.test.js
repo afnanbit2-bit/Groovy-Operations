@@ -63,6 +63,13 @@ module.exports=async function(){
   s.ok('the old main status really differs on an unset item between 200 and 500 (the bug this settles)',getStatus({balance:300})==='amber'&&G.gvdStockStatus({balance:300})==='green');
   s.eq('gvdBalance(null) reads 0 (getBalance would throw)',G.gvdBalance(null),0);
 
+  s.section('golden: gvdBalance = the old stock-on-hand copy of js/product-library-trims.js (_plibItStock, parseInt on sizes)');
+  const oldTrimStock=i=>i.sizeSpecific?Object.values(i.sizes||{}).reduce((n,x)=>n+(parseInt(x)||0),0):Number(i.balance)||0;
+  const whole=v=>v==null||v===''||!Number.isFinite(Number(v))||Number.isInteger(Number(v));   // a non-number reads 0 on both sides
+  items.filter(it=>whole(it.balance)&&Object.values(it.sizes||{}).every(whole)).forEach((it,i)=>
+    s.eq('trims stock = gvdBalance on whole-number stock #'+i,G.gvdBalance(it),oldTrimStock(it)));
+  s.eq('the one difference: a size with a fraction. Old trims copy cut it to 2 (parseInt), the Store shows 2.5',JSON.stringify([oldTrimStock({sizeSpecific:true,sizes:{S:2.5}}),G.gvdBalance({sizeSpecific:true,sizes:{S:2.5}})]),'[2,2.5]');
+
   s.section('threshold default 200 on every path');
   s.eq('GVD_STORE_DEFAULT_LOW',G.GVD_STORE_DEFAULT_LOW,200);
   s.eq('thresholdOf({})',G.gvdThresholdOf({}),200);

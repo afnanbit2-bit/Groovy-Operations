@@ -21,6 +21,7 @@ function app(o){
     runTransaction:async(d,fn)=>{let tpl=0;try{await fn({get:async r=>{if(r.n==='trim_templates')tpl=1;throw 0;}});}catch(e){}
       if(!tpl)return storeTx(()=>A.ctx,(r,v)=>writes.push({m:'PATCH',url:r.n+'/'+r.id,body:{fields:A.ctx.toFsFields(v)}}))(d,fn);
       const w=[];await fn({get:async r=>({exists:()=>!!T[r.id],data:()=>clone(T[r.id])}),set:(r,v)=>w.push([r,v])});if(box.fail)throw new Error('net');w.forEach(([r,v])=>{T[r.id]=clone(v);tx.push(r.n+'/'+r.id);});}}});
+  if(o.old)A.ctx.getBalance=A.ctx.gvdBalance;   // the frozen fixture (store before trim sizes) calls the old name; same numbers as js/gvd-core.js gvdBalance
   return Object.assign(A,{T,writes,tx,box,doc1:re=>{const w=writes.filter(x=>re.test(x.url)).pop();return w&&w.body?A.ctx.fromFsDoc({fields:w.body.fields}):null;}});
 }
 

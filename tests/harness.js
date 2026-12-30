@@ -294,7 +294,10 @@ function loadApp(opts){
   ctx.globalThis=ctx;
   vm.createContext(ctx);
 
-  (opts.files||[]).forEach(f=>{
+  // js/gvd-core.js loads before js/store.js and js/product-library-trims.js on the page (index.html); a suite that lists either gets it first.
+  const files=(opts.files||[]).slice();
+  if(!files.includes('js/gvd-core.js')){const at=files.findIndex(f=>f==='js/store.js'||f==='js/product-library-trims.js');if(at>=0)files.splice(at,0,'js/gvd-core.js');}
+  files.forEach(f=>{
     const p=path.join(ROOT,f);
     vm.runInContext(fs.readFileSync(p,'utf8'),ctx,{filename:path.basename(p)});
   });
