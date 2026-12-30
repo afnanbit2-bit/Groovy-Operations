@@ -237,34 +237,59 @@ function _pc(hex) {
   ];
 }
 
-/* Load a (possibly remote) image URL into a data URL + intrinsic size so the
-   synchronous variant renderers can addImage() it. Best-effort: resolves to
-   null on CORS taint, load error, or timeout (the caller then just skips the
-   image). Cloudinary serves the CORS header, so product photos load fine. */
-function _loadImgDataURL(url) {
-  return new Promise(function (resolve) {
-    if (!url) { resolve(null); return; }
-    try {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      let done = false;
-      const finish = function (v) { if (!done) { done = true; resolve(v); } };
-      const to = setTimeout(function () { finish(null); }, 8000);
-      img.onload = function () {
-        clearTimeout(to);
-        try {
-          const c = document.createElement('canvas');
-          c.width = img.naturalWidth || img.width;
-          c.height = img.naturalHeight || img.height;
-          c.getContext('2d').drawImage(img, 0, 0);
-          finish({ dataUrl: c.toDataURL('image/jpeg', 0.85), fmt: 'JPEG', w: c.width, h: c.height });
-        } catch (e) { finish(null); }
-      };
-      img.onerror = function () { clearTimeout(to); finish(null); };
-      img.src = url;
-    } catch (e) { resolve(null); }
-  });
+/* One picture as {dataUrl, fmt, w, h} for addImage(), or null after 8 seconds at most. Asked for at about 900 px, the size a paper needs: an original of many MB, or
+   of a kind the browser cannot open (HEIC), comes as a small ordinary picture. The first answer may be a copy that a screen left in the browser without the right to
+   read it, so a failed load is asked again past every kept copy, then once as the original. */
+async function _loadImgDataURL(url) {
+  if (!url) return null;
+  const sized = typeof _plibImg === 'function' && _plibImg(url, 900) || url, stop = new AbortController(), limit = setTimeout(function () { stop.abort(); }, 8000);
+  const draw = async function (src) {
+    const img = new Image();
+    await new Promise(function (ok, no) { img.onload = ok; img.onerror = no; img.src = src; });
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    return { dataUrl: c.toDataURL('image/jpeg', 0.85), fmt: 'JPEG', w: c.width, h: c.height };
+  };
+  const ask = async function (src, cache) {
+    if (/^(data|blob):/.test(src)) return draw(src);
+    const r = await fetch(src, { mode: 'cors', credentials: 'omit', cache: cache, signal: stop.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const u = URL.createObjectURL(await r.blob());
+    try { return await draw(u); } finally { URL.revokeObjectURL(u); }
+  };
+  for (const [src, cache] of [[sized, 'default'], [sized, 'reload'], [url, 'reload']]) {
+    try { const got = await ask(src, cache); clearTimeout(limit); return got; } catch (e) { console.warn('[print-engine] picture:', src, e && e.message || 'cannot be opened'); if (stop.signal.aborted) break; }
+  }
+  clearTimeout(limit);
+  return null;
 }
+/* The product's own picture, for a PO whose picture is missing or does not come: the Product Library, then the Shopify copy, of exactly this code (a code that two
+   Shopify products share is left out: it could be the other colour). */
+async function _prProductPic(code) {
+  code = String(code || '').trim().toUpperCase();
+  if (!code || typeof _plibDoc !== 'function') return null;
+  const [a, s] = await Promise.all(['articles', 'shopify_articles'].map(function (c) { return _plibDoc(c, code).catch(function () { return null; }); }));
+  if (s && (s.product_ids || []).length > 1) return null;
+  return await _loadImgDataURL(a && (a.images || [])[0]) || await _loadImgDataURL(s && s.image_url);
+}
+/* The pictures of a document, side by side. On a PO paper the product's own picture is asked for too when the PO's fails, or is not here after 3 seconds; the first
+   to come is printed. 8 seconds in all. */
+async function _prPhotos(type, data) {
+  const wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms, null); }); };
+  const front = async function () {
+    const own = _loadImgDataURL(data.productImage);
+    if (!/^po(-draft)?$|-job$/.test(type)) return own;
+    const soon = await Promise.race([own, wait(3000)]); if (soon) return soon;
+    const spare = _prProductPic(data.articleCode || data.code);
+    return Promise.race([own.then(function (x) { return x || spare; }), spare.then(function (x) { return x || own; }), wait(data.productImage ? 5000 : 8000)]);
+  };
+  const more = type === 'po-draft' ? [data.backImage, data.chartImg] : [];   // chartImg: a size chart that is a picture
+  const got = await Promise.all([data.__productImg || front()].concat(more.map(_loadImgDataURL)));
+  data.__productImg = got[0]; if (more.length) { data.__backImg = got[1]; data.__chartImg = got[2]; }
+}
+/* What an empty picture box says, and why it is empty. */
+function _prNoPic(doc, has, w) { return doc.splitTextToSize(has ? 'The picture could not be loaded. Print again.' : 'This PO has no picture.', w); }
 
 /* ArrayBuffer → base64 (chunked to avoid call-stack limits). */
 function _ab2b64(buf) {
@@ -3401,7 +3426,7 @@ function _renderPoDraft(doc, d) {
   const CUT = 28, ROLLS = 27, end = PRINT_LAYOUT.pageHeight - 54, note = _pdsText(doc, d.notes), all = Math.min(12, (d.chart || []).length); _setFont(doc, B, 'normal', 10.5, K);
   const free = end - top - 24 - 22 - (d.ratio ? 24 : 0) - 36 - CUT - ROLLS - 29 - (note ? Math.min(190, doc.splitTextToSize(note, W - 16).length * 13.125 + 30) : 60);
   const ph = Math.min(220, Math.max(free - all * 16, Math.min(220, rowsAt - top + rows.length * 15.5))), room = free - ph;
-  const pic = function (pi, x, side) {
+  const pic = function (pi, x, side, url) {
     const im = pi && pi.dataUrl ? pi : null, bh = two ? ph - 14 : ph;
     let drawn = false, low = top + bh;
     if (im) try {
@@ -3410,11 +3435,11 @@ function _renderPoDraft(doc, d) {
     } catch (e) { drawn = false; }
     if (!drawn) {
       doc.setDrawColor(150, 150, 150); doc.setLineWidth(0.8); doc.rect(x, top, bw1, bh, 'S');
-      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(d.__photosLater ? 'The picture is loading.' : ['The picture did not load.', 'See it in the app.'], x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
+      _setFont(doc, B, 'normal', 10, PRINT_COLORS.greyAccent); doc.text(d.__photosLater ? 'The picture is loading.' : _prNoPic(doc, url, bw1 - 12), x + bw1 / 2, top + bh / 2 - 4, { align: 'center' });
     }
     if (two) { _setFont(doc, B, 'normal', 10, K); doc.text(side, x + bw1 / 2, low + 12, { align: 'center' }); }
   };
-  pic(d.__productImg, L, 'Front'); if (two) pic(d.__backImg, L + bw1 + 8, 'Back');
+  pic(d.__productImg, L, 'Front', d.productImage); if (two) pic(d.__backImg, L + bw1 + 8, 'Back', d.backImage);
   _setFont(doc, B, 'bold', name.size, K); _pdsDraw(doc, name, X0, top - 3); let ty = rowsAt;
   const rh = Math.min(30, (top + ph - ty) / rows.length);
   rows.forEach(function (r) {
@@ -3554,7 +3579,7 @@ function _poFinalTop(doc, d, data, o, y) {
   if (im) try { const s = Math.min(bw / im.w, ph / im.h), w = im.w * s, h = im.h * s; doc.addImage(im.dataUrl, im.fmt || 'JPEG', L + (bw - w) / 2, top + (ph - h) / 2, w, h); drawn = true; } catch (e) { drawn = false; }
   if (!drawn) {
     doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.9); doc.rect(L, top, bw, ph, 'S');
-    _setFont(doc, B, 'normal', 9, K); doc.text(['No picture here.', 'See the app.'], L + bw / 2, top + ph / 2 - 3, { align: 'center' });
+    _setFont(doc, B, 'normal', 9, K); doc.text(_prNoPic(doc, data.productImage, bw - 10), L + bw / 2, top + ph / 2 - 3, { align: 'center' });
   }
   const X0 = L + bw + 14, W0 = R - X0, two = ph < 140, lw = two ? 86 : 108, cw = two ? (W0 - 12) / 2 : W0;
   const ty = _pdsDraw(doc, _pdsFit(doc, _pdsText(doc, d.name) || d.code, W0, two ? 28 : 46, [18, 15, 13, 11], 'bold'), X0, top - 3) + 4;
@@ -4968,15 +4993,9 @@ window.printDocument = async function (opts) {
   doc.__groovyDocType = data.documentType || _PRINT_DOC_LABELS[type] || 'Document';
   doc.__groovyY = PRINT_LAYOUT.marginTop;
 
-  // Preload the product photo (if any) into a data URL so the synchronous
-  // renderer can embed it. Best-effort — a failed/blocked load just omits it.
+  // The pictures first: a renderer draws in one go. One that does not come is left out, or its box says so.
   if (opts.photos === false) data.__photosLater = true;
-  if (!data.__photosLater && data.productImage && !data.__productImg) {
-    try { data.__productImg = await _loadImgDataURL(data.productImage); }
-    catch (e) { data.__productImg = null; }
-  }
-  if (type === 'po-draft' && data.backImage && !data.__photosLater) data.__backImg = await _loadImgDataURL(data.backImage).catch(function () { return null; });
-  if (type === 'po-draft' && data.chartImg && !data.__photosLater) data.__chartImg = await _loadImgDataURL(data.chartImg);   // a size chart that is a picture
+  else await _prPhotos(type, data);
 
   const svg = toSvg ? _svgRecord(doc) : null;
   try {
@@ -5064,7 +5083,7 @@ window.printPapers = async function (o) {
       doc.getNumberOfPages = function () { return pages.call(doc) - before; };   // a renderer sees its own pages only
       doc.setPage = function (p) { return turn.call(doc, p + before); };
       Object.assign(doc, { __groovyUrdu: false, __groovyUrduLevel: t === 'po' ? _PRINT_URDU_DEFAULTS.po : 'none', __groovyDocType: data.documentType || _PRINT_DOC_LABELS[t], __groovyY: PRINT_LAYOUT.marginTop });
-      if (data.productImage && !data.__productImg) data.__productImg = await _loadImgDataURL(data.productImage).catch(function () { return null; });
+      await _prPhotos(t, data);
       draw[t](doc, data);
       _stampFooters(doc);
     }

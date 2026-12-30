@@ -8,7 +8,7 @@ import { approveSlip, markPaid, paySelected, unapproveSlip, overtimeCounts, type
 
 const MON = { periodStart: '2026-11-01', periodEnd: '2026-11-30', month: '2026-11', cycle: 'monthly', periodLabel: 'November 2026', payDay: '2026-12-05' }
 const emp = (o: Row = {}): Row => ({ name: 'Rabia Aslam', username: 'rabia', status: 'active', payCycle: 'monthly', payType: 'fixed', basicSalary: 60000, joinDate: '2025-01-01', paygrade: 'P2', k40UserId: '', advanceBalance: 5000, loanBalance: 20000, ...o })
-const slip = (o: Row = {}): Row => ({ employeeId: 'e1', employeeName: 'Rabia Aslam', ...MON, status: 'approved', createdVia: 'individual', rev: 3, payType: 'fixed', basicSalary: 60000, grossSalary: 60000, advanceDeduction: 1000, loanDeduction: 2000, purchasingDeduction: 0, otherDeductions: 0, totalDeductions: 3000, netPayable: 57000, ...o })
+const slip = (o: Row = {}): Row => ({ employeeId: 'e1', employeeName: 'Rabia Aslam', ...MON, status: 'approved', createdVia: 'individual', rev: 3, payType: 'fixed', basicSalary: 60000, grossSalary: 60000, advanceDeduction: 1000, loanDeduction: 2000, purchasingDeduction: 0, otherDeductions: 0, totalDeductions: 3000, netPayable: 57000, checkedBy: 'ammar', checkedByName: 'Ammar', checkedAt: 5, checkedNet: 57000, ...o })
 const seed = (): Record<string, Record<string, Row>> => ({
   employees: { e1: emp() },
   payslips: { s1: slip() },
@@ -176,7 +176,7 @@ describe('approve and unapprove', () => {
 describe('mark paid: piece extension (gate pass locks)', () => {
   const week = { periodStart: '2026-11-02', periodEnd: '2026-11-08', month: '2026-11', cycle: 'weekly', periodLabel: '2 to 8 Nov 2026', payDay: '2026-11-10' }
   const pieceSlip = (o: Row = {}): Row => slip({
-    ...week, payType: 'piece', basicSalary: 0, grossSalary: 1400, pieceGross: 1400, advanceDeduction: 0, loanDeduction: 0, totalDeductions: 0, netPayable: 1400, pieceAliasKey: 'rabia a', piecePassIds: ['g1'],
+    ...week, payType: 'piece', basicSalary: 0, grossSalary: 1400, pieceGross: 1400, advanceDeduction: 0, loanDeduction: 0, totalDeductions: 0, netPayable: 1400, pieceAliasKey: 'rabia a', piecePassIds: ['g1'], checkedNet: 1400,
     pieceLines: [{ articleCode: 'KW-1', rateId: 'r1', ratePaisa: 1400, unit: 'piece', effectiveFrom: '2026-01-01', rateScope: 'article', qty: 100, amount: 1400, passes: [{ gpId: 'g1', day: '2026-11-03', qty: 100, poId: 'PO-001' }] }], pieceUnrated: [], ...o,
   })
   const base = (): Record<string, Record<string, Row>> => ({

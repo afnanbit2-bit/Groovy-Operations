@@ -49,7 +49,7 @@ async function _povDraw(po){
       _pov.key='';const b=document.getElementById('pov-paper');if(b)b.replaceWith(_povPlain(po,'pov.no_draw'));return;
     }
   }
-  if(/did not load/.test(_pov.svg))_pov.key='';   // a picture is missing: ask again the next time it is opened
+  if(/could not|did not load/.test(_pov.svg))_pov.key='';   // a picture is missing: ask again the next time it is opened
 }
 /* A PO without a sheet of its own (made before sheets had versions), or a sheet that could not be drawn: its facts in words. */
 function _povPlain(po,why){
