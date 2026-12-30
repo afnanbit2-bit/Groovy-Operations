@@ -6,7 +6,7 @@ import type { FakeAdapter } from '@/data/fakeAdapter'
 import { FakeAttendanceSource } from '@/data/attendanceSource'
 import { __setAttendanceSourceForTest } from '@/data/provider'
 import { loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
-import { boot, flushPromises } from './helpers'
+import { boot, flushPromises, asChecker } from './helpers'
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 const txt = (s: string) => q(s)?.textContent || ''
@@ -149,6 +149,9 @@ describe('Mark paid applies the typed installment once', () => {
     await open('owner', f)
     await type('3000')
     await click('[data-act=approve]')
+    asChecker('ammar')                 // the second check by a named checker (the approver here is the dev owner)
+    await settle()
+    await click('[data-act=check]')
     await click('[data-act=markpaid]')
     expect(q('[data-testid=pay-loan-none]')).toBeNull()
     const by = q('#pf-by') as HTMLInputElement
@@ -173,6 +176,9 @@ describe('Mark paid applies the typed installment once', () => {
     const f = fx()
     await open('owner', f)
     await click('[data-act=approve]')
+    asChecker('ammar')                 // the second check by a named checker (the approver here is the dev owner)
+    await settle()
+    await click('[data-act=check]')
     await click('[data-act=markpaid]')
     expect(txt('[data-testid=pay-loan-none]')).toMatch(/nothing will be taken from the loan/)
   })
