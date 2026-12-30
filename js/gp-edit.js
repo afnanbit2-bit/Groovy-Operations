@@ -317,7 +317,9 @@ async function _gpeCommitPass(gpId, patch, fresh, extra) {
       if (!rd || rd.status !== 'pending') throw _gpeErr('request-gone', 'This request is no longer pending. Nothing was saved.');
     }
     if (patch.items && fresh.chain && !await vgpChainSame(tx, fresh.chain)) throw _gpeErr('moved', 'Another gate pass of this PO was made or changed while this was being saved.');
+    if (extra && extra.also) await extra.also.reads(tx, Object.assign({ id: gpId }, live));   // saved with the edit, or not at all (js/qc-flow.js qcfAddLate)
     tx.update(ref, patch);
+    if (extra && extra.also) extra.also.writes(tx);
     if (extra && extra.reqRef) tx.update(extra.reqRef, extra.reqPatch);
   });
 }
@@ -341,7 +343,7 @@ async function gpeEdit(gpId, input, opt) {
       const hasReturns = _gpeLiveReturnCount(fresh.returns) > 0;
       const plan = gpePlanEdit(Object.assign({ id: gpId }, fresh.pass), input, { now: Date.now(), who, hasReturns, chain: fresh.chain, viaRequest: opt.viaRequest ? opt.viaRequest.id : null });
       try {
-        await _gpeCommitPass(gpId, plan.patch, fresh, opt.viaRequest ? { reqRef: doc(db, 'gatepass_edit_requests', opt.viaRequest.id), reqPatch: opt.reqPatch } : null);
+        await _gpeCommitPass(gpId, plan.patch, fresh, opt.viaRequest ? { reqRef: doc(db, 'gatepass_edit_requests', opt.viaRequest.id), reqPatch: opt.reqPatch } : opt.also ? { also: opt.also } : null);
         _gpeApplyPatch(gpId, plan.patch);
         try { await logActivity('Gate pass edited', gpId + ' - ' + plan.changes.map(c => GPE_FIELD_LABEL[c.f] || c.f).join(', ') + ' - ' + input.reason); } catch (e) { }
         return { ok: true, plan, patch: plan.patch };

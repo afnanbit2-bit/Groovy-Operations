@@ -1481,6 +1481,7 @@ async function _gpCommitReturnOp(plan,fresh,floor){
       if(_gpRetStamp(rl)!==retStamp)throw _gpManageErr('moved',plan.retId+' was changed by someone else while this was being saved.');
     }
     if(kind!=='record'&&fresh.chain&&!await vgpChainSame(tx,fresh.chain))throw _gpManageErr('moved','Another gate pass of this PO was made or changed while this was being saved.');
+    if(plan.also)await plan.also.reads(tx,live);   // something that must be saved with the return, or not at all (js/qc-flow.js)
     return live;
   };
   const writes=(tx)=>{
@@ -1499,7 +1500,7 @@ async function _gpCommitReturnOp(plan,fresh,floor){
       return{record:res.minted.record,id:res.minted.id,rollCode:res.movCodes[0]||''};
     }
     const made=await createWithNextId(Object.assign({},mintDoc,{
-      reads,writes:tx=>{tx.update(gpRef,plan.passPatch);}}));
+      reads,writes:tx=>{tx.update(gpRef,plan.passPatch);if(plan.also)plan.also.writes(tx);}}));
     return{record:made.record,id:made.id};
   }
   if(plan.stock){
@@ -1542,6 +1543,7 @@ async function _gpReturnOp(kind,gpId,input){
       const fresh=await _gpReadLiveReturns(gpId,kind!=='record');
       const had=attempt?_gpRetLanded(kind,fresh,input,now,who):null;if(had)return res(true,had);
       const plan=_gpPlanReturn(kind,fresh,input,now,who);
+      if(input.also&&kind==='record'&&!plan.stock)plan.also=input.also;
       let floor=0;
       if(kind==='record')floor=await _gpRetFloorNow();
       try{

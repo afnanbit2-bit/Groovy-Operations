@@ -290,7 +290,7 @@ async function vgpMake(poId,job,q,tries){
 }
 if(typeof window!=='undefined'){
   /* Opens the form for the next pass of a live PO in its own window, from any page: the first job too, when it has no pass (removed, or the PO is from before the vendor passes).
-     o.onDone(pass) runs after it is made. Resolves {ok:true} when the form is open, or {ok:false,error}, which was shown already. */
+     o.q {size: text}: what the boxes hold at first. o.onDone(pass) runs after it is made. Resolves {ok:true} when the form is open, or {ok:false,error}, which was shown already. */
   window.vgpOpenMake=async(poId,o)=>{
     const no=t=>{showToast(t,true);return{ok:false,error:t};};
     let c;try{c=await vgpChain(poId);}catch(e){return no(`Could not read ${poId} and its gate passes. Check the connection and try again.`);}
@@ -303,7 +303,7 @@ if(typeof window!=='undefined'){
     const mine=jobs.map(j=>j.kind).filter(k=>vgpSeesMake(po,k));if(!mine.length)return no('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
     const a=vgpDueNow(po,c.passes,mine.length===jobs.length?null:mine);
     if(!a)return no('Nothing can go out now. Every piece has its gate pass, or is not back yet.');
-    _vgpF={po,passes:c.passes,poId,job:a.job,q:{},err:'',busy:false,tries:[],onDone:o&&o.onDone};_vgpPaint();
+    _vgpF={po,passes:c.passes,poId,job:a.job,q:Object.assign({},o&&o.q),err:'',busy:false,tries:[],onDone:o&&o.onDone};_vgpPaint();
     return{ok:true};
   };
   window.vgpOpen=id=>{

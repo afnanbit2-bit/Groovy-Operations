@@ -676,6 +676,7 @@ window.qcRecord=async function(fbKey){
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
+      const dyeNo=live.flow===2&&live.work&&live.work.dye?qcfPassStop(live,size,entries.filter(e=>e.kind==='passed').reduce((a,e)=>a+e.qty,0)):'';if(dyeNo)throw _qcRefusal(dyeNo);   // garment dye: only what was counted after it can pass (js/qc-flow.js)
       const stamp=_qcRowStamp(live,now);
       const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
