@@ -140,7 +140,7 @@ function Frame({ vm, actions, children }: { vm: ProdVm; actions: Actions; childr
             const sel = t.id === vm.view
             return (
               <button key={t.id} type="button" data-view={t.id} aria-current={sel ? 'page' : undefined} className={segmentTabClass(sel) + ' px-4 sm:px-5'} onClick={() => { if (!sel) actions.goTab(t.id) }}>
-                {t.label}{t.id === 'health' && vm.healthCount ? <Badge variant="secondary" className="ms-1.5" data-testid="po-health-count"><span className="sr-only">checks to look at: </span>{vm.healthCount}</Badge> : null}
+                {t.label}{t.id === 'health' && vm.healthCount ? <Badge className="ms-1.5 border-border bg-background text-foreground" data-testid="po-health-count"><span className="sr-only">checks to look at: </span>{vm.healthCount}</Badge> : null}
               </button>
             )
           })}

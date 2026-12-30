@@ -6695,6 +6695,8 @@ html.ph-fullscreen{overflow:hidden;overscroll-behavior:none}
 body.ph-fullscreen .ph-tk-bar{display:flex;position:fixed;top:0;left:0;right:0;height:var(--ph-tk-bar);z-index:121;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
 body.ph-fullscreen .ph-tk-rail{display:flex;position:fixed;top:var(--ph-tk-bar);left:0;bottom:0;width:var(--ph-tk-rail-w);z-index:121;flex-direction:column;gap:2px;padding:10px 8px;overflow-x:hidden;overflow-y:auto;background:var(--surface);border-right:1px solid var(--border);transition:width .22s cubic-bezier(.4,0,.2,1);overscroll-behavior:contain}
 #main-content.ph-takeover{position:fixed;top:var(--ph-tk-bar,52px);left:var(--ph-tk-rail-w,232px);right:0;bottom:auto;height:calc(100vh - var(--ph-tk-bar,52px));height:calc(100dvh - var(--ph-tk-bar,52px));z-index:120;background:var(--bg);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;transition:left .22s cubic-bezier(.4,0,.2,1)}
+/* a kit list or dialog is drawn inside the page area: lift the area over the bar and the rail (121) while one is open */
+#main-content.ph-takeover:has([data-slot=sheet-content],[data-slot=dialog-content]){z-index:130}
 .ph-tk-exit,.ph-tk-toggle{font-family:inherit;font-size:14px;font-weight:600;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;min-height:36px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .ph-tk-exit:hover,.ph-tk-toggle:hover{border-color:var(--muted)}
 .ph-tk-exit:active,.ph-tk-toggle:active{background:var(--soft)}
