@@ -60,7 +60,8 @@ module.exports=async function(){
   s.section('twin door');
   const row=x=>Object.assign({type:'received',itemCode:'HT01',qty:100,ts:1e9},x);
   ok(!!core.ssLikelyTwin([row({acctEntryId:'E1'})],{itemCode:'HT01',qty:100,ts:1e9+864e5}),'the same goods by the other door a day later: a likely twin');
-  eq(core.ssLikelyTwin([row()],{itemCode:'HT01',qty:100,ts:1e9+1}),null,'the same door twice is not a twin (two real deliveries happen)');
+  ok(!!core.ssLikelyTwin([row()],{itemCode:'HT01',qty:100,ts:1e9+1}),'the same door twice is a likely twin too (a reload; Ammar, 30 Dec 2026)');
+  eq(core.ssLikelyTwin([row({ts:5}),row({ts:9}),row({ts:7})],{itemCode:'HT01',qty:100,ts:10}).ts,9,'of several, the newest is named');
   eq(core.ssLikelyTwin([row({acctEntryId:'E1'})],{itemCode:'HT01',qty:90,ts:1e9}),null,'another quantity is not a twin');
   eq(core.ssLikelyTwin([row({acctEntryId:'E1'})],{itemCode:'HT01',qty:100,ts:1e9+10*864e5}),null,'ten days later is not a twin');
   eq(core.ssLikelyTwin([row({acctEntryId:'E1',correction:true})],{itemCode:'HT01',qty:100,ts:1e9}),null,'a correction row is never a twin');
@@ -68,12 +69,12 @@ module.exports=async function(){
   const net=x=>core.ssNetReceived(x).map(r=>r.qty);
   eq(net([row({acctEntryId:'E1'}),row({acctEntryId:'E1',qty:-100,correction:true})]),[],'a voided purchase added nothing, so it is nobody\'s twin');
   eq(net([row({acctEntryId:'E1'}),row({acctEntryId:'E1',qty:20,correction:true}),row({qty:7})]).sort(),[120,7],'a corrected purchase counts as what it added in the end; a Receive counts as it is');
-  const tw=(rows,lines,door,now)=>core.ssTwins(rows,lines,door,now||1e9+864e5).map(h=>[h.itemCode,h.qty]);
-  eq(tw([row({acctEntryId:'E1'})],[{itemCode:'HT01',qty:100}],'receive'),[['HT01',100]],'Receive after a purchase: asked');
-  eq(tw([row()],[{itemCode:'HT01',qty:100}],'purchase'),[['HT01',100]],'a purchase after a Receive: asked');
-  eq([tw([row()],[{itemCode:'HT01',qty:100}],'receive'),tw([row({acctEntryId:'E1'})],[{itemCode:'HT01',qty:100}],'purchase')],[[],[]],'the same door twice is never asked');
-  eq(tw([row()],[{itemCode:'HT01',qty:60},{itemCode:'HT01',qty:40},{itemCode:'',qty:100}],'purchase'),[['HT01',100]],'two lines of one item are added up; a line with no item is not looked at');
-  eq([tw([row()],[{itemCode:'HT01',qty:100}],'purchase',1e9+3*864e5).length,tw([row()],[{itemCode:'HT01',qty:100}],'purchase',1e9+3*864e5+1).length],[1,0],'three days, and not a moment more');
+  const tw=(rows,lines,now)=>core.ssTwins(rows,lines,now||1e9+864e5).map(h=>[h.itemCode,h.qty]);
+  eq(tw([row({acctEntryId:'E1'})],[{itemCode:'HT01',qty:100}]),[['HT01',100]],'Receive after a purchase: asked');
+  eq(tw([row()],[{itemCode:'HT01',qty:100}]),[['HT01',100]],'a purchase after a Receive: asked');
+  const bk={},in1=['receive','HT01'];eq([core.ssAttemptOpen(bk,in1),(core.ssAttempt(bk,in1),core.ssAttemptOpen(bk,in1)),(core.ssAttemptDone(bk,in1),core.ssAttemptOpen(bk,in1))],[false,true,false],'an action is open from its first press until it is known to have landed');
+  eq(tw([row()],[{itemCode:'HT01',qty:60},{itemCode:'HT01',qty:40},{itemCode:'',qty:100}]),[['HT01',100]],'two lines of one item are added up; a line with no item is not looked at');
+  eq([tw([row()],[{itemCode:'HT01',qty:100}],1e9+3*864e5).length,tw([row()],[{itemCode:'HT01',qty:100}],1e9+3*864e5+1).length],[1,0],'three days, and not a moment more');
   eq(core.ssTwinSig([{itemCode:'B',qty:1},{itemCode:'A',qty:2}])===core.ssTwinSig([{itemCode:'A',qty:2},{itemCode:'B',qty:1}])&&core.ssTwinSig([{itemCode:'A',qty:2}])!==core.ssTwinSig([{itemCode:'A',qty:3}]),true,'an answer is about these items and quantities only');
   eq(core.SS_NO_BILL.map(x=>x[0]),['return','transfer','sample','opening','other'],'the five reasons for no bill');
 
@@ -129,7 +130,14 @@ module.exports=async function(){
   [F,a]=open({'store_items/NL3':NL({S:50,M:46}),'store_transactions/acct-E2':buy({itemCode:'NL3',qty:96})});
   await receive(a,'NL3',{'rcv-S':'90','rcv-M':'6'});eq(F.moves().length,1,'a sized item is compared by its total: another split still asks');ok(/same total quantity/.test(shown(a)),'and says total',shown(a));
   [F,a]=open({'store_items/HT01':HT(100),'store_transactions/x1':buy({acctEntryId:undefined})});
-  await receive(a,'HT01',{'rcv-flat':'120'});eq(F.stock('HT01'),220,'the same door twice is not asked about');
+  await receive(a,'HT01',{'rcv-flat':'120'});eq(F.stock('HT01'),100,'the same goods already typed into Receive: asked first');ok(/already added by Receive on 26 Dec 2026/.test(shown(a)),'and the warning says Receive',shown(a));
+  await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='Second lot';await a.run("window.storeTwinAct('add')");eq(F.stock('HT01'),220,'it never blocks: with a reason it is added');
+  // the gap this closes: save, reload (the attempt is forgotten), type the same receipt again
+  {const w={'store_items/HT01':HT(100)};let A2;[F,a]=open(w);await receive(a,'HT01',{'rcv-flat':'50'});A2=page(F,'raees',{fetch:(u,i)=>logOf(F)(u,i)});
+  await receive(A2,'HT01',{'rcv-flat':'50'});eq([F.stock('HT01'),F.moves().length],[150,1],'saved, page reloaded, the same receipt again: asked, not counted twice');ok(/already added by Receive/.test(shown(A2)),'with the warning on screen',shown(A2));}
+  // a retry after an unclear failure is not asked: it is the same receipt
+  [F,a]=open({'store_items/HT01':HT(100)});a.ctx.runTransaction=lostAnswer(F);
+  await receive(a,'HT01',{'rcv-flat':'50'});await receive(a,'HT01',{'rcv-flat':'50'});eq([F.stock('HT01'),F.moves().length,shown(a)||''],[150,1,''],'a second press after a lost answer: no question, counted once');
   F=world({'store_items/HT01':HT(100)});a=page(F);await receive(a,'HT01',{'rcv-flat':'5'});
   eq(F.stock('HT01'),105,'the log cannot be read: it never blocks');ok(/received.*could not read the stock log/.test(a.last()),'but it says the check did not run',a.last());
 

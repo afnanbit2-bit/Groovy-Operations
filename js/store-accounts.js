@@ -2637,6 +2637,12 @@ function _acctFormTotal(){
   return _acctFormLines.reduce((s,l)=>s+Math.round((Number(l.qty)||0)*(Number(l.rate)||0)),0);
 }
 function _acctTotalPaint(){const t=document.getElementById('f-total');if(t)t.textContent=_acctPKR(_acctFormTotal());}
+// Purchases on the books whose goods are not in the stock log (yet), in the shape of its rows.
+function _acctUnposted(rows){
+  const inLog=new Set(rows.map(r=>r.acctEntryId+'|'+r.itemCode));
+  return acctEntries.filter(e=>e.type==='purchase'&&e.status!=='void').flatMap(e=>ssTwinCands(e.lines).filter(c=>!inLog.has(e._id+'|'+c.itemCode))
+    .map(c=>({type:'received',itemCode:c.itemCode,qty:c.qty,ts:e.ts,date:e.date,supplier:_acctVendorName(e),acctEntryId:e._id})));
+}
 window.acctSubmitPurchase=async function(ok){
   const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
   const ed=_acctEditId?_acctById(_acctEditId):null;
@@ -2687,7 +2693,7 @@ window.acctSubmitPurchase=async function(ok){
   if(!v&&amount>ACCT_NOVENDOR_PHOTO_ABOVE&&!e.photo){showToast(`Attach the bill photo — it is required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)} when there is no vendor.`,true);return;}
   if(src==='credit'&&!v){showToast('Nothing can go on credit without a vendor — pay it from Cash, a bank or a float.',true);return;}
   const btn=document.getElementById('f-submit'),busy=t=>{if(btn){btn.disabled=!!t;btn.textContent=t||'Record purchase';}};
-  // Did Receive already bring this in? Asked once, before any other question; a new item has nothing to match, and an edit posts only a difference.
+  // Did this already come in, by Receive or by an earlier purchase (one whose stock is not posted yet counts too)? Asked once, before any other question; a new item has nothing to match, and an edit posts only a difference.
   const fresh=new Set(_acctFormLines.filter(l=>l.newItem).map(l=>l.itemCode)),stock=lines.filter(l=>l.itemCode&&!fresh.has(l.itemCode));
   let unread=false;
   if(!ed&&stock.length&&typeof _storeRecentIn==='function'){
@@ -2699,7 +2705,7 @@ window.acctSubmitPurchase=async function(ok){
       let seen;try{seen=await _storeRecentIn();}finally{busy('');}
       if(btn&&btn.isConnected===false)return;   // the form was closed meanwhile: nothing is saved
       unread=!seen.read;
-      const hits=ssTwins(seen.rows,stock,'purchase',Date.now());
+      const hits=ssTwins(seen.rows.concat(_acctUnposted(seen.rows)),stock,Date.now());
       if(hits.length){_storeTwinShow({box:'acct-twin',actions:()=>document.querySelector('#acct-modal .acct-modal-foot'),hits,door:'purchase',go:reason=>window.acctSubmitPurchase({reason,sig})});return;}
     }
   }

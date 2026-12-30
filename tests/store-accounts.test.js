@@ -1481,6 +1481,16 @@ module.exports=async function(){
     a=await form([got],Object.assign({},L,{qty:'119'}));await a.run('window.acctSubmitPurchase()');
     s.eq('another quantity: not asked, saved at once, no reason on it',J([a.run('acctEntries.length'),a.run("'twinReason' in acctEntries[0]")]),'[1,false]');
 
+    // the same purchase typed again in the same screen
+    const E1={_id:'p9',type:'purchase',status:'posted',date:TODAY,ts:Date.now()-36e5,vendorId:'A',vendorName:'A',source:'credit',amount:240,lines:[{itemCode:'HT01',desc:'Hangtag',qty:120,unit:'pcs',rate:2,total:240}]};
+    const again=async(tx,entry)=>{a=await form(tx,L);a.run(`acctEntries.push(${J(entry)})`);await a.run('window.acctSubmitPurchase()');};
+    await again([Object.assign({},got,{noBill:undefined,acctEntryId:'p9'})],E1);
+    s.eq('the same purchase again: asked first, nothing saved',a.run('acctEntries.length'),1);
+    s.ok('it says a purchase, and that the money would be there twice too; no tip about recording only the money',/already added by a purchase/.test(w())&&/the stock and the money again/.test(w())&&!/Tip:/.test(w()),w());
+    await a.run("window.storeTwinAct('ask')");a.el('twin-reason').value='Second bill, same day';await a.run("window.storeTwinAct('add')");s.eq('it never blocks: with a reason it is recorded',a.run('acctEntries.length'),2);
+    await again([],E1);s.ok('an earlier purchase whose stock is not in the log yet counts too',a.run('acctEntries.length')===1&&/already added by a purchase/.test(w()));
+    await again([],Object.assign({},E1,{status:'void'}));s.eq('a voided one does not',a.run('acctEntries.length'),2);
+
     // a bought new item, from the purchase itself
     a=await form([Object.assign({},got,{itemCode:'ZP09'})],null);
     s.ok('the form offers + New item',/acctNewItem\(\)/.test(a.bodyHtml('acct-modal')||''));

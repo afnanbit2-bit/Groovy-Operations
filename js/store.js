@@ -299,7 +299,7 @@ function renderStoreReceive(){
 }
 
 // ── The two doors ── Receive (no bill) and an Accounts purchase both add stock. Before either saves, the last days of the log are read for the
-// same item and quantity from the OTHER door (js/store-stock-core.js ssTwins). It asks, it never blocks. `read` false: the log could not be
+// same item and quantity, from the other door or from this one (js/store-stock-core.js ssTwins). It asks, it never blocks. `read` false: the log could not be
 // read just now, so only the rows this page already has were looked at, and the save says so.
 async function _storeRecentIn(){
   const since=Date.now()-(SS_TWIN_DAYS+1)*864e5,by={};
@@ -319,15 +319,16 @@ function _storeTwinHtml(o,ask){
   const buy=o.door==='purchase';
   const list=o.hits.map(h=>{
     const it=allItems.find(i=>i.code===h.itemCode)||{},r=h.row,sized=!!it.sizeSpecific;
-    return`<div style="font-weight:700">⚠ Looks like this was already added by ${buy?'Receive':'a purchase'} on ${_ilEsc(_storeDay(r.date||r.ts))} (same item, same ${sized?'total ':''}quantity)</div>
-      <div style="margin:4px 0 10px">${_ilEsc(it.name||h.itemCode)}, ${h.qty} ${_ilEsc(it.unit||r.unit||'')}${sized?' in total (the size split may differ)':''}${r.supplier?', from '+_ilEsc(r.supplier):''}${buy&&r.noBill?', no bill: '+_ilEsc(ssNoBillLabel(r.noBill)):''}.</div>`;
+    return`<div style="font-weight:700">⚠ Looks like this was already added by ${r.acctEntryId?'a purchase':'Receive'} on ${_ilEsc(_storeDay(r.date||r.ts))} (same item, same ${sized?'total ':''}quantity)</div>
+      <div style="margin:4px 0 10px">${_ilEsc(it.name||h.itemCode)}, ${h.qty} ${_ilEsc(it.unit||r.unit||'')}${sized?' in total (the size split may differ)':''}${r.supplier?', from '+_ilEsc(r.supplier):''}${r.noBill?', no bill: '+_ilEsc(ssNoBillLabel(r.noBill)):''}.</div>`;
   }).join('');
-  const why=buy?'Saving this purchase would add the stock again.':'If it is the same delivery, adding it again counts the stock twice.';
+  const again=buy&&o.hits.every(h=>h.row.acctEntryId);   // the same purchase typed twice: the money would be there twice too
+  const why=again?'Saving this purchase would add the stock and the money again.':buy?'Saving this purchase would add the stock again.':'If it is the same delivery, adding it again counts the stock twice.';
   const foot=ask
     ?`<div class="field" style="margin-top:10px"><label for="twin-reason">Why is this a different delivery? *</label><input id="twin-reason" maxlength="200" placeholder="e.g. second lot came the next day"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn-outline" onclick="window.storeTwinAct('back')" style="min-height:44px">Back</button><button type="button" class="btn-primary" style="width:auto;margin:0;min-height:44px" onclick="window.storeTwinAct('add')">Add anyway</button></div>`
     :`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" id="twin-same" class="btn-primary" style="width:auto;margin:0;min-height:44px" onclick="window.storeTwinAct('same')">Same delivery, don't add</button><button type="button" class="btn-outline" style="min-height:44px" onclick="window.storeTwinAct('ask')">Different delivery, add anyway</button></div>
-      ${buy?`<div style="margin-top:10px">Tip: to record only the money, clear the item code on that line. A line without a code adds no stock.</div>`:''}`;
+      ${buy&&!again?`<div style="margin-top:10px">Tip: to record only the money, clear the item code on that line. A line without a code adds no stock.</div>`:''}`;
   return`<div role="alert" style="margin-top:12px;padding:14px;border:1px solid var(--accent-warning);border-radius:10px;background:var(--accent-warning-soft);color:var(--text);font-size:14px;line-height:1.5">${list}<div>${why}</div>${foot}</div>`;
 }
 function _storeTwinDraw(ask){
@@ -681,12 +682,12 @@ async function submitReceive(ok){
         if(!add['']){showToast('Enter quantity received.',true);return;}
       }
       const total=_storeNum(Object.values(add).reduce((a,b)=>a+b,0)),lines=[{itemCode:code,qty:total}],sig=ssTwinSig(lines),anyway=ok&&ok.sig===sig?ok.reason:'';
+      const intent=['receive',code,add,supplier,date,notes,session.name];   // names the receipt for a retry: the reasons stay out, so a changed reason is still the same receipt
       let read=true;
-      if(!anyway){
-        const seen=await _storeRecentIn(),hits=ssTwins(seen.rows,lines,'receive',Date.now());read=seen.read;
+      if(!anyway&&!ssAttemptOpen(_storeAttempts,intent)){   // a retry after an unclear failure finds its own row by its id, further down
+        const seen=await _storeRecentIn(),hits=ssTwins(seen.rows,lines,Date.now());read=seen.read;
         if(hits.length){_storeTwinShow({box:'rcv-twin',actions:()=>document.getElementById('rcv-save'),hits,door:'receive',go:reason=>submitReceive({reason,sig})});return;}
       }
-      const intent=['receive',code,add,supplier,date,notes,session.name];   // names the receipt for a retry: the reasons stay out, so a changed reason is still the same receipt
       await _storeStockTx([code],{opKey:ssOpKey('rcv',ssAttempt(_storeAttempts,intent))},live=>{
         const it=live.items[code],st=ssStaleItem(item,it);
         if(!st.ok)throw new Error(st.why);
