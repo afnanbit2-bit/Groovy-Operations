@@ -115,7 +115,7 @@ function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(m
 // QC's numbers, in words: what it counted, what is still open there, what never came.
 // What Stitching wrote: "Stitched 90 of 120, 2 short, 3 damaged", and the labels of a garment dye PO.
 function _porStitchText(f){return f.stitch.map(s=>(s.lot==='sew'?s.fin||s.dam?'Stitched ':'Stitching received ':'Labels on ')+_porNum(s.lot==='sew'&&!s.fin&&!s.dam?s.rec:s.fin)+' of '+_porNum(Math.max(s.come.n,s.rec))+(s.short?', '+_porNum(s.short)+' short':'')+(s.dam?', '+_porNum(s.dam)+' damaged':'')+(s.stop?', work stopped: '+phI18nStr(stcWhyText(s.stop.why),'en'):'')).join('. ');}
-function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
+function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):'')+(Q.lost>0?', '+_porNum(Q.lost)+' lost at the vendor':''):'';}
 // "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
 const _porQcOf=f=>{const n=typeof qcfShort==='function'?qcfShort(f.po,f.out,Date.now()):0;return'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'')+(n?', '+_porNum(n)+' short':'');};
 // A garment dye PO between QC and the barcode (js/qc-flow.js): where its lot is, in the words of the QC tab, or ''.

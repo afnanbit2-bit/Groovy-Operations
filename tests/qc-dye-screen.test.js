@@ -25,6 +25,14 @@ module.exports=async function(){
     s.ok('its colours are the Studio variables, no hex of its own',b.length>500&&!/#[0-9a-f]{3,8}\b(?!-content)/i.test(b.replace(/#main-content/g,'')));
     s.ok('typed text never goes in as HTML',!/innerHTML|insertAdjacentHTML/.test(read('js/qc-dye.js')));
   }
+  s.section('the PO page: the same rule for the gate pass');
+  {
+    const S=world(),p=await page(S,'haris');p.run("povPapers=(po,l,k)=>[null,{job:{kind:'dye',label:'Garment dye',vendor:'Febknit'},pass:undefined,due:{max:100},mine:k.includes('dye')}];gpnStatus=()=>({label:''});");
+    const btn=()=>p.dom.all(p.run("_qcdVendorCard(allPOs.find(x=>x.id==='"+PO+"'))"),n=>n.tagName==='BUTTON').map(b=>b.textContent).join();
+    await p.d.lot({S:80,M:20});await p.d.sync();s.eq('no gate pass button while the lot is not full: it leads to the tab',btn(),'Open in Garment dye');
+    await p.d.lot({M:60,L:40});await p.d.sync();s.eq('a full lot can go from there too',btn(),'Make gate pass for Febknit');
+    s.eq('the B-Stock tab counts the POs with pieces to box, before the boxes are read and after',J([p.run('_bstockLoaded=false;allPOs[0].qcDispositions=[{id:"b",size:"S",kind:"bstock",qty:3,ts:"2026-12-16T05:00:00Z"}];_qcdTabCount("bstock")'),p.run('_bstockLoaded=true;_qcdTabCount("bstock")'),p.run('_bstockLoaded=false;allPOs[0].bsBoxed={S:3};_qcdTabCount("bstock")')]),'[1,1,0]');
+  }
   s.section('from the first count to the sorting, on the screen');
   {
     const S=world(),p=await page(S,'haris'),sel=()=>p.run("qdyOpen('"+PO+"')");
@@ -47,12 +55,12 @@ module.exports=async function(){
     await p.press('save');await sleep(80);await p.fresh();
     s.ok('saved: 71 on the pass, one line on the PO',S.get('gatepasses/'+r.pass.id).returnedQty===71&&S.get('pos/'+PO).qcLog.filter(x=>x.what==='dyeback').length===1&&/71 of 200 back/.test(p.txt()),p.txt().slice(0,500));
     await q.press('save');await sleep(80);s.ok('the other tab sends the same form: nothing twice',S.get('gatepasses/'+r.pass.id).returnedQty===71&&S.colKeys('returns').length===1);
-    s.ok('the fault is text on the screen',/<b>Hole<\/b>/.test(p.txt()));
+    s.ok('the fault is text on the screen',/\(B hole \/b\)/.test(p.txt()));
     await p.press('miss');p.type('qdy-i-qty','129');await p.press('save');await sleep(80);await p.fresh();
     s.ok('missing pieces: the three managers are told once',p.run('__told.length')===1&&J(p.run('__told[0].l'))==='["afnan","ammar","mustafa"]'&&/129 missing/.test(p.txt()));
     const m=await page(S,'mustafa');await m.tab();m.run("qdyOpen('"+PO+"')");s.ok('a manager can close the pass short here, QC cannot',!!m.act('close')&&!p.act('close'));
     await m.press('close');p.d.app.ctx;m.type('qdy-i-why','lost at the dyer');await m.press('save');await sleep(120);await m.fresh();
-    s.ok('closed short',S.get('gatepasses/'+r.pass.id).closedShort===true&&/did not come back/.test(m.txt()),m.txt().slice(0,600));
+    s.ok('closed short',S.get('gatepasses/'+r.pass.id).closedShort===true&&/129 lost at Febknit \(GP-951\)/.test(m.txt()),m.txt().slice(0,600));
     await p.fresh();await p.press('route-labels');await p.fresh();await p.press('after');p.type('qdy-i-n-S','70');await p.press('save');await sleep(80);await p.fresh();
     s.ok('counted again: they can be sorted',!!p.act('sort')&&/Counted again: S 70/.test(p.txt()),p.txt().slice(0,700));
     p.run("qdyOpenForm('undo',{},{key:'x',undo:"+J(S.get('pos/'+PO).qcLog.find(x=>x.what==='after').id)+",says:'x'})");p.type('qdy-i-why','wrong');await p.press('save');await sleep(80);await p.fresh();
@@ -70,7 +78,7 @@ module.exports=async function(){
     s.eq('from a vendor: shade, damaged, missing',J([bk.tail,bk.total]),J([['Wrong shade','Damaged','Missing'],'80']));
     const pe=loadApp({files:['js/print-engine.js']}),src=read('js/print-engine.js');s.ok('the engine knows the sheet',/'qc-check'/.test(src)&&/_renderQcCheck/.test(src)&&!!pe);
     const fn=src.slice(src.indexOf('_renderQcCheck'));const body=fn.slice(0,fn.search(/\n(?:async )?function |\nconst /));s.ok('no money word on the sheet',!/cost|price|rate\b/i.test(body));
-    const R=loadApp({files:['js/ph-core.js','js/po-flow.js','js/vendor-pass.js','js/qc-flow.js','js/po-registry.js'],globals:{Date,_porNum:n=>String(n)}});
+    const R=loadApp({files:['js/ph-core.js','js/po-flow.js','js/vendor-pass.js','js/qc-flow.js','js/stitch-core.js','js/po-registry.js'],globals:{Date,_porNum:n=>String(n)}});
     const f={live:true,flow:{},fabric:{state:'ok'},qc:{rec:10,cut:12},out:[],po:{id:'PO-1',flow:2,poStatus:'in_production',currentStage:'qc',cutQty:{S:12},work:{dye:{vendor:'Febknit'}},packingReceipts:[{receiptId:'R',size:'S',qty:10,ts:'2026-12-20'}],stitch:[{id:'A',what:'out',sizes:{S:12},at:1}],qcLog:[{id:'1',what:'batch',lotId:'R',stitchIds:['A']}]}};R.ctx.__f=f;
     s.eq('the Registry: the shortfall beside "QC has"',R.run('_porQcOf(__f)'),'QC has 10 of 12, 2 short');
     s.ok('and the step of the garment dye',/^Garment dye, step 4 of 10: Can go forward/.test(R.run('_porDyeText(__f)')),R.run('_porDyeText(__f)'));

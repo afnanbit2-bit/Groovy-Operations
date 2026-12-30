@@ -8,7 +8,7 @@
                                                  shade (wrong shade) went back to the dyer
      route    {to:'labels'|'printing'|...}       where the pieces go after the dye
      after    {sizes, stitchIds}                 the count after that work. Only these may be sorted as passed
-     late     {passId, from, to}                 a late piece was added to the gate pass
+     late     {passId, from, to, asked}          a late piece was added to the gate pass (asked: who asked for it, when a manager said yes to a request)
      miss     {passId, qty}                      QC says these did not come back
      mended   {src, size, qty}                   repaired before the dye: they join the lot, their repair group stays open until they are counted after the dye
      again    {src, size, qty}                   sent for a second repair (src: the id of the repair row in qcDispositions)
@@ -43,9 +43,11 @@ function qcfSizes(){   // every size named in some maps, in the usual order
 // Entries that stand: no undo entry, and none that was taken back.
 function _qcfStand(l){l=_qcfList(l);const gone=new Set(l.filter(e=>e.what==='undo').map(e=>e.undo));return l.filter(e=>e.what!=='undo'&&!gone.has(e.id));}
 function qcfEntries(po,what){const l=_qcfStand(po&&po.qcLog);return what?l.filter(e=>e.what===what):l;}
+// Stitching's own rule says which of its entries stand (js/stitch-core.js); sizes are the good pieces, bad the damaged ones, and both come to QC.
+const _qcfStitch=po=>(typeof stcStands==='function'?stcStands:require('./stitch-core.js').stcStands)(po);
 // The batches stitching sent: lot 'sew' (before QC counts the first time) or 'labels' (after the garment dye).
 function qcfSent(po,lot){
-  return _qcfStand(po&&po.stitch).filter(e=>e.what==='out'&&(e.lot||'sew')===(lot||'sew')).map(e=>{
+  return _qcfStitch(po).filter(e=>e.what==='out'&&(e.lot||'sew')===(lot||'sew')).map(e=>{
     const all=_qcfPos(_qcfAdd(_qcfAdd({},e.sizes),e.bad));return{id:e.id,at:_qcfMs(e.at),by:e.byName||e.by||'',good:_qcfPos(_qcfAdd({},e.sizes)),bad:_qcfPos(_qcfAdd({},e.bad)),all,sent:_qcfSum(e.sizes),damaged:_qcfSum(e.bad),total:_qcfSum(all)};
   }).filter(b=>b.total>0);
 }
@@ -77,23 +79,40 @@ function qcfHandover(po){
 function _qcfSorted(po){   // {kind:{S:n}}
   const o={};_qcfList(po&&po.qcDispositions).forEach(e=>{if(e.size&&e.kind)_qcfAdd(o[e.kind]=o[e.kind]||{},{[e.size]:e.qty});});return o;
 }
-/* Every repair group of a PO: {id, size, kind, faults, qty, done, open, mended, second, more, round}. A group is one repair row of qcDispositions, less what was cancelled. second: how many of the open
-   ones are in their second repair. more: how many may be sent once more. A result row may carry round:2 (these pieces came from the second repair); without it the first repairs are finished first. */
+/* Every repair group of a PO, the oldest first: {id, size, kind, faults, at, by, qty, done, open, mended, more, second, round, again, againAt}. A group is one repair row of qcDispositions, less what
+   was cancelled. open = more + second: out for (or just back from) the first repair, and those in their second, the last one. Only `more` pieces may be sent once more. mended: repaired before the
+   garment dye, they are in the lot. A result row carries the repair it came back from (round 1 or 2); one without it is taken off the first, so a third repair can never slip in. The one place for this rule. */
 function qcfRepairs(po){
   const rows=_qcfList(po&&po.qcDispositions),isRes=e=>e.kind==='rework_to_barcode'||e.kind==='rework_to_bstock',sum=(l,f)=>l.filter(f).reduce((n,e)=>n+_qcfN(e.qty),0);
   const L=qcfEntries(po),gs=rows.filter(e=>QCF_REPAIR.includes(e.kind)&&_qcfN(e.qty)>=0).map(e=>{
     const mine=x=>x.src===e.id&&x.size===e.size;
-    return{id:e.id,size:e.size,kind:e.kind,faults:Array.isArray(e.faults)?e.faults:[],at:_qcfMs(e.at||e.ts),by:e.by||'',qty:_qcfN(e.qty)+sum(rows,x=>mine(x)&&QCF_REPAIR.includes(x.kind)&&_qcfN(x.qty)<0),
-      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&x.round===2),againQ:sum(L,x=>x.what==='again'&&mine(x)),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
+    return{row:e,qty:_qcfN(e.qty)+sum(rows,x=>mine(x)&&QCF_REPAIR.includes(x.kind)&&_qcfN(x.qty)<0),again:L.filter(x=>x.what==='again'&&mine(x)),
+      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&x.round===2),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
   }).filter(g=>g.qty>0);
-  const loose={};rows.filter(e=>isRes(e)&&!gs.some(g=>g.id===e.src&&g.size===e.size)).forEach(e=>_qcfAdd(loose,{[e.size]:e.qty}));   // old results name no group: they are taken off the oldest
-  gs.forEach(g=>{const t=Math.min(Math.max(0,g.qty-g.done),Math.max(0,loose[g.size]||0));g.done+=t;loose[g.size]=(loose[g.size]||0)-t;});
+  const loose={};rows.filter(e=>isRes(e)&&!gs.some(g=>g.row.id===e.src&&g.row.size===e.size)).forEach(e=>_qcfAdd(loose,{[e.size]:e.qty}));   // old results name no group: they are taken off the oldest
+  gs.forEach(g=>{const z=g.row.size,t=Math.min(Math.max(0,g.qty-g.done),Math.max(0,loose[z]||0));g.done+=t;loose[z]=(loose[z]||0)-t;});
   return gs.map(g=>{
-    const open=Math.max(0,g.qty-g.done),first=Math.max(0,g.qty-g.againQ-(g.done-g.done2));   // first: still in, or just back from, the first repair
-    const more=Math.min(open,first);
-    return{id:g.id,size:g.size,kind:g.kind,faults:g.faults,at:g.at,by:g.by,qty:g.qty,done:g.done,open,mended:Math.min(g.mendQ,open),second:open-more,more,round:open&&!more?QCF_ROUNDS:1};
-  });
+    const e=g.row,open=Math.max(0,g.qty-g.done),more=Math.min(open,Math.max(0,g.qty-sum(g.again,()=>true)-(g.done-g.done2)));
+    return{id:e.id,size:e.size,kind:e.kind,faults:_qcfList(e.faults).map(f=>({f:String(f.f),n:Math.min(_qcfN(f.n),g.qty)})).filter(f=>f.n>0),at:_qcfMs(e.at||e.ts),by:e.by||'',qty:g.qty,done:g.done,open,
+      mended:Math.min(g.mendQ,open),more,second:open-more,round:open&&!more?QCF_ROUNDS:1,again:g.again,againAt:g.again.reduce((m,x)=>Math.max(m,_qcfN(x.at)),0)};
+  }).sort((a,b)=>(a.at||0)-(b.at||0));
 }
+/* Pieces QC had counted that a vendor lost afterwards (a pass of the garment dye, or of a job behind it, that was closed short): {n, sizes, open, list:[{id, dest, n, sizes}]}. New-style POs only.
+   sizes: worked out where they are certain (QC counted by size what came back from the dye; nothing came back; the pass has one size). open: the pieces whose size nobody knows; never guessed. */
+function qcfLost(po,passes){
+  const out={n:0,sizes:{},open:0,list:[]};if(!po||po.flow!==2)return out;
+  const V=_qcfV(),L=qcfEntries(po,'dyeback');
+  V.vgpJobs(po).filter(j=>j.at!=='cut').forEach(j=>V.vgpPassesOf(po,j.kind,passes||[]).filter(p=>p.closedShort&&!p.expectReturn).forEach(p=>{
+    const n=Math.max(0,_qcfN(p.totalUnits)-_qcfN(p.returnedQty));if(!n)return;
+    const left=_qcfList(p.items).reduce((o,i)=>_qcfAdd(o,{[i.size]:i.units}),{});
+    L.filter(e=>e.passId===p.id).forEach(e=>_qcfAdd(_qcfAdd(left,e.good,-1),e.bad,-1));
+    const k=Object.keys(left),sizes=k.length===1?{[k[0]]:n}:Object.values(left).every(v=>v>0)&&_qcfSum(left)===n?left:null;
+    out.n+=n;if(sizes)_qcfAdd(out.sizes,sizes);else out.open+=n;out.list.push({id:p.id,dest:p.dest||j.vendor,n,sizes});
+  }));
+  return out;
+}
+// "3 lost at Febknit (GP-951): M 2 · L 1", one line for each pass.
+const qcfLostText=l=>l.list.map(x=>`${x.n} lost at ${x.dest} (${x.id})${x.sizes?': '+_qcfMapText(x.sizes):', the sizes were not written'}`);
 
 /* ── garment dye ── */
 const qcfIsDye=po=>!!(po&&po.flow===2&&po.work&&po.work.dye);
@@ -108,6 +127,14 @@ function qcfPassStop(po,size,qty){
   if(!(_qcfN(qty)>0))return'';
   const room=qcfPassRoom(po,size);if(qty<=room)return'';
   return`This is a garment dye PO. ${room?`Only ${_qcfPcs(room)} of size ${size} can pass now`:`No piece of size ${size} can pass yet`}: pieces pass only after they are counted again after the garment dye (QC Department, Garment dye). Repair and B-stock can be saved now.`;
+}
+/* Why the one gate pass to the dyer cannot be made now ('' = it can): the lot is full, or QC marked it complete, and only pieces that are ready go. Asked by every button for that pass and again inside the
+   save (js/vendor-pass.js vgpMake). sizes: {S:n} of the pass, when they are typed. */
+function qcfLotStop(po,passes,sizes){
+  const d=qcfDye(po,passes,0);if(!d||d.pass||d.before)return'';
+  if(d.step!==5)return`QC has ${d.haveN} of ${d.want}. The garment dye has one gate pass for the whole PO, so the lot must be full, or QC marks it complete first (QC Department, Garment dye).`;
+  const k=Object.keys(sizes||{}).find(z=>sizes[z]>(d.have[z]||0));
+  return k?`Size ${k}: only ${d.have[k]||0} can go. The rest is in repair or B-stock.`:'';
 }
 /* Everything about one garment dye PO: null for any other. passes: the gate passes in memory (or the server's). now: ms.
    step 1 to 10 (QCF_STEPS) is what the PO waits for. need: QC has something to do now. */
@@ -174,7 +201,7 @@ function qcfShort(po,passes,now){
 function qcfFewer(po,passes){
   if(!po||po.flow!==2||po.oversell!==true||po.poStatus==='cancelled')return null;
   const ordered=_qcfN(po.qty)||_qcfSum(po.sizes),got=qcfReceived(po),gotN=_qcfSum(got),s=_qcfSorted(po),n=k=>_qcfSum(s[k]),first=n('passed')+n('bstock')+QCF_REPAIR.reduce((a,k)=>a+n(k),0);
-  if(!gotN||gotN>first||qcfRepairs(po).some(g=>g.open>0)||po.currentStage!=='completed'&&gotN<_qcfSum(po.cutQty)-_qcfV().vgpOutside(po,passes||[]).lost)return null;
+  if(!gotN||gotN-qcfLost(po,passes).n>first||qcfRepairs(po).some(g=>g.open>0)||po.currentStage!=='completed'&&gotN<_qcfSum(po.cutQty)-_qcfV().vgpOutside(po,passes||[]).lost)return null;
   const passed=n('passed')+n('rework_to_barcode');return passed<ordered?{ordered,passed,fewer:ordered-passed}:null;
 }
 
@@ -202,6 +229,7 @@ function qcfCheck(po,e,passes,now,o){
   }
   if(e.what==='undo'){
     const x=qcfEntries(po).find(y=>y.id===e.undo);if(!x)return'This was taken back already.';
+    if(x.what==='again'){const g=qcfRepairs(po).find(y=>y.id===x.src&&y.size===x.size);return g&&g.second<_qcfN(x.qty)?'Some of these pieces already came back from the second repair, so this cannot be taken back.':'';}
     if(String(e.why||'').trim().length<3)return'Write why, at least 3 letters.';
     if(x.what==='late')return'This is a note of a change on the gate pass. Change the gate pass itself.';
     const rest=Object.assign({},po,{qcLog:_qcfList(po.qcLog).concat(e)});
@@ -254,19 +282,13 @@ function qcfSheet(po,kind,x,o){
     cols:back?['Sent','Back','Passed']:['Sent','Counted','Passed'],faults:(o.faults||[]).slice(0,5),tail:back?['Wrong shade','Damaged','Missing']:['Repair','B-stock'],
     rows:sizes.map(s=>({size:s,sent:String((items[s]||0)+(bad[s]||0))})),total:String(_qcfSum(items)+_qcfSum(bad)),productImage:po.imgFront||'',barcode:o.barcode||null,printedAt:o.printedAt||'',printedBy:o.by||''};
 }
-// Fault names written on the sorting rows of some POs, the most used first (additive key faults:[{f,n}]).
-function qcfFaults(pos){
-  const n={};(pos||[]).forEach(p=>_qcfList(p&&p.qcDispositions).forEach(e=>_qcfList(e.faults).forEach(f=>{if(typeof f.f==='string'&&f.f.trim())n[f.f.trim()]=(n[f.f.trim()]||0)+Math.max(1,_qcfN(f.n));})));
-  return Object.keys(n).sort((a,b)=>n[b]-n[a]||a.localeCompare(b));
-}
-
 /* ── the writer: never throws, {ok, already?, entry, po} or {ok:false, code, error} ── */
 function qcfNewId(){return'QF-'+Date.now()+'-'+_phRand(4,'0123456789abcdefghijklmnopqrstuvwxyz');}
 const _qcfMay=()=>typeof qcdCan==='function'&&qcdCan('receive')===true;   // the QC logins and the three managers; never the test login
 const _QCF_NO='Only QC, Afnan, Ammar and Mustafa can save this.';
 // The entry as it is stored: only what this kind of entry carries, with who and when.
 function _qcfClean(e,now){
-  const a=_phActor({}),keys={batch:['lotId','stitchIds'],lotdone:['have','want','why'],dyeback:['passId','good','bad','shade','faults','back'],route:['to'],after:['sizes','stitchIds'],late:['passId','from','to'],miss:['passId','qty'],mended:['src','size','qty'],again:['src','size','qty'],undo:['undo','why']}[e.what]||[];
+  const a=_phActor({}),keys={batch:['lotId','stitchIds'],lotdone:['have','want','why'],dyeback:['passId','good','bad','shade','faults','back'],route:['to'],after:['sizes','stitchIds'],late:['passId','from','to','asked'],miss:['passId','qty'],mended:['src','size','qty'],again:['src','size','qty'],undo:['undo','why']}[e.what]||[];
   const x={id:String(e.id||''),what:e.what};
   keys.forEach(k=>{let v=e[k];if(v===undefined||v===null)return;if(typeof v==='string')v=v.trim().slice(0,300);else if(_qcfObj(v))v=_qcfPos(v);else if(Array.isArray(v)){if(!v.length)return;v=v.slice(0,60);}x[k]=v;});
   return Object.assign(x,{at:now,by:a.u,byName:a.name,day:phDay(now)});
@@ -330,6 +352,18 @@ async function qcfSaveBack(poId,e,o){
     return _phFail(x.code,x.error);
   }finally{delete _qcfBusy[poId];}
 }
+// The two halves of "one save" for a late piece: the edit of the pass (js/gp-edit.js) takes them into its own transaction.
+function _qcfLateAlso(poId,e,now){
+  const r={};
+  return{r,also:{reads:async(tx,live)=>{try{delete r.already;Object.assign(r,await _qcfJudge(tx,poId,e,now,[live]));}catch(x){if(x&&x.phRefusal)throw Object.assign(new Error(x.phRefusal.error),{gpCode:'qcf'});throw x;}},writes:tx=>{if(!r.already)tx.update(doc(db,'pos',poId),{qcLog:r.list});}}};
+}
+/* A manager says yes to a request (js/gp-edit.js gpeApprove): when it adds pieces to the pass to the dyer, the line of the qcLog belongs to the same save. {also, done()} or null. */
+function qcfLateOf(pass,items,req){
+  const po=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).find(p=>p&&p.id===pass.poId),from=_qcfN(pass.totalUnits),to=_qcfList(items).reduce((a,i)=>a+_qcfN(i.units),0);
+  if(!qcfIsDye(po)||vgpKindOf(pass)!=='dye'||to<=from)return null;
+  const key=po.fbKey||po.id,l=_qcfLateAlso(key,{id:'QF-'+req.id,what:'late',passId:pass.id,from,to,asked:req.requestedByName||req.requestedBy||''},Date.now());
+  return{also:l.also,done:()=>_qcfHold(key,l.r.list)};
+}
 /* A late piece on the gate pass to the dyer. A manager's edit (gpeEdit, js/gp-edit.js) and its qcLog line are ONE transaction. The live rules let only the three managers and Abbas change a pass, so
    from a QC login it goes to them as the usual request (gpeRequest): {ok, asked:true}. add: {S:n}. */
 async function qcfAddLate(poId,pass,add,why,id){
@@ -340,8 +374,7 @@ async function qcfAddLate(poId,pass,add,why,id){
   Object.keys(add).filter(s=>!items.some(i=>i.size===s)).forEach(s=>items.push({size:s,units:add[s]}));
   const input={baseRev:parseInt(pass.rev,10)||0,reason:String(why||'').trim()||'Late piece',items},e={id,what:'late',passId:pass.id,from,to};
   if(!gpeIsManager(_phActor({}).u)){const r=await gpeRequest('edit',pass.id,input);return r.ok?{ok:true,asked:true}:_phFail(r.code,r.error);}
-  let r=null;
-  const also={reads:async(tx,live)=>{try{r=await _qcfJudge(tx,poId,e,now,[live]);}catch(x){if(x&&x.phRefusal)throw Object.assign(new Error(x.phRefusal.error),{gpCode:'qcf'});throw x;}},writes:tx=>{if(!r.already)tx.update(doc(db,'pos',poId),{qcLog:r.list});}};
+  const late=_qcfLateAlso(poId,e,now),r=late.r,also=late.also;
   const x=await gpeEdit(pass.id,input,{also});
   if(!x.ok){   // the answer of an earlier press may have been lost: then the pass is changed already and the line is on the PO
     try{const s=await getDoc(doc(db,'pos',poId)),l=s.exists()&&s.data().qcLog||[],had=!(s.metadata&&s.metadata.fromCache)&&l.find(y=>y.id===id);if(had){_qcfHold(poId,l);if(typeof gplReload==='function')gplReload({});return{ok:true,already:true,entry:had};}}catch(y){/* the reason below stands */}
@@ -355,4 +388,4 @@ function qcfLotLog(po,batch,lotId,sizes,now){
   if(no)throw _phRefuse('refused',no);
   return list.concat(_qcfClean(e,now));
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={QCF_STEPS,QCF_WAIT_DAYS,QCF_DYE_DAYS,QCF_DYE_LATE,QCF_ROUNDS,QCF_WHATS,qcfSizes,qcfEntries,qcfSent,qcfReceived,qcfBatches,qcfHandover,qcfRepairs,qcfIsDye,qcfPassRoom,qcfPassStop,qcfDye,qcfShort,qcfFewer,qcfCheck,qcfSheet,qcfFaults};
+if(typeof module!=='undefined'&&module.exports)module.exports={QCF_STEPS,QCF_WAIT_DAYS,QCF_DYE_DAYS,QCF_DYE_LATE,QCF_ROUNDS,QCF_WHATS,qcfSizes,qcfEntries,qcfSent,qcfReceived,qcfBatches,qcfHandover,qcfRepairs,qcfIsDye,qcfPassRoom,qcfPassStop,qcfDye,qcfShort,qcfFewer,qcfCheck,qcfSheet,qcfLost,qcfLostText,qcfLotStop};

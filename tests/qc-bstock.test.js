@@ -64,11 +64,11 @@ module.exports=async function(){
   s.section('repairs: at most twice, judged on the live PO');
   {
     const base=()=>P({qcDispositions:[R('D1-rafu','M','rafu',10,{dispId:'D1',faults:[{f:'Hole',n:10}]}),R('D1-wash','M','washing',4,{dispId:'D1'})]});
-    const w=await world(base()),{h,f}=w,G=()=>h.app.run('qcbRounds('+J(w.po())+',"M")'),g=()=>G().find(x=>x.id==='D1-rafu');
-    s.ok('before: 10 out for the first repair',g().first===10&&g().second===0&&g().faults[0].n===10);
+    const w=await world(base()),{h,f}=w,G=()=>h.app.run('qcfRepairs('+J(w.po())+')'),g=()=>G().find(x=>x.id==='D1-rafu');
+    s.ok('before: 10 out for the first repair',g().more===10&&g().second===0&&g().faults[0].n===10);
     const r=await back(h,{fixed:3,failed:2,again:4,faults:[{f:'Hole',n:2}],opId:'RWR-A'});
     s.ok('one save: 3 fixed, 2 B-stock, 4 again',r.ok,r.msg);
-    s.ok('1 left of the first repair, 4 of the second',g().open===5&&g().first===1&&g().second===4,J(g()));
+    s.ok('1 left of the first repair, 4 of the second',g().open===5&&g().more===1&&g().second===4,J(g()));
     s.eq('today\'s sums see only the 5 that came back for good',J(h.app.run('qcInReworkBySize('+J(w.po())+')')),J({M:9}));
     const e=w.po().qcLog[0];
     s.eq('the entry in qcLog',J([e.what,e.src,e.size,e.qty,e.by,e.byName,Object.keys(e).sort().join()]),J(['again','D1-rafu','M',4,'haris','Haris','at,by,byName,day,id,qty,size,src,what']));
@@ -83,13 +83,13 @@ module.exports=async function(){
     const [x,y]=await Promise.all([back(h,{round:2,fixed:3}),back(f,{round:2,failed:3})]);
     s.ok('two people bring back 3 of the same 4: one saves, one is told',[x,y].filter(z=>z.ok).length===1&&/Only 1 pcs/.test((x.ok?y:x).msg),x.msg+' | '+y.msg);
     const press=await Promise.all([back(h,{round:1,again:1}),back(h,{round:1,again:1})]);
-    s.ok('a double press sends one piece again, not two',g().second===2&&g().first===0&&w.po().qcLog.length===2,J([press.map(p=>p.msg),g()]));
+    s.ok('a double press sends one piece again, not two',g().second===2&&g().more===0&&w.po().qcLog.length===2,J([press.map(p=>p.msg),g()]));
     const n1=J(w.po());h.offline(true);const o=await back(h,{round:2,fixed:1});h.offline(false);
     s.ok('no internet: said out loud, nothing saved or queued',!o.ok&&/No connection/.test(o.msg)&&J(w.po())===n1,o.msg);
-    s.ok('cleaning has its own rounds',G().find(x=>x.id==='D1-wash').first===4);
+    s.ok('cleaning has its own rounds',G().find(x=>x.id==='D1-wash').more===4);
   }
   {
-    const w=await world(P({qcDispositions:[R('D1-rafu','M','rafu',10,{dispId:'D1'})]})),{h,f}=w,g=()=>h.app.run('qcbRounds('+J(w.po())+',"M")')[0];
+    const w=await world(P({qcDispositions:[R('D1-rafu','M','rafu',10,{dispId:'D1'})]})),{h,f}=w,g=()=>h.app.run('qcfRepairs('+J(w.po())+')')[0];
     await back(h,{again:4,opId:'RWR-B'});
     s.ok('only "again": no row in qcDispositions',w.po().qcDispositions.length===1&&g().second===4);
     await f.refresh();const no=await f._classic('u','window.qcbAgainUndo("PO-404","RWR-B")');
@@ -99,18 +99,18 @@ module.exports=async function(){
     s.ok('nor when some of them came back from the second repair',!late.ok&&/already came back/.test(late.msg),late.msg);
     const v=await world(P({qcDispositions:[R('D1-rafu','M','rafu',10,{dispId:'D1'})]}));
     await back(v.h,{again:4,opId:'RWR-C'});await v.h._classic('u','window.qcbAgainUndo("PO-404","RWR-C")');await v.h._classic('u','window.qcbAgainUndo("PO-404","RWR-C")');
-    const q=v.h.app.run('qcbRounds('+J(v.po())+',"M")')[0];
-    s.ok('the person, the same day: all are first-repair pieces again; the log keeps both entries, once',q.first===10&&q.second===0&&v.po().qcLog.length===2&&v.po().qcLog[1].undo==='RWR-C',J(v.po().qcLog));
+    const q=v.h.app.run('qcfRepairs('+J(v.po())+')')[0];
+    s.ok('the person, the same day: all are first-repair pieces again; the log keeps both entries, once',q.more===10&&q.second===0&&v.po().qcLog.length===2&&v.po().qcLog[1].undo==='RWR-C',J(v.po().qcLog));
     s.ok('a next-day undo is for the three',v.h.app.run('qcbMayUndo({by:"haris",day:"2026-12-16"},"haris",Date.UTC(2026,11,17,5))')===false&&v.h.app.run('qcbMayUndo({by:"haris",day:"2026-12-16"},"mustafa",Date.UTC(2026,11,17,5))')===true);
   }
   {
     // an older page resolves without a round: it is taken off the first repair, so nobody gains a third one
     const rows=[R('D1-rafu','M','rafu',10,{dispId:'D1'}),R('RW1','M','rework_to_barcode',7,{src:'D1-rafu',from:'rafu'})],log=[{id:'a',what:'again',src:'D1-rafu',size:'M',qty:4}];
-    const q=a.run('qcbRounds('+J({flow:2,qcDispositions:rows,qcLog:log})+',"M")')[0];
-    s.ok('a return without a round counts against the first repair, then the second',q.open===3&&q.first===0&&q.second===3,J(q));
-    const v=a.run('qcbRounds('+J({flow:2,qcDispositions:[rows[0],R('QCV','M','rafu',-10,{src:'D1-rafu',voidOf:'D1'})],qcLog:log})+')');
+    const q=a.run('qcfRepairs('+J({flow:2,qcDispositions:rows,qcLog:log})+')')[0];
+    s.ok('a return without a round counts against the first repair, then the second',q.open===3&&q.more===0&&q.second===3,J(q));
+    const v=a.run('qcfRepairs('+J({flow:2,qcDispositions:[rows[0],R('QCV','M','rafu',-10,{src:'D1-rafu',voidOf:'D1'})],qcLog:log})+')');
     s.eq('a cancelled sorting leaves no group, whatever the log says',J(v),'[]');
-    s.eq('another size of the log does not count',a.run('qcbRounds('+J({flow:2,qcDispositions:[rows[0]],qcLog:[Object.assign({},log[0],{size:'S'})]})+',"M")')[0].second,0);
+    s.eq('another size of the log does not count',a.run('qcfRepairs('+J({flow:2,qcDispositions:[rows[0]],qcLog:[Object.assign({},log[0],{size:'S'})]})+')')[0].second,0);
   }
 
   s.section('boxing: the faults go along, each counted once');

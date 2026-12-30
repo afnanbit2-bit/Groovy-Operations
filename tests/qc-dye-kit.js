@@ -8,7 +8,7 @@ const CAN=/^function qcdCan\([\s\S]*?(?=^(?:async )?function |^const |^let |^\/)
 USERS.claude={uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',u:'claude',name:'Claude',role:'viewer',email:'claude@groovy.op'};
 USERS.ammar={uid:'u7',u:'ammar',name:'Ammar',role:'owner',email:'ammar@groovy.op'};
 const J=JSON.stringify,DAY=864e5,PO='PO-501';
-const GP=['js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-edit.js','js/qc-flow.js'],QC=['js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js','js/scan-box.js','js/qc-dye.js'];
+const GP=['js/gatepass.js','js/gp-core.js','js/gp-parties.js','js/gp-edit.js'],QC=['js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-dept.js','js/qc-dye.js','js/por-core.js','js/po-registry.js','js/po-track.js','js/stitch-core.js','js/stitch-save.js'];
 // 200 cut: S 80, M 80, L 40. Three batches from stitching; the last good piece now.
 function dyePo(o){
   const t=CLOCK.t,cut={S:80,M:80,L:40};

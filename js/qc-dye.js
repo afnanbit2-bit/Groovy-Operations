@@ -81,6 +81,7 @@ function _qdyListEl(all){
   });
   return L;
 }
+function qdyShow(id){qcdSetTab('dye');_qdy.view='all';qdyOpen(id);}   // from the PO page
 function qdyOpen(id){if(_qdy.sel!==id)Object.assign(_qdy,{sel:id,form:null,said:''});qdyPaint();const p=document.querySelector&&document.querySelector('.qdy-po');if(p&&p.scrollIntoView&&typeof window.innerWidth==='number'&&window.innerWidth<1100)p.scrollIntoView();}
 async function _qdyRefresh(){
   if(_qdy.busy)return;_qdy.busy=true;qdyPaint();
@@ -117,7 +118,7 @@ function _qdyNotes(d){
   if(d.unseen<0)t.push(`QC counted ${d.seen} back, but the gate pass says ${d.back}. Look at the returns on ${d.pass.id}.`);
   if(d.out&&d.shadeN)t.push(`Wrong shade, sent back: ${_qdyMap(d.shade)}. They stay on the same gate pass.`);
   if(d.miss)t.push(`${d.miss.byName} reported ${d.miss.qty} missing on ${_qcdDay(d.miss.day)}. Afnan, Ammar or Mustafa confirms it.`);
-  if(d.lost)t.push(`Closed short: ${d.lost} did not come back${vgpShortText(d.pass,' (',')')}.`);
+  if(d.lost)t.push(`Closed short: ${qcfLostText(qcfLost(d.po,_qdyPasses())).join('; ')||d.lost+' did not come back'}${vgpShortText(d.pass,'. The vendor side: ','')}.`);
   if(d.pass&&typeof _gpPendingFor==='function'&&_gpPendingFor('gp',d.pass.id))t.push('A change of '+d.pass.id+' waits for a manager.');
   const few=qcfFewer(d.po,_qdyPasses());if(few&&_qcdIsManager())t.push(`Fewer passed than on Shopify: ${few.passed} of ${few.ordered}, ${few.fewer} too few.`);
   return t;
@@ -175,14 +176,14 @@ function _qdyRepairEl(d){
   const S=_qdyE('section','qdy-card','',[_qdyE('h3','qdy-h3','Repairs before the dye')]);
   d.reps.filter(g=>g.open).forEach(g=>{
     const n=g.open-g.mended,id=_qdyRouteId(d.po.id,g.id+g.size+g.mended);
-    S.appendChild(_qdyE('div','qdy-line','',[_qdyE('div','','',[_qdyE('b','',`Size ${g.size}, ${g.open} ${g.open===1?'piece':'pieces'}`),_qdyE('span','qdy-mute',[g.kind,g.faults.map(f=>f.f).join(', '),g.round>1?'second repair':'',g.mended?g.mended+' repaired, in the lot':''].filter(Boolean).join(', '))]),
+    S.appendChild(_qdyE('div','qdy-line','',[_qdyE('div','','',[_qdyE('b','',`Size ${g.size}, ${g.open} ${g.open===1?'piece':'pieces'}`),_qdyE('span','qdy-mute',[_qcbKind(g.kind),g.faults.map(f=>f.f).join(', '),g.round>1?'second repair':'',g.mended?g.mended+' repaired, in the lot':''].filter(Boolean).join(', '))]),
       n>0&&_qdyCan()?_qdyBtn(n===1?'Repaired, joins the lot':'All '+n+' repaired, join the lot',b=>_qdySave(b,{id,what:'mended',src:g.id,size:g.size,qty:n},'They are in the lot'),{small:true,act:'mended'}):null]));
   });
   return S;
 }
 // The log: who, when, what. Entries that were taken back stay, struck through.
 const _QDY_SAYS={batch:'Counted a batch from stitching',lotdone:e=>`Lot complete with ${e.have} of ${e.want}: ${e.why}`,dyeback:e=>`Back from the dye: ${_qdyTot(e.good)} good${_qdyTot(e.bad)?', '+_qdyTot(e.bad)+' damaged'+(e.faults?' ('+e.faults.map(f=>f.f).join(', ')+')':''):''}${_qdyTot(e.shade)?', '+_qdyTot(e.shade)+' sent back for the shade':''}`,
-  route:e=>e.to==='labels'?'Given to stitching for labels':'Goes to '+e.to+' next',after:e=>'Counted again: '+_qdyMap(e.sizes),late:e=>`${e.passId}: late piece added, ${e.from} before, ${e.to} now`,miss:e=>`${e.qty} reported missing on ${e.passId}`,mended:e=>`Repaired, in the lot: ${e.size} ${e.qty}`,again:e=>`Second repair: ${e.size} ${e.qty}`,undo:e=>'Taken back: '+(e.why||'')};
+  route:e=>e.to==='labels'?'Given to stitching for labels':'Goes to '+e.to+' next',after:e=>'Counted again: '+_qdyMap(e.sizes),late:e=>`${e.passId}: late piece added, ${e.from} before, ${e.to} now${e.asked?', asked by '+e.asked:''}`,miss:e=>`${e.qty} reported missing on ${e.passId}`,mended:e=>`Repaired, in the lot: ${e.size} ${e.qty}`,again:e=>`Second repair: ${e.size} ${e.qty}`,undo:e=>'Taken back: '+(e.why||'')};
 const _qdySays=e=>{const s=_QDY_SAYS[e.what];return typeof s==='function'?s(e):s||e.what;};
 function _qdyLogEl(d){
   const S=_qdyE('section','qdy-card','',[_qdyE('h3','qdy-h3','What was done')]),l=(Array.isArray(d.po.qcLog)?d.po.qcLog:[]).filter(e=>e&&e.id),gone=new Set(l.filter(e=>e.what==='undo').map(e=>e.undo)),pl=d.pass&&Array.isArray(d.pass.log)?d.pass.log:[];
@@ -221,7 +222,7 @@ function _qdyFormEl(d){
     if(d.unseen>0)F.appendChild(_qdyE('p','qdy-mute',`${d.unseen} pieces are written as back on ${d.pass.id} already. They are only counted here, not twice.`));
     grid({sizes:qcfSizes(can),list:[['Still to come',null,can],['Good','g-'],['Damaged','b-'],['Wrong shade, send back','s-']]});
     field('fault','What is wrong with the damaged ones? (if any)',false,{list:'qdy-faults'});
-    const dl=document.createElement('datalist');dl.id='qdy-faults';qcfFaults(_qcd.pos.rows).slice(0,40).forEach(n=>{const o=document.createElement('option');o.value=n;dl.appendChild(o);});F.appendChild(dl);
+    const dl=document.createElement('datalist');dl.id='qdy-faults';qcbFaultLabels(_qcd.pos.rows,typeof allBstockItems!=='undefined'?allBstockItems:[]).slice(0,60).forEach(n=>{const o=document.createElement('option');o.value=n;dl.appendChild(o);});F.appendChild(dl);
   }
   if(f.kind==='late'){const room=_qdyLateRoom(d);F.appendChild(_qdyE('p','',`They go on ${d.pass.id}, the same gate pass. ${gpeIsManager(_qcdWho())?'':'A manager has to say yes: this sends the request.'}`));grid({sizes:qcfSizes(room),list:[['Not on the pass',null,room],['Add now','n-']]});}
   if(f.kind==='miss'){F.appendChild(_qdyE('p','',`${d.out} did not come back on ${d.pass.id}. Afnan, Ammar and Mustafa are told, one of them confirms it.`));field('qty','Missing pieces',true);}
@@ -249,7 +250,11 @@ function _qdyEntry(d,f){   // the entry, or a text that says what is wrong
   if(f.kind==='miss'){const n=_qdyNum(f.v.qty);return n!==n?no:Object.assign(e,{what:'miss',passId:d.pass.id,qty:n});}
   if(f.kind==='after'){const m=_qdyRead(f,'n-',d.sizes);return!m?no:Object.assign(e,{what:'after',sizes:m,stitchIds:f.stitchIds||[]});}
   const g=_qdyRead(f,'g-',d.sizes),b=_qdyRead(f,'b-',d.sizes),s=_qdyRead(f,'s-',d.sizes);if(!g||!b||!s)return no;
-  const w=String(f.v.fault||'').trim().slice(0,60),n=_qdyTot(b);if(n&&!w)return'Write what is wrong with the damaged pieces.';
+  const n=_qdyTot(b);let w=qcbFaultWord(f.v.fault);if(n&&!w)return'Write what is wrong with the damaged pieces.';
+  if(n){   // one list of labels for the whole department (js/qc-bstock.js): the same word in another spelling is used as it is, a near one is asked about once
+    const N=qcbFaultNear(w,qcbFaultLabels(_qcd.pos.rows,typeof allBstockItems!=='undefined'?allBstockItems:[]));
+    if(N.same)w=N.same;else if(N.near.length&&f.asked!==w){f.asked=w;return`Did you mean ${N.near.join(' or ')}? Change the word, or press Save again to keep "${w}".`;}
+  }
   return Object.assign(e,{what:'dyeback',passId:d.pass.id,good:g,bad:b,shade:s},n?{faults:[{f:w,n}]}:{});
 }
 async function qdyFormSave(btn){
@@ -324,7 +329,7 @@ async function qdyBatchSave(btn){
 /* ── the check sheet ── */
 async function qdyPrint(po,kind,x,btn){
   if(btn)btn.disabled=true;
-  try{return await window.printDocument({type:'qc-check',filename:`check-${po.id}-${kind==='back'?x.id:'batch'}.pdf`,data:qcfSheet(po,kind,x,{faults:qcfFaults(_qcd.pos&&_qcd.pos.rows||[]),barcode:_bscBars(po.id),sentOn:_qdyDay(kind==='back'?x.ts:x.at),printedAt:_qcdStamp(Date.now()),by:session.name})});}
+  try{return await window.printDocument({type:'qc-check',filename:`check-${po.id}-${kind==='back'?x.id:'batch'}.pdf`,data:qcfSheet(po,kind,x,{faults:qcbFaultTop(_qcd.pos&&_qcd.pos.rows||[],typeof allBstockItems!=='undefined'?allBstockItems:[],5),barcode:_bscBars(po.id),sentOn:_qdyDay(kind==='back'?x.ts:x.at),printedAt:_qcdStamp(Date.now()),by:session.name})});}
   catch(e){showToast('The sheet could not be printed: '+(e&&e.message||e),true);return false;}
   finally{if(btn)btn.disabled=false;}
 }

@@ -4,7 +4,7 @@
 
    FAULTS   faults:[{f:'Hole',n:3}] on the qcDispositions rows of flow:2 POs and on bstock_items. A piece can have two faults, so the numbers need not add up to the pieces;
             one fault may not be on more pieces than there are. A new fault is typed once and offered again because earlier rows hold it: there is no list to keep.
-   ROUNDS   a piece is repaired at most twice. The first time is the disposition row itself; "repair again" is an entry {what:'again',src,size,qty} in the grow-only list
+   ROUNDS   a piece is repaired at most twice; js/qc-flow.js qcfRepairs works out who is in which repair. The first time is the disposition row itself; "repair again" is an entry {what:'again',src,size,qty} in the grow-only list
             pos.qcLog, so no sum of qcDispositions changes. An entry {what:'undo',undo:<id>} takes another one back. A resolution row carries round 1 or 2.
    OLD STOCK bstock_items documents with src:'old' and NO poId, one per check (see qcbOldSave). Nothing is deleted: a taken-back record gets voided:true. */
 
@@ -65,9 +65,14 @@ function qcbFaultLabels(pos,items){
   const seen={},own=[];
   QCB_FAULTS.forEach(x=>{seen[qcbFaultKey(x.f)]=true;});
   const add=e=>_qcbList(e&&e.faults).forEach(x=>{const k=qcbFaultKey(x.f);if(!k||seen[k]===true)return;if(!seen[k]){seen[k]={f:String(x.f),n:0};own.push(seen[k]);}seen[k].n++;});
-  _qcbList(pos).forEach(p=>_qcbList(p.qcDispositions).forEach(add));
+  _qcbList(pos).forEach(p=>_qcbList(p.qcDispositions).concat(_qcbList(p.qcLog)).forEach(add));
   _qcbList(items).forEach(add);
   return QCB_FAULTS.map(x=>x.f).concat(own.sort((a,b)=>b.n-a.n||(a.f<b.f?-1:1)).map(x=>x.f));
+}
+// The n labels to print on a check sheet: the ones written most, then the starting list.
+function qcbFaultTop(pos,items,n){
+  const by={};_qcbList(pos).forEach(p=>_qcbList(p.qcDispositions).concat(_qcbList(p.qcLog)).forEach(e=>_qcbList(e.faults).forEach(x=>{const k=qcbFaultKey(x.f);by[k]=(by[k]||0)+Math.max(1,_qcbNum(x.n));})));
+  return qcbFaultLabels(pos,items).map((f,i)=>[f,by[qcbFaultKey(f)]||0,i]).sort((a,b)=>b[1]-a[1]||a[2]-b[2]).slice(0,n).map(x=>x[0]);
 }
 // The faults of `qty` pieces, ready to be stored -> {faults:[{f,n}]} or {error}. Two spellings of one label become one.
 function qcbFaultsClean(list,qty){
@@ -107,41 +112,18 @@ const QCB_AGES=Object.freeze([['0','Today',0,0],['1','1 to 3 days',1,3],['4','4 
 function _qcbAgeKey(days){return QCB_AGES.find(a=>days>=a[2]&&days<=a[3])[0];}
 
 /* ── repairs: rounds ──────────────────────────────────────────────────────────────────────────────────────────────────────────── */
-// The entries of pos.qcLog that stand (an undo and what it takes back are out).
-function qcbLogLive(po){
-  const l=_qcbList(po&&po.qcLog),gone=l.filter(e=>e.what==='undo').map(e=>e.undo);
-  return l.filter(e=>e.what!=='undo'&&gone.indexOf(e.id)<0);
-}
-/* The repair groups of a PO (one size, or all sizes when none is named), oldest first:
-     [{id, size, from:'rafu'|'washing'|'alteration', qty, open, first, second, faults, at, by, again:[entries], againAt}]
-   open = first + second: pieces out for their first repair, and for their second. Only `first` pieces may go again.
-   A piece that came back without a round on its row (saved by an older page) is taken off the first repair, so a third repair can never slip in. */
-function qcbRounds(po,size){
-  const rows=_qcbList(po&&po.qcDispositions),log=qcbLogLive(po).filter(e=>e.what==='again');
-  const sizes=size?[size]:rows.map(e=>e.size).filter((s,i,a)=>s&&a.indexOf(s)===i);
-  const out=[];
-  sizes.forEach(sz=>_qcReworkGroups(po,sz).forEach(g=>{
-    if(!(g.qty>0))return;
-    const row=rows.find(e=>e.id===g.id)||{},again=log.filter(e=>e.src===g.id&&e.size===sz);
-    const sent=Math.min(g.qty,again.reduce((a,e)=>a+_qcbNum(e.qty),0));
-    const back2=rows.reduce((a,e)=>a+(e.src===g.id&&e.round===2&&/^rework_to_/.test(e.kind)?_qcbNum(e.qty):0),0);
-    const second=Math.min(g.open,Math.max(0,sent-back2));
-    out.push({id:g.id,size:sz,from:g.from,qty:g.qty,open:g.open,first:g.open-second,second,faults:_qcbFaultCap(row.faults,g.qty),at:_qcbAt(row),by:row.by||'',again,againAt:again.reduce((a,e)=>Math.max(a,_qcbNum(e.at)),0)});
-  }));
-  return out.sort((a,b)=>a.at-b.at);
-}
 /* What came back from one group, judged on the LIVE PO (called inside the transaction of qcResolveRework).
    o {src, round, size, fixed, failed, again, faults, entryId, ts, by, stamp, u, now} -> {rows, log} (log = the qcLog entry or null) or {error} */
 function qcbBackBuild(live,o){
   if(live.flow!==2)return{error:'Only a new-style PO has repair groups. Nothing was saved.'};
-  const g=qcbRounds(live,o.size).find(x=>x.id===o.src),two=o.round===2,left=g?(two?g.second:g.first):0,all=o.fixed+o.failed+o.again;
+  const g=qcfRepairs(live).find(x=>x.id===o.src&&x.size===o.size),two=o.round===2,left=g?(two?g.second:g.more):0,all=o.fixed+o.failed+o.again;
   if(two&&o.again)return{error:'These pieces were already repaired twice. Now they are fixed or B-stock.'};
   if(all>left){
     const moved=g&&!two&&g.second>0?' '+g.second+' are out for their second repair.':'';
     return{error:'Only '+left+' pcs of size '+o.size+' are still out for this repair (you entered '+all+').'+moved+_qcLastBy(live.qcDispositions)+' Your numbers are kept.'};
   }
   const F=qcbFaultsClean(o.failed?o.faults:[],o.failed);if(F.error)return F;
-  const rows=[],row=(kind,qty,more)=>{if(qty)rows.push(Object.assign({id:rows.length?o.entryId+'-2':o.entryId,dispId:o.entryId,size:o.size,kind,qty,from:g.from,src:g.id,ts:o.ts,by:o.by},o.stamp,{round:two?2:1},more));};
+  const rows=[],row=(kind,qty,more)=>{if(qty)rows.push(Object.assign({id:rows.length?o.entryId+'-2':o.entryId,dispId:o.entryId,size:o.size,kind,qty,from:g.kind,src:g.id,ts:o.ts,by:o.by},o.stamp,{round:two?2:1},more));};
   row('rework_to_barcode',o.fixed);
   row('rework_to_bstock',o.failed,F.faults.length?{faults:F.faults}:{});
   return{rows,log:o.again?{id:o.entryId,what:'again',src:g.id,size:o.size,qty:o.again,at:o.now,by:o.u,byName:o.by,day:_qcbDay(o.now)}:null};
@@ -149,28 +131,15 @@ function qcbBackBuild(live,o){
 const QCB_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
 // Taking an own record back: the same person on the same day, the three at any time.
 function qcbMayUndo(e,u,now){return!!e&&(QCB_MANAGERS.indexOf(u)>-1||(((e.u||e.by)===u)&&e.day===_qcbDay(now)));}
-window.qcbAgainUndo=async function(fbKey,id){
-  if(!_qcCanRecord()){showToast('You can look, but not save here.',true);return;}
-  if(_qcOfflineRefused())return;
-  const po=_qcLocalPo(fbKey);if(!po){showToast('PO not found.',true);return;}
-  const bkey='againundo:'+id;if(!_qcBusyStart(bkey))return;
+window.qcbAgainUndo=async function(fbKey,id){   // the save itself: js/qc-flow.js qcfSave, which judges it on the live PO
+  const po=_qcLocalPo(fbKey),e=po&&qcfEntries(po,'again').find(x=>x.id===id),bkey='againundo:'+id;
+  if(!e){showToast('Already taken back.');return;}
+  if(!qcbMayUndo(e,session.u,Date.now())){showToast('Only '+(e.byName||'the person who saved it')+' on the same day, or Afnan, Ammar or Mustafa, can take this back.',true);return;}
+  if(!_qcBusyStart(bkey))return;
   try{
-    const ref=doc(db,'pos',fbKey),now=Date.now(),uid='QCU-'+now+'-'+_qcRand4();let log=null;
-    await _qcTx(async tx=>{
-      log=null;
-      const live=await _qcLivePo(tx,ref,po.id),e=qcbLogLive(live).find(x=>x.id===id&&x.what==='again');
-      if(!e)return;   // already taken back
-      if(!qcbMayUndo(e,session.u,now))throw _qcRefusal('Only '+(e.byName||'the person who saved it')+' on the same day, or Afnan, Ammar or Mustafa, can take this back.');
-      const g=qcbRounds(live,e.size).find(x=>x.id===e.src);
-      if(g&&g.second<_qcbNum(e.qty))throw _qcRefusal('Some of these pieces already came back from the second repair, so this cannot be taken back.');
-      log=_qcbList(live.qcLog).concat([{id:uid,what:'undo',undo:id,why:'',at:now,by:session.u,byName:session.name,day:_qcbDay(now)}]);
-      tx.update(ref,{qcLog:log});
-    });
-    if(log){_qcPatchPo(fbKey,{qcLog:log});await logActivity('QC repair again taken back',po.id+' by '+session.name).catch(()=>{});showToast('Taken back ✓');}
-    else showToast('Already taken back.');
-    _qcbPaintSort();
-  }catch(e){_qcFailToast(e);}
-  finally{_qcBusyEnd(bkey);}
+    const r=await qcfSave(fbKey,{id:'QCU-'+id,what:'undo',undo:id});   // one id for every press
+    showToast(r.ok?'Taken back ✓':r.error,!r.ok);_qcbPaintSort();
+  }finally{_qcBusyEnd(bkey);}
 };
 
 /* ── the B-stock lists, worked out ────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -201,6 +170,12 @@ function qcbLines(pos,items,cartons,now){
     qcbWaiting(p,byPo[p.id]).forEach(w=>add({where:'wait',fbKey:p.fbKey,flow:p.flow,po:p.id,code:String(p.code||''),name:String(p.name||''),size:w.size,qty:w.qty,faults:w.faults,at:w.at,carton:'',old:false,by:'',img:p.imgFront||''}));
   });
   return out;
+}
+/* The number on the tab: POs with B-stock that is not in a box. Before the boxes are read (js/qc-live.js reads them when the tab opens) a new-style PO's own counter says it; the older ones join then. */
+function qcbTabCount(){
+  const P=_qcbList(typeof allPOs!=='undefined'?allPOs:[]).filter(p=>_qcbList(p.qcDispositions).length);
+  if(_bstockLoaded)return qcbLines(P,allBstockItems,allBstockCartons,Date.now()).filter(l=>l.where==='wait').map(l=>l.fbKey).filter((x,i,a)=>a.indexOf(x)===i).length;
+  return P.filter(p=>p.flow===2&&_mapTotal(qcBstockBySize(p))>_mapTotal(p.bsBoxed)).length;
 }
 function qcbMatch(l,F){
   if(F.size&&l.size!==F.size)return false;
@@ -537,11 +512,13 @@ function _qcbImg(src){return src?'<img class="qcb-img" src="'+_qcbE(typeof phqcS
 const _qcbKind=k=>(QC_BUCKETS.find(b=>b.key===k)||{label:k}).label;
 
 /* ── drawing: sorting and repairs of a new-style PO (called by _renderQCDetail, js/production.js) ─────────────────────────────── */
+function qcbLostNote(po){const l=qcfLostText(_qcLost(po));return l.length?'<section class="qcb-card"><h2>Lost</h2>'+l.map(t=>'<p class="qcb-warnline">'+_qcbIcon(_QCB_I.warn)+'<span>'+_qcbE(t)+'. Nobody waits for them.</span></p>').join('')+'</section>':'';}
 function qcbSortCard(po,pend){
   const may=_qcCanRecord(),sizes=PO_FLOW_SIZES.filter(s=>pend[s]>0);
+  if(!qcPendingTotal(po))sizes.length=0;
   if(_qcSize&&sizes.indexOf(_qcSize)<0)_qcSize='';
   if(!_qcSize&&sizes.length)_qcSize=sizes[0];
-  let h='<section class="qcb-card"><h2>Sort the pieces</h2>';
+  const open=_qcLost(po).open;let h='<section class="qcb-card"><h2>Sort the pieces</h2>'+(open&&sizes.length?'<p class="qcb-dim">'+qcPendingTotal(po)+' to sort in all. The sizes below still hold '+open+' that are lost, because nobody wrote their size.</p>':'');
   if(!sizes.length)h+='<p class="qcb-dim">Every piece that came is sorted.</p>';
   else if(!may)h+='<p class="qcb-dim">Waiting: '+sizes.map(s=>s+' '+pend[s]).join(', ')+'. You can look, but not save here.</p>';
   else{
@@ -561,14 +538,14 @@ function _qcbSortLeft(pend,d){
   return{ok:sum>0&&rem>=0,cls:rem<0?'qcb-badline':'',text:rem<0?(-rem)+' too many: only '+pend+' to sort':rem===0?'All '+pend+' sorted':rem+' still to sort'};
 }
 function qcbRepairCard(po){
-  const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcbRounds(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
+  const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcfRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
   let h='<section class="qcb-card"><h2>In repair <span class="qcb-dim">'+n+' piece'+(n===1?'':'s')+'</span></h2>';
   if(!G.length)return h+'<p class="qcb-dim">Nothing is out for repair.</p></section>';
   G.forEach(g=>[1,2].forEach(round=>{
-    const left=round===2?g.second:g.first;if(!left)return;
+    const left=round===2?g.second:g.more;if(!left)return;
     const k=g.id+'|'+round,d=D.back[k]||{},id=_qcbId(k),days=qcbDays(round===2?g.againAt:g.at,now),fkey='b|'+k;
     _qcbDef[fkey]=g.faults;
-    h+='<div class="qcb-group"><div class="qcb-gh"><b class="qcb-size">'+_qcbE(g.size)+'</b><b>'+left+' pcs</b><span>'+_qcbE(_qcbKind(g.from))+'</span>'+_qcbChip(round===2?'warn':'plain','repair',round===2?'Second repair, the last one':'First repair')+_qcbAge(days)+'</div>'+_qcbFaultRow(_qcbFaultCap(g.faults,left));
+    h+='<div class="qcb-group"><div class="qcb-gh"><b class="qcb-size">'+_qcbE(g.size)+'</b><b>'+left+' pcs</b><span>'+_qcbE(_qcbKind(g.kind))+'</span>'+_qcbChip(round===2?'warn':'plain','repair',round===2?'Second repair, the last one':'First repair')+_qcbAge(days)+(g.mended?_qcbChip('ok','ok',g.mended+' repaired, in the dye lot'):'')+'</div>'+_qcbFaultRow(_qcbFaultCap(g.faults,left));
     if(may){
       const a={s:'back',k};
       h+='<div class="qcb-form">'+_qcbNumber('qcb-fx-'+id,'Fixed',Object.assign({v:'fixed'},a),d.fixed)+_qcbNumber('qcb-bs-'+id,'B-stock',Object.assign({v:'failed'},a),d.failed)+(round===1?_qcbNumber('qcb-ag-'+id,'Repair again',Object.assign({v:'again'},a),d.again):'')

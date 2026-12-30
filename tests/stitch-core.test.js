@@ -55,6 +55,12 @@ module.exports=async function(){
   s.eq('at the dyer: coming',nums(G,'labels',[dye()]),'0 0 0 0 0 0 coming');
   s.eq('back from the dyer: here, on its own count',nums(Object.assign({},G,{stitch:[ev('in','sew',{S:60,M:60}),ev('out','sew',{S:60,M:60})]}),'labels',[dye(back(118))]),'118 0 0 0 0 0 here');
   const L=live('PO-6',Object.assign({jobs:[{kind:'printing',vendor:'Asghar Printing'}]},DYE)),late=x=>pass('G10','PO-6','Printing',x);
+  {
+    const B=(l,n)=>{const c=st(Object.assign({},G,{qcLog:l}),'labels',[Object.assign(dye(back(n)),{id:'GP-D'})]).come;return[c.n,c.sizes,c.sure];},b=(x,o)=>Object.assign({id:'q'+J(x),what:'dyeback',passId:'GP-D'},x,o);
+    s.eq('damaged at the dyer: they stay with QC and are not waited for here; every piece counted by size: the real sizes',J(B([b({good:{S:59,M:56},bad:{M:3}})],118)),'[115,{"S":59,"M":56},true]');
+    s.eq('counted in part: the total goes down, the sizes are the most there can be',J(B([b({good:{S:20},bad:{M:3}})],118)),'[115,{"S":60,"M":57},false]');
+    s.eq('an entry that was taken back does not count',J(B([b({good:{S:59,M:56},bad:{M:3}},{id:'q1'}),{id:'u',what:'undo',undo:'q1'}],118)),'[118,{"S":60,"M":60},false]');
+  }
   s.eq('with a late print job: printing is also due, in any order',J([nums(L,'labels',[dye(back())]),st(L,'labels',[dye(back())]).come.also]),'["120 0 0 0 0 0 here",[{"kind":"printing","vendor":"Asghar Printing"}]]');
   s.eq('40 of them out at the printer: less can come here now',nums(L,'labels',[dye(back()),late({totalUnits:40,items:[{size:'S',units:40}]})])+J(st(L,'labels',[dye(back()),late({totalUnits:40,items:[{size:'S',units:40}]})]).come.sizes),'80 0 0 0 0 0 here{"S":20,"M":60}');
   s.eq('a late job does not hold the sewing',nums(L),'120 0 0 0 0 0 here');

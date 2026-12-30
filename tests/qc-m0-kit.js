@@ -22,7 +22,7 @@ const USERS={
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',stages:['qc'],email:'haris@groovy.op'},
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'}
 };
-const FILES=['js/pos.js','js/production.js','js/scan-box.js','js/qc-bstock.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
+const FILES=['js/pos.js','js/production.js','js/scan-box.js','js/qc-bstock.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js','js/qc-flow.js'];
 /* one clock for the whole simulated factory: Date.now() moves 1 s per call unless frozen (the same-millisecond scenarios) */
 const CLOCK={t:Date.UTC(2026,11,17,4,0,0),frozen:false};
 class SimDate extends Date{constructor(...a){if(a.length===0)super(CLOCK.t);else super(...a);}static now(){if(!CLOCK.frozen)CLOCK.t+=1000;return CLOCK.t;}}
@@ -42,7 +42,7 @@ function makeDevice(S,user,label,opts){
   installMint(app);
   // production.js asks qcdCan('disposition-record') for who may write Packing / B-Stock (24 Dec 2026). The kit does not load js/qc-dept.js (suites that need the
   // department load it themselves, which replaces this stand-in: a function declaration); this one answers like QCD_USERS for the five department people.
-  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris'].indexOf(w)>-1;}");
+  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return(a==='disposition-record'||a==='receive')&&['afnan','ammar','mustafa','faizan','haris'].indexOf(w)>-1;}");
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');

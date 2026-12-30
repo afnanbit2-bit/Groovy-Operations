@@ -409,7 +409,7 @@ function porWords(po){
   const l=_porList(po&&po.moves),gone=l.map(m=>m.undo).filter(x=>x!=null);
   return l.filter(m=>POR_MOVE_TO.indexOf(m.to)>=0&&gone.indexOf(m.at)<0);
 }
-/* What QC wrote on the PO, added up. cut = not come + to sort + in repair + ready to send + sent + B-stock. A cancelled receipt is a negative line, so it counts zero.
+/* What QC wrote on the PO, added up. cut = not come + lost after QC counted (Q.lost) + to sort + in repair + ready to send + sent + B-stock. A cancelled receipt is a negative line, so it counts zero.
    "washing" here is a repair at QC, never garment dye. counts: every receipt that stands, oldest first; a cancelled one ({voidOf} names it) is not in it. */
 function porQc(po){
   const P=_porObj(po)?po:{},n=e=>_porWhole(e.qty)||0,rec=_porList(P.packingReceipts),sum=(l,k)=>l.reduce((t,e)=>t+(!k||k.indexOf(e.kind)>=0?n(e):0),0),D=k=>sum(_porList(P.qcDispositions),k),REP=['rafu','washing','alteration'];
@@ -417,6 +417,9 @@ function porQc(po){
   const Q={cut:cut,rec:sum(rec),sent:sent,boxed:boxed,repair:D(REP)-back,ready:D(['passed','rework_to_barcode'])-sent,box:D(['bstock','rework_to_bstock'])-boxed,
     closed:P.flow===2&&porStageOf(P)==='completed',closedMs:porMs(P.qcReconClosedAt)};
   Q.sort=Q.rec-D(['passed','bstock'].concat(REP));
+  const lost=typeof qcfLost==='function'?qcfLost(P,typeof allPasses==='undefined'?[]:allPasses).n:0,lot=typeof qcfRepairs==='function'&&P.flow===2?qcfRepairs(P).reduce((t,g)=>t+g.mended,0):0;
+  Q.repair-=lot;Q.sort+=lot;                                // repaired before the garment dye: they are in the lot
+  Q.lost=Math.min(lost,Math.max(0,Q.sort));Q.sort-=Q.lost;  // confirmed lost at a vendor after QC had counted them: nobody waits for them
   if(Q.ready<0){Q.sort+=Q.ready;Q.ready=0;}                 // sent on with no sorting line: those pieces wait for nothing
   Q.odd=Q.sort<0||Q.repair<0||Q.box<0;                      // QC's lines do not add up: say so, never show a minus
   Q.open=Q.odd||Q.sort+Q.repair+Q.ready+Q.box>0;

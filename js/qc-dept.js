@@ -261,7 +261,7 @@ function qcdRenderPage(m){
   if(typeof qclStatusEl==='function')head.appendChild(qclStatusEl());   // QC M1: Live / Offline / Reconnecting (js/qc-live.js)
   if(typeof qcdcHeaderButton==='function'){const qb=qcdcHeaderButton();if(qb)head.appendChild(qb);}
   wrap.appendChild(head);
-  if(typeof qdyScanEl==='function')wrap.appendChild(qdyScanEl());
+  if(typeof qdyScanEl==='function')wrap.appendChild(qdyScanEl());   // hidden on B-Stock, which has its own scan box (js/qc-bstock.js)
   const tabs=_qcdEl('div','qcd-tabs');
   tabs.setAttribute('role','tablist');tabs.id='qcd-tabs';
   wrap.appendChild(tabs);
@@ -280,6 +280,7 @@ function _qcdTabCount(id){
     if(id==='live')return typeof _qcd.liveCount==='number'?_qcd.liveCount:null;
     if(id==='dye'&&typeof qdyCount==='function')return qdyCount();
     if(id==='barcode'&&typeof _bcOpenPOs==='function')return _bcOpenPOs().length;
+    if(id==='bstock'&&typeof qcbTabCount==='function')return qcbTabCount();
     if(id==='disposition'&&typeof _qcOpenPOs==='function')return _qcOpenPOs().length;
   }catch(e){}
   return null;
@@ -287,7 +288,9 @@ function _qcdTabCount(id){
 function qcdPaintTabs(){
   const box=document.getElementById('qcd-tabs'),a=qcdAccess();
   if(!box||!a)return;
+  const at=box.scrollLeft||0,same=box.getAttribute('data-on')===_qcd.tab;
   while(box.firstChild)box.removeChild(box.firstChild);
+  box.setAttribute('data-on',_qcd.tab);
   a.tabs.forEach(function(id){
     const on=id===_qcd.tab;
     const b=_qcdEl('button','qcd-tab'+(on?' on':''));
@@ -298,6 +301,10 @@ function qcdPaintTabs(){
     b.addEventListener('click',function(){qcdSetTab(id);});
     box.appendChild(b);
   });
+  // a phone shows only some of the tabs: the open one is brought into view; a repaint in between leaves the row where the person moved it
+  const on=box.querySelector?box.querySelector('.qcd-tab.on'):null;
+  if(same)box.scrollLeft=at;
+  else if(on&&box.scrollWidth>box.clientWidth)box.scrollLeft=on.offsetLeft-box.offsetLeft-(box.clientWidth-on.offsetWidth)/2;
 }
 function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
@@ -318,6 +325,7 @@ function _qcdSetHash(h){
 function qcdPaintBody(){
   const host=_qcdHostEl();
   if(!host)return;
+  const sc=document.querySelector?document.querySelector('.qdy-scan'):null;if(sc)sc.hidden=_qcd.tab==='bstock'&&!_qcd.detail;
   const a=qcdAccess();
   if(!a||a.tabs.indexOf(_qcd.tab)<0){while(host.firstChild)host.removeChild(host.firstChild);return;}
   if(_qcd.detail){if(typeof qclWant==='function')qclWant('qc');_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
@@ -683,7 +691,7 @@ function _qcdPaintDetail(host){
   if(out.open.length)fact('At a vendor',vgpOutText(out));
   const few=typeof qcfFewer==='function'&&_qcdIsManager()?qcfFewer(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):null;
   if(few)fact('⚠ Fewer passed than on Shopify',few.passed+' of '+few.ordered+', '+few.fewer+' too few');
-  if(out.lostLate)fact('Lost after QC counted',out.lostLate+(out.lostLate===1?' piece':' pieces'));
+  if(out.lostLate)fact('Lost after QC counted',typeof qcfLost==='function'?qcfLostText(qcfLost(po,allPasses)).join('; '):out.lostLate+(out.lostLate===1?' piece':' pieces'));
   head.appendChild(facts);
   const bar=_qcdEl('div','qcd-d-actions');
   if(canRecv&&!closed){
@@ -708,7 +716,7 @@ function _qcdPaintDetail(host){
   const vc=_qcdVendorCard(po);if(vc)left.appendChild(vc);
   // receive sheet (inline on a desktop, bottom sheet on a phone)
   if(_qcdUi.sheet&&canRecv&&!closed)left.appendChild(_qcdSheetEl(d));
-  const sent=typeof qdyBatchesEl==='function'?qdyBatchesEl(po,canRecv&&!closed?function(b){qdyCountBatch(b.id);}:null):null;if(sent){sent.classList.add('grvy-studio');left.appendChild(sent);}   // what stitching sent (js/qc-dye.js)
+  const card=typeof qdyBatchesEl==='function'?qdyBatchesEl(po,canRecv&&!closed?function(b){qdyCountBatch(b.id);}:null):null;if(card){card.classList.add('grvy-studio');left.appendChild(card);}   // what stitching sent (js/qc-dye.js)
   // the bundle table
   left.appendChild(_qcdBundleCard(d));
   // right: running total + receipts
@@ -734,6 +742,7 @@ function _qcdVendorCard(po){
     r.appendChild(t);
     if(x.due&&x.mine&&(p===undefined)){const b=_qcdEl('button','qcd-btn qcd-primary','Make gate pass for '+x.job.vendor);b.type='button';b.setAttribute('data-qcd-act','pass-'+x.job.kind);
       b.addEventListener('click',function(){window.vgpOpenMake(po.id||po.fbKey,{onDone:function(){_qcdRepaintDetail();}});});r.appendChild(b);}
+    else if(x.job.kind==='dye'&&typeof qdyShow==='function'){const b=_qcdEl('button','qcd-btn','Open in Garment dye');b.type='button';b.setAttribute('data-qcd-act','to-dye');b.addEventListener('click',function(){qdyShow(po.id||po.fbKey);});r.appendChild(b);}   // the lot is counted, marked complete and sent there
     card.appendChild(r);
   });
   return u?card:null;

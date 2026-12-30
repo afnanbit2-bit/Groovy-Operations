@@ -343,7 +343,7 @@ async function gpeEdit(gpId, input, opt) {
       const hasReturns = _gpeLiveReturnCount(fresh.returns) > 0;
       const plan = gpePlanEdit(Object.assign({ id: gpId }, fresh.pass), input, { now: Date.now(), who, hasReturns, chain: fresh.chain, viaRequest: opt.viaRequest ? opt.viaRequest.id : null });
       try {
-        await _gpeCommitPass(gpId, plan.patch, fresh, opt.viaRequest ? { reqRef: doc(db, 'gatepass_edit_requests', opt.viaRequest.id), reqPatch: opt.reqPatch } : opt.also ? { also: opt.also } : null);
+        await _gpeCommitPass(gpId, plan.patch, fresh, Object.assign({ also: opt.also }, opt.viaRequest ? { reqRef: doc(db, 'gatepass_edit_requests', opt.viaRequest.id), reqPatch: opt.reqPatch } : null));
         _gpeApplyPatch(gpId, plan.patch);
         try { await logActivity('Gate pass edited', gpId + ' - ' + plan.changes.map(c => GPE_FIELD_LABEL[c.f] || c.f).join(', ') + ' - ' + input.reason); } catch (e) { }
         return { ok: true, plan, patch: plan.patch };
@@ -614,8 +614,10 @@ async function gpeApprove(reqId) {
     }
     input.baseRev = r.targetRev != null ? r.targetRev : null;
     const reqPatch = { status: 'approved', reviewedBy: who.u, reviewedByName: who.name, reviewedAt: Date.now(), outcome: 'edited' };
-    const res = await gpeEdit(r.targetId, input, { viaRequest: r, reqPatch });
+    const late = input.items && typeof qcfLateOf === 'function' ? qcfLateOf(Object.assign({ id: r.targetId }, live.pass), input.items, r) : null;   // a late piece of a garment dye lot: its line on the PO, in the same save
+    const res = await gpeEdit(r.targetId, input, { viaRequest: r, reqPatch, also: late && late.also });
     if (!res.ok) return res;
+    if (late) late.done();
     Object.assign(r, reqPatch);
     await _gpeNotifyRequester(r, true, '');
     return { ok: true, request: r, ignored, patch: res.patch };

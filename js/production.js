@@ -471,9 +471,13 @@ function qcDoneBySize(po){
 }
 function qcPendingBySize(po){
   const rec=poReceivedBySize(po),done=qcDoneBySize(po),out={};
-  PO_FLOW_SIZES.forEach(sz=>{const v=Math.max(0,(rec[sz]||0)-(done[sz]||0));if(v)out[sz]=v;});
+  const lost=_qcLost(po).sizes;   // a new-style PO: pieces confirmed lost at a vendor wait for nobody
+  PO_FLOW_SIZES.forEach(sz=>{const v=Math.max(0,(rec[sz]||0)-(done[sz]||0)-(lost[sz]||0));if(v)out[sz]=v;});
   return out;
 }
+function _qcLost(po){return po&&po.flow===2?qcfLost(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):{n:0,sizes:{},open:0,list:[]};}
+// All pieces that wait to be sorted. Lost pieces whose size is not known come off this total only: they are never put on a size.
+function qcPendingTotal(po){return Math.max(0,_mapTotal(qcPendingBySize(po))-_qcLost(po).open);}
 function qcInReworkBySize(po){
   const m=_qcSum(po),out={};
   PO_FLOW_SIZES.forEach(sz=>{const init=_qz(m,sz,'rafu')+_qz(m,sz,'washing')+_qz(m,sz,'alteration');const res=_qz(m,sz,'rework_to_barcode')+_qz(m,sz,'rework_to_bstock');const v=Math.max(0,init-res);if(v)out[sz]=v;});
@@ -496,7 +500,7 @@ function _mapTotal(m){return Object.values(m||{}).reduce((a,n)=>a+(Number(n)||0)
 function _qcOpenPOs(){
   return (typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).filter(p=>
     poStatusOf(p)===PO_STATUS.IN_PRODUCTION && poReceivedTotal(p)>0 &&
-    (_mapTotal(qcPendingBySize(p))>0 || _mapTotal(qcInReworkBySize(p))>0)
+    (qcPendingTotal(p)>0 || _mapTotal(qcInReworkBySize(p))>0)
   );
 }
 
@@ -508,7 +512,7 @@ function _renderQCList(){
   const all=_qcOpenPOs();
   const q=_qcQ.trim().toLowerCase();
   const list=q?all.filter(p=>[p.id,p.name,p.code,p.fabric].some(v=>(v||'').toLowerCase().includes(q))):all;
-  const totalPend=all.reduce((a,p)=>a+_mapTotal(qcPendingBySize(p)),0);
+  const totalPend=all.reduce((a,p)=>a+qcPendingTotal(p),0);
   const totalRw=all.reduce((a,p)=>a+_mapTotal(qcInReworkBySize(p)),0);
   return`<div class="page-head"><div class="page-title">QC — Disposition</div><div class="page-sub">${all.length} PO${all.length!==1?'s':''} · ${totalPend} pending QC${totalRw?` · ${totalRw} in rework`:''}</div></div>
   <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
@@ -518,7 +522,7 @@ function _renderQCList(){
   <div style="height:80px"></div>`;
 }
 function _qcListCard(p){
-  const pend=_mapTotal(qcPendingBySize(p)),rw=_mapTotal(qcInReworkBySize(p));
+  const pend=qcPendingTotal(p),rw=_mapTotal(qcInReworkBySize(p));
   return`<div class="po-row" onclick="window.qcOpen('${p.fbKey}')" style="align-items:stretch">
     <div class="po-img">${p.imgFront?`<img src="${p.imgFront}" style="width:100%;height:100%;object-fit:cover;border-radius:6px">`:'<span style="font-size:11px;color:var(--muted)">No img</span>'}</div>
     <div class="po-info" style="flex:1">
@@ -627,7 +631,7 @@ function _renderQCDetail(po){
       </tr></thead><tbody>${recRows}</tbody>
     </table></div>
   </div>
-${f2?`<div class="grvy-studio qcb">${qcbSortCard(po,pend)}${qcbRepairCard(po)}</div>`:`<div class="card"><div class="card-title">Disposition <span style="font-weight:400;color:var(--muted);font-size:12px">split pending pieces — total can't exceed pending</span></div>${dispForm}</div>
+${f2?`<div class="grvy-studio qcb">${qcbLostNote(po)}${qcbSortCard(po,pend)}${qcbRepairCard(po)}</div>`:`<div class="card"><div class="card-title">Disposition <span style="font-weight:400;color:var(--muted);font-size:12px">split pending pieces — total can't exceed pending</span></div>${dispForm}</div>
   <div class="card"><div class="card-title">Resolve rework <span style="font-weight:400;color:var(--muted);font-size:12px">rafu / cleaning / alteration → fixed or B-stock</span></div>${rwForm}</div>`}
   <div style="height:80px"></div>`;
 }
@@ -678,7 +682,7 @@ window.qcRecord=async function(fbKey){
       const live=await _qcLivePo(tx,poRef,po.id);
       const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
-      const pend=qcPendingBySize(live)[size]||0;
+      const pend=Math.min(qcPendingBySize(live)[size]||0,qcPendingTotal(live));
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const dyeNo=live.flow===2&&live.work&&live.work.dye?qcfPassStop(live,size,entries.filter(e=>e.kind==='passed').reduce((a,e)=>a+e.qty,0)):'';if(dyeNo)throw _qcRefusal(dyeNo);   // garment dye: only what was counted after it can pass (js/qc-flow.js)
       const stamp=_qcRowStamp(live,now);
@@ -773,12 +777,14 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       if(opts.src){
         const b=qcbBackBuild(live,{src:opts.src,round:opts.round,size,fixed,failed,again,faults:opts.faults,entryId,ts,by:session.name,u:session.u,now,stamp:_qcRowStamp(live,now)});
         if(b.error)throw _qcRefusal(b.error);
+        const no=qcfPassStop(live,size,fixed);if(no)throw _qcRefusal(no);   // garment dye: a repaired piece passes only after the count behind the dye
         const patch={};
         if(b.rows.length)patch.qcDispositions=merged=have.concat(b.rows);
         if(b.log)patch.qcLog=log=logNow.concat([b.log]);
         tx.update(poRef,patch);
         return;
       }
+      const dyeNo=live.flow===2?qcfPassStop(live,size,fixed):'';if(dyeNo)throw _qcRefusal(dyeNo);
       const groups=_qcReworkGroups(live,size);
       const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
       const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);

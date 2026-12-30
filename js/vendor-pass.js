@@ -225,11 +225,15 @@ function vgpCanMake(po,kind){
   return VGP_MAKERS.includes(u)||typeof phCanQc==='function'&&phCanQc(u)||u==='uzaib'&&!!po&&(vgpFirst(po)||{}).kind===kind;
 }
 // The button and the form also open for the test login (qaCanLook, js/shared.js): it looks, vgpMake refuses it.
-function vgpSeesMake(po,kind){return vgpCanMake(po,kind)||typeof qaCanLook==='function'&&qaCanLook();}
+function vgpSeesMake(po,kind){return(vgpCanMake(po,kind)||typeof qaCanLook==='function'&&qaCanLook())&&!(kind==='dye'&&_vgpLotStop(po,typeof allPasses==='undefined'?[]:allPasses));}
+// The garment dye pass waits until the lot is full or marked complete (js/qc-flow.js qcfLotStop): '' = it can be made. One rule for every button and for the save.
+const _vgpLotStop=(po,passes,rows)=>typeof qcfLotStop==='function'&&po?qcfLotStop(po,passes,rows&&Object.fromEntries(rows.map(r=>[r.size,r.units]))):'';
 /* The open form. On the page of a pass: {passId}. In its own window (vgpOpenMake): {po,passes,onDone}. Both: {poId,job,q:{size:text},err,busy,tries:[ms]} */
 let _vgpF=null;
 function _vgpNow(p){const po=allPOs.find(x=>x&&x.id===p.poId),a=vgpAfter(p,po,allPasses);return a&&vgpSeesMake(po,a.job.kind)?a:null;}
 function _vgpDueF(){const f=_vgpF,p=f&&f.passId&&allPasses.find(x=>x&&x.id===f.passId);return!f?null:f.passId?p&&_vgpNow(p):vgpDue(f.po,f.job.kind,f.passes);}
+// What the boxes of the garment dye hold at first: the pieces that can go, without those in repair and B-stock.
+const _vgpLotFill=(po,passes,a)=>{const h=qcfDye(po,passes,Date.now()).have;return Object.fromEntries(a.rows.map(r=>[r.size,String(h[r.size]||0)]));};
 const _vgpShortNote=n=>`${n} ${n===1?'piece':'pieces'} of the cut ${n===1?'is':'are'} not on this pass.`;
 /* The line under the sizes; on the garment dye also what this one pass would leave out. */
 const _vgpSumText=(a,r)=>{const n=a.short+a.max-(r.sum||0);return r.error||r.sum+' pieces'+(a.job.kind==='dye'&&n>0?'. '+_vgpShortNote(n):'');};
@@ -276,6 +280,7 @@ async function vgpMake(poId,job,q,tries){
       const a=vgpDue(po,job.kind,all);
       if(!a||a.job.vendor!==job.vendor){const was=vgpPassesOf(po,job.kind,all).pop();stop(was&&!a?`${was.id} is already made for ${was.dest}.`:'This pass or its PO was changed a moment ago. Reload the page.');}
       const r=vgpRows(a,q);if(r.error)stop(r.error);
+      const wait=job.kind==='dye'?_vgpLotStop(po,all,r.rows):'';if(wait)stop(wait);
       const miss=job.kind==='dye'?a.short+a.max-r.sum:0;
       return vgpBuild(po,a.job,r.rows,now,miss>0?_vgpShortNote(miss):'');
     }});
@@ -300,10 +305,10 @@ if(typeof window!=='undefined'){
     if(po.currentStage==='completed')return no(poId+' is closed. Afnan or Ammar can reopen it in the QC Department, then the gate pass can be made.');
     if(!jobs.length)return no(poId+' has no outside work.');
     if(!Object.keys(_vgpCut(po)).length)return no(poId+' is not live yet. The gate pass is made when it goes live.');
-    const mine=jobs.map(j=>j.kind).filter(k=>vgpSeesMake(po,k));if(!mine.length)return no('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
+    const wait=jobs.some(j=>j.kind==='dye')&&vgpSeesMake(Object.assign({},po,{work:{}}),'dye')?_vgpLotStop(po,c.passes):'',mine=jobs.map(j=>j.kind).filter(k=>vgpSeesMake(po,k));if(!mine.length)return no(wait||'Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
     const a=vgpDueNow(po,c.passes,mine.length===jobs.length?null:mine);
-    if(!a)return no('Nothing can go out now. Every piece has its gate pass, or is not back yet.');
-    _vgpF={po,passes:c.passes,poId,job:a.job,q:Object.assign({},o&&o.q),err:'',busy:false,tries:[],onDone:o&&o.onDone};_vgpPaint();
+    if(!a)return no(wait||'Nothing can go out now. Every piece has its gate pass, or is not back yet.');
+    _vgpF={po,passes:c.passes,poId,job:a.job,q:Object.assign(a.job.kind==='dye'&&typeof qcfDye==='function'?_vgpLotFill(po,c.passes,a):{},o&&o.q),err:'',busy:false,tries:[],onDone:o&&o.onDone};_vgpPaint();
     return{ok:true};
   };
   window.vgpOpen=id=>{

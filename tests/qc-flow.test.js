@@ -71,6 +71,16 @@ module.exports=async function(){
     s.ok('the check says so',/at most twice/.test(Q.qcfCheck(po({qcDispositions:[row('a','rafu',5)],qcLog:[again('a',5)]}),e('again',{id:'n',src:'a',size:'S',qty:1}),[],T)));
   }
 
+  s.section('lost at a vendor after QC counted: off the waiting count, a size only when it is certain');
+  {
+    const shut=x=>gp(Object.assign({expectReturn:false,closedShort:true},x)),L=(l,a,x)=>{const r=Q.qcfLost(po(Object.assign({},full,{qcLog:l},x)),a);return[r.n,r.sizes,r.open];};
+    s.eq('QC counted all that came back by size: the missing sizes are known',J(L([e('dyeback',{passId:'GP-1',good:{S:9,M:7},bad:{M:1}})],[shut({returnedQty:17})])),'[3,{"S":1,"M":2},0]');
+    s.eq('some were written back without sizes: a total, no size',J(L([e('dyeback',{passId:'GP-1',good:{S:9}})],[shut({returnedQty:17})])),'[3,{},3]');
+    s.eq('a count that was taken back does not name sizes',J(L([e('dyeback',{id:'q',passId:'GP-1',good:{S:9,M:8}}),e('undo',{undo:'q'})],[shut({returnedQty:17})])),'[3,{},3]');
+    s.eq('nothing came back: everything on the pass',J(L([],[shut({returnedQty:0})])),'[20,{"S":10,"M":10},0]');
+    s.eq('still open, a job before QC, an old-style PO: nothing',J([L([],[gp({returnedQty:5})]),L([],[shut({purpose:'Printing',returnedQty:5})],{work:{printing:true},jobs:[{kind:'printing',vendor:'X'}]}),L([],[shut({returnedQty:5})],{flow:undefined})]),'[[0,{},0],[0,{},0],[0,{},0]]');
+  }
+
   s.section('short, and fewer than on Shopify');
   {
     s.eq('short at the dye lot: cut less what went and less B-stock',Q.qcfShort(po(full),[gp({items:[{size:'S',units:10},{size:'M',units:8}],totalUnits:18})],T),2);
