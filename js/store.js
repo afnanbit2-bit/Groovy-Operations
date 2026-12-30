@@ -275,12 +275,14 @@ function renderStoreReceive(){
   _rcvNewMode=false;
   const opts=`<option value="__new__" style="font-weight:700;color:var(--accent-success)">+ New item — not in inventory yet</option>`+
     allItems.map(i=>`<option value="${i.code}">${i.code} — ${i.name}</option>`).join('');
-  return`<div class="page-head"><div class="page-title">Receive Stock</div></div>
+  return`<div class="page-head"><div class="page-title">Receive stock with no bill</div></div>
   <div class="card">
-    <div class="card-title">Record received stock</div>
+    <div style="font-size:14px;color:var(--muted);margin-bottom:12px">Bought it? Use <b>Record purchase</b> in Accounts instead. It adds the stock for you.</div>
+    <div oninput="window.storeTwinClear()">
     <div class="form-grid">
       <div class="field"><label>Item *</label><select id="rcv-item" onchange="window.onRcvItemChange()">${opts}</select></div>
-      <div class="field"><label>Supplier</label><input id="rcv-supplier" placeholder="Supplier name"></div>
+      <div class="field"><label for="rcv-nobill">Why no bill? *</label><select id="rcv-nobill"><option value="">Pick one</option>${SS_NO_BILL.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div>
+      <div class="field"><label>Supplier / source</label><input id="rcv-supplier" placeholder="Optional"></div>
       <div class="field"><label>Date</label><input id="rcv-date" type="date" value="${todayStr()}"></div>
       <div class="field"><label>Received By</label><input value="${session.name}" readonly></div>
       <div class="field" style="grid-column:1/-1"><label>Notes</label>
@@ -289,8 +291,84 @@ function renderStoreReceive(){
     </div>
     <div id="rcv-new-wrap" style="margin-top:12px"></div>
     <div id="rcv-qty-wrap" style="margin-top:12px"></div>
-    <button class="btn-primary" style="margin-top:12px" onclick="window.submitReceive()">Save Receipt</button>
-  </div><div style="height:80px"></div>`;
+    </div>
+    <div id="rcv-twin"></div>
+    <button class="btn-primary" id="rcv-save" style="margin-top:12px" onclick="window.submitReceive()">Save receipt</button>
+  </div>
+  <div class="card" id="rcv-recent" style="margin-top:12px"></div><div style="height:80px"></div>`;
+}
+
+// ── The two doors ── Receive (no bill) and an Accounts purchase both add stock. Before either saves, the last days of the log are read for the
+// same item and quantity, from the other door or from this one (js/store-stock-core.js ssTwins). It asks, it never blocks. `read` false: the log could not be
+// read just now, so only the rows this page already has were looked at, and the save says so.
+async function _storeRecentIn(){
+  const since=Date.now()-(SS_TWIN_DAYS+1)*864e5,by={};
+  (allTransactions||[]).forEach((t,i)=>{if(t&&t.type==='received'&&Number(t.ts)>=since)by[t._id||'m'+i]=t;});
+  let read=true,timer;
+  try{
+    const q=_fsRunQuery('store_transactions',{from:[{collectionId:'store_transactions'}],where:{fieldFilter:{field:{fieldPath:'ts'},op:'GREATER_THAN_OR_EQUAL',value:fsVal(since)}},orderBy:[{field:{fieldPath:'ts'},direction:'DESCENDING'}],limit:2000});
+    (await Promise.race([q,new Promise((_,no)=>{timer=setTimeout(()=>no(new Error('too slow')),8000);})])).forEach(t=>{if(t.type==='received')by[t._id]=t;});
+  }catch(e){read=false;console.warn('two doors: the stock log could not be read',e);}
+  finally{clearTimeout(timer);}
+  return{rows:Object.values(by),read};
+}
+const _STORE_UNCHECKED=' The double entry check could not read the stock log.';
+const _storeDay=d=>{const t=new Date(typeof d==='string'?d+'T00:00:00':d);return isNaN(t)?String(d||''):t.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});};
+let _storeTwin=null;   // the warning on screen: {box, actions(), hits, door, go(reason)}
+function _storeTwinHtml(o,ask){
+  const buy=o.door==='purchase';
+  const list=o.hits.map(h=>{
+    const it=allItems.find(i=>i.code===h.itemCode)||{},r=h.row,sized=!!it.sizeSpecific;
+    return`<div style="font-weight:700">⚠ Looks like this was already added by ${r.acctEntryId?'a purchase':'Receive'} on ${_ilEsc(_storeDay(r.date||r.ts))} (same item, same ${sized?'total ':''}quantity)</div>
+      <div style="margin:4px 0 10px">${_ilEsc(it.name||h.itemCode)}, ${h.qty} ${_ilEsc(it.unit||r.unit||'')}${sized?' in total (the size split may differ)':''}${r.supplier?', from '+_ilEsc(r.supplier):''}${r.noBill?', no bill: '+_ilEsc(ssNoBillLabel(r.noBill)):''}.</div>`;
+  }).join('');
+  const again=buy&&o.hits.every(h=>h.row.acctEntryId);   // the same purchase typed twice: the money would be there twice too
+  const why=again?'Saving this purchase would add the stock and the money again.':buy?'Saving this purchase would add the stock again.':'If it is the same delivery, adding it again counts the stock twice.';
+  const foot=ask
+    ?`<div class="field" style="margin-top:10px"><label for="twin-reason">Why is this a different delivery? *</label><input id="twin-reason" maxlength="200" placeholder="e.g. second lot came the next day"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn-outline" onclick="window.storeTwinAct('back')" style="min-height:44px">Back</button><button type="button" class="btn-primary" style="width:auto;margin:0;min-height:44px" onclick="window.storeTwinAct('add')">Add anyway</button></div>`
+    :`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" id="twin-same" class="btn-primary" style="width:auto;margin:0;min-height:44px" onclick="window.storeTwinAct('same')">Same delivery, don't add</button><button type="button" class="btn-outline" style="min-height:44px" onclick="window.storeTwinAct('ask')">Different delivery, add anyway</button></div>
+      ${buy&&!again?`<div style="margin-top:10px">Tip: to record only the money, clear the item code on that line. A line without a code adds no stock.</div>`:''}`;
+  return`<div role="alert" style="margin-top:12px;padding:14px;border:1px solid var(--accent-warning);border-radius:10px;background:var(--accent-warning-soft);color:var(--text);font-size:14px;line-height:1.5">${list}<div>${why}</div>${foot}</div>`;
+}
+function _storeTwinDraw(ask){
+  const o=_storeTwin,box=o&&document.getElementById(o.box);if(!box)return;
+  box.innerHTML=_storeTwinHtml(o,ask);
+  const a=o.actions();if(a)a.style.display='none';
+  const f=document.getElementById(ask?'twin-reason':'twin-same');if(f&&f.focus)f.focus();
+  if(box.scrollIntoView)box.scrollIntoView({block:'nearest'});
+}
+function _storeTwinShow(o){_storeTwin=o;_storeTwinDraw(false);}
+window.storeTwinClear=function(){
+  const o=_storeTwin;if(!o)return;_storeTwin=null;
+  const box=document.getElementById(o.box);if(box)box.innerHTML='';
+  const a=o.actions();if(a)a.style.display='';
+};
+window.storeTwinAct=function(act){
+  const o=_storeTwin;if(!o)return;
+  if(act==='ask'||act==='back'){_storeTwinDraw(act==='ask');return;}
+  if(act==='same'){window.storeTwinClear();showToast('Nothing was added.');return;}
+  const reason=(document.getElementById('twin-reason')?.value||'').trim();
+  if(reason.length<5){showToast('Say in a few words why this is a different delivery.',true);return;}
+  window.storeTwinClear();
+  return o.go(reason);
+};
+
+let _rcvRecent=null;   // {at, rows, read}: what the check looks at, for the table under the form
+async function _rcvRecentPaint(){
+  const box=document.getElementById('rcv-recent');if(!box)return;
+  const code=()=>document.getElementById('rcv-item')?.value;
+  const draw=body=>{box.innerHTML=`<div style="font-size:14px;font-weight:600;margin-bottom:8px">Recent stock in for this item</div>${body}`;};
+  if(code()==='__new__'){draw('<div style="font-size:14px;color:var(--muted)">A new item has nothing to match, so it is not checked.</div>');return;}
+  if(!_rcvRecent||Date.now()-_rcvRecent.at>60000){
+    draw('<div style="font-size:14px;color:var(--muted)">Reading the stock log…</div>');
+    const got=await _storeRecentIn();_rcvRecent={at:Date.now(),...got};
+    if(code()==='__new__')return;
+  }
+  const rows=ssNetReceived(_rcvRecent.rows).filter(r=>r.itemCode===code()&&Date.now()-Number(r.ts)<=SS_TWIN_DAYS*864e5).sort((a,b)=>b.ts-a.ts);
+  const warn=_rcvRecent.read?'':'<div style="font-size:14px;color:var(--accent-warning);margin-bottom:8px">The stock log could not be read just now, so this may not be complete.</div>';
+  draw(warn+(rows.length?rows.map(r=>`<div class="info-row"><span>${_ilEsc(_storeDay(r.date||r.ts))} · ${r.acctEntryId?'Purchase':'Receive'}${r.supplier?' · '+_ilEsc(r.supplier):''}${r.noBill?' · '+_ilEsc(ssNoBillLabel(r.noBill)):''}</span><b style="white-space:nowrap;padding-left:12px">${r.qty} ${_ilEsc(r.unit||'')}</b></div>`).join('')
+    :`<div style="font-size:14px;color:var(--muted)">Nothing was added in the last ${SS_TWIN_DAYS} days.</div>`));
 }
 
 function _rcvCatOptions(selected){
@@ -372,6 +450,7 @@ function onRcvItemChange(){
   const newWrap=document.getElementById('rcv-new-wrap');
   const wrap=document.getElementById('rcv-qty-wrap');
   if(!wrap||!newWrap)return;
+  window.storeTwinClear();_rcvRecentPaint();
   if(code==='__new__'){
     _rcvNewMode=true;
     newWrap.innerHTML=_renderRcvNewForm();
@@ -457,7 +536,8 @@ function _refreshRcvNewQty(){
   }
 }
 
-async function _rcvCreateNewItem(){
+// The new item as typed, with no stock. Receive adds the quantity below; a purchase (store-accounts.js) posts its own.
+function _rcvNewItemFields(){
   const v=k=>(document.getElementById(k)?.value||'').trim();
   const cat=v('rcvn-cat');
   const code=v('rcvn-code').toUpperCase();
@@ -474,12 +554,30 @@ async function _rcvCreateNewItem(){
   if(!unit)throw new Error('Pick a unit for the new item.');
   if(allItems.some(i=>(i.code||'').toUpperCase()===code))throw new Error('Code '+code+' already exists.');
   const item={code,name,category:cat,unit,lowStockThreshold:thresh,sizeSpecific:!!sized,imageUrl,createdBy:session.name,createdAt:Date.now()};
-  let totalQty=0;
   if(sized){
     const list=(document.getElementById('rcvn-sizes-list')?.value||'').split(',').map(s=>s.trim()).filter(Boolean);
     if(!list.length)throw new Error('List sizes for the new item.');
+    item.sizes=Object.fromEntries(list.map(sz=>[sz,0]));
+  }else item.balance=0;
+  return item;
+}
+// An item with no stock yet, created by a purchase line just before the purchase is saved. The same item again (a lost answer, pressed twice) is fine.
+async function _storeAddEmptyItem(item){
+  const ref=doc(db,'store_items',item.code);
+  await runTransaction(db,async tx=>{
+    const d=await tx.get(ref),was=d.exists()?d.data():null;
+    if(was&&!(was.createdAt===item.createdAt&&was.createdBy===item.createdBy))throw new Error('Code '+item.code+' already exists.');
+    if(!was)tx.set(ref,_storeClean(item));
+  });
+  if(!allItems.some(i=>i.code===item.code))allItems.push({...item,_id:item.code});
+  await logActivity('Item added via purchase',`${item.code} — ${item.name} (${_catLabel(item.category)})`);
+}
+async function _rcvCreateNewItem(){
+  const item=_rcvNewItemFields();
+  let totalQty=0;
+  if(item.sizeSpecific){
     const sizes={};let any=false;
-    for(const sz of list){
+    for(const sz of Object.keys(item.sizes)){
       const qv=parseFloat(document.getElementById('rcv-'+safeId(sz))?.value)||0;
       sizes[sz]=qv;if(qv){any=true;totalQty+=qv;}
     }
@@ -549,11 +647,14 @@ async function _storeStockTx(codes,o,judge){
   return out;
 }
 
-async function submitReceive(){
+async function submitReceive(ok){
   const supplier=(document.getElementById('rcv-supplier')?.value||'').trim();
   const date=document.getElementById('rcv-date')?.value||todayStr();
   const notes=(document.getElementById('rcv-notes')?.value||'').trim();
-  const move=(item,qty,more)=>({type:'received',itemCode:item.code,itemName:item.name,supplier,date,notes,by:session.name,ts:Date.now(),qty,unit:item.unit,...more});
+  const noBill=document.getElementById('rcv-nobill')?.value||'';
+  if(!ssNoBillLabel(noBill)){showToast('Pick why there is no bill.',true);return;}
+  if(noBill==='other'&&!notes){showToast('Write the reason in Notes.',true);return;}
+  const move=(item,qty,more)=>({type:'received',itemCode:item.code,itemName:item.name,supplier,date,notes,by:session.name,ts:Date.now(),qty,unit:item.unit,noBill,...more});
   if([...document.querySelectorAll('#rcv-qty-wrap input')].some(i=>parseFloat(i.value)<0)){showToast('A received quantity cannot be less than 0. To correct the stock, edit the item in Inventory.',true);return;}
   return _storeOnce(async()=>{
     try{
@@ -580,17 +681,24 @@ async function submitReceive(){
         add['']=_storeNum(document.getElementById('rcv-flat')?.value);
         if(!add['']){showToast('Enter quantity received.',true);return;}
       }
-      const intent=['receive',code,add,supplier,date,notes,session.name];
+      const total=_storeNum(Object.values(add).reduce((a,b)=>a+b,0)),lines=[{itemCode:code,qty:total}],sig=ssTwinSig(lines),anyway=ok&&ok.sig===sig?ok.reason:'';
+      const intent=['receive',code,add,supplier,date,notes,session.name];   // names the receipt for a retry: the reasons stay out, so a changed reason is still the same receipt
+      let read=true;
+      if(!anyway&&!ssAttemptOpen(_storeAttempts,intent)){   // a retry after an unclear failure finds its own row by its id, further down
+        const seen=await _storeRecentIn(),hits=ssTwins(seen.rows,lines,Date.now());read=seen.read;
+        if(hits.length){_storeTwinShow({box:'rcv-twin',actions:()=>document.getElementById('rcv-save'),hits,door:'receive',go:reason=>submitReceive({reason,sig})});return;}
+      }
       await _storeStockTx([code],{opKey:ssOpKey('rcv',ssAttempt(_storeAttempts,intent))},live=>{
         const it=live.items[code],st=ssStaleItem(item,it);
         if(!st.ok)throw new Error(st.why);
         const r=ssApplyDelta(it,it.sizeSpecific?add:add['']);
         if(!r.ok)throw new Error(r.why);
         live.items[code]=r.item;
-        return{moves:[move(r.item,_storeNum(Object.values(add).reduce((a,b)=>a+b,0)))]};
+        return{moves:[move(r.item,total,anyway?{twinReason:anyway}:{})]};
       });
       ssAttemptDone(_storeAttempts,intent);
-      showToast('Stock received ✓');
+      _rcvRecent=null;
+      showToast('Stock received ✓'+(read?'':_STORE_UNCHECKED));
       _checkShortfallsOnReceive(code).catch(()=>{});
       renderStoreSection('receive');
     }catch(e){showToast('Error: '+(e.message||e),true);}
@@ -1341,7 +1449,7 @@ function refreshIssueLog(){
           ${tx.poRef||tx.poId?`<span style="font-size:11px;font-weight:700;background:var(--soft);color:var(--text);padding:2px 7px;border-radius:8px">${tx.poRef||tx.poId}</span>`:''}
         </div>
         <div style="font-size:14px;font-weight:500;margin-top:2px">${tx.itemName||'—'}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:1px">${tx.type==='received'?`From: ${tx.supplier||'—'}`:`To: ${tx.issuedTo||'—'}`}${tx.purpose?` · ${tx.purpose}`:''}${tx.notes?` · ${tx.notes}`:''}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:1px">${tx.type==='received'?`From: ${tx.supplier||'—'}`:`To: ${tx.issuedTo||'—'}`}${tx.purpose?` · ${tx.purpose}`:''}${tx.notes?` · ${tx.notes}`:''}${tx.noBill?` · No bill: ${_ilEsc(ssNoBillLabel(tx.noBill))}`:''}${tx.twinReason?` · Added anyway: ${_ilEsc(tx.twinReason)}`:''}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
         <div style="font-size:17px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':'−'}${corr?Math.abs(Number(tx.qty)):(tx.qty||0)} <span style="font-size:12px;font-weight:400;color:var(--muted)">${tx.unit||'pcs'}</span></div>
