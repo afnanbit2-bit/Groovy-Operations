@@ -704,7 +704,17 @@ module.exports=async function(){
     const docs=Array.from({length:1000},(_,i)=>({id:'SO'+i,data:()=>sale({_id:undefined,orderNo:'SO'+i,createdAt:i})}));
     const a=app({globals:{getDocs:async()=>({docs}),query:()=>({}),collection:()=>({}),orderBy:()=>({}),limit:()=>({})}});
     await a.run('loadWhSales(true)');a.run("_fulfillSection='accounts'");
-    s.ok('a read that hits the cap says older sales are left out',/Only the newest 1,000 sales are loaded/.test(a.run('whsSectionHTML()')));
+    s.ok('a read that hits the cap says older sales are left out',/Only the newest 10,000 sales are loaded/.test(a.run('whsSectionHTML()')));
+    // paging: 2,300 sales come in three reads, none lost, none doubled, nothing said about a cap
+    const ALL=Array.from({length:2300},(_,i)=>({id:'SO'+i,data:()=>sale({_id:undefined,orderNo:'SO'+i,createdAt:2300-i})}));
+    const reads=[];
+    const pg=app({globals:{collection:()=>({}),orderBy:()=>({}),limit:n=>({n}),where:(f,op,v)=>({le:v}),
+      query:(c,...cs)=>({le:(cs.find(x=>x&&x.le!==undefined)||{}).le,n:(cs.find(x=>x&&x.n)||{}).n}),
+      getDocs:async q=>{reads.push(q.le===undefined?'first':q.le);const rows=ALL.filter(d=>q.le===undefined||d.data().createdAt<=q.le).slice(0,q.n);return{docs:rows};}}});
+    await pg.run('loadWhSales(true)');pg.run("_fulfillSection='accounts'");
+    s.eq('2,300 sales are all loaded',pg.run('whSales.length'),2300);
+    s.eq('in three reads, each from the oldest one seen',reads.length+':'+reads[0],'3:first');
+    s.ok('and no cap is announced',!/Only the newest/.test(pg.run('whsSectionHTML()')));
     const b=app();b.seed([sale()],CATALOG);
     s.ok('an ordinary ledger says nothing about a cap',!/Only the newest/.test((b.run("_fulfillSection='accounts'"),b.run('whsSectionHTML()'))));
     const c=app();

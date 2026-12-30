@@ -51,7 +51,7 @@ function makeDom(state){
       isContentEditable:true,children:[],childNodes:[],
       classList:{
         _s:new Set(),
-        add(c){this._s.add(c);},remove(c){this._s.delete(c);},
+        add(...c){c.forEach(x=>this._s.add(x));},remove(...c){c.forEach(x=>this._s.delete(x));},
         toggle(c,v){if(v===undefined)v=!this._s.has(c);v?this._s.add(c):this._s.delete(c);return v;},
         contains(c){return this._s.has(c);}
       },
