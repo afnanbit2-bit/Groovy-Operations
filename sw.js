@@ -140,6 +140,7 @@ const PRECACHE_URLS = [
   '/js/qc-datacheck.js',
   '/js/order-lookup.js',
   '/js/parcel-stage.js',
+  '/js/bridge.js',
   '/js/pdv2-roles.js',
   '/js/pdv2-partner.js',
   '/js/pdv2-ui.js',

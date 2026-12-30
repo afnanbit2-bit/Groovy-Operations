@@ -1461,6 +1461,15 @@
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
 
+## Bridge courier (server side, Dec 2026)
+- Statuses in `BRG_STATUS_MAP` are portal-UI words, NOT verified from API responses; API fields/shapes still unverified.
+- Booking guards in `bridge-book`: other-courier check (both modes), our own `bridge_parcels` doc, and live only `BRIDGE_TU_BOOKING_OFF==='yes'` (else `tu_still_booking`). The old Bridge lookup by client_order_id was removed (no such endpoint in the collection). Nothing can stop Trade Unleashed booking Bridge afterwards.
+- `bridge_parcels` read rule PUBLISHED live 2026-12-29 06:35:42 UTC (md5 fe2e393a); same block now in repo `firestore.rules` (written with `signedIn() && userEmail() in [...]`, the un-reduced form of the live `signedEmailIn(sp(...))`). Invariant test green.
+- Details: docs/claude/bridge-courier.md.
+- QA look-only (29 Dec 2026): `js/bridge.js` `brgCanLook()` = `brgCanBook() || qaCanLook()`; `brgCanSee`, panel visibility, Settings card mount and `bridge_parcels` reads use it; `brgCanBook` still gates book / cancel / label / advice / charges / cities / Test connection. `_brgCall` and `_brgLoadInfo` return before any fetch unless `brgCanBook()` (QA makes zero function calls). QA sees parcel + status, a Look only note, no form / buttons. Repo rule: `isQaRead() || (signedIn() && userEmail() in [five])`, NOT published yet (live still fe2e393a); rules thread must publish. ph-mod-classic md5 entry a27bbe2d... is for the CURRENT repo file only; the live release md5 comes later. sw.js v582.
+- Added (Dec 2026): `bridge-ping`, `bridge-webhook`, `bridge-advise`, `bridge-charges`; `brgPing`, `webhookHttp`, `planStatus` (shared by poller and webhook), `returnState`. Public Postman collection read: tracking/bulk/label/charges/advise request fields fixed to match;  New env: `BRIDGE_WEBHOOK_SECRET`. Coverage table in the doc.
+- Dec 2026 (book/cancel): `book` sends the Postman bookingapi fields (name, mobile, city, address, instructions, details, qty, weight, total, source 'GRVY Ops', open_allow from `openParcel`, shipment_services from `BRIDGE_SHIPMENT_SERVICE`, client_order_id, shopify_order_id gid). `js/bridge.js` sends `openParcel` + `details`, no more 'OPEN PARCEL ALLOWED' remark. Booking answer id stored as `bridgeOrderId` (keys order_id/orderid/orderId/id); `cancel` sends `{id}`, falls back to trackingapi (`order_id` keys only), else refuses `no_bridge_id` (portal link). New env `BRIDGE_SHIPMENT_SERVICE` (value for Bridge UNKNOWN), `BRIDGE_TU_BOOKING_OFF`. UNVERIFIED: shipment_services value, booking/tracking response shapes, where the order id sits. sw.js v543.
+
 ## Update 27 Dec, speed round 2 (kit Production Ops Overview, branch claude/kit-foundations-k7q2)
 ### Goal
 - Close the gap to today's Overview on a 360px phone (CPU 4x, Fast 3G / Slow 4G, n=7 interleaved medians). Pass mark not restated here (Ammar's call).
