@@ -71,3 +71,10 @@ Owner (via Afnan): the Returns scan was slow ("after one scan it waits"), should
 
 ## New look (kit, per-user flag, read-only)
 `js/fulfillment.js` (block "NEW LOOK" at the end) mounts kit screens `CourierReports` (Analytics, Record Day view, Log; `ui-kit/src/screens/CourierReports.tsx`) and `Postex` (Overview, Return rate; `Postex.tsx`) through `kitMount`. Logic is in `ui-kit/src/logic/courier.js`. The kit never saves: Record Day is a view with an "Edit this day" hand-off to today's form (`_fulfillKitHand`, with a Back link); the extra Analytics charts, Settings, and the PostEx Pipeline, COD and CPR tabs stay today's (no mockup). `_fulfillReadErr` makes a refused read an error with Retry, not "no days". Flag off: today's HTML, byte for byte (`tests/kit-courier.test.js`). Return-rate colours use `RateChip` (High >= 15, Watch >= 8), a metric scale separate from status colours. Tests: `dev/emulator/courier-screen.js`, `postex-screen.js`.
+
+## Receiving finished stock: `warehouse_receipts` (rules only, 30 Dec 2026)
+- One document per Save. Who may save: the login umair and the owners (`isFulfil()`, `isOwner()`), no new list. Read: the same people and the test login. Nobody deletes.
+- Fields: `uid`, `byName`, `at` (server time), `countedBy` (Umair or Fawad), `lines`, `total`, `note`, `poRef` (hint, optional), `edits`.
+- `lines` is a list of texts, "article|size|scanned|typed". Rules cannot loop over a list, but they can join it and test the whole text once, so every line is checked: up to 200 lines, whole numbers up to 9999, never both 0. The rules cannot add the lines up: a screen adds them itself and does not trust `total`.
+- The id is made on the device before the first Save. A second send of the same receipt is an update, so it is refused.
+- Only an owner corrects, and each correction adds one entry to `edits` with the reason and the old values. Test: tests/rules-emulator-receipts.js.
