@@ -7465,15 +7465,6 @@ window.boardsToggleLineMode=function(){
   if(stage)stage.classList.toggle('line-mode',_boardsLineMode);
   showToast(_boardsLineMode?'Line mode on — drag on the canvas to draw an arrow':'Line mode off');
 };
-function _boardsUpdateConnectorsFor(cardId){
-  const svg=document.getElementById('board-conn-layer');if(!svg)return;
-  const c=_editCards.find(x=>x.id===cardId);if(!c)return;
-  const p=_boardCardCenter(c);
-  svg.querySelectorAll('line').forEach(line=>{
-    if(line.dataset.from===cardId){line.setAttribute('x1',p.x);line.setAttribute('y1',p.y);}
-    if(line.dataset.to===cardId){line.setAttribute('x2',p.x);line.setAttribute('y2',p.y);}
-  });
-}
 window.boardsLinkStart=function(e,cardId){
   e.stopPropagation();
   const from=_editCards.find(x=>x.id===cardId);if(!from)return;
@@ -13420,10 +13411,6 @@ document.addEventListener('pointerup',()=>{
 document.addEventListener('pointercancel',()=>{_boardsGestureActive=false;});
 
 // ── Presence strip ──
-function _boardsInitials(name){
-  const p=String(name||'').trim().split(/\s+/);
-  return((p[0]||'?')[0]+(p.length>1?p[p.length-1][0]:'')).toUpperCase();
-}
 function _boardsRenderPresence(){
   const host=document.getElementById('board-peers');
   if(!host)return;

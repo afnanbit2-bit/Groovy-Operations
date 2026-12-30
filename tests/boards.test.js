@@ -21,6 +21,15 @@ module.exports=function(){
   // added. The final block resolves these before handing the suite back.
   const _pending=[];
 
+  // no top-level function in js/boards.js is declared twice (the last silently wins, the first is dead code)
+  {
+    const src=require('fs').readFileSync(require('path').join(ROOT,'js/boards.js'),'utf8');
+    const seen={},dup=[];
+    (src.match(/^(?:async )?function\s+[A-Za-z_$][\w$]*/gm)||[]).forEach(m=>{const n=m.replace(/^(?:async )?function\s+/,'');if(seen[n])dup.push(n);seen[n]=1;});
+    s.section('boards.js: no duplicate top-level function');
+    s.eq('duplicated names',dup.join(','),'');
+  }
+
   // ── touch: the 100% detent and micro zoom ─────────────────────────────
   {
     const app=loadApp({files:FILES});
