@@ -1781,3 +1781,14 @@
 - `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
+
+# Draft PO tag in Cutting (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v589)
+### Goal
+- Afnan, 30 Dec: "there should be a tag of draft po in cutting".
+### Decisions
+- js/ph-mod-cutting.js `_phkRow`: a quiet outline tag "Draft PO" (`.wb-tag.line`) beside the PO number while `poeStageOf` is draft or in_progress, so also when a part is cut; gone when the PO is live. Search results are the same rows.
+- `poe.s_draft` is now "Draft PO" (Urdu too), so the open sheet's chip says the same. A started PO's chip on the sheet still says "In progress".
+- css/workbench.css: the PO number column is 160 px (was 130), 148 px (was 110) up to 1100 px wide, so number and tag stay on one line.
+- v589: open branches already use up to v588.
+### Gotchas
+- Not changed: in Urdu the text of the Urgent tag has poor contrast (the Urdu text colour wins over the tag's), older than this change.
