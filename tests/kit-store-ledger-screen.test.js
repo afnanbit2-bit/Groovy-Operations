@@ -20,7 +20,7 @@ const V = (id, o) => Object.assign({ _id: id, name: id, kind: 'goods', terms: { 
 function boot(kit) {
   const calls = [];
   const globals = Object.assign({}, BASE);
-  if (kit) { globals.kitEnabled = k => k === 'StoreLedger'; globals.kitMount = (host, n, p, fb, key) => { calls.push({ host, n, p, fb, key }); return Promise.resolve(true); }; globals.kitUnmount = h => calls.push({ unmount: h }); }
+  if (kit) { globals.kitEnabled = k => k === 'StoreLedger' || k === 'StoreVendors'; globals.kitMount = (host, n, p, fb, key) => { calls.push({ host, n, p, fb, key }); return Promise.resolve(true); }; globals.kitUnmount = h => calls.push({ unmount: h }); }
   const a = harness.loadApp({ files: FILES, session: OWNER, currentPage: 'acct-ledger', globals });
   const entries = [
     E('cash_in', { account: 'cash', amount: 50000, date: daysAgo(40) }), E('cash_in', { account: 'mcb', amount: 90000, date: daysAgo(40) }),
@@ -89,6 +89,37 @@ module.exports = async function () {
     s.eq('each action calls today\'s function', J(on.a.run('__c')), J([['view', 'cash'], ['period', '3m'], ['range', 'from', '2026-01-01'], ['filter', 'type', 'purchase'], ['q', 'thr'], ['page', 2], ['open', 'e1'], 'export']));
     s.eq('a typed search asks the next model to focus the search box', on.a.run('_acctKitFocusQ'), true);
     s.eq('and the model hands that on once', J([on.a.run('_acctKitLedgerModel().focusQ'), on.a.run('_acctKitLedgerModel().focusQ')]), '[true,false]');
+  }
+
+  s.section('5 vendors page');
+  {
+    const v = boot(true);
+    v.a.run(`acctEntries=${J([
+      E('cash_in', { account: 'cash', amount: 50000, date: daysAgo(40) }),
+      E('purchase', { source: 'credit', amount: 8000, vendorId: 'thread', vendorName: 'thread', date: daysAgo(45) }),
+      E('purchase', { source: 'credit', amount: 2500, vendorId: 'zip', vendorName: 'zip', date: daysAgo(3) }),
+      E('float_out', { account: 'cash', amount: 1000, person: 'Abbas', date: daysAgo(6) }),
+    ])};1`);
+    const off = boot(false);
+    off.a.run(`acctEntries=${J(v.a.run('acctEntries'))};1`);
+    s.eq('flag off: today\'s vendors page, categories card included', off.a.run('_acctVendorsPage()'), off.a.run('_acctVendorsOldHtml()'));
+    s.ok('flag on: the host, then today\'s categories card', v.a.run('_acctVendorsPage()').startsWith('<div id="acct-kit-host"></div>'));
+    const old = v.a.run('_acctVendorsOldHtml(true)');
+    const vm = JSON.parse(J(v.a.run('_acctKitVendorsModel()')));
+    const body = old.split('<tbody>')[1].split('</tbody>')[0];
+    const names = [...body.matchAll(/<td class="part"><b>([^<]*)<\/b>/g)].map(m => m[1]);
+    s.eq('vendors: same order as the old table (most owed first)', vm.vendors.map(x => x.name).join('|'), names.slice(0, vm.vendors.length).join('|'));
+    const owed = [...body.matchAll(/<td class="num[^"]*">([^<]*)<\/td>/g)].map(m => m[1]);
+    const exp = vm.vendors.flatMap(x => [rs(v.a, x.owed), x.overdue ? rs(v.a, x.overdue) : '—', x.last || '—']);
+    s.eq('owed, overdue and last purchase on every vendor row', owed.slice(0, exp.length).join('|'), exp.join('|'));
+    s.eq('the total in the toolbar', old.match(/owed (₨[\d,]+)/)[1], rs(v.a, vm.total));
+    const ab = vm.runners.find(x => x.name === 'Abbas');
+    s.ok('runners: Abbas has his float to account for', !!ab && ab.openLeft === 1000);
+    s.eq('runner row figures equal the old runners table', (old.match(/data-r="Abbas"[\s\S]*?<\/tr>/)[0].match(/<td class="num[^"]*">([^<]*)<\/td>/g) || []).map(x => x.replace(/<[^>]*>/g, '')).join('|'), [ab.given, ab.spent, ab.back].map(x => x ? rs(v.a, x) : '—').concat([rs(v.a, ab.openLeft), ab.owed ? rs(v.a, ab.owed) : '—', ab.last ? v.a.run(`_acctDateLabel(${J(daysAgo(6))})`) : '—']).join('|'));
+    v.a.run('document.body.innerHTML+="<div id=\\"main-content\\"><div id=\\"acct-kit-host\\"></div></div>";1');
+    v.a.run('_acctVendorsKitMount()');
+    const m = v.calls.find(c => c.n === 'StoreVendors');
+    s.ok('kitMount StoreVendors with its own flag key', !!m && m.key === 'StoreVendors');
   }
 
   s.section('4 the kit block writes nothing');
