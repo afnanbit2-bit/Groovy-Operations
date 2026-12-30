@@ -48,7 +48,7 @@ module.exports = async function () {
   s.eq('sales are the loaded sales', vm.sales.map(x => x._id).join(), 'P1,L1');
   s.eq('owner and entry flags', vm.isOwner + ',' + vm.canEntry + ',' + vm.denied, 'true,true,false');
   s.eq('confirmations state', JSON.stringify(vm.conf), JSON.stringify({ loaded: true, err: null, confs: [] }));
-  s.eq('page size and cap are the old constants', vm.pageSize + ',' + vm.cap, '40,1000');
+  s.eq('page size, and the cap the old page prints (1,000 a read, 10 reads)', vm.pageSize + ',' + vm.cap, '40,10000');
   s.eq('today is the old today', vm.today, on.app.run('whsToday()'));
   on.app.run('_whsConfErr={code:"permission-denied",message:"x"};_whsLoadErr={code:"unavailable",message:"y"};_whsTruncated=true;1');
   const vm2 = JSON.parse(JSON.stringify(on.app.run('_whsKitModel()')));
