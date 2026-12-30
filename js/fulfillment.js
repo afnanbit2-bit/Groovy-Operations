@@ -392,7 +392,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='accounts'&&_fulfillCanAccounts()){_fulfillSection='accounts';}
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
-  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanSettings())?tab:'analytics');}
+  else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanLookSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
   // rejection — that is what js/diagnostics.js records. Catching it here made
@@ -405,9 +405,9 @@ window.showFulfillTab=function(tab){
 function _fulfillCanAccounts(){return typeof whsCanView==='function'&&whsCanView();}
 // The Purchases section (employee purchases, js/purchases.js — Phase D): Umair, Mustafa and the owners, by USERNAME (Arfat shares the
 // manager role and gets nothing). typeof-guarded, fails closed: a build without that file shows the page exactly as before.
-function _fulfillCanPurchases(){return typeof pbuyCanSee==='function'&&pbuyCanSee();}
+function _fulfillCanPurchases(){return typeof pbuyCanLook==='function'&&pbuyCanLook();}
 // The Returns section (courier returns received at the warehouse, js/warehouse-returns.js): Umair, Mustafa and the owners, by USERNAME. typeof-guarded, fails closed.
-function _fulfillCanReturns(){return typeof wrtCanSee==='function'&&wrtCanSee();}
+function _fulfillCanReturns(){return typeof wrtCanLook==='function'&&wrtCanLook();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
@@ -430,15 +430,17 @@ function _fulfillMarkNav(){
 
 // ── Data loading ──
 async function loadFulfillmentData(){
+  // New look: while the reports are being read, the kit's off-switch, manifest and script are fetched and run too (kitPrepare), so the screen does not wait for them after the data
+  try{if(typeof kitPrepare==='function'&&typeof currentPage!=='undefined'&&currentPage==='fulfillment'&&_fulfillSection==='reporting'&&['analytics','entry','log'].includes(_fulfillTab)&&_fulfillKitOn(_fulfillTab))kitPrepare('Courier:'+_fulfillTab);}catch(e){}
   const settingsP=_fulfillLoadSettings(); // never rejects
   try{
     const q=query(collection(db,'fulfillment_reports'),orderBy('date','desc'),limit(400));
     const snap=await getDocs(q);
     fulfillReports=snap.docs.map(d=>({id:d.id,...d.data()}));
-    fulfillReportsLoaded=true;
+    fulfillReportsLoaded=true;_fulfillReadErr='';
   }catch(e){
     console.warn('[fulfillment] load failed',e);
-    fulfillReports=[];fulfillReportsLoaded=true;
+    fulfillReports=[];fulfillReportsLoaded=true;_fulfillReadErr=String((e&&(e.code||e.message))||'read refused');   // _fulfillReadErr: only the new-look screens show it (an error, not an empty list)
   }
   await settingsP;
 }
@@ -465,6 +467,8 @@ let _fulfillEntryRev=null;     // settings rev captured when a NEW day's Record 
 let _fulfillEntryBase=null;    // {date,at}: the saved day the open form was drawn from (at = its updatedAt; null = nothing was saved yet)
 let _fulfillClash=null;        // {date,live,pdf}: somebody else saved this day while the form was open; the person has to choose
 
+/** View only (28 Dec 2026): the Settings tab OPENS for the QA harness (qaCanLook, js/shared.js); every save below still asks _fulfillCanSettings() and is refused. */
+function _fulfillCanLookSettings(){return _fulfillCanSettings()||(typeof qaCanLook==='function'&&qaCanLook());}
 function _fulfillCanSettings(){
   return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
 }
@@ -686,7 +690,8 @@ function _fulfillTouch(){
   if(_fulfillSetNotice){_fulfillSetNotice=null;const e=document.getElementById('fs-notice');if(e)e.style.display='none';}
 }
 function _renderFulfillSettings(){
-  if(!_fulfillCanSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(!_fulfillCanLookSettings())return '<div class="empty">Settings are restricted to owners and the operations manager.</div>';
+  if(typeof brgScheduleConnectionCard==='function')brgScheduleConnectionCard();   // bridge hook: mounts the Bridge connection card (js/bridge.js)
   const w=_fulfillSetStart();
   const cfgNow=_fulfillCfg();
   const notice=[];
@@ -708,7 +713,7 @@ function _renderFulfillSettings(){
       <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
       <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
       ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
-      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>`;
+      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>${typeof brgMountHtml==='function'?`<div style="margin-top:16px">${brgMountHtml()}</div>`:''}`;
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
@@ -1008,6 +1013,11 @@ function _renderPostexTab(){
       <div style="height:8px;background:var(--soft);border-radius:6px;overflow:hidden">
         <div id="postex-progress-fill" style="height:100%;width:${Math.max(6,_postexProgressPct)}%;background:var(--dark);border-radius:6px;transition:width .25s ease"></div>
       </div></div>`;
+  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above, the Pipeline, COD and CPR views stay today's.
+  if((_postexTab==='overview'||_postexTab==='cohort')&&_postexKitOn()){setTimeout(_postexKitMount,0);return '<div id="postex-kit-host"></div>';}
+  return _postexOldTab();
+}
+function _postexOldTab(){
   // Read failed outright (permissions, timeout, etc.).
   if(_postexError)
     return `${_postexSyncBar()}<div class="card" style="border-left:3px solid var(--accent-urgent)">
@@ -1501,11 +1511,19 @@ window.fulfillSyncPostex=async function(){
 
 // ── Page shell + tab switch ──
 function _fulfillBody(){
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // fails closed
-  return _fulfillTab==='settings'?_renderFulfillSettings()
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // fails closed
+  if(_fulfillKitHand&&_fulfillKitHand.tab!==_fulfillTab)_fulfillKitHand=null;   // a hand-off to today's screen lasts for that tab only
+  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log. Settings and everything else stay today's.
+  if((_fulfillTab==='analytics'||_fulfillTab==='entry'||_fulfillTab==='log')&&_fulfillKitOn(_fulfillTab)){setTimeout(_fulfillKitMount,0);return '<div id="fulfill-kit-host"></div>';}
+  return _fulfillOldBody();
+}
+function _fulfillOldBody(){
+  const body=_fulfillTab==='settings'?_renderFulfillSettings()
         :_fulfillTab==='entry'?_renderFulfillEntry()
         :_fulfillTab==='log'?_renderFulfillLog()
         :_renderFulfillAnalytics();
+  if(_fulfillKitHand&&_fulfillKitHand.tab===_fulfillTab)return `<div style="margin-bottom:10px"><button class="btn-outline" onclick="window.fulfillKitBack()">‹ Back to the new look</button></div>${body}`;
+  return body;
 }
 
 // Is the most recent working day (yesterday, skipping Sunday) still unrecorded?
@@ -1533,7 +1551,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}
     </div>`;
 }
 
@@ -1580,6 +1598,15 @@ function _renderFulfillmentPage(){
     _fulfillSection='reporting';
   }
 
+  // ── Bridge section (js/bridge.js) ──  // bridge hook
+  if(_fulfillSection==='bridge'){
+    if(typeof brgCanSee==='function'&&brgCanSee()&&typeof brgSectionHTML==='function')
+      return `${head('Bridge courier: parcels booked from Order Lookup, with their status')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${brgSectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+
   // ── PostEx section (API-driven) ──
   if(_fulfillSection==='postex'){
     _postexSchedule();  // load + fill once innerHTML is set
@@ -1589,20 +1616,20 @@ function _renderFulfillmentPage(){
   }
 
   // ── Daily Reporting section (manual) ──
-  if(_fulfillTab==='settings'&&!_fulfillCanSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
+  if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // a stale tab never exposes the editor
   const tab=(id,label)=>`<button class="tab-btn${_fulfillTab===id?' active':''}" onclick="window.switchFulfillTab('${id}')">${label}</button>`;
   return `${head('Daily reporting — dispatch &amp; returns recorded per day, analysed over time')}
     ${_fulfillSectionBar()}
     ${_fulfillMissedBanner()}
     <div class="tab-bar">
-      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanSettings()?tab('settings','Settings'):''}
+      ${tab('analytics','Analytics')}${tab('entry','Record Day')}${tab('log','Log')}${_fulfillCanLookSettings()?tab('settings','Settings'):''}
     </div>
     <div id="fulfill-body">${_fulfillBody()}</div>`;
 }
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();
@@ -1638,8 +1665,9 @@ async function _fulfillDashboardInject(){
 }
 
 window.switchFulfillTab=function(tab){
-  if(tab==='settings'&&!_fulfillCanSettings())tab='analytics';
+  if(tab==='settings'&&!_fulfillCanLookSettings())tab='analytics';
   _fulfillTab=tab;
+  if(_fulfillKitHand&&_fulfillKitHand.tab!==tab)_fulfillKitHand=null;
   const body=document.getElementById('fulfill-body');
   document.querySelectorAll('#main-content .tab-bar .tab-btn').forEach(b=>b.classList.remove('active'));
   const btn=document.querySelector(`#main-content .tab-bar .tab-btn[onclick*="'${tab}'"]`);
@@ -2362,3 +2390,156 @@ window.fulfillShareWa=async function(date){
   if(!out||!out.blob)return showToast('Could not build the PDF.',true);
   return phShareFile(out.blob,out.filename||`daily-performance-${date}.pdf`,fulfillWaText(data));
 };
+
+// ══════════════════════════════════════════════════════════════════════
+//  NEW LOOK (kit screens CourierReports and Postex; flag per user, off for everyone)
+//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview and Return rate. Settings, Pipeline, COD and CPR stay today's.
+//  READ ONLY: the screens are handed numbers computed here with the SAME helpers the old tabs use (_sumFulfill, _fulfillWeekly, _postexOverview,
+//  _postexCohorts ...), nothing new is read or written. Every button is today's function. Saving a day stays on today's Record Day:
+//  "Record or edit this day" hands over to it (_fulfillKitHand) with a "Back to the new look" link. A kit failure draws the old body.
+// ══════════════════════════════════════════════════════════════════════
+let _fulfillReadErr='';    // set when the reports read was refused: the kit shows an error (today's tabs show an empty list)
+let _fulfillKitHand=null;  // {tab}: today's screen is shown for that tab (Record Day edit, "more charts") until the person goes back
+function _fulfillKitOn(tab){
+  return typeof kitEnabled==='function'&&kitEnabled('Courier:'+tab)&&_canViewFulfillment()&&!(_fulfillKitHand&&_fulfillKitHand.tab===tab);
+}
+window.fulfillKitBack=function(){
+  _fulfillKitHand=null;
+  const body=document.getElementById('fulfill-body');
+  if(body)body.innerHTML=_fulfillBody();
+};
+function _fulfillKitHandOff(tab,date){
+  _fulfillKitHand={tab};
+  if(date)_fulfillEntryDate=date;
+  const body=document.getElementById('fulfill-body');
+  if(body){body.innerHTML=_fulfillBody();if(tab==='entry')window._fulfillRecalc();}
+}
+// A kit change of range / trend is mirrored into the old tab's own variables, so today's Analytics opens on the same range.
+function _fulfillKitRemember(p){
+  if(p.rangeKey){_fulfillRangeKey=p.rangeKey;if(p.rangeKey==='custom'){_fulfillFrom=p.from;_fulfillTo=p.to;}else{const r=_fulfillPreset(p.rangeKey);if(r){_fulfillFrom=r.from;_fulfillTo=r.to;}}}
+  if(p.mode)_fulfillTrend=(['weekly','monthly'].includes(p.mode)?p.mode:'daily');
+}
+const _fulfillKitPct=(cur,prev,invert)=>{   // the arrow chip of _deltaChip as plain data: null = no chip, {isNew}, or {pct,good}
+  if(prev==null)return null;
+  if(prev===0)return cur>0?{isNew:true}:null;
+  const pct=Math.round(100*(cur-prev)/prev);
+  return {pct,good:pct===0?null:(invert?pct<0:pct>0)};
+};
+function _fulfillKitAnalytics(p){
+  p=p||{};
+  const key=p.rangeKey||_fulfillRangeKey;
+  let from,to;
+  if(key==='custom'){from=p.from!==undefined?p.from:_fulfillFrom;to=p.to!==undefined?p.to:_fulfillTo;}
+  else{const r=_fulfillPreset(key)||_fulfillPreset('30d');from=r.from;to=r.to;}
+  const mode=['weekly','monthly'].includes(p.mode||_fulfillTrend)?(p.mode||_fulfillTrend):'daily';
+  const out={rangeKey:key,from,to,mode,empty:'',label:'',cmp:''};
+  if(!fulfillReports.length){out.empty='none';return out;}
+  if(from&&to){
+    const len=_fulfillDaysBetween(from,to),pTo=_fulfillAddDays(from,-1),pFrom=_fulfillAddDays(pTo,-(len-1));
+    out.label=`${_fulfillFmtDate(from)} → ${_fulfillFmtDate(to)} · ${len} days`;out.cmp=`vs ${_fulfillFmtDate(pFrom)} → ${_fulfillFmtDate(pTo)}`;
+  }else out.label='All time';
+  const reps=fulfillReports.filter(r=>(from==null||r.date>=from)&&(to==null||r.date<=to));
+  if(!reps.length){out.empty='range';return out;}
+  const repsAsc=[...reps].sort((a,b)=>a.date.localeCompare(b.date));
+  const cur=_sumFulfill(reps),days=reps.length,avg=days?Math.round(cur.dShip/days):0;
+  const best=repsAsc.reduce((m,r)=>{const v=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0;return v>m.val?{val:v,date:r.date}:m;},{val:0,date:null});
+  const recRate=list=>{const rec=list.filter(r=>r.returnsRecorded!==false);const d=rec.reduce((s,r)=>s+((r.dispatchedTotal&&r.dispatchedTotal.shipments)||0),0);const rr=rec.reduce((s,r)=>s+((r.returnsTotal&&r.returnsTotal.shipments)||0),0);return d?100*rr/d:0;};
+  const retRate=recRate(reps),naDays=reps.filter(r=>r.returnsRecorded===false).length;
+  let prev=null,prevRate=null;
+  if(from&&to){
+    const len=_fulfillDaysBetween(from,to),pTo=_fulfillAddDays(from,-1),pFrom=_fulfillAddDays(pTo,-(len-1));
+    const prevReps=fulfillReports.filter(r=>r.date>=pFrom&&r.date<=pTo);
+    if(prevReps.length){prev=_sumFulfill(prevReps);prevRate=recRate(prevReps);}
+  }
+  const net=cur.dAmt-cur.rAmt;
+  out.tiles={dShip:cur.dShip,dAmt:cur.dAmt,rShip:cur.rShip,rAmt:cur.rAmt,net,rate:retRate,naDays,rateDiff:prevRate!=null&&!naDays?retRate-prevRate:null,avg,days,bestVal:best.val,bestDate:best.date?_fulfillFmtDate(best.date):'',
+    dDelta:prev?_fulfillKitPct(cur.dShip,prev.dShip,false):null,rDelta:prev?_fulfillKitPct(cur.rShip,prev.rShip,true):null,nDelta:prev?_fulfillKitPct(net,prev.dAmt-prev.rAmt,false):null};
+  let buckets;
+  if(mode==='weekly')buckets=_fulfillWeekly(repsAsc).map(w=>({...w,label:'Wk of '+_fulfillFmtDateShort(w.week),chart:_fulfillFmtDateShort(w.week)}));
+  else if(mode==='monthly')buckets=_fulfillMonthly(repsAsc).map(m=>({...m,label:_fulfillMonthLabel(m.month),chart:_fulfillMonthLabel(m.month)}));
+  else buckets=repsAsc.slice(-31).map(r=>{const dS=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0;const recd=r.returnsRecorded!==false;return {
+    date:r.date,label:_fulfillFmtDate(r.date)+' '+_fulfillDayName(r.date),chart:_fulfillFmtDateShort(r.date),days:1,rec:recd,recDisp:recd?dS:0,dShip:dS,dAmt:(r.dispatchedTotal&&r.dispatchedTotal.amount)||0,
+    rShip:(r.returnsTotal&&r.returnsTotal.shipments)||0,rAmt:(r.returnsTotal&&r.returnsTotal.amount)||0};});
+  const bucketRate=b=>{const rd=b.recDisp!=null?b.recDisp:(b.rec===false?0:b.dShip);return rd?Math.round(100*b.rShip/rd):(b.rec===false||(b.recDisp===0)?null:0);};
+  out.buckets=buckets.map((b,i)=>({label:b.label,chart:b.chart,days:b.days,dShip:b.dShip,dAmt:b.dAmt,rShip:b.rShip,rAmt:b.rAmt,net:b.dAmt-b.rAmt,rate:bucketRate(b),delta:i>0?_fulfillKitPct(b.dShip,buckets[i-1].dShip,false):null})).reverse();
+  out.unit=buckets.length+' '+(mode==='weekly'?'week':mode==='monthly'?'month':'day')+(buckets.length===1?'':'s');
+  const rank=map=>Object.entries(map).sort((a,b)=>b[1].dShip-a[1].dShip).map(([name,v])=>({name,dShip:v.dShip,dAmt:v.dAmt,rShip:v.rShip,rate:v.dShip?Math.round(100*v.rShip/v.dShip):0}));
+  out.brand=rank(cur.brand);out.courier=rank(cur.courier);
+  return out;
+}
+function _fulfillKitLog(){
+  return [...fulfillReports].sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{
+    const ds=(r.dispatchedTotal&&r.dispatchedTotal.shipments)||0,da=(r.dispatchedTotal&&r.dispatchedTotal.amount)||0,rs=(r.returnsTotal&&r.returnsTotal.shipments)||0,ra=(r.returnsTotal&&r.returnsTotal.amount)||0;
+    const who=r.enteredBy||r.updatedBy||'—';
+    return {date:r.date,dayName:_fulfillDayName(r.date,true),dateText:_fulfillFmtDate(r.date),ds,da,rs,ra,rr:ds?Math.round(100*rs/ds):0,rec:r.returnsRecorded!==false,who,
+      hay:`${_fulfillFmtDate(r.date)} ${_fulfillDayName(r.date,true)} ${r.date} ${who}`.toLowerCase()};
+  });
+}
+// Record Day, as a VIEW: the saved day (or the blank rows today's form would offer) without priming any of the form's save state.
+function _fulfillKitEntry(date){
+  date=date||_fulfillEntryDate||_fulfillToday();
+  const existing=fulfillReports.find(r=>r.date===date),cfg=_fulfillCfg();
+  const side=(saved,list)=>{const rows=fulfillMergeRows(saved,fulfillTemplate(cfg,list),cfg.aliases).map((r,i)=>{const s=(saved&&saved[i])||{};return {brand:r.brand,courier:r.courier,ship:s.shipments!=null?s.shipments:null,amt:s.amount!=null?s.amount:null};});return {rows,totShip:rows.reduce((a,r)=>a+(r.ship||0),0),totAmt:rows.reduce((a,r)=>a+(r.amt||0),0)};};
+  const warn=_fulfillCanSettings()?(_fulfillSettings.error?'the saved rows could not be read':''):'';
+  return {date,today:_fulfillToday(),dayName:_fulfillDayName(date,true),dateText:_fulfillFmtDate(date),saved:!!existing,who:existing?(existing.updatedBy||existing.enteredBy||''):'',
+    d:side(existing&&existing.dispatched,'d'),r:side(existing&&existing.returns,'r'),retNA:!!(existing&&existing.returnsRecorded===false),canEdit:_canEditFulfillment(),warn};
+}
+function _fulfillKitModel(tab){
+  const m={tab,error:_fulfillReadErr,canExport:true,canEdit:_canEditFulfillment(),page:25};
+  if(m.error)return m;
+  if(tab==='analytics'){m.analytics=_fulfillKitAnalytics({rangeKey:_fulfillRangeKey,from:_fulfillFrom,to:_fulfillTo,mode:_fulfillTrend});m.today=_fulfillToday();}
+  else if(tab==='log')m.log=_fulfillKitLog();
+  else m.entry=_fulfillKitEntry();
+  return m;
+}
+const _fulfillKitActions={
+  analytics:p=>{_fulfillKitRemember(p);return _fulfillKitAnalytics(p);},
+  entry:d=>_fulfillKitEntry(d),
+  recordDay:date=>_fulfillKitHandOff('entry',date),          // today's Record Day (the only place a day is saved)
+  editDay:date=>{_fulfillKitHand={tab:'entry'};window.fulfillEditDate(date);},   // Log "Edit": today's form for that day
+  moreCharts:()=>_fulfillKitHandOff('analytics'),            // weekday, calendar, waterfall, courier trend: not in the new look yet
+  openTab:t=>window.switchFulfillTab(t),
+  exportExcel:()=>window.fulfillExport(),
+  retry:()=>{fulfillReportsLoaded=false;loadFulfillmentData().then(()=>{const b=document.getElementById('fulfill-body');if(b&&currentPage==='fulfillment')b.innerHTML=_fulfillBody();});}
+};
+function _fulfillKitMount(){
+  const host=document.getElementById('fulfill-kit-host');
+  if(!host)return;
+  const tab=_fulfillTab;
+  kitMount(host,'CourierReports',{vm:_fulfillKitModel(tab),actions:_fulfillKitActions},()=>{if(host.isConnected!==false){host.innerHTML=_fulfillOldBody();if(tab==='entry')window._fulfillRecalc();}},'Courier:'+tab);
+}
+
+// ── PostEx, new look ──
+function _postexKitOn(){return typeof kitEnabled==='function'&&kitEnabled('Courier:postex')&&_canViewFulfillment();}
+function _postexKitCohort(period){
+  const cohorts=_postexCohorts(period);
+  if(!cohorts.length)return {period,rows:[]};
+  const S=f=>cohorts.reduce((a,c)=>a+f(c),0);
+  const totShip=S(c=>c.ship),totDel=S(c=>c.delivered),totRet=S(c=>c.returned),totIn=S(c=>c.inTransit),totRes=totDel+totRet;
+  const portfolio=totRes?100*totRet/totRes:0;
+  const mature=cohorts.filter(_postexMature);
+  const mRet=mature.reduce((a,c)=>a+c.returned,0),mRes=mature.reduce((a,c)=>a+c.delivered+c.returned,0);
+  const trueRate=mRes?100*mRet/mRes:portfolio;
+  return {period,totShip,totDel,totRet,totIn,totRes,portfolio,trueRate,mRes,
+    rows:[...cohorts].reverse().map(c=>{const resolved=c.delivered+c.returned;return {key:c.key,label:period==='monthly'?_fulfillMonthLabel(c.key):'Wk '+_fulfillFmtDateShort(c.key),ship:c.ship,delivered:c.delivered,returned:c.returned,inTransit:c.inTransit,
+      rate:resolved?100*c.returned/resolved:null,mature:_postexMature(c),resolvedPct:c.ship?Math.round(100*resolved/c.ship):0};})};
+}
+function _postexKitModel(){
+  const s=_postexOverview(),settled=s.delivered+s.returned;
+  const wrote=postexMeta&&(postexMeta.written||postexMeta.fetched)||0;
+  return {tab:_postexTab==='cohort'?'cohort':'overview',error:_postexError||'',parcels:postexOrders.length,syncedAgo:postexMeta&&postexMeta.lastRun?_postexAgo(postexMeta.lastRun):'never',syncing:_postexSyncing,wrote,
+    overview:{total:s.total,dispatched:s.dispatched,delivered:s.delivered,returned:s.returned,inTransit:s.in_transit,pending:s.pending,cancelled:s.cancelled,
+      delRate:settled?Math.round(100*s.delivered/settled):0,retRate:settled?Math.round(100*s.returned/settled):0,codDelivered:s.codDelivered,codInFlight:s.codInTransit},
+    cohort:{weekly:_postexKitCohort('weekly'),monthly:_postexKitCohort('monthly')},period:_postexCohortPeriod};
+}
+const _postexKitActions={
+  sync:()=>window.fulfillSyncPostex(),
+  retry:()=>window.fulfillRetryPostex(),
+  tab:t=>window.switchPostexTab(t),                                   // Pipeline, COD and CPR are today's views
+  remember:st=>{if(st.tab)_postexTab=(st.tab==='cohort'?'cohort':'overview');if(st.period)_postexCohortPeriod=(st.period==='monthly'?'monthly':'weekly');}
+};
+function _postexKitMount(){
+  const host=document.getElementById('postex-kit-host');
+  if(!host)return;
+  kitMount(host,'Postex',{vm:_postexKitModel(),actions:_postexKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_postexOldTab();},'Courier:postex');
+}

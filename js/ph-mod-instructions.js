@@ -299,5 +299,5 @@ function _phiRender(host,ctx){
     return;
   }
   // an unknown id appends to PH_TABS: this tab lands LAST in the rail (after Settings), not after Standards
-  phRegisterTab('instructions',{label:'Instructions',short:'In',render:_phiRender});
+  phRegisterTab('instructions',{label:'Instructions',short:'In',stages:['instructions'],render:_phiRender});
 })();

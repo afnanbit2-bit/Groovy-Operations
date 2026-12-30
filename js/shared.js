@@ -566,11 +566,11 @@ function _gvUpdForced(running,min){
   const lo=_gvUpdLead(running),hi=_gvUpdLead(min);
   return !!min&&hi>0&&lo<hi;
 }
-function _gvUpdDecide(c){
+function _gvUpdDecide(c){   // c.typing: numbers of a cut are typed and not saved: not even a page switch reloads then
   const s=c.served;
   if(!s||!c.running||s.build===c.running)return{pending:false,forced:false,swap:false};
   const safe=!c.dirty&&!c.dialog&&!c.busy;
-  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&(!!c.navigating||safe)};
+  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&!c.typing&&(!!c.navigating||safe)};
 }
 //   gv-upd-pure:end
 let _gvUpdRunning=null,_gvUpdServed=null,_gvUpdDirty=false,_gvUpdSwReady=false,_gvUpdSwAsked=false,_gvUpdFlight=false,_gvUpdForceTimer=null;
@@ -581,7 +581,7 @@ function _gvUpdDialogOpen(){
   return false;
 }
 function _gvUpdCtx(navigating){
-  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,ready:_gvUpdSwReady};
+  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,typing:typeof poeTyping==='function'&&poeTyping(),ready:_gvUpdSwReady};
 }
 function _gvUpdTry(navigating){
   const d=_gvUpdDecide(_gvUpdCtx(navigating));
@@ -912,6 +912,9 @@ async function numberFloorNow(opts){
 // `write` buffers the counter move and the document in the caller's
 // transaction — call it once, after every read the caller has to make. If the
 // transaction never commits, the counter never moves.
+// opts.count (default 1) takes that many numbers in a row with ONE counter write;
+// `more` = [{n,id,dref}] of the others, whose documents the caller writes itself
+// in the same transaction (a second mint would read the same number again).
 async function mintNextIdInTx(tx,opts){
   opts=opts||{};
   const field=opts.field,colName=opts.collection;
@@ -924,16 +927,19 @@ async function mintNextIdInTx(tx,opts){
   const csnap=await tx.get(cref);
   const has=!!csnap&&typeof csnap.exists==='function'&&csnap.exists();
   const cur=has?(Number((csnap.data()||{})[field])||0):0;
-  const n=Math.max(cur,floor)+1;
-  const id=opts.idFor(n);
-  const dref=doc(db,colName,id);
-  const dsnap=await tx.get(dref);
-  if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
-    throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+  const count=Math.max(1,Math.floor(Number(opts.count))||1),made=[];
+  for(let n=Math.max(cur,floor)+1;made.length<count;n++){
+    const id=opts.idFor(n),dref=doc(db,colName,id);
+    const dsnap=await tx.get(dref);
+    if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
+      throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+    }
+    made.push({n,id,dref});
   }
-  return{n,id,dref,write(record){
-    if(has)tx.update(cref,{[field]:n});
-    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:n});
+  const{n,id,dref}=made[0],last=made[count-1].n;
+  return{n,id,dref,more:made.slice(1),write(record){
+    if(has)tx.update(cref,{[field]:last});
+    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:last});
     tx.set(dref,record);
   }};
 }
@@ -1193,12 +1199,12 @@ function buildNav(){
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
-  if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
+  if((isWorker||isViewer)&&!(typeof poeCanEnter==='function'&&poeCanEnter(session.u)))mainItems.push({id:'my-work',label:'My Work'});   // Kashif's work is Production Ops, one line below
   // Garment QC disposition — owners/managers without the QC Department (Arfat); the department's people reach it through its tabs.
-  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
+  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris, shahmeer: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
   const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
   if(!_qcdHas&&om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
-  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
+  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris, shahmeer by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)mainItems.push({id:'qc-dept',label:'QC Department'});
   // B-stock carton inventory — owners/managers view/manage.
   if(om&&!_qcdHas)mainItems.push({id:'bstock',label:'B-Stock'});
@@ -1214,7 +1220,7 @@ function buildNav(){
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
   if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
+  if(om)mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // QA reads bug_reports (isQaRead); its Report Bug button is refused
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
   // role-wide, so Arfat doesn't get it too).
@@ -1228,10 +1234,10 @@ function buildNav(){
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
-  if(om||session.u==='ammar'||session.u==='haris'||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
+  if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
-  if(canManageRecipes()||isQCWorker())printItems.push({id:'color-library',label:'Color Library'});
+  if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
   // Store: owners, managers and the store role. Workers and viewers never
   // (25 Sept 2026 — Uzaib, a viewer, was getting the whole section on
@@ -1426,10 +1432,10 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
-    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
+    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer');   // QC Department (phase 2): a fourth button for Haris
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
-          :session&&session.u==='haris'
+          :session&&(session.u==='haris'||session.u==='shahmeer')
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
         +_mobNavBtn('me','user','Me',"window.showPage('me')")
@@ -1617,14 +1623,14 @@ window.openMoreSheet=function(){
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
-  if(om||session.u==='ammar'||session.u==='haris'||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
+  if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
-  if(typeof canManageRecipes==='function'&&(canManageRecipes()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
+  if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)
   items.push({iconName:'shop',label:'Store ›',onClick:'window.openStoreSubSheet()'});
   // Owner-only
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
+  if(om)items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
   if(isOwner||session.u==='mustafa')items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
@@ -1691,6 +1697,7 @@ window._hrmNotifAction=function(url){
   if(colonIdx>-1){
     const page=url.slice(0,colonIdx);
     const id=url.slice(colonIdx+1);
+    if(page==='qc-dept'){qcdGoPO(id);return;}
     if(page==='po-entry'||/^PIR-PO-/.test(id)){ponBellOpen(page,id);return;}   // it looks first if the PO is still there (js/po-new.js)
     if(id)_issueViewingId=id;
     window.showPage(page);
@@ -1712,6 +1719,7 @@ window._hrmNotifAction=function(url){
 // reachable from the chrome rather than the sidebar belongs here.
 const _CHROME_PAGES=['profile','bug-tracker'];
 window.showPage=async function(id){
+  if(id==='my-work'&&session&&typeof poeCanEnter==='function'&&poeCanEnter(session.u)){id=PH_PAGE_ID;_phUiTab='cutting';}   // Kashif's work is the Cutting tab; an old PO is cut from its own page
   if(_gvUpdTry(true))return; // a newer build is waiting: the page switch is the safe moment to load it
   _gvUpdDirty=false;_gvUpdPoll();
   _qaNormalizeSession();
@@ -1733,14 +1741,9 @@ window.showPage=async function(id){
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
-  // QA harness (17 Dec 2026, Ammar approved): it may SEE every page, so there is no allow-list any more -- only a
-  // short REFUSED list, the pages the rules would answer with an error: Master Accounts (ma-*, owner-only by
-  // username and refused to this account by design), the bug tracker (bug_reports is refused it) and the Notes
-  // pages (notes_pages has no isQaRead). Those land on the Board; the Creative Hub's ids land on Mood Boards.
-  if(typeof isQaSession==='function'&&isQaSession()){
-    if(String(id).startsWith('ma-')||id==='bug-tracker')id='tb-dash';
-    else if(id==='creative-hub'||id==='notes'||id==='note-detail')id='boards';
-  }
+  // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list.
+  // Master Accounts too (Ammar, 28 Dec 2026: the tester must see it), look only; its data needs the ma_* read rules for QA.
+  // Bug Tracker and Notes were closed here until their rules took isQaRead(); both open now.
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
   if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
@@ -1752,6 +1755,7 @@ window.showPage=async function(id){
   // (saved links, bug-tracker rows and notification actions keep working). typeof: fails closed to the standalone page.
   if(typeof qcdAliasTab==='function'){const _qt=qcdAliasTab(id);if(_qt&&qcdAliasPrepare(_qt))id='qc-dept';}
   if(id==='creative-hub')id='boards';
+  if(id==='po-registry'&&typeof prsHome==='function')prsHome();   // the menu opens it at its first screen; a refresh does not
   currentPage=id;
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   document.getElementById('nav-'+id)?.classList.add('on');
@@ -2746,6 +2750,10 @@ function _renderFixSessionsList(visible){
 // and only for a write somebody just asked for, never for the app's own start-up writes (_gvWriteAmbient).
 const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];
 function _qaWritePathOk(path){return _QA_WRITE_OK_ROOTS.indexOf(String(path||'').split('/')[0])>-1;}
+/** THE look-only gate (28 Dec 2026). A page, tab or button whose audience is a list of usernames or a role calls this too, so the QA
+ *  harness (claude@groovy.op) OPENS it and reads what the rules let it read; it never opens a way to WRITE: the write guard below
+ *  and firestore.rules refuse every save. Never add 'claude' to a name list instead. tests/qa-look-everywhere.test.js fails a page that leaves it out. */
+function qaCanLook(){return typeof isQaSession==='function'&&isQaSession()===true;}
 function _qaRefPath(ref){try{return (ref&&ref.path)||'';}catch(_){return '';}}
 let _qaToastAt=0;
 function _qaReadOnlyNotice(){

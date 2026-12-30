@@ -90,7 +90,21 @@ module.exports=async function(){
 
   s.section('the contract is exported');
   s.ok('decideRetry, backoffMs and run are functions',typeof D==='function'&&typeof B==='function'&&typeof run==='function');
-  s.eq('two sources only',J(Object.keys(W.SOURCES)),J(['catalog_sync','inventory_sync']));
+  s.eq('three sources: the two syncs and the article rollup',J(Object.keys(W.SOURCES)),J(['catalog_sync','inventory_sync','article_rollup']));
+  s.eq('the rollup source: 24 h, own status doc',J([W.SOURCES.article_rollup.intervalMs,W.SOURCES.article_rollup.path]),J([24*HOUR,['shopify_rollup_meta','status']]));
+  s.section('every source loads its module with a literal require (bundler-visible)');
+  for(const k of Object.keys(W.SOURCES)){
+    // load() itself needs firebase-admin etc. (not always installed where tests run): prove the literal path resolves
+    // against the function's own directory and that the file exports a handler.
+    const lit=typeof W.SOURCES[k].load==='function'?(W.SOURCES[k].load.toString().match(/require\((["'])(\.\/[^"']+)\1\)/)||[])[2]:null;
+    let file=null;try{file=lit?require.resolve(path.join(path.dirname(FILE),lit)):null;}catch(e){}
+    s.ok(k+': load() has a literal require that resolves and exports a handler',!!file&&/\bexports\.handler\s*=|\bhandler\b[^\n]*=\s*(async|function|\()/.test(fs.readFileSync(file,'utf8')),String(lit));
+  }
+  {
+    const src=fs.readFileSync(FILE,'utf8');
+    const bad=(src.match(/\brequire\(\s*[^)\s'"]/g)||[]);
+    s.eq('the watchdog has no require() with a non-literal argument',J(bad),J([]));
+  }
   s.eq('catalog interval 24 h',W.SOURCES.catalog_sync.intervalMs,24*HOUR);
   s.eq('stock snapshot interval 12 h',W.SOURCES.inventory_sync.intervalMs,12*HOUR);
   s.eq('daily cap is 8',C.MAX_ATTEMPTS_PER_DAY,8);
@@ -244,11 +258,11 @@ module.exports=async function(){
     const out=await run(db,h,NOW);
     s.eq('no writes at all',st.writes.length,0);
     s.eq('no handler calls',calls.length,0);
-    s.ok('reads are at most 3 (watchdog doc + one meta per source)',st.reads<=3,'reads='+st.reads);
+    s.ok('reads are at most 4 (watchdog doc + one meta per source)',st.reads<=4,'reads='+st.reads);
     s.eq('no collection scans',st.scans,0);
     s.eq('catalog outcome none',out.catalog_sync.action,'none');
     s.eq('stock outcome none',out.inventory_sync.action,'none');
-    s.eq('reads touched only the meta collection',st.readPaths.every(p=>p.indexOf('shopify_sync_meta/')===0),true);
+    s.eq('reads touched only the meta docs',st.readPaths.every(p=>p.indexOf('shopify_sync_meta/')===0||p==='shopify_rollup_meta/status'),true);
   }
 
   s.section('run(): catalog failed only → only that handler, state written, outcome recorded');
@@ -436,13 +450,52 @@ module.exports=async function(){
     st.docs[META+'inventory_sync']=failMeta(NOW-40*MIN,NOW-14*HOUR,'y','error');
     const clock={now:NOW};const {h}=makeHandlers(st,{},clock);
     await run(db,h,NOW);
-    // 1 watchdog + 2 metas + 2 re-reads after handlers (+ up to 4 alert-existence checks only if alerting)
-    s.ok('both recovering: at most 5 reads',st.reads<=5,'reads='+st.reads);
+    // 1 watchdog + 3 metas (the rollup doc is absent: skipped) + 2 re-reads after handlers (+ up to 4 alert-existence checks only if alerting)
+    s.ok('both recovering: at most 6 reads',st.reads<=6,'reads='+st.reads);
     s.eq('no scans',st.scans,0);
     s.eq('writes only watchdog doc (handlers write their own meta directly in this fake)',st.writes.filter(p=>p.indexOf('hrm_notifications/')===0).length,0);
   }
 
+  s.section('run(): the article rollup as a third source (quota failure -> one bell row per user per day)');
+  {
+    const RM='shopify_rollup_meta/status';
+    const rollFail=(err)=>({state:'failed',error:err,started_at:new Date(NOW-40*MIN).toISOString(),finished_at:new Date(NOW-40*MIN).toISOString(),last_success_at:new Date(NOW-60*HOUR).toISOString(),coverage_from:'2025-01-01'});
+    // the handler stands in for runRollup: it fails again with the same quota error
+    const mk=(st)=>{const calls=[];return{calls,h:{article_rollup:async()=>{calls.push('article_rollup');st.docs[RM]=Object.assign({},st.docs[RM],{error:QUOTA,started_at:new Date(NOW).toISOString()});}}};};
+    const {db,st}=makeDb();
+    st.docs[META+'catalog_sync']=okMeta(NOW-3*HOUR);
+    st.docs[META+'inventory_sync']=okMeta(NOW-3*HOUR);
+    st.docs[RM]=rollFail(QUOTA);
+    const {h,calls}=mk(st);
+    const out=await run(db,h,NOW);
+    s.eq('60 h without a success: due and alerting',J([out.article_rollup.action,out.article_rollup.alertsRaised]),J(['alert',2]));
+    s.eq('the rollup handler was NOT called on this first pass (first back-off after its own failed run is 1 h for a quota error, own run was 40 min ago)',calls.length,0);
+    const ids=Object.keys(st.docs).filter(k=>k.indexOf('hrm_notifications/')===0).sort();
+    s.eq('one row per user',J(ids),J(['hrm_notifications/syncwd_article_rollup_2026-10-10_afnan','hrm_notifications/syncwd_article_rollup_2026-10-10_ammar']));
+    s.eq('titled with the rollup label',st.docs[ids[0]].title,'Article sales rollup is out of date');
+    // an hour later (back-off over): it retries once, fails again, and no second row appears that day
+    const t2=NOW+HOUR;
+    const r2=mk(st);
+    await run(db,r2.h,t2);
+    s.eq('after the back-off it retries exactly once',J(r2.calls),J(['article_rollup']));
+    const wd=st.docs[META+'watchdog'].article_rollup;
+    s.eq('failure recorded, next attempt backs off at least 1 h (quota)',J([wd.attempts,wd.nextAttemptAt-t2>=HOUR]),J([1,true]));
+    const r3=mk(st);
+    await run(db,r3.h,t2+10*MIN);
+    s.eq('a third pass 10 min later does not call it again (back-off, no read storm)',r3.calls.length,0);
+    s.eq('still one pair of bell rows that day',Object.keys(st.docs).filter(k=>k.indexOf('hrm_notifications/')===0).length,2);
+  }
+  {
+    const {db,st}=makeDb();
+    st.docs[META+'catalog_sync']=okMeta(NOW-3*HOUR);
+    st.docs[META+'inventory_sync']=okMeta(NOW-3*HOUR);
+    const out=await run(db,{article_rollup:async()=>{throw new Error('must not run');}},NOW);
+    s.eq('no rollup status doc yet: nothing to judge, no run',J([out.article_rollup.action,st.writes.length]),J(['none',0]));
+    st.docs['shopify_rollup_meta/status']={state:'done',started_at:new Date(NOW-HOUR).toISOString(),last_success_at:new Date(NOW-HOUR).toISOString(),coverage_from:'2025-01-01'};
+    const o2=await run(db,{article_rollup:async()=>{throw new Error('must not run');}},NOW);
+    s.eq('a healthy rollup says nothing',J([o2.article_rollup.action,st.writes.length]),J(['none',0]));
+  }
+
   return s;
 };
-
 function toMs(v){return v&&typeof v.toMillis==='function'?v.toMillis():v;}

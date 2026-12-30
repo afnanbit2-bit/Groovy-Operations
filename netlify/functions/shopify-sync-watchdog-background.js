@@ -20,9 +20,17 @@
 // ── Defaults (all tunable here) ─────────────────────────────────
 const HOUR = 3600000;
 const MIN = 60000;
+// Each source loads its module with a LITERAL require inside load(): the Netlify bundler (esbuild) only ships
+// modules it can see in the source, so a variable path made it miss them ("Cannot find module" at run time).
+// load() is lazy, so a broken module cannot stop the watchdog at load time.
 const SOURCES = {
-  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, module: "./shopify-catalog-sync.js" },
-  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, module: "./shopify-inventory-snapshot.js" },
+  catalog_sync: { label: "Shopify catalog sync", intervalMs: 24 * HOUR, load: () => require("./shopify-catalog-sync.js") },
+  inventory_sync: { label: "Shopify stock snapshot", intervalMs: 12 * HOUR, load: () => require("./shopify-inventory-snapshot.js") },
+  // The article rollup keeps its status elsewhere, in its own vocabulary
+  // (state/error/started_at); toSyncMeta maps it to the last_* fields below.
+  // Its handler runs nightly (cheap) mode unless the doc has no coverage_from.
+  article_rollup: { label: "Article sales rollup", intervalMs: 24 * HOUR, load: () => require("./shopify-article-rollup-background.js"),
+    path: ["shopify_rollup_meta", "status"], toSyncMeta: rollupToSyncMeta },
 };
 const STALE_FACTOR = 1.5;                    // retry when last success is older than 1.5 x interval
 const MIN_GAP_AFTER_RUN_MS = 10 * MIN;       // never while a run started in the last 10 min
@@ -49,6 +57,25 @@ function toMs(v) {
   return null;
 }
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// shopify_rollup_meta/status -> the shape decideRetry reads. A doc that does not
+// exist yet maps to null: a rollup that never ran is not "failed", and a retry
+// would be a full rebuild.
+function rollupToSyncMeta(d) {
+  if (!d || !d.state) return null;
+  // 'partial' (stopped at the deadline, or finished with a refused doc) is not an error and is only stale
+  // after 24 h. A run that was recorded as dead and then resumed shows 'running' / 'partial' again, but the
+  // failure stays an error until a run succeeds (last_failure_at is newer than last_success_at).
+  const failedNow = d.state === "failed";
+  const carried = !failedNow && (d.state === "running" || d.state === "partial") && !!d.last_failure_at &&
+    (!d.last_success_at || String(d.last_failure_at) > String(d.last_success_at));
+  return {
+    last_status: failedNow || carried ? "error" : (d.state === "done" || d.state === "mismatch" ? "success" : d.state),
+    last_error: failedNow ? (d.error || "") : (carried ? (d.last_failure_error || "") : ""),
+    last_success_at: d.last_success_at || null,
+    last_run_at: d.started_at || null,
+  };
+}
 
 function isQuotaError(meta) {
   const s = String((meta && (meta.last_error || "")) + " " + (meta && (meta.last_error_reason || ""))).toLowerCase();
@@ -126,9 +153,14 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(t));
 }
 
+// Returns {} for a missing doc (as before); null only for a source whose
+// toSyncMeta says there is nothing to judge yet.
 async function readMeta(db, id) {
-  const s = await db.collection("shopify_sync_meta").doc(id).get();
-  return s.exists ? s.data() || {} : {};
+  const cfg = SOURCES[id] || {};
+  const path = cfg.path || ["shopify_sync_meta", id];
+  const s = await db.collection(path[0]).doc(path[1]).get();
+  const data = s.exists ? s.data() || {} : {};
+  return cfg.toSyncMeta ? cfg.toSyncMeta(s.exists ? data : null) : data;
 }
 
 function alertText(source, meta, now) {
@@ -178,6 +210,7 @@ async function run(db, handlers, now, opts) {
     out[source] = res;
     try {
       const meta = await readMeta(db, source);
+      if (meta === null) { res.reason = "no status recorded yet"; continue; }
       let watch = Object.assign({}, wd[source] || {});
       // A success newer than our last attempt resets the counters.
       const lastOk = toMs(meta.last_success_at);
@@ -200,9 +233,9 @@ async function run(db, handlers, now, opts) {
 
       const quota = isQuotaError(meta);
       let thrown = null;
-      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog" })), left); }
+      try { await withTimeout(Promise.resolve(handlers[source]({ triggeredBy: "shopify-sync-watchdog", budgetMs: Math.max(0, left - 30000) })), left); }
       catch (e) { thrown = e; }
-      const after = await readMeta(db, source);
+      const after = (await readMeta(db, source)) || {};
       const ok = after.last_status === "success" && (toMs(after.last_success_at) || 0) >= (lastOk || 0) && !thrown;
       const attempts = ok ? 0 : (watch.attempts | 0) + 1;
       const day = utcDay(now);
@@ -236,7 +269,7 @@ const handler = async function () {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     const handlers = {};
     for (const k of Object.keys(SOURCES)) {
-      handlers[k] = (ev) => require(SOURCES[k].module).handler(ev);
+      handlers[k] = (ev) => SOURCES[k].load().handler(ev);
     }
     const out = await run(admin.firestore(), handlers, Date.now());
     return { statusCode: 200, body: JSON.stringify(out) };

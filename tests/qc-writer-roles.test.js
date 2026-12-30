@@ -66,6 +66,14 @@ module.exports=async function(){
   }
   s.ok('Arfat (manager, no QC Department) is unchanged: every writer gets past the guard',(await Promise.all(WRITERS.map(w=>outcome(defs.find(x=>x.u==='arfat'),w[0],w[1])))).every(r=>!r.refusedByRole));
 
+  s.section('Shahmeer (a sign-up account, not a USER_DEFS row) is a QC Department recorder like Haris');
+  {
+    const sh={uid:'u-shahmeer',u:'shahmeer',name:'Shahmeer',role:'worker',stages:[]};
+    for(const [fn,args] of WRITERS){const r=await outcome(sh,fn,args);s.ok('shahmeer: '+fn+' gets past the role guard, no database call',!r.refusedByRole&&r.dbCalls.length===0&&r.threw==='');}
+    const r=await outcome(sh,'packRecord','"nope"');
+    s.ok('shahmeer: packRecord reaches "PO not found"',/PO not found/.test(r.toast));
+  }
+
   s.section('signed out, an unknown role and the QA harness');
   {
     const none=await outcome(null,'packRecord','"nope"');

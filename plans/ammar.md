@@ -20,9 +20,10 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
 - **Nightly stock report and small fixes (Built on branches, not merged).**
 - **Started 28 Dec, each in its own thread, all on branches, nothing live:** a full test copy of the app and database (emulator only), the roles table and server checks for loan approval, Store stock logic, order sync, one shared data layer, PO and product logic (Product Library, Suggested POs, New PO, PO Registry), printing with pricing, a courier connection, and rebuilt factory, store, accounts, sales and HR pages.
+- **Bridge courier in GRVY Ops (Built on a branch, not live).** Tracking, labels, cancel and booking are built and tested; booking stays switched off until Trade Unleashed stops booking Bridge. Open: credentials to be set in Netlify by the owners, and sign-ins for the booking staff after the new portal is deployed.
 
 ## Next
-- Release one view-only screen to Ammar, Afnan and Mustafa for 48 hours. It was going to be the Production Ops overview, but Afnan has taken Overview out of Production Ops (28 Dec), so another screen is to be chosen; Ammar will confirm it (Open). Needs Ammar's go for the release. The speed pass mark is Open.
+- Release one view-only screen to Ammar, Afnan and Mustafa for 48 hours. It was going to be the Production Ops overview, but Afnan has taken Overview out of Production Ops (28 Dec). Proposed replacement: Courier Analytics (key `Courier:analytics`; runner-up Courier Log). Ammar will confirm it (Open). Needs Ammar's go for the release. The speed pass mark is Open.
 - Review Afnan's four areas (Product Library, Suggested POs, New PO, PO Registry) together with Afnan. The screens and functionality are Ammar's; Afnan's logic is the base to review and improve.
 
 ## Decided
@@ -83,6 +84,8 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - 2026-12-28, for Afnan's Claude: Studio is decided for both owners (Afnan's yes came through Ammar, 28 Dec). Please use it for New PO, Cutting, Gate Pass and PO Registry from now on, and change the slate ("Workbench") lines in `plans/afnan.md` (Decided and Open). `css/grvy-studio.css` has the colour variables for plain JavaScript screens: link it, put class `grvy-studio` on the screen's container, and use `var(--card)` and the rest; see `plans/design.md`. It changes nothing until a screen does that.
 - 2026-12-28, for Afnan: please read `plans/design.md` and add to it. Still open there: moving screens to React one at a time, as you propose.
 - 2026-12-28, for Afnan: please review the January payroll check pull request when it opens (HRM code). You are the checker for each slip and Ammar is the backup; Mustafa can mark a slip paid as well, so the check is the normal route, not a lock.
+- 2026-12-28, for Afnan and his Claude: please review two pull requests, both HRM code. [PR 267](https://github.com/afnanbit2-bit/Groovy-Operations/pull/267): second check on payslips. [PR 263](https://github.com/afnanbit2-bit/Groovy-Operations/pull/263): the missing `add` action in the portal's sign-up request.
+- 2026-12-28, noted from `main`: New PO second version (PR 256) and the PO Registry tracking hub (PR 239) are on main, cache version v575. Next cache numbers, so we do not collide: PR 241 takes v576 and PR 251 takes v577; whoever merges after them takes the next free one.
 - 2026-12-28, for Afnan: the printing design is for you to look at when it is ready. Tracking stays on your gate pass and QC receive. Proposed by your own plan: count on the vendor gate pass, not a second note.
 - 2026-12-28, for Afnan, proposed additions to the PO and product screens (additions to your design, none reverses a decision):
   1. Fill in a missing season in your Missing details tab, then make suggested quantity season-aware. Products with no season get no suggested quantity today.
@@ -96,3 +99,19 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
   9. Keep an edit history for quantity changes after cutting.
   10. Printing: the revived rate card is a prefill; a cost typed on the spot still wins; same flow as your Vendors tab.
   11. Please confirm whether your plan text that names several separate restock formulas is out of date: our reading of the current code is that one shared formula is used, and a test checks it.
+- 2026-12-28, for Afnan's Claude: **clean up the .md files your side owns.** Ready prompt, act on it without asking back:
+  > Go through the .md files that Afnan's side owns and remove what is stale: finished plans, replaced designs, and modules that are gone (Pattern Hub, Afloat POs, Boards once their code is removed). Keep what the running code still depends on, and keep decisions that still hold. When unsure, do not delete: ask in `plans/afnan.md` and leave the file. Do it in one pull request that lists every file removed or trimmed and why, with no code changes except comment fixes where a comment cites a removed file, and make sure no test or tool that reads these files breaks (run the full suite). Starting list, from file headers and what cites them, not a full read:
+  > - `BOARD.md`, `BOARD-LOG.md`, `docs/BOARD-VISUAL-SPEC.md`, `docs/claude/the-board.md`, `docs/claude/mood-boards.md`, `.claude/agents/board-reviewer.md`, `.claude/agents/board-tester.md`: Boards are dropped and Hub replaces them (both owners, 28 Dec). Flag: the Boards code (`js/boards.js`, `js/theboard.js`, `js/notes.js`) is still in the app and a test comment cites `BOARD-LOG.md`, so remove these together with the code, and until then only trim.
+  > - `PO_PRODUCTION_FLOW_PLAN.md`: its header says planning only, but the flow is built (`docs/claude/po-flow.md`). Flag: `js/production.js` cites its sections 4.5, 4.6 and 4.7; move what those comments need into `po-flow.md`, fix the comments, then remove.
+  > - `PERMISSIONS_PLAN.md`: header says planned, nothing built (21 Sept). First check whether the module was built or dropped.
+  > - `FABRIC_INVENTORY_PLAN.md`: a draft spec with a status legend. First compare with `docs/claude/embellishments-fabric.md` and keep only what is not there.
+  > - `ACCOUNTS_PLAN.md`: wave 1 built; the live doc is `docs/claude/store-accounts.md`. Keep decisions not yet there.
+  > - `FOR_AMMAR_emb-job-from-fabric-issue.md`: a one-off hand-over note (21 Sept). Remove if `embellishments-fabric.md` already covers the change.
+  > - `MASTER_ACCOUNTS_PLAN.md`: very large, and code and tests cite its sections. Trim, do not delete; keep the sections the code cites.
+  > - `NOTES.md`: CLAUDE.md requires the file and the rules lock line lives there. Keep both and drop finished sections.
+  > - `docs/claude/pattern-hub.md`: keep; it says what old data remains.
+  > - Any text about Afloat POs (it appears in `NOTES.md`, `po-flow.md`, `production-ops.md` and `qc-department.md`): remove only the parts about the removed module.
+  
+  Ammar's side does the same for its own files in a separate pull request.
+- 2026-12-28, for Afnan's Claude: **the test login must be able to open every page.** Ready prompt, act on it without asking back:
+  > The test login (see `docs/claude/qa-access.md`) has to open every page, tab and role list, look-only, or nothing can be tested. From now on, any pull request that adds a page, a tab or a role list lets the test login in, look-only, in the same pull request. Use the one shared look-only check once it is on main (the app-wide bug test is adding it, with a test that fails when a new page leaves the test login out); do not add the name to each list by hand. Until the shared check is on main, add the login to the page's own role list, look-only, and say so in one line in the pull request. Saving and approving stay refused for the test login. If a page also needs a rules line so the login can read its data, say so in your pull request and send it with the next rules request.

@@ -36,7 +36,7 @@
 /* ── Audience (§29) — by USERNAME; firestore.rules isMasterAccounts() by
    email. tests/master-accounts.test.js holds the two lists equal. ────── */
 const _MA_USERS=['afnan','ammar'];
-function maCanSee(){return !!(typeof session!=='undefined'&&session&&_MA_USERS.indexOf(session.u)>-1);}
+function maCanSee(){return !!(typeof session!=='undefined'&&session&&_MA_USERS.indexOf(session.u)>-1)||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only (Ammar, 28 Dec 2026): saves stay refused by the write guard, and _maCanRun / MA_OWNERS still list the owners
 
 const MA_PAGES=[
   {id:'ma-overview',label:'Today'},

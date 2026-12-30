@@ -109,6 +109,7 @@ function gpnStatus(p, o) {
   }
   const old = (typeof _gpLegacyBack === 'function') ? _gpLegacyBack(p.id) : 0;
   if (old > 0 && typeof _gpBackState === 'function' && _gpBackState(p, old).full) return out('returned-old', 'Returned (old record)', 'good', 'check');
+  if (back > 0 && bs.full) return out('returned', 'Returned', 'good', 'check');   // every piece is back, so it stopped waiting
   return out('one-way', 'One way', 'muted', 'truck');
 }
 function gpnChipHtml(st) { return '<span class="gpn-chip gpn-' + _gpnEsc(st.tone) + '">' + gpnIcon(st.icon, 14) + '<span>' + _gpnEsc(st.label) + '</span></span>'; }
@@ -116,9 +117,11 @@ function gpnChipHtml(st) { return '<span class="gpn-chip gpn-' + _gpnEsc(st.tone
 /* ── Out now: the passes waiting for a return (pure list; the SAME counting as the party page: gpcPassFacts) ──────────────── */
 function _gpnPartySaved(key) { try { const L = (typeof _gpp !== 'undefined' && _gpp.parties) || []; return L.find(x => x && x.key === key) || null; } catch (e) { return null; } }
 function gpnProcessOf(p) {
+  const kind = typeof vgpKindOf === 'function' ? vgpKindOf(p) : '';   // the pass of a PO says its job, whatever words are in the settings
+  if (kind) return kind === 'dye' ? 'dyeing' : kind;
   const hay = (String(p.processKind || '') + ' ' + String(p.purpose || '')).toLowerCase();
   if (!hay.trim()) return '';
-  let list = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'repair'];
+  let list = ['dyeing', 'embroidery', 'washing', 'stitching', 'finishing', 'knitting', 'printing', 'sublimation', 'repair'];
   try { if (typeof gppSettings === 'function') { const pl = gppSettings().purposes; if (Array.isArray(pl) && pl.length) list = pl.filter(x => x !== 'other'); } } catch (e) { }
   const pk = String(p.processKind || '').toLowerCase();
   if (pk && list.indexOf(pk) >= 0) return pk;
@@ -171,6 +174,7 @@ function _gpnPartyName(p) { return (typeof gpcRawName === 'function' ? gpcRawNam
 function _gpnLoadState() {
   // 'loading' | 'error' | 'ok'. Never claims "nothing out" before the read finished (the Store lesson).
   try {
+    if (typeof gplPassState === 'function') return gplPassState();
     const failed = (typeof _gpLoadFailedNames === 'function') ? _gpLoadFailedNames(['gatepasses', 'returns']) : [];
     if (failed.length) return { state: 'error', names: failed };
     if (typeof _posLoadFailed !== 'undefined' && (_posLoadFailed === null || _posLoadFailed === undefined)) return { state: 'loading', names: [] };
@@ -259,7 +263,7 @@ function gpnPage() {
   _gpn.outMax = GPN_OUT_PAGE;
   // Landing is Out now (owner decision), every time the page is opened. A #gp= link opens the pass on top of it.
   try { gpActiveTab = 'out'; } catch (e) { }
-  const canSettings = (typeof gppCanSettings === 'function') && gppCanSettings();
+  const canSettings = (typeof gppCanLookSettings === 'function') && gppCanLookSettings();
   return '<div class="page-head"><div class="page-title">Gate Pass</div>'
     + '<div class="gpn-head-actions">' + _gpnBtn('plus', 'New pass', 'window.gpnNewPass()', { cls: 'gpn-primary', id: 'gpn-new-btn' })
     + (canSettings ? _gpnBtn('gear', 'Settings', 'window.gpnSettings()', { id: 'gpn-settings-btn' }) : '') + '</div>'
@@ -480,7 +484,7 @@ function _gpnItemsHtml(p) {
   const unit = typeof gpcUnitLabel === 'function' ? gpcUnitLabel(p) : (p.qtyUnit || 'pcs');
   if (Array.isArray(p.items) && p.items.length && p.items.some(i => i && (i.size !== undefined || i.units !== undefined || i.qty !== undefined))) {
     h += '<div class="gpn-table-wrap"><table class="gpn-table"><thead><tr><th scope="col">Size / line</th><th scope="col">Bundles</th><th scope="col" class="gpn-num">Quantity (' + _gpnEsc(unit) + ')</th></tr></thead><tbody>'
-      + p.items.map(i => '<tr><th scope="row">' + _gpnEsc(i.size || i.name || '—') + '</th><td>' + _gpnEsc(Array.isArray(i.bundles) ? i.bundles.join(' - ') + ' (' + (i.bundleCount || i.bundles.length) + ')' : (i.bundleCount || '')) + '</td><td class="gpn-num">' + _gpnEsc(i.units != null ? i.units : (i.qty != null ? i.qty : '')) + '</td></tr>').join('') + '</tbody></table></div>';
+      + p.items.map(i => '<tr><th scope="row">' + _gpnEsc(i.size || i.name || '—') + '</th><td>' + _gpnEsc(Array.isArray(i.bundles) && i.bundles.length ? i.bundles.join(' - ') + ' (' + (i.bundleCount || i.bundles.length) + ')' : (i.bundleCount || '')) + '</td><td class="gpn-num">' + _gpnEsc(i.units != null ? i.units : (i.qty != null ? i.qty : '')) + '</td></tr>').join('') + '</tbody></table></div>';
   }
   if (Array.isArray(p.assetItems) && p.assetItems.length) {
     h += '<div class="gpn-table-wrap"><table class="gpn-table"><thead><tr><th scope="col">Item</th><th scope="col" class="gpn-num">Qty</th><th scope="col">Returnable</th></tr></thead><tbody>'
@@ -502,7 +506,7 @@ function gpnTimeline(p) {
   const ev = [];
   if (p.ts) ev.push({ at: p.ts, who: p.issuer || p.name || '', act: 'Issued', note: '' });
   _gpnReturns().filter(r => r && r.gpNum === p.id).forEach(r => ev.push({ at: r.ts || 0, who: r.receivedBy || '', act: (r.voided ? 'Return voided ' : 'Return ') + (r.id || ''), note: '+' + r.returnedQty + ' ' + (r.unit ? _gpRetUnitLabel(r) : '') + (r.notes ? ' · ' + r.notes : '') }));
-  (Array.isArray(p.log) ? p.log : []).forEach(l => { if (!l) return; ev.push({ at: l.at || 0, who: l.byName || l.by || '', act: l.act || l.action || 'Change', note: (l.note || l.reason || '') + (Array.isArray(l.changes) && l.changes.length ? ' [' + l.changes.map(c => (c.f || c.field) + ': ' + gpnValText(c.from, '') + ' to ' + gpnValText(c.to, '')).join('; ') + ']' : '') }); });
+  (Array.isArray(p.log) ? p.log : []).forEach(l => { if (!l) return; ev.push({ at: l.at || 0, who: l.byName || l.by || '', act: l.act || l.action || 'Change', note: (l.note || l.reason || '') + (l.damaged != null && l.missing != null ? ' (damaged ' + l.damaged + ', missing ' + l.missing + ')' : '') + (Array.isArray(l.changes) && l.changes.length ? ' [' + l.changes.map(c => (c.f || c.field) + ': ' + gpnValText(c.from, '') + ' to ' + gpnValText(c.to, '')).join('; ') + ']' : '') }); });
   return ev.sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 function _gpnTimelineHtml(p) {
@@ -515,6 +519,7 @@ function gpnDetailBodyHtml(p) {
   let h = '<div class="gpn-d-status">' + gpnChipHtml(st) + '<span class="gpn-dim">' + _gpnEsc(GPN_TYPE_NAME[(typeof _gpPdfType === 'function' ? _gpPdfType(p) : p.gpType)] || '') + '</span></div>';
   if (p.voided) h += typeof gpeVoidLineHtml === 'function' ? gpeVoidLineHtml(p) : '<div class="gpn-alert">Removed (void).</div>';
   if (typeof gpWhyNotOutstanding === 'function' && !p.voided) { const w = gpWhyNotOutstanding(p); if (w && w.text) h += '<div class="gpn-why">' + _gpnEsc(w.text) + '</div>'; }
+  if (typeof vgpNextHtml === 'function') h += vgpNextHtml(p);   // pieces of a PO are back: the gate pass for the next vendor (js/vendor-pass.js)
   GPN_SECTIONS.forEach(s => {
     const rows = fl.sections[s[0]]; if (!rows.length && !(s[0] === 'qty' && ((p.items && p.items.length) || (p.assetItems && p.assetItems.length)))) return;
     h += '<section class="gpn-sec"><h3 class="gpn-h3">' + _gpnEsc(s[1]) + '</h3><div class="gpn-facts">' + rows.map(f => f.key === 'dest' && typeof gppDestHtml === 'function' ? '<div class="gpn-fact"><div class="gpn-fact-l">' + _gpnEsc(f.label) + '</div><div class="gpn-fact-v">' + gppDestHtml(p.dest, p) + '</div></div>' : _gpnFactHtml(f)).join('') + '</div>' + (s[0] === 'qty' ? _gpnItemsHtml(p) : '') + '</section>';

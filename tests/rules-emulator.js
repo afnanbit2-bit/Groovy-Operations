@@ -32,7 +32,7 @@ const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection}=dep('firebase/f
 const harness=require('./harness.js');
 
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
-const app=harness.loadApp({files:['js/shared.js','js/auth.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],globals:{localStorage:LS}});
+const app=harness.loadApp({files:['js/shared.js','js/auth.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/fulfillment.js','js/warehouse-sales.js'],globals:{localStorage:LS}});
 const BILL={url:'https://res.cloudinary.com/deww4lpym/image/upload/v1/bill.jpg',kind:'image',name:'bill.jpg'};
 function build(over,who){
   const f=Object.assign({
@@ -159,7 +159,7 @@ async function t(name,fn){
   const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
   const tokenFor=w=>{const now=Math.floor(1790000000);return b64({alg:'none',typ:'JWT'})+'.'+b64({iss:'https://securetoken.google.com/demo-whs',aud:'demo-whs',auth_time:now,user_id:w.uid,sub:w.uid,iat:now,exp:now+36000000,email:w.email,email_verified:true,firebase:{identities:{email:[w.email]},sign_in_provider:'password'}})+'.';};
   const acct=(who)=>{
-    const a=harness.loadApp({files:[path.relative(harness.ROOT,tmpStore),'js/store-accounts.js'],session:who,currentPage:'acct-ledger',
+    const a=harness.loadApp({files:['js/store-stock-core.js',path.relative(harness.ROOT,tmpStore),'js/store-accounts.js'],session:who,currentPage:'acct-ledger',
       globals:{fetch:globalThis.fetch,auth:{currentUser:{getIdToken:async()=>tokenFor(who)}},localStorage:LS,
         allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
         _ilPage:1,_ilQ:'',_ilPO:'',_ilDir:'',IL_PER:15,IL_MAX_PAGES:1000,_invFilterCat:'all',_invSearchQ:'',_invSort:'category'}});
@@ -177,7 +177,7 @@ async function t(name,fn){
   const edit=async(a,id,changes,reason)=>{a.el('f-edit-reason').value=reason==null?'typed it wrong':reason;a.run(`_acctEditId=${JSON.stringify(id)}`);return a.run(`(async()=>{const o=_acctById(${JSON.stringify(id)});const n=Object.assign({},o,${JSON.stringify(changes)});const r=await _acctSaveEdit(o,n);_acctEditId=null;return !!r;})()`);};
 
   console.log('store accounts — Raees confirms a warehouse payment (the app\'s own create)');
-  const acctWh=(who)=>{const a=harness.loadApp({files:[path.relative(harness.ROOT,tmpStore),'js/store-accounts.js','js/warehouse-sales.js'],session:who,currentPage:'acct-ledger',
+  const acctWh=(who)=>{const a=harness.loadApp({files:['js/store-stock-core.js',path.relative(harness.ROOT,tmpStore),'js/store-accounts.js','js/warehouse-sales.js'],session:who,currentPage:'acct-ledger',
       globals:{fetch:globalThis.fetch,auth:{currentUser:{getIdToken:async()=>tokenFor(who)}},localStorage:LS,allItems:[],allTransactions:[]}});
     a.run('acctEntries=[];acctVendors=[];acctCloses=[];acctSettings=null;_acctLoaded=true;1');return a;};
   const whSale=Object.assign({_id:'SO0351'},build({orderNo:'SO0351',customerName:'RAVI KUMAR'},UMAIR).data);
@@ -267,7 +267,7 @@ async function t(name,fn){
 
   console.log('store accounts — void, confirm, review');
   await t('Raees voids his entry (the app\'s own masked write)',async()=>{await reset();const e=ENT();await seedAcct('acct_entries','p1',e);
-    const a=harness.loadApp({files:[path.relative(harness.ROOT,tmpStore),'js/store-accounts.js'],session:RAEES,globals:{fetch:globalThis.fetch,auth:{currentUser:{getIdToken:async()=>tokenFor(RAEES)}},localStorage:LS,allItems:[],allTransactions:[],prompt:()=>'entered twice'}});
+    const a=harness.loadApp({files:['js/store-stock-core.js',path.relative(harness.ROOT,tmpStore),'js/store-accounts.js'],session:RAEES,globals:{fetch:globalThis.fetch,auth:{currentUser:{getIdToken:async()=>tokenFor(RAEES)}},localStorage:LS,allItems:[],allTransactions:[],prompt:()=>'entered twice'}});
     a.run(`acctEntries=${JSON.stringify([Object.assign({_id:'p1'},e)])};acctVendors=[];acctCloses=[];_acctLoaded=true;1`);
     await a.run("window.acctVoid('p1')");const d=await readAcct('acct_entries','p1');expect(d.status==='void'&&d.voidedBy==='raees','not voided: '+JSON.stringify(a.state.toasts));});
   await t('a void in someone else\'s name is refused',async()=>{await reset();await seedAcct('acct_entries','p1',ENT());expect(!await raw(RAEES,'p1',{status:'void',voidedAt:1,voidedBy:'afnan',voidReason:'x'}),'allowed');});

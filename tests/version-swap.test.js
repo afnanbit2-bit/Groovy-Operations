@@ -36,6 +36,7 @@ module.exports=async function(){
   s.eq('open dialog blocks',d({running:A,served:sv(B),...idle,dialog:true}).swap,false);
   s.eq('save loader blocks',d({running:A,served:sv(B),...idle,busy:true}).swap,false);
   s.eq('navigation swaps even when dirty, in a dialog and busy',d({running:A,served:sv(B),dirty:true,dialog:true,busy:true,navigating:true}).swap,true);
+  s.eq('typed numbers of a cut block even a navigation',d({running:A,served:sv(B),...idle,navigating:true,typing:true}).swap,false);
   s.eq('navigation without a new build does nothing',d({running:A,served:sv(A),...idle,navigating:true}).swap,false);
   s.eq('min forces under the same safety rules',d({running:A,served:sv(B,'1760000100'),...idle}),{pending:true,forced:true,swap:true});
   s.eq('forced but dirty still waits',d({running:A,served:sv(B,'1760000100'),...idle,dirty:true}).swap,false);

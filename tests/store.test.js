@@ -16,7 +16,7 @@
 'use strict';
 const {loadApp,suite}=require('./harness');
 
-const FILES=['js/store.js'];
+const FILES=['js/store-stock-core.js','js/store.js'];
 const BASE={
   allItems:[],allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],
   allStoreCategories:[],allPoIssueRequests:[],allPoEditRequests:[],allPoShortfalls:[],
@@ -396,6 +396,28 @@ module.exports=async function(){
     const src=require('fs').readFileSync(require('path').join(__dirname,'..','js/store.js'),'utf8');
     const dir=src.slice(src.indexOf('function setILDir'),src.indexOf('// A refused read and an empty'));
     s.ok('and setILDir uses tokens',!/'#fff'/.test(dir),'setILDir still writes a literal #fff');
+  }
+
+  s.section('the low-stock default is 200 everywhere, and a stored 0 stays 0');
+  {
+    const a=app(()=>res(200,{documents:[]}));
+    const th=i=>a.run('_thresholdOf('+JSON.stringify(i)+')');
+    const st=i=>a.run('getStatus('+JSON.stringify(i)+')');
+    s.ok('unset threshold gives 200',th({code:'X'})===200,String(th({code:'X'})));
+    s.ok('null threshold gives 200',th({lowStockThreshold:null})===200);
+    s.ok('no item gives 200',a.run('_thresholdOf(null)')===200);
+    s.ok('explicit 0 stays 0',th({lowStockThreshold:0})===0);
+    s.ok('explicit value is kept',th({lowStockThreshold:350})===350);
+    s.ok('blank input parses to the default 200',a.run("_parseThreshold('',null)")===200);
+    s.ok('explicit 0 input parses to 0',a.run("_parseThreshold('0',200)")===0);
+    s.ok('typed 75 parses to 75',a.run("_parseThreshold('75',200)")===75);
+    s.ok('the form default and the status default are one constant',a.run('_parseThreshold(undefined,undefined)')===a.run('_thresholdOf({})'));
+    const it=b=>({balance:b,sizeSpecific:false});
+    s.ok('unset item at 300 is green (not amber below 500)',st(it(300))==='green',st(it(300)));
+    s.ok('unset item at 199 is amber',st(it(199))==='amber',st(it(199)));
+    s.ok('unset item at 200 is green',st(it(200))==='green',st(it(200)));
+    s.ok('unset item at 0 is red',st(it(0))==='red');
+    s.ok('threshold 0 never goes amber',st({balance:1,sizeSpecific:false,lowStockThreshold:0})==='green');
   }
 
   return s;

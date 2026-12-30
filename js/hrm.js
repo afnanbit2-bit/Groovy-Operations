@@ -4550,7 +4550,8 @@ async function _hrmNotify(payload){
 
 function _myHRMNotifs(){
   if(!session)return[];
-  return allHRMNotifs.filter(n=>{
+  const asks=typeof phQcAskBells==='function'&&typeof allPOs!=='undefined'?phQcAskBells(allPOs,session.u):[];   // QC's questions stand on their POs
+  return asks.concat(allHRMNotifs).filter(n=>{
     if((n.readBy||[]).includes(session.u))return false;
     if(n.forUser&&n.forUser===session.u)return true;
     if(n.forRole==='all')return true;
@@ -4564,6 +4565,7 @@ function _myHRMNotifs(){
 }
 
 window.hrmDismissNotif=async function(id){
+  if(String(id).startsWith('qcask:')){try{await phQcAskRead(id.slice(6));_renderHRMNotifBadge();_renderHRMNotifPanel();}catch(e){showToast('Dismiss failed: '+e.message,true);}return;}
   const n=allHRMNotifs.find(x=>x._id===id);if(!n)return;
   try{
     // The list as the server has it NOW, plus me: writing this page's own copy brought the notice back for whoever dismissed it first.

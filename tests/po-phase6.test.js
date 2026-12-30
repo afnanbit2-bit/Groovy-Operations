@@ -12,6 +12,7 @@ const fs=require('fs');
 const path=require('path');
 const vm=require('vm');
 const {loadApp,suite,ROOT}=require('./harness');
+const {moreOnly}=require('./prs-app');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const POS_SRC=read('js/pos.js'),FAB_SRC=read('js/fabric.js'),PROD_SRC=read('js/production.js');
@@ -28,7 +29,7 @@ function mk(posSrc){
     updateDoc:async()=>{n.update++;},
     _fabInvUpsert:async()=>{n.upsert++;},
     confirm:()=>true,prompt:()=>''}});
-  vm.runInContext(posSrc,a.ctx,{filename:'pos.js'});
+  vm.runInContext(posSrc,a.ctx,{filename:'pos.js'});moreOnly(a);
   a.run("session={uid:'u1',u:'uzaib',name:'Kashif',role:'viewer',canPO:false,stages:['cutting']};");
   a.run('globalThis.__t=[];showToast=function(m){__t.push(String(m));};loadData=async function(){};renderPage=function(){};');
   a.ctx.__n=n;
@@ -71,7 +72,7 @@ async function checks(posSrc,fabSrc,prodSrc){
   // buttons
   a.run("session.stages=['cutting'];session.role='viewer';viewingPO='PO-021';currentPage='po-detail';window.poeOpen=function(){};");
   const html=(()=>{try{return String(a.run('renderDetailPage()')||'')||(a.el('main-content')&&a.el('main-content').innerHTML)||'';}catch(e){return(a.el('main-content')&&a.el('main-content').innerHTML)||'';}})();
-  K('detail page: no Go to stage button for a non-live flow:2 PO (Open data entry instead)',!/openStageWork\('PO-021'/.test(html)&&(/poeOpen\('PO-021'\)/.test(html)||/data entry/i.test(html)));
+  K('detail page: no Go to stage button for a non-live flow:2 PO (Open data entry instead)',!/openStageWork\('PO-021'/.test(html)&&/>Open data entry \(PC\)</.test(html));
   // packing list
   vm.runInContext(prodSrc||PROD_SRC,a.ctx,{filename:'production.js'});
   K('packing list leaves out a non-live flow:2 PO (even one that carries a cutQty) and keeps a legacy cut PO',(()=>{a.run('allPOs='+J([Object.assign({},F2_INPROG,{cutQty:{S:5}}),Object.assign({},LEG,{id:'PO-011',fbKey:'PO-011',cutQty:{S:5}})]));return J(a.run('_packOpenPOs().map(p=>p.id)'))===J(['PO-011']);})());
@@ -114,7 +115,7 @@ module.exports=async function(){
   s.section('source wiring');
   const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,'').replace(/(^|[^:'"\\])\/\/.*$/gm,'$1');
   s.ok('po-entry passes entry:true to poCutTxPlan (make-live is the one caller that opts in)',/poCutTxPlan\(tx,[\s\S]{0,400}?entry:true/.test(read('js/po-entry.js')));
-  s.ok('po-registry and My Work swap the Go to stage button for Open data entry (PC)',/poFlow2NotLive/.test(read('js/po-registry.js'))&&/poFlow2NotLive/.test(read('js/embellishments.js')));
+  s.ok('a new-style PO has no stage list (so no Go to stage) on the PO page, it has Open data entry (PC); My Work swaps the button',/\(f\.flow\?'':[^\n]*Old stage list/.test(read('js/po-registry.js'))&&/\(fl==='draft'\|\|fl==='in_progress'\)[^\n]*Open data entry \(PC\)/.test(read('js/po-registry.js'))&&/poFlow2NotLive/.test(read('js/embellishments.js')));
   s.ok('production.js packing list excludes a non-live flow:2 PO',/poFlow2NotLive/.test(strip(read('js/production.js'))));
   s.ok('submitFabricIssue and the registry edit both ask the server (_fabPoIsFlow2Fresh)',(strip(FAB_SRC).match(/await _fabPoIsFlow2Fresh\(po\)/g)||[]).length===2);
   const REV=[
@@ -123,7 +124,6 @@ module.exports=async function(){
     ['markCuttingDone guard removed',POS_SRC,"if(poFlow2NotLive(po)){showToast(`${po.id} is not live yet: its cut is recorded through data entry, not here. Nothing was saved.`,true);return;}","",['markCuttingDone: no read, no transaction and no fabric stock call happened first']],
     ['openStageWork guard removed',POS_SRC,"if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: its data is entered on the PO document (Open data entry), not here.`,true);return;}","",['openStageWork: refused, the page is not changed and nothing is drawn']],
     ['the stage-writer guards removed',POS_SRC,"  {const p0=allPOs.find(p=>p.fbKey===fbKey);if(poFlow2NotLive(p0)){showToast(`${p0.id} is not live yet: use data entry, not this screen. Nothing was saved.`,true);return;}}   // Phase 6\n","",['completeStage / completeBundling / bundlingOverride refuse a non-live flow:2 PO and write nothing']],
-    ['detail page keeps Go to stage',POS_SRC,"${canUpdate&&!poFlow2NotLive(po)?","${canUpdate?",['detail page: no Go to stage button for a non-live flow:2 PO (Open data entry instead)']],
     ['packing list guard removed',null,null,null,[]]
   ];
   const FREV=[

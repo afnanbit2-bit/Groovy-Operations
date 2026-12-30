@@ -173,7 +173,7 @@ function load(opts){
     USER_DEFS:[{u:'mustafa',name:'Mustafa'},{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'}],
     qcDoneBySize:function(){return{S:10,M:5};}
   },opts.globals||{});
-  const files=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'];
+  const files=['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js'];
   const a=require('./ph-monitor-all.js').loadApp(harness,{files:files,session:opts.session===undefined?USERS.afnan:opts.session,globals:globals});
   const ctx=a.ctx;
   if(typeof ctx.phI18nSetLang==='function')ctx.phI18nSetLang('en');
@@ -302,7 +302,7 @@ function mk(user,o){
     USER_DEFS:[{u:'mustafa',name:'Mustafa'},{u:'faizan',name:'Faizan'},{u:'afnan',name:'Afnan'},{u:'ammar',name:'Ammar'},{u:'uzaib',name:'Uzaib'}],
     qcDoneBySize:function(){return{};}
   },o.globals||{});
-  const files=o.noWriters?['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js']:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js'];
+  const files=o.noWriters?['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js','js/vendor-pass.js']:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/ph-i18n.js','js/vendor-pass.js'];
   const a=require('./ph-monitor-all.js').loadApp(harness,{files:files.filter(f=>f!=='js/ph-qc-write.js'||!o.qcw),session:USERS[user]||null,globals:globals});
   const ctx=a.ctx;
   if(o.qcw)vm.runInContext(o.qcw,ctx,{filename:'ph-qc-write.js'});

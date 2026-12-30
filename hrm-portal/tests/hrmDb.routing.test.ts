@@ -24,7 +24,6 @@ vi.mock('firebase/firestore', () => {
     setDoc: async (r: { db: string; path: string }) => void calls.push({ op: 'set', db: r.db, path: r.path }),
     addDoc: async (r: { db: string; path: string }) => (calls.push({ op: 'add', db: r.db, path: r.path }), { id: 'x' }),
     updateDoc: async (r: { db: string; path: string }) => void calls.push({ op: 'update', db: r.db, path: r.path }),
-    deleteDoc: async (r: { db: string; path: string }) => void calls.push({ op: 'delete', db: r.db, path: r.path }),
     runTransaction: async (d: { dbId: string }, fn: (t: unknown) => Promise<unknown>) => {
       const t = {
         get: async (r: { path: string }) => (calls.push({ op: 'txget', db: d.dbId, path: r.path }), { exists: () => false }),
@@ -71,11 +70,10 @@ describe('HRM second database routing', () => {
     await a.get('employees', 'e1')
     await a.add('loan_requests', {})
     await a.update('payslips', 'p1', {})
-    await a.remove('loan_requests', 'r1')
     await a.get('hrm_notifications', 'n1')
     await a.get('settings', 's')
     expect(calls.map((c) => `${c.op}:${c.path.split('/')[0]}:${c.db}`)).toEqual([
-      'get:employees:hrm-db', 'add:loan_requests:hrm-db', 'update:payslips:hrm-db', 'delete:loan_requests:hrm-db', 'get:hrm_notifications:(default)', 'get:settings:(default)',
+      'get:employees:hrm-db', 'add:loan_requests:hrm-db', 'update:payslips:hrm-db', 'get:hrm_notifications:(default)', 'get:settings:(default)',
     ])
   })
 

@@ -292,11 +292,14 @@ function splice(base,snippets){
   // ---- job_openings
   const OPEN=(o)=>Object.assign({ref:'OP-001',title:'Packer',dept:'Fulfilment',desig:'Packer',reportsTo:'',location:'Karachi factory',employmentType:'Full time',workplaceType:'On site',vacancies:3,shift:'',issueDate:'',closeDate:'',urgent:false,description:'Pack and label parcels.',responsibilities:['Pack'],education:'Matric',expMin:0,expMax:2,mustSkills:[],niceSkills:[],languages:['Urdu'],machines:[],physical:'',docsNeeded:['CNIC copy'],questions:[{t:'Can you join in 15 days?',type:'yn',must:false}],salaryMin:28000,salaryMax:32000,payType:'Fixed salary',overtime:false,benefits:[],probationMonths:3,sources:['Walk-in'],reviewer:'',rounds:['HR screen'],autoReject:false,status:'Open',posted:'2026-12-18',createdBy:'afnan',createdByName:'Afnan',createdAt:1000,updatedAt:1000,rev:1},o||{});
   const NEXT=(o,patch)=>Object.assign({},o,{rev:o.rev+1,updatedAt:2000},patch||{});
+  // a new request is always a Draft that waits for both owners (the full approval cases are in tests/rules-emulator-hrm-openings.js)
+  const PEND=(o)=>OPEN(Object.assign({status:'Draft',apprState:'pending',appr:{},apprHist:[]},o||{}));
   for(const [w,label] of OWNERS){
-    await t('openings: '+label+' can publish an opening and a draft, read them and list the collection',async()=>{
+    await t('openings: '+label+' can file a request that waits for approval (an Open one is refused), read them and list the collection',async()=>{
       await reset();
-      await assertSucceeds(put(w,'job_openings/o1',OPEN(by(w))));
-      await assertSucceeds(put(w,'job_openings/o2',OPEN(Object.assign(by(w),{status:'Draft',posted:'',dept:'',salaryMin:0,salaryMax:0,ref:'OP-002'}))));
+      await assertSucceeds(put(w,'job_openings/o1',PEND(by(w))));
+      await assertSucceeds(put(w,'job_openings/o2',PEND(Object.assign(by(w),{dept:'',salaryMin:0,salaryMax:0,ref:'OP-002'}))));
+      await assertFails(put(w,'job_openings/o3',OPEN(Object.assign(by(w),{ref:'OP-003'}))));
       await assertSucceeds(rd(w,'job_openings/o1'));
       await assertSucceeds(getDocs(collection(as(w),'job_openings')));
     });
@@ -339,13 +342,13 @@ function splice(base,snippets){
   }
   await t('openings: closing date equal to the issue date is allowed, and a draft may leave both dates blank',async()=>{
     await reset();
-    await assertSucceeds(put(AFNAN,'job_openings/o1',OPEN({createdBy:'afnan',issueDate:'2026-12-20',closeDate:'2026-12-20'})));
-    await assertSucceeds(put(AFNAN,'job_openings/o2',OPEN({createdBy:'afnan',ref:'OP-002',issueDate:'',closeDate:'2026-12-31'})));
-    await assertSucceeds(put(AFNAN,'job_openings/o3',OPEN({createdBy:'afnan',ref:'OP-003',issueDate:'2026-12-20',closeDate:''})));
+    await assertSucceeds(put(AFNAN,'job_openings/o1',PEND({createdBy:'afnan',issueDate:'2026-12-20',closeDate:'2026-12-20'})));
+    await assertSucceeds(put(AFNAN,'job_openings/o2',PEND({createdBy:'afnan',ref:'OP-002',issueDate:'',closeDate:'2026-12-31'})));
+    await assertSucceeds(put(AFNAN,'job_openings/o3',PEND({createdBy:'afnan',ref:'OP-003',issueDate:'2026-12-20',closeDate:''})));
   });
   await t('openings: a draft needs a title only; a draft may have no salary and no department',async()=>{
     await reset();
-    await assertSucceeds(put(AFNAN,'job_openings/o1',OPEN({status:'Draft',posted:'',dept:'',salaryMin:0,salaryMax:0,title:'Night Guard'})));
+    await assertSucceeds(put(AFNAN,'job_openings/o1',PEND({dept:'',salaryMin:0,salaryMax:0,title:'Night Guard'})));
   });
   const MOVES=[['Draft','Open',true],['Open','On hold',true],['Open','Closed',true],['On hold','Open',true],['On hold','Closed',true],['Closed','Open',true],
     ['Open','Draft',false],['Closed','On hold',false],['On hold','Draft',false],['Closed','Draft',false],['Draft','Closed',false],['Draft','On hold',false]];
