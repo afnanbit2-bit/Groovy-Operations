@@ -1880,3 +1880,7 @@
 - "Edit PO" of these POs is still the old edit page.
 ### Next
 - WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
+
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
