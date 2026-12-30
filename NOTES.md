@@ -1790,3 +1790,21 @@
 - `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
 ### Next
 - Main session merges to main. Then Studio colours on Cutting.
+
+# Draft PO tag in Cutting (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v589)
+### Goal
+- Afnan, 30 Dec: "there should be a tag of draft po in cutting".
+### Decisions
+- js/ph-mod-cutting.js `_phkRow`: a quiet outline tag "Draft PO" (`.wb-tag.line`) beside the PO number while `poeStageOf` is draft or in_progress, so also when a part is cut; gone when the PO is live. Search results are the same rows.
+- `poe.s_draft` is now "Draft PO" (Urdu too), so the open sheet's chip says the same. A started PO's chip on the sheet still says "In progress".
+- css/workbench.css: the PO number column is 160 px (was 130), 148 px (was 110) up to 1100 px wide, so number and tag stay on one line.
+- v589: open branches already use up to v588.
+### Gotchas
+- Not changed: in Urdu the text of the Urgent tag has poor contrast (the Urdu text colour wins over the tag's), older than this change.
+
+# The picture of a PO on paper (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v591: main has v590, PR 278)
+- Problem: the live final PO of PO-376 printed "No picture here. See the app.".
+- Why (tried in Chromium): prints asked for the ORIGINAL file, once, 8 s, no reason kept. An original that is slow (36 MB on a 10 Mbit line), HEIC, gone, or kept in the browser by a screen without the right to read it prints nothing, though the Cutting screen shows its small version. NOT known: which of these PO-376 has (its address is on the live document only).
+- Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
+- Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
+- Nothing is written to a PO. Test: tests/po-print-picture.test.js.
