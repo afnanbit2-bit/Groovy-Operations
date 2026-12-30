@@ -713,7 +713,7 @@ function _renderFulfillSettings(){
       <button class="btn-primary" id="fs-save" style="min-width:160px" onclick="window.fulfillSetSave()">Save changes</button>
       <button class="btn-outline" onclick="window.fulfillSetReset()">Reset</button>
       ${_fulfillSetResetAsk?`<span role="alert" style="display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;padding:6px 8px;border:1px solid var(--accent-warning);border-radius:7px"><span>Discard unsaved changes?</span><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetReset(true)">Discard</button><button class="btn-sm" style="min-height:44px" onclick="window.fulfillSetResetCancel()">Keep editing</button></span>`:''}
-      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div><div style="margin-top:16px">${typeof brgMountHtml==='function'?brgMountHtml():''}</div>`;
+      <span id="fs-dirty" style="font-size:13px;font-weight:700;color:var(--accent-warning);${_fulfillSetDirty()?'':'display:none'}">Unsaved changes</span></div>${typeof brgMountHtml==='function'?`<div style="margin-top:16px">${brgMountHtml()}</div>`:''}`;
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
