@@ -96,11 +96,12 @@ module.exports=async function(){
     s.ok('the number of read statements equals the number of allow-read tokens',(srcRest.match(/allow\s+read/g)||[]).length===reads.length);
   }
 
-  s.section('the owner-only books (ma_*): exempt from the QA read rule, and shut to QA');
+  s.section('the owner-only books (ma_*): QA may look (read only), may never write, and nobody else gains access');
   {
-    // The exemption above is only safe while these rules stay exactly what the
-    // owner asked for. Every assertion here is the OPPOSITE of the section
-    // above: none of these rules may admit the QA account.
+    // The test login may READ these (get and list), so that every page can be
+    // opened look-only. The read rule is exactly `isQaRead() || isMasterAccounts()`
+    // and nothing else; no write, create, update or delete rule may name QA, and
+    // the QA test login stays out of isMasterAccounts() itself.
     const KNOWN=['ma_accounts','ma_sv_accounts','ma_parties','ma_items','ma_settings','ma_commitments','ma_counters','ma_feedback',
       'ma_journal','ma_transfer','ma_counts','ma_closes','ma_audit','ma_backups','ma_shares',
       'ma_cpr','ma_collection','ma_runs',   // M2.4: the couriers
@@ -116,10 +117,15 @@ module.exports=async function(){
     const inside=all.filter(inBooks);
     const insideReads=inside.filter(t=>t.kinds.some(k=>k==='read'||k==='get'||k==='list'));
     s.ok('every ma_ collection has a read rule ('+insideReads.length+' found for '+books.length+' blocks)',insideReads.length>=books.length);
-    const notOwner=insideReads.filter(t=>t.cond.trim()!=='isMasterAccounts()');
-    s.eq('every ma_ read rule is exactly `isMasterAccounts()` (offenders: '+notOwner.slice(0,3).map(t=>t.cond.replace(/\s+/g,' ').slice(0,60)).join(' ;; ')+')',notOwner.length,0);
-    const withQa=books.filter(b=>/isQa/.test(src.slice(b.start,b.end)));
-    s.eq('no ma_ block mentions isQa() or isQaRead() anywhere, read or write (offenders: '+withQa.map(b=>b.name).join(', ')+')',withQa.length,0);
+    const notOwner=insideReads.filter(t=>t.cond.replace(/\s+/g,' ').trim()!=='isQaRead() || isMasterAccounts()');
+    s.eq('every ma_ read rule is exactly `isQaRead() || isMasterAccounts()` (offenders: '+notOwner.slice(0,3).map(t=>t.cond.replace(/\s+/g,' ').slice(0,60)).join(' ;; ')+')',notOwner.length,0);
+    const writes=inside.filter(t=>t.kinds.some(k=>['write','create','update','delete'].includes(k)));
+    const writeQa=writes.filter(t=>/isQa/.test(t.cond));
+    s.eq('no ma_ write, create, update or delete rule names isQa() or isQaRead() (offenders: '+writeQa.length+')',writeQa.length,0);
+    const combined2=inside.filter(t=>t.kinds.includes('read')&&t.kinds.some(k=>['write','create','update','delete'].includes(k)));
+    s.eq('no ma_ rule combines read with a write in one statement (the read would carry the write)',combined2.length,0);
+    const onlyQaBlocks=books.filter(b=>/isQa\(\)/.test(src.slice(b.start,b.end)));
+    s.eq('isQa() itself appears in no ma_ block (only isQaRead(), in reads) (offenders: '+onlyQaBlocks.map(b=>b.name).join(', ')+')',onlyQaBlocks.length,0);
     const h=/function isMasterAccounts\(\)\s*\{([^}]*)\}/.exec(src);
     s.ok('isMasterAccounts() exists',!!h);
     s.ok('it is built on signedIn() (which excludes QA), never authed()',!!h&&/signedIn\(\)/.test(h[1])&&!/authed\(\)/.test(h[1]));

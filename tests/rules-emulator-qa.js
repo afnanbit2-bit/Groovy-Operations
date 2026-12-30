@@ -15,9 +15,8 @@
    its WRITES are fenced to a short, declared list.
 
    THE ONE EXCEPTION is the owner's books. Master Accounts (ma_*) is afnan +
-   ammar only ("just for me and Ammar") and the account used for automated QA
-   must not be able to read it, so there the QA account is REFUSED (part 1b,
-   with the two owners as the control). Parts 1 and 4 skip those paths — part
+   ammar for people; the test login may look (get and list) and never write
+   (part 1b, with the two owners as the control and plain staff refused). Parts 1 and 4 skip those paths — part
    4 because its baseline (main before the QA work) predates Master Accounts,
    so afnan and ammar's access to ma_* would read as a difference that is not
    the QA work; every persona's access to ma_* is tests/rules-emulator-ma.js.
@@ -27,8 +26,8 @@
    collection added later is in the matrix the day it is added. Four parts:
      1 READ    every path with a read rule (except ma_*, see 1b): get and list
                succeed for QA
-     1b BOOKS  every ma_* path: get and list are REFUSED for QA, and succeed
-               for afnan and ammar (the control)
+     1b BOOKS  every ma_* path: get and list succeed for QA, QA writes and
+               deletes are refused, afnan and ammar succeed (the control)
      2 NONE    a path with no match block (the credential collections, and an
                invented one) is denied to QA, and to a real owner too
      3 WRITE   junk create / update / delete is refused on every path; a
@@ -180,12 +179,10 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   }
 
   // ═══ 1b · THE OWNER'S BOOKS ═══
-  // Master Accounts (ma_*) is afnan + ammar only — "just for me and Ammar" — and
-  // the account used for automated QA must not be able to read the owner's
-  // books. So this is the OPPOSITE of part 1: QA is REFUSED. The control (an
-  // owner reads the very same seeded document and collection) proves the
-  // refusal is the rule, and not a broken path or an empty seed.
-  console.log('1b · THE OWNER\'S BOOKS — Master Accounts (ma_*): QA is REFUSED, the two owners are not');
+  // Master Accounts (ma_*) is afnan + ammar for people. The test login may LOOK
+  // (get and list) so every page can be opened, and may never write. The owners'
+  // access is the control, and a plain staff member stays refused.
+  console.log('1b · THE OWNER\'S BOOKS — Master Accounts (ma_*): QA reads (look only), cannot write, owners unchanged, staff refused');
   await check('the parser found the Master Accounts paths ('+books.length+')',async()=>{
     if(books.length<19) throw new Error('parsed too few: '+books.length);
     for(const c of ['ma_accounts','ma_journal','ma_transfer','ma_counts','ma_closes','ma_audit','ma_backups','ma_shares','ma_cpr','ma_collection','ma_runs','ma_claims'])
@@ -193,13 +190,16 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   });
   for(const l of books.filter(inScope)){
     const dp=docPath(l,'d1'), cp=collPath(l);
-    await check('QA get  '+l.full+' is REFUSED',()=>assertFails(getDoc(doc(ctx(envN,QA),dp))));
-    await check('QA list '+l.full+' is REFUSED',()=>assertFails(getDocs(collection(ctx(envN,QA),cp))));
+    await check('QA get  '+l.full,()=>assertSucceeds(getDoc(doc(ctx(envN,QA),dp))));
+    await check('QA list '+l.full,()=>assertSucceeds(getDocs(collection(ctx(envN,QA),cp))));
+    await check('QA cannot write '+l.full,()=>assertFails(setDoc(doc(ctx(envN,QA),dp.replace(/[^/]+$/,'qa-write-probe')),{qa:true})));
+    await check('QA cannot delete '+l.full,()=>assertFails(deleteDoc(doc(ctx(envN,QA),dp))));
     for(const o of ['afnan','ammar'])
       await check('control: '+o+' gets and lists '+l.full,async()=>{
         await assertSucceeds(getDoc(doc(ctx(envN,o),dp)));
         await assertSucceeds(getDocs(collection(ctx(envN,o),cp)));
       });
+    await check('staff (mustafa) is still REFUSED '+l.full,()=>assertFails(getDoc(doc(ctx(envN,'mustafa'),dp))));
   }
 
   // ═══ 2 · NO MATCH BLOCK ═══
