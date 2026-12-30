@@ -55,7 +55,7 @@ function makeDb(docs){
       if(after){const ak=key({id:after.id,d:after.data()});out=out.filter(x=>key(x)>ak);}
       if(lim)out=out.slice(0,lim);
       state.reads+=out.length;state.maxPage=Math.max(state.maxPage,out.length);
-      const snaps=out.map(x=>({id:x.id,_key:key(x),data:()=>clone(x.d)}));
+      const snaps=out.map(x=>({id:x.id,_key:key(x),data:()=>{const o=clone(x.d);if(state.onData)state.onData(col,o);return o;}}));
       return{docs:snaps,size:snaps.length,forEach:cb=>snaps.forEach(cb)};
     }});
   const db={collection(col){const q=query(col,[]);return Object.assign(q,{doc:id=>ref(col,id)});},
@@ -493,7 +493,7 @@ module.exports=async function(){
       const waits=[];const p=makeDb(clone(docsBig));
       await R.runRollup({db:p.db,nowMs:NOWB,pageSize:50,pauseMs:123,sleep:async(m)=>{waits.push(m);}});
       s.ok('a pause between pages, using the injected sleep',waits.length>0&&waits.every(m=>m===123));
-      s.eq('one pause per full page (137 line items and 60 snapshots at 50 a page = 2 + 1; 9 products = 0)',waits.length,3);
+      s.eq('one pause per full page (137 line items at 50 a page = 2; 60 snapshots at 8 a page = 7; 9 products = 0)',waits.length,9);
     }
     // ── resumable: stop at a deadline, carry on from the checkpoint ─────────
     {
@@ -658,6 +658,87 @@ module.exports=async function(){
         b.state.docs['shopify_rollup_meta/status']=Object.assign({},st,{checkpoint:Object.assign({},st.checkpoint,{version:0})});
         await R.runRollup({db:b.db,nowMs:NOWB,mode:'full',clock:()=>clk.t,...fast,pageSize:10});
         s.eq('a checkpoint of an older ROLLUP_VERSION is ignored',b.state.docs['shopify_rollup_meta/status'].resumed,false);
+      }
+      // (f) killed at EVERY query (a non-quota error thrown from the fake db), resumed: byte-identical to the frozen original
+      {
+        const {a,ra}=await ref(docsBig);
+        const probe=makeDb(clone(docsBig));
+        await R.runRollup({db:probe.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});
+        const total=probe.state.queries;
+        let allSame=true,bad='',killedAtCkpt=0;
+        for(let k=1;k<=total;k++){
+          const b=makeDb(clone(docsBig)),clk=mkClk();let n=0;
+          b.state.failOn=()=>{n++;if(n===k)throw new Error('killed at query '+k);return false;};
+          const r1=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,ckptEveryPages:2,log:()=>{}});
+          if(r1.state!=='failed'||!/killed at query/.test(r1.error||'')){allSame=false;bad='no failure at '+k;break;}
+          if(b.state.docs['shopify_rollup_meta/status'].checkpoint)killedAtCkpt++;
+          b.state.failOn=null;clk.t+=60000;
+          const {r}=await drive(b,clk,{pageSize:10,ckptEveryPages:2,log:()=>{}});
+          if(J(T(b.state.docs))!==J(T(a.state.docs))||r.state!==ra.state||J(r.shadow)!==J(ra.shadow)||J(r.quality)!==J(ra.quality)||ckptDocs(b.state).length){allSame=false;bad='differs after a kill at query '+k;break;}
+        }
+        s.ok('killed at each of the '+total+' queries in turn and resumed: year docs, summary, shadow and quality byte-identical to the frozen original, checkpoint cleaned up'+(bad?' ('+bad+')':''),allSame);
+        s.ok('most kills left a checkpoint to resume from ('+killedAtCkpt+' of '+total+')',killedAtCkpt>=total-4);
+      }
+      // (g) checkpoint by work done: every 10 pages of line items, every 4 pages of snapshots; heapUsed is logged each time
+      {
+        const lines=[];const b=makeDb(clone(docsBig)),clk=mkClk();
+        // the fake clock stands still (no pause adds time), so only the page count can trigger a checkpoint
+        await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{},pauseMs:0,pageSize:10,log:m=>lines.push(m)});
+        const parsed=lines.map(l=>/phase (\w+) pages (\d+) docs (\d+) heapUsed (\d+) MB/.exec(l)).filter(Boolean).map(m=>({phase:m[1],pages:+m[2],heap:+m[4]}));
+        s.ok('checkpoints were written without any time passing ('+parsed.length+')',parsed.length>=3);
+        s.eq('the first one comes after 10 pages (1 products page + 9 line-item pages)',parsed[0].pages,10);
+        const li=parsed.filter(x=>x.phase==='line_items'),sn=parsed.filter(x=>x.phase==='snapshots');
+        s.ok('line-item checkpoints are 10 pages apart',li.every((x,i)=>i===0||x.pages-li[i-1].pages===10));
+        s.ok('snapshot checkpoints are at most 4 pages apart once that phase starts',sn.length>=2&&sn.every((x,i)=>i===0||x.pages-sn[i-1].pages===4));
+        s.ok('every checkpoint line carries a heapUsed MB figure',parsed.length>0&&parsed.every(x=>x.heap>0)&&lines.every(l=>/^\[article-rollup\]/.test(l)));
+        const off=makeDb(clone(docsBig));const ln2=[];
+        await R.runRollup({db:off.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{},pauseMs:0,pageSize:10,ckptEveryPages:0,log:m=>ln2.push(m)});
+        s.eq('ckptEveryPages:0 turns the page rule off (time only)',ln2.length,0);
+      }
+      // (h) fatal handlers: an unhandled rejection / uncaught exception writes 'failed' with the text and the progress
+      {
+        const {EventEmitter}=require('events');
+        for(const kind of ['unhandledRejection','uncaughtException']){
+          const b=makeDb(clone(docsBig)),clk=mkClk();const proc=new EventEmitter();const exits=[];proc.exit=c=>exits.push(c);
+          let n=0;
+          b.state.failOn=(col)=>{if(col==='shopify_line_items'){n++;if(n===4)proc.emit(kind,new Error('stream blew up'));}return false;};
+          // the first write of the failure state fails once: it is retried
+          const origColl=b.db.collection;let failedOnce=false;
+          b.db.collection=(c)=>{const q=origColl(c);const d=q.doc;q.doc=(id)=>{const r=d(id);const set=r.set;r.set=async(data)=>{if(data&&data.state==='failed'&&id==='status'&&!failedOnce){failedOnce=true;throw new Error('write hiccup');}return set(data);};return r;};return q;};
+          const r=await R.runRollup({db:b.db,nowMs:NOWB,clock:()=>clk.t,sleep:async()=>{clk.t+=STEP;},pauseMs:0,pageSize:10,proc,exitOnFatal:true,log:()=>{}});
+          const st=b.state.docs['shopify_rollup_meta/status'];
+          s.ok(kind+': status is failed with the error text',st.state==='failed'&&new RegExp(kind+': Error: stream blew up').test(st.error)&&st.last_failure_error===st.error);
+          s.ok(kind+': the last progress is on it (phase, pages, line items)',st.progress&&st.progress.phase==='line_items'&&st.progress.pages_read>=3&&st.progress.line_items_read>0);
+          s.ok(kind+': the failure write was retried after one hiccup',failedOnce&&st.state==='failed');
+          s.ok(kind+': what was read is kept as a checkpoint',!!st.checkpoint&&st.checkpoint.li_cursor&&ckptDocs(b.state).length>=1);
+          s.eq(kind+': the run stopped and exits like node would (exit 1)',J([r.state,exits]),J(['failed',[1]]));
+          s.eq(kind+': the listeners are removed after the run',J([proc.listenerCount('unhandledRejection'),proc.listenerCount('uncaughtException')]),J([0,0]));
+          s.eq(kind+': no year doc / summary was written',J(b.state.writes.filter(art)),'[]');
+          // the next run resumes from that checkpoint to the same bytes
+          const {a,ra}=await ref(docsBig);
+          clk.t+=60000;b.state.failOn=null;b.db.collection=origColl;
+          const {r:r2}=await drive(b,clk,{pageSize:10,log:()=>{}});
+          sameAsOld('after '+kind,{a,ra,b},r2);
+        }
+        // ordinary runs leave no listeners behind
+        const before=[process.listenerCount('unhandledRejection'),process.listenerCount('uncaughtException')];
+        const c=makeDb(clone(docsBig));await R.runRollup({db:c.db,nowMs:NOWB,...fast,pageSize:10,log:()=>{}});
+        s.eq('a normal run leaves the process listeners as they were',J([process.listenerCount('unhandledRejection'),process.listenerCount('uncaughtException')]),J(before));
+      }
+      // (i) memory: the raw docs of a page are dropped once folded (WeakRef: none of the earlier pages survive a GC)
+      {
+        require('v8').setFlagsFromString('--expose-gc');const gc=require('vm').runInNewContext('gc');
+        const b=makeDb(clone(docsBig));const refs={shopify_line_items:[],shopify_inventory_snapshots:[],shopify_products:[]};
+        b.state.onData=(col,o)=>{if(refs[col])refs[col].push(new WeakRef(o));};
+        const seen={};let alive=null;
+        b.state.failOn=(col)=>{seen[col]=(seen[col]||0)+1;
+          if(col==='shopify_inventory_snapshots'&&seen[col]===6){gc();alive={li:refs.shopify_line_items.filter(r=>r.deref()).length,liTotal:refs.shopify_line_items.length,sn:refs.shopify_inventory_snapshots.filter(r=>r.deref()).length,snTotal:refs.shopify_inventory_snapshots.length,pr:refs.shopify_products.filter(r=>r.deref()).length,prTotal:refs.shopify_products.length};}
+          return false;};
+        // a real macrotask between pages: WeakRef targets stay alive until the current job ends, and an all-microtask run is ONE job
+        await R.runRollup({db:b.db,nowMs:NOWB,sleep:()=>new Promise(r=>setImmediate(r)),pauseMs:0,pageSize:10,log:()=>{}});
+        s.ok('the probe ran (a GC was forced mid-run)',!!alive&&alive.liTotal>=N&&alive.snTotal>=40);
+        s.eq('no line-item doc object is still referenced after its page was folded ('+(alive&&alive.li)+' of '+(alive&&alive.liTotal)+')',alive&&alive.li,0);
+        s.ok('at most the page being read is alive among the snapshots ('+(alive&&alive.sn)+' of '+(alive&&alive.snTotal)+', page size 8)',alive&&alive.sn<=8);
       }
       // the watchdog's reading of these states
       {
