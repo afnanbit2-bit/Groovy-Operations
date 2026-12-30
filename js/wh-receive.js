@@ -4,9 +4,9 @@
    A save is one transaction on one PO and adds one entry to po.whIn; nothing else on the PO is touched, no stock figure either. Umair may not write a history row, so the list is the log.
    No internet: the entry waits on this device (localStorage, one list for each user) and goes through the same transaction later. Its id is made before the first try, so two sends save once.
    docs/claude/warehouse-receiving.md */
-const _WHI_DAYS=90,_WHI_TWICE_MS=300;   // the same code within 0.3 s is one piece
+const _WHI_DAYS=90,_WHI_TWICE_MS=300,_WHI_OLD_MS=10*60000;   // the same code within 0.3 s is one piece. Opened again after 10 minutes, Umair's page reads again
 const _WHI_TABS=[['todo','To receive'],['got','Received'],['diff','Differences'],['tu','For TU']];
-const _whi={host:null,door:'',view:'todo',open:null,stn:'',q:'',msg:null,busy:false,saving:false,err:'',read:false,pos:new Map(),bars:{},ask:[],lastCode:'',lastAt:-1e9,keyAt:0,line:Promise.resolve(),more:false,range:'today',from:'',to:'',undo:'',why:''};
+const _whi={host:null,door:'',view:'todo',open:null,stn:'',q:'',msg:null,busy:false,saving:false,err:'',pos:new Map(),bars:{},ask:[],lastCode:'',lastAt:-1e9,keyAt:0,readAt:0,line:Promise.resolve(),more:false,range:'today',from:'',to:'',undo:'',why:''};
 
 const whiCanSave=()=>whiMay(_phActor().u,'in');
 const whiCanSee=()=>whiCanSave()||typeof qaCanLook==='function'&&qaCanLook();   // the test login looks, every save refuses it
@@ -35,14 +35,14 @@ const _whiDrop=n=>_whiKeep('wait',whiWaiting().filter(x=>x.n!==n));
 const _whiWaitIn=stn=>whiWaiting().find(x=>x.e.what==='in'&&x.e.stn===stn)||null;
 
 /* ── the saves: never throw, {ok, po} | {ok, kept} | {ok:false, code, error} ── */
-async function _whiWrite(fb,e,now){
+async function _whiWrite(fb,e,now,seen){
   const a=_phActor();let po=null;
   if(!whiMay(a.u,e.what==='tu'?'tu':'in'))return _phFail('forbidden','This account can only look.');
   if(_phOffline())return _phFail('offline','No connection.');
   try{
     await _phSilent(true,()=>runTransaction(db,async tx=>{
       const ref=doc(db,'pos',fb),s=await tx.get(ref);po=s.exists()?Object.assign({},s.data(),{fbKey:fb}):null;
-      const r=whiAdd(po,e,a,now);if(r.error)throw _phRefuse(r.code,r.error);
+      const r=whiAdd(po,e,a,now,seen);if(r.error)throw _phRefuse(r.code,r.error);
       if(r.same)return;                                                               // pressed twice, or the answer was lost: it is saved already
       po.whIn=r.list;tx.update(ref,{whIn:r.list});
     }));
@@ -53,7 +53,7 @@ async function _whiWrite(fb,e,now){
 async function _whiTell(po,entry){
   const t=Date.now(),e=Object.assign({id:'W'+t.toString(36)+_phRand(5,'abcdefghjkmnpqrstuvwxyz23456789')},entry),r=await _whiWrite(po.fbKey,e,t);
   if(r.ok||r.code!=='offline')return r;
-  if(!_whiKeep('wait',whiWaiting().concat({n:e.id,fb:po.fbKey,po:po.id,e:e,t:t}))){_whiDrop(e.id);return _phFail('offline','No internet, and this device cannot keep it. Leave this page open and press Save again when the internet is back.');}
+  if(!_whiKeep('wait',whiWaiting().concat({n:e.id,fb:po.fbKey,po:po.id,e:e,t:t,seen:_porList(po.whIn).length}))){_whiDrop(e.id);return _phFail('offline','No internet, and this device cannot keep it. Leave this page open and press Save again when the internet is back.');}
   _whiLater();return{ok:true,kept:true};
 }
 let _whiSending=null,_whiTimer=0;
@@ -62,7 +62,7 @@ function whiSend(){
   _whiSending=(async()=>{
     const u=_phActor().u;let sent=0;
     for(const x of whiWaiting().filter(x=>!x.bad)){
-      const r=await _whiWrite(x.fb,x.e,x.t);if(_phActor().u!==u||r.code==='offline'||r.code==='failed')break;
+      const r=await _whiWrite(x.fb,x.e,x.t,x.seen);if(_phActor().u!==u||r.code==='offline'||r.code==='failed')break;
       if(r.ok){sent++;_whiDrop(x.n);}else _whiKeep('wait',whiWaiting().map(y=>y.n===x.n?Object.assign({},y,{bad:r.error}):y));
     }
     return sent;
@@ -76,6 +76,7 @@ const _whiPos=()=>_whi.door==='ops'?allPOs:[..._whi.pos.values()];
 const _whiPo=fb=>_whiPos().find(p=>p&&p.fbKey===fb)||null;
 function _whiHold(po){
   if(!po)return;_whi.pos.set(po.fbKey,po);
+  const kept=_whiKept('count',{});whiState(po).batches.forEach(b=>{if(b.got&&kept[_whiKey(po.fbKey,b.stn)])_whiPut(po.fbKey,b.stn,null);});   // received: an old count never comes back into the boxes
   const i=(typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[]).findIndex(p=>p&&p.fbKey===po.fbKey);
   if(i>=0)allPOs[i]=po;else if(_whi.door==='ops')allPOs.unshift(po);
 }
@@ -91,7 +92,7 @@ async function whiRefresh(){
     const from=new Date(Math.max(Date.now()-_WHI_DAYS*86400000,porMs(WHI_FROM))).toISOString(),s=await getDocs(query(collection(db,'stock_transfers'),where('ts','>=',from)));
     if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');
     const ids=[...new Set(s.docs.map(d=>String(d.data().poId||'')).filter(Boolean))];
-    await Promise.all(ids.map(_whiRead));_whi.read=true;
+    await Promise.all(ids.map(_whiRead));_whi.readAt=Date.now();
   }catch(e){console.warn('[warehouse] reading failed:',e&&e.message);_whi.err=_phOffline()?'No internet. The list could not be read.':'The list could not be read.';}
   _whi.busy=false;_whiPaint();
 }
@@ -119,7 +120,7 @@ function _whiNow(){
 /* A code from the box or from the scanner. One after the other: a fast scanner never overtakes a read. */
 function whiTake(raw,at){
   const code=scbNormalise(raw);if(!code)return _whi.line;
-  if(code===_whi.lastCode&&at-_whi.lastAt<_WHI_TWICE_MS)return _whi.line;
+  if(code===_whi.lastCode&&Math.abs(at-_whi.lastAt)<_WHI_TWICE_MS)return _whi.line;
   _whi.lastCode=code;_whi.lastAt=at;
   _whi.line=_whi.line.then(()=>_whiCode(code)).catch(e=>{console.warn('[warehouse] scan failed:',e);_whiSay('bad','That did not work. Scan it again.');}).then(_whiPaint);
   return _whi.line;
@@ -127,10 +128,10 @@ function whiTake(raw,at){
 async function _whiCode(code){
   const now=_whiNow(),stn=/^STN[-_ ]?0*(\d+)$/i.exec(code),id=phPoKey(code);
   if(stn)return _whiFind(_stnIdFor(parseInt(stn[1],10)),true);
-  if(now&&!/^PO/i.test(code))return _whiPieceScan(now,code);                           // plain digits are a barcode while a batch is open
-  if(id)return _whiFind(id,false);
+  if(now&&!/^PO[-_ ]?\d+$/i.test(code))return _whiPieceScan(now,code);                  // plain digits are a barcode while a batch is open, and an article may begin with PO
+  if(id&&!/^\d{6,}$/.test(code))return _whiFind(id,false);                             // six digits and more are a barcode, no PO number
   const l=_whiTodo(code);if(l.length===1)return _whiGo(l[0].po.fbKey,l[0].b.stn);
-  _whi.q=l.length?code:'';_whiSay('warn',l.length?l.length+' batches fit. Pick one.':/^[A-Z]+\d+-/i.test(code)?`${code} is a piece. First scan the PO or the STN paper.`:`No batch fits ${code}. Scan the PO or the STN paper.`);
+  _whi.q=l.length?code:'';_whiSay('warn',l.length?l.length+' batches fit. Pick one.':/^([A-Z]+\d+-|\d{6})/i.test(code)?`${code} is a piece. It was not counted. ${_whi.open&&whiState(_whiPo(_whi.open)).open.length>1?'First press the paper that is with it.':'First scan the PO or the STN paper.'}`:`No batch fits ${code}. Scan the PO or the STN paper.`);
 }
 async function _whiFind(id,isStn){
   let poId=id,po=null;
@@ -150,13 +151,14 @@ async function _whiFind(id,isStn){
 }
 async function _whiPieceScan(now,code){
   if(!whiCanSave())return _whiSay('warn','This account can only look.');
+  if(_whi.saving)return _whiLoud(`${code} was not counted: the count is being saved.`);
   const po=now.po,B=await _whiBarsOf(po),known=_whiKnown(po),l=whiPiece(B.map,po.code,known,code);
   if(!l.length)return B.missing?_whiLoud(`${code}: the barcodes of ${po.code} could not be read. It was not counted. Type the number for its size.`):_whiLoud(`${code} is not a piece of ${po.code}. It was not counted. Put it aside.`);
   if(l.length>1){_whi.ask.push({key:_whiKey(po.fbKey,now.b.stn),code:code,sizes:l});return _whiSay('');}
   _whiOne(po,now.b,l[0]);
 }
 function _whiOne(po,b,z){
-  const c=_whiCount(po.fbKey,b.stn);
+  const c=whiOnPaper(_whiCount(po.fbKey,b.stn),b.sent);
   if(whiLocked(c,z))return _whiLoud(`${z} was right the first time. Count only ${c.again.join(', ')}.`);
   const n=Object.assign({},c,{scan:Object.assign({},c.scan,{[z]:(c.scan[z]||0)+1})});
   if(c.first&&c.again.indexOf(z)<0)n.again=c.again.concat(z);                          // a size nobody had seen the first time
@@ -180,8 +182,9 @@ function _whiLists(back){
 
 /* ── pressing ── */
 async function _whiSave(){
+  await _whi.line;                                                                     // pieces that were scanned before he pressed are counted first
   const now=_whiNow();if(!now||_whi.saving)return;
-  const {po,b}=now,c=_whiCount(po.fbKey,b.stn),r=whiStep(c,b.sent);
+  const {po,b}=now,c=whiOnPaper(_whiCount(po.fbKey,b.stn),b.sent),r=whiStep(c,b.sent);
   if(_whi.ask.length)_whiSay('warn','First say which size the last piece is.');
   else if(r.go==='empty')_whiSay('warn','Count the pieces first: scan each piece, or type the number for each size.');
   else if(r.go==='miss')_whiSay('warn',`Count ${r.sizes.join(', ')} once more. Write 0 if there is none.`);
@@ -194,7 +197,7 @@ async function _whiSave(){
       _whiPut(po.fbKey,b.stn,null);_whi.why='';if(_whi.open===po.fbKey)_whiLists();
       if(x.kept)_whiSay('warn',`${b.stn}: no internet. The count is kept on this device and is not saved yet. It goes by itself when the internet is back.`);
       else{const S=whiState(x.po),d=S.batches.find(y=>y.stn===b.stn).diff,t=whiPieces(d);_whiSay(t?'warn':'ok',`${b.stn} of ${po.id} is saved: ${whiSum(r.sizes)} pieces${t?'. Not as sent: '+t:', as sent'}.${S.finished?' '+whiSums(x.po,S):''}`);}
-    }else _whiSay('bad',`Not saved. ${x.error}`);
+    }else _whiSay('bad',`Not saved. ${x.error}${x.code==='stale'&&!_whiNow()?` You counted ${_whiPcs(whiSum(r.sizes))}.`:''}`);
     return _whiPaint();
   }
   _whiPaint();const n=r.sizes&&document.getElementById('whi-n-'+r.sizes[0]);if(n&&_whiPc())_whiFocus();else if(n)n.scrollIntoView({block:'center'});
@@ -243,7 +246,7 @@ const _whiDiff=d=>{const t=whiPieces(d);return t?_whiTag('bad',t):_whiTag('ok','
 const _whiList=(title,rows)=>_whiEl('section','whi-group',[_whiEl('h2','',title),_whiEl('ul','',rows)]);
 const _whiEmpty=t=>_whiEl('p','whi-note',t);
 function _whiTodoView(){
-  const l=_whiTodo(_whi.q),t=porDay(Date.now());if(!l.length)return[_whiEmpty(_whi.q?'No batch fits that.':'Nothing to receive. A batch comes here by itself when QC books it.')];
+  const l=_whiTodo(_whi.q),t=porDay(Date.now());if(!l.length)return[_whiEmpty(_whi.q?'No batch fits that.':'Nothing to receive. When QC has sent a batch, press Refresh or scan its paper.')];
   return[_whiList(`Waiting (${l.length})`,l.map(r=>{
     const w=_whiWaitIn(r.b.stn),n=whiTotal(_whiCount(r.po.fbKey,r.b.stn)),d=porDaysBetween(r.b.ms,t);
     return _whiEl('li','whi-row'+(r.u?' urgent':''),[_whiPic(r.po),_whiEl('span','whi-id',[_whiNo(r.po,r.b.stn),_whiEl('span','whi-tags',[r.u?_whiTag('bad','Urgent'):'',w?_whiTag('warn','Not saved yet, waits for the internet'):n?_whiTag('warn',n+' counted, not saved'):''])]),_whiName(r.po),
@@ -277,16 +280,16 @@ function _whiDiffView(){
 const _whiChanged=b=>JSON.stringify(_whiTrim(_whiMap(b.got.sent)))!==JSON.stringify(b.sent);
 function _whiTuView(){
   const l=_whiDue(),due=l.filter(x=>x.S.tu.kind!=='unknown'),not=l.filter(x=>x.S.tu.kind==='unknown'),boss=whiMay(_phActor().u,'tu'),out=[];
-  out.push(_whiEl('p','whi-mute','Tradeunleashed (TU) writes the stock. Correct these pieces there, then press Done in TU.'));
+  out.push(_whiEl('p','whi-mute','Tradeunleashed (TU) writes the stock. '+(boss?'Correct these pieces there, then press Done in TU.':'Afnan, Ammar or Mustafa correct these pieces there. You have nothing to do here.')));
   if(!due.length)out.push(_whiEmpty('Nothing to correct in TU.'));
   else out.push(_whiEl('div','whi-cards',due.map(x=>{
     const d=x.S.tu.due,plus=Object.values(d).some(n=>n>0),minus=Object.values(d).some(n=>n<0),w=whiWaiting().find(y=>y.fb===x.po.fbKey&&y.e.what==='tu');
     return _whiEl('section','whi-panel',[_whiEl('div','whi-line',[_whiPic(x.po),_whiEl('div','whi-id',[_whiNo(x.po,''),_whiName(x.po)])]),
       _whiEl('p','',_whiEl('b','',plus&&minus?'Add and take off in TU':minus?'Take off in TU':'Add in TU')),_whiEl('p','whi-dues',whiSizes(Object.keys(d)).map(z=>_whiEl('span','whi-due',[z,_whiEl('b','',_whiSign(d[z]))]))),
-      _whiEl('p','whi-mute',x.S.tu.kind==='add'?'Received and not in TU yet. This PO was not put up early.':'This PO was put up early for overselling. It is finished, and this is what came more or less than ordered.'),
+      _whiEl('p','whi-mute',x.S.tu.kind==='add'?'Received and not in TU yet. This PO was not put on Shopify early.':'This PO was put on Shopify early, for overselling. It is finished, and this is what came more or less than ordered.'),
       w?_whiTag('warn','Not saved yet, waits for the internet'):boss?_whiBtn('key','Done in TU',()=>_whiDo(x.po,{what:'tu',sizes:d},`${x.po.id}: marked as done in TU.`),{disabled:_whi.saving}):'']);
   })));
-  if(not.length)out.push(_whiList(`Not known (${not.length})`,not.map(x=>_whiEl('li','whi-row plain',[_whiPic(x.po),_whiNo(x.po,''),_whiName(x.po),_whiEl('span','whi-mute',`${_whiPcs(x.S.received)} received. The PO does not say if it was put up early.`)]))));
+  if(not.length)out.push(_whiList(`Not known (${not.length})`,not.map(x=>_whiEl('li','whi-row plain',[_whiPic(x.po),_whiNo(x.po,''),_whiName(x.po),_whiEl('span','whi-mute',`${_whiPcs(x.S.received)} received. The PO does not say if it was put on Shopify early.`)]))));
   return out;
 }
 
@@ -295,14 +298,14 @@ const _whiMayBack=e=>whiMayUndo(e,_phActor().u,Date.now());
 function _whiBack(id){_whi.undo=id;_whi.why='';_whiPaint();const i=document.getElementById('whi-why');if(i){i.focus();if(i.scrollIntoView)i.scrollIntoView({block:'center'});}}
 function _whiInput(id,cls,at){const i=_whiEl('input','whi-in '+cls,[],Object.assign({id:id,type:'text',autocomplete:'off'},at));return i;}
 function _whiCountPanel(po,b){
-  const c=_whiCount(po.fbKey,b.stn),known=_whiKnown(po),shown=whiSizes(Object.keys(b.sent).concat(whiCounted(c),c.again)),rest=known.filter(z=>shown.indexOf(z)<0),A=_whi.ask[0];
+  const c=whiOnPaper(_whiCount(po.fbKey,b.stn),b.sent),known=_whiKnown(po),shown=whiSizes(Object.keys(b.sent).concat(whiCounted(c),c.again)),rest=known.filter(z=>shown.indexOf(z)<0),A=_whi.ask[0];
   const next=i=>{const l=[...document.querySelectorAll('.whi-box input')].filter(x=>!x.disabled),n=l[l.indexOf(i)+1];if(n){n.focus();n.select();}else document.getElementById('whi-save').focus();};
   const box=z=>{
     const lock=whiLocked(c,z),i=_whiInput('whi-n-'+z,'n',{inputmode:'numeric',maxlength:5,'aria-label':`${z}, pieces counted`,placeholder:c.again.indexOf(z)>=0?'Again':''});
-    i.value=whiTouched(c,z)?String(whiOf(c,z)):'';if(lock)i.disabled=true;
+    i.value=whiTouched(c,z)?String(whiOf(c,z)):'';if(lock||_whi.saving)i.disabled=true;
     i.oninput=()=>{const v=i.value.replace(/\D/g,'').slice(0,5),d=_whiCount(po.fbKey,b.stn),s=Object.assign({},d.scan);if(i.value!==v)i.value=v;delete s[z];_whiPut(po.fbKey,b.stn,Object.assign({},d,{typed:Object.assign({},d.typed,{[z]:v}),scan:s}));_whiSums(po,b);};
     i.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();next(i);}};
-    return _whiEl('label','whi-box'+(c.again.indexOf(z)>=0?' whi-twice':''),[_whiEl('b','',z),i,_whiEl('span','whi-mute',lock?'Right':`of ${b.sent[z]||0}`)]);
+    return _whiEl('label','whi-box'+(c.again.indexOf(z)>=0?' whi-twice':''),[_whiEl('b','',z),i,_whiEl('span','whi-mute',lock?'Correct':`of ${b.sent[z]||0}`)]);
   };
   const kids=[_whiEl('div','whi-line',[_whiEl('h2','',`Count ${b.stn}`),_whiEl('span','whi-mute',`Sent ${_whiTime(b.ms)}${b.by?' by '+b.by:''}`)]),
     _whiEl('p','whi-big',[_whiEl('b','',_whiNum(whiTotal(c)),{id:'whi-total'}),` of ${_whiNum(b.n)} counted`])];
@@ -320,7 +323,7 @@ function _whiSums(po,b){   // while he types only the sum changes, so the cursor
 }
 function _whiPoView(po){
   const S=whiState(po),b=S.open.find(x=>x.stn===_whi.stn)||null,w=b&&_whiWaitIn(b.stn),out=[],t=whiTable(po,S),waits=whiWaits(S);
-  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):'',S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','Put up early for overselling'):''])]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
+  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):'',S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','On Shopify early, for overselling'):''])]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
   if(S.open.length>1)out.push(_whiEl('section','whi-panel',[_whiEl('h2','',b?`${S.open.length} batches wait. You count ${b.stn}`:`${S.open.length} batches wait. Which paper is with these pieces?`),_whiEl('div','whi-bar',S.open.map(x=>_whiBtn('whi-tog',`${x.stn}, ${_whiPcs(x.n)}, ${_porMsDay(x.ms)}`,()=>{if(_whi.ask.length)return;Object.assign(_whi,{stn:x.stn,more:false,msg:null});_whiPaint();_whiFocus();},{'aria-pressed':String(x===b)})))]));
   if(w)out.push(_whiEl('p','whi-note warn',`${b.stn}: ${_whiPcs(whiSum(w.e.sizes))} counted. ${w.bad?'Not saved.':'Not saved yet, it waits for the internet.'}`));
   else if(b&&whiCanSave())out.push(_whiCountPanel(po,b));
@@ -344,7 +347,7 @@ function _whiLogRow(po,e,log){
 }
 
 /* ── the page ── */
-const _whiScan=scbBox({id:'whi-scan',get:()=>_whi.q,set:v=>{_whi.q=v;},on:()=>true,go:()=>{const q=_whi.q,i=document.getElementById('whi-scan');_whiScan.reset();_whi.q='';if(i)i.value='';return whiTake(q,_whi.keyAt);}});
+const _whiScan=scbBox({id:'whi-scan',get:()=>_whi.q,set:v=>{_whi.q=v;},on:()=>true,go:()=>{const q=_whi.q,i=document.getElementById('whi-scan');_whiScan.reset();const at=_whi.keyAt||performance.now();_whi.keyAt=0;_whi.q='';if(i)i.value='';return whiTake(q,at);}});
 function _whiSaidNodes(){
   const l=[],W=whiWaiting(),n=W.filter(x=>!x.bad).length;
   if(_whi.msg)l.push(_whiEl('p','whi-note '+_whi.msg.kind,_whi.msg.text));
@@ -361,10 +364,13 @@ function _whiPaint(){
   if(i&&i.value!==_whi.q)i.value=_whi.q;
   ref.disabled=_whi.busy;ref.textContent=_whi.busy?'Reading':'Refresh';
   put('whi-said',_whiSaidNodes());
-  const ops=_whi.door==='ops',wait=ops?_posLoadAt===null&&!allPOs.length:!_whi.read&&!_whiPos().length;
+  const ops=_whi.door==='ops',wait=ops?_posLoadAt===null&&!allPOs.length:!_whi.readAt&&!_whiPos().length;
   if(wait||ops&&!allPOs.length&&(_posLoadFailed||[]).indexOf('pos')>=0){put('whi-tabs',[]);put('whi-body',po?_whiPoView(po):wait&&!_whi.err?[_whiEl('p','whi-mute','Reading the batches')]:wait?[]:[_whiEl('p','whi-note bad','The POs could not be read. Press Refresh.')]);return;}
-  const n={todo:_whiTodo('').length,diff:_whiGot().filter(r=>Object.keys(r.b.diff).length).length,got:_whiGot().filter(r=>porDay(r.at)===porDay(Date.now())).length,tu:_whiDue().filter(x=>x.S.tu.kind!=='unknown').length};
-  put('whi-tabs',po?[]:_WHI_TABS.map(t=>_whiBtn('whi-tog',[t[1],_whiEl('span','whi-count',n[t[0]])],()=>{Object.assign(_whi,{view:t[0],msg:null,q:''});_whiPaint();},{'aria-pressed':String(_whi.view===t[0]),id:'whi-t-'+t[0]})));
+  if(po)put('whi-tabs',[]);
+  else{
+    const n={todo:_whiTodo('').length,diff:_whiGot().filter(r=>Object.keys(r.b.diff).length).length,got:_whiGot().filter(r=>porDay(r.at)===porDay(Date.now())).length,tu:_whiDue().filter(x=>x.S.tu.kind!=='unknown').length};
+    put('whi-tabs',_WHI_TABS.map(t=>_whiBtn('whi-tog',[t[1],_whiEl('span','whi-count',n[t[0]])],()=>{Object.assign(_whi,{view:t[0],msg:null,q:''});_whiPaint();},{'aria-pressed':String(_whi.view===t[0]),id:'whi-t-'+t[0]})));
+  }
   put('whi-body',po?_whiPoView(po):{todo:_whiTodoView,got:_whiGotView,diff:_whiDiffView,tu:_whiTuView}[_whi.view]());
   const b=id&&id!=='whi-scan'&&document.getElementById(id);if(b&&b!==document.activeElement&&b.focus)b.focus({preventScroll:true});
 }
@@ -372,11 +378,11 @@ function whiRender(host,door){
   _whi.host=host;if(_whi.door!==door)Object.assign(_whi,{door:door,open:null,msg:null});
   if(!whiCanSee()){phClear(host).appendChild(_whiEl('div','empty','This part is for the warehouse.'));return;}
   const i=_whiInput('whi-scan','',{enterkeyhint:'go',placeholder:'Scan PO, STN or piece','aria-label':'Scan the PO, the STN paper or a piece'});
-  i.value=_whi.q;i.oninput=()=>{_whi.keyAt=_whi.keyAt||performance.now();_whiScan.input(i);if(!_whi.open){_whi.view='todo';_whiPaint();}};
+  i.value=_whi.q;i.oninput=()=>{_whiScan.input(i);if(!_whi.open){_whi.view='todo';_whiPaint();}};
   i.onkeydown=ev=>{_whi.keyAt=ev.timeStamp||performance.now();_whiScan.key(ev,i);};i.onblur=()=>_whiScan.cancel();
   phClear(host).appendChild(_whiEl('div','whi grvy-studio whi-'+door,[_whiEl('div','whi-top',[i,_whiBtn('','Refresh',whiRefresh,{id:'whi-refresh'}),_whiEl('div','whi-said',[],{id:'whi-said',role:'status'})]),_whiEl('div','whi-tabs',[],{id:'whi-tabs',role:'group','aria-label':'Which list'}),_whiEl('div','whi-body',[],{id:'whi-body'})]));
   _whiPaint();if(!_whiTyping())_whiFocus();
-  if(door==='page'&&!_whi.read&&!_whi.busy)whiRefresh();
+  if(door==='page'&&Date.now()-_whi.readAt>_WHI_OLD_MS&&!_whi.busy)whiRefresh();
   if(whiWaiting().some(x=>!x.bad))whiSend();
 }
 function whiSectionHTML(){setTimeout(()=>{const h=document.getElementById('whi-host');if(h)whiRender(h,'page');},0);return'<div id="whi-host"></div>';}

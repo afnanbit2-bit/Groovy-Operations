@@ -126,7 +126,7 @@ function phkRender(host){
 let _phkCatch=null;
 if(typeof phRegisterTab==='function'){
   phRegisterTab('cutting',{render:phkRender});
-  window.addEventListener('popstate',()=>{if(currentPage===PH_PAGE_ID&&_phk.open)_phkLists();});
+  window.addEventListener('popstate',()=>{if(currentPage===PH_PAGE_ID&&_phk.open&&document.querySelector('.phk-open'))_phkLists();});
   phAddEscapeGuard(()=>{if(!_phk.open||!document.querySelector('.phk-open'))return false;_poeBack();return true;});
   /* A scanner types wherever the page is: a key pressed while no field has the focus goes to the box. */
   document.addEventListener('keydown',ev=>{

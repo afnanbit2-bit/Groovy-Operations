@@ -95,11 +95,32 @@ async function checks(src){
     await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');await d.press('Done in TU');
     R('Done in TU: an entry with these pieces, and it leaves the list',(e=>e.what==='tu'&&J(e.sizes)===J({S:5,M:10}))(d.doc('PO-501').whIn[1])&&/Nothing to correct in TU/.test(d.text()));}
   {const d=await boot({src});await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');const r=await d.tell('PO-501',{what:'tu',sizes:{S:5,M:10}});
-    R('Umair sees For TU, he cannot mark it',/Add in TU/.test(d.text())&&!d.btn('Done in TU').length&&r.code==='forbidden');}
+    R('Umair sees For TU, he cannot mark it, and nothing tells him to press',/Add in TU/.test(d.text())&&/You have nothing to do here/.test(d.text())&&!/press Done/.test(d.text())&&!d.btn('Done in TU').length&&r.code==='forbidden');}
   {const d=await boot({src,u:'claude',door:'ops'});await d.scan('STN-101');const r=await d.tell('PO-501',IN(101,{S:5,M:10}));await d.scan('GT1-S');
     R('the test login sees everything and saves nothing',/waits to be counted/.test(d.text())&&!d.el('whi-save')&&r.code==='forbidden'&&d.f.st.tx===0&&!mine(d).length);
     const seen=[];for(const u of ['umair','afnan','ammar','mustafa','claude','faizan','uzaib','waqas','raees']){d.who(u);seen.push(u+':'+(d.run('whiCanSee()')?1:0)+(d.run('whiCanSave()')?1:0)+(d.run('phTabsFor?phTabsFor().some(t=>t.id==="warehouse"):false')?1:0));}
     R('who sees, who saves, who has the tab',seen.join()==='umair:110,afnan:111,ammar:111,mustafa:111,claude:101,faizan:000,uzaib:000,waqas:000,raees:000');}
+  {const d=await boot({src}),p=d.doc('PO-501');p.code='POLO12';d.f.put('pos/PO-501',p);d.f.put('shopify_articles/POLO12',{variants:{S:[{barcode:'896404121'}]}});await d.scan('896404121');
+    R('the barcode of a piece with no batch open is not read as a PO number',/896404121 is a piece\. It was not counted\. First scan the PO/.test(d.text())&&!d.f.st.reads.some(r=>/896404121/.test(r)));
+    await d.scan('PO-501');await d.scan('POLO12-M');await d.scan('896404121');R('an article that begins with PO: its pieces count',d.val('M')==='1'&&d.val('S')==='1');
+    const put=v=>{const i=d.el('whi-scan');i.value=v;i.oninput();d.a.run('_whiScan.reset()');};let t=1e6;d.a.run('performance={now:()=>__t}');   // a phone that puts the text in without a key
+    const go=async at=>{d.a.ctx.__t=at;put('896404121');const i=d.el('whi-scan');i.onkeydown({key:'Shift',timeStamp:0});i.oninput();await tick(200);};await go(t);await go(t+2000);await go(t+4000);
+    R('a phone that types without keys: each scan of the same barcode counts',d.val('S')==='4');}
+  {const d=await boot({src});await d.scan('PO-502');await d.scan('8964041');R('two papers open and none picked: a piece is refused, he is told to press the paper',/First press the paper that is with it/.test(d.text()));}
+  {const d=await boot({src});await d.scan('STN-101');d.type('S','5');d.type('M','9');d.a.ctx.__c='GT1-M';d.run('whiTake(__c,9e8)');await d.press('Save');await tick(10);
+    R('a piece scanned just before Save is in the count that is saved',(d.doc('PO-501').whIn||[{sizes:{}}])[0].sizes.M===10);}
+  {const d=await boot({src});await d.scan('STN-101');d.type('S','5');d.type('M','10');let go;const w=new Promise(r=>go=r),was=d.a.ctx.runTransaction;d.a.ctx.runTransaction=async(...a)=>{await w;return was(...a);};
+    await d.press('Save');await d.scan('GT1-M');const told=/GT1-M was not counted: the count is being saved/.test(d.text()),shut=d.el('whi-n-M').disabled;go();await tick(20);
+    R('a piece scanned while the save is under way: said loud that it is not counted, the boxes are shut',told&&shut&&d.doc('PO-501').whIn[0].sizes.M===10);}
+  {const d=await boot({src}),e=IN(101,{S:5,M:10});await d.scan('STN-101');d.type('S','5');d.type('M','10');const was=d.a.ctx.runTransaction;d.a.ctx.runTransaction=async(...a)=>{await was(...a);d.a.ctx.runTransaction=was;throw new Error('deadline-exceeded');};
+    await d.press('Save');const first=/Not saved/.test(d.text());await d.press('Save');R('the save reached the server, its answer did not: Save again says saved, one receipt',first&&/STN-101 of PO-501 is saved: 15 pieces/.test(d.text())&&d.doc('PO-501').whIn.length===1);}
+  {const d=await boot({src}),two=await boot({src,fs:d.f,u:'mustafa',door:'ops'});await d.scan('STN-101');d.type('S','4');await two.tell('PO-501',IN(101,{S:5,M:10},{id:'m1'}));d.type('M','10');await d.press('Save');d.type('S','4');await d.press('Save');
+    await two.tell('PO-501',{what:'undo',undo:'m1',why:'x'});const told=/Mustafa received STN-101 already: 15 pieces\. You counted 14 pieces/.test(d.text());await d.scan('PO-501');R('received by another person, then taken back: the boxes start empty, no old count',told&&/Count STN-101/.test(d.text())&&d.val('S')===''&&d.val('M')==='');}
+  {const d=await boot({src}),two=await boot({src,fs:d.f,u:'mustafa',door:'ops'});await d.scan('STN-101');d.type('S','5');d.type('M','10');d.nav.onLine=false;await d.press('Save');
+    await two.tell('PO-501',IN(101,{S:5,M:10},{id:'m1'}));await two.tell('PO-501',{what:'undo',undo:'m1',why:'wrong bag'});d.nav.onLine=true;await d.run('whiSend()');await tick(10);
+    R('a count that waited, and the batch was taken back meanwhile: not saved by itself, he looks again',/was received and taken back after you counted it/.test(d.text())&&d.doc('PO-501').whIn.length===2);}
+  {const d=await boot({src}),n=()=>d.f.st.reads.filter(r=>r==='getDocs stock_transfers where').length;d.run('whiRender(__host,"page")');await tick(10);const a=n();d.run('_whi.readAt-=11*60000;whiRender(__host,"page")');await tick(15);
+    R('opened again after ten minutes the list is read again, before that it is not',a===1&&n()===2);}
   {const d=await boot({src,u:'faizan'});R('anybody else: no entry, nothing is read',/for the warehouse/.test(d.text())&&d.f.st.reads.length===0);}
   {const d=await boot({src});d.f.st.offline=true;await d.scan('STN-999');R('a paper that is not in the list and no internet: said, not "not on file"',/No internet, and STN-999/.test(d.text()));d.f.st.offline=false;await d.scan('STN-999');R('a paper nobody knows: loud',/STN-999 is not on file/.test(d.text()));
     await d.scan('GT1-S');R('a piece with no batch open: first the PO',/First scan the PO/.test(d.text()));}
@@ -122,7 +143,7 @@ module.exports=async function(){
   }
   s.section('each guard undone once: a named check fails');
   for(const b of [
-    ['the same code within 0.3 s counts once',"if(code===_whi.lastCode&&at-_whi.lastAt<_WHI_TWICE_MS)return _whi.line;",""],
+    ['the same code within 0.3 s counts once',"if(code===_whi.lastCode&&Math.abs(at-_whi.lastAt)<_WHI_TWICE_MS)return _whi.line;",""],
     ['a piece of another article: refused, nothing counted',"if(!l.length)return B.missing","if(!l.length)return _whiOne(po,now.b,'S')||B.missing"],
     ['one barcode on two sizes: asked, and Save waits',"if(_whi.ask.length)_whiSay","if(false)_whiSay"],
     ['sent twice (the answer was lost): saved once, and said saved',"if(r.same)return;","if(r.same)throw _phRefuse('refused','x');"],

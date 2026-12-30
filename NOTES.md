@@ -1891,4 +1891,6 @@
 - Gotcha: #main-content is overflow:auto but the window scrolls; the sticky scan box needs overflow:visible there (css/wh-receive.css).
 - Gotcha: tests/smoke-layout.js could not read oklch colours; `rgbaOf` does now.
 - Ammar's draft PRs 289/290 (js/receive-*.js, prefix whr) are a different job; not touched.
+- Checked 30 Dec by a second session: live rules 5f331437 accept every save and read (tests/rules-emulator-wh.js, 31 of 31). Fixed: scans lost around Save, scans lost on a phone that types without keys, articles that begin with PO, a lost answer said as not saved, old counts coming back, a late count after a take back, a changed paper between two counts, a list that never read again.
+- Gotcha: js/ph-mod-cutting.js popstate drew Cutting over another tab when a PO was left open there; it now looks for `.phk-open` first.
 - Next: Afnan's yes, set `WHI_FROM`, merge.

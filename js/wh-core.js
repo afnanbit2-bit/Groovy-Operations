@@ -87,13 +87,15 @@ function whiPiece(bars,code,known,raw){
   return known.indexOf(s)>=0||_WHI_ORDER.indexOf(s)>=0||/^\d{2}$/.test(s)?[s]:[];
 }
 
-/* ── counting: {typed:{S:'12'}, scan:{S:3}, first:{S:n} or null, again:[sizes to count once more]} ── */
+/* ── counting: {typed:{S:'12'}, scan:{S:3}, first:{S:n} or null, again:[sizes to count once more], sent: the paper that the first count was held against} ── */
 const whiFresh=()=>({typed:{},scan:{},first:null,again:[]});
 const whiTouched=(c,z)=>!!c.scan[z]||c.typed[z]!==undefined&&c.typed[z]!=='';
 const whiOf=(c,z)=>(Number(c.typed[z])||0)+(c.scan[z]||0);
 const whiLocked=(c,z)=>!!c.first&&c.first[z]!==undefined&&c.again.indexOf(z)<0;         // it was right the first time
 const whiCounted=c=>whiSizes(Object.keys(c.typed).concat(Object.keys(c.scan))).filter(z=>whiTouched(c,z));
 function whiTotal(c){return whiCounted(c).reduce((t,z)=>t+whiOf(c,z),0);}
+/* The count as it stands against the paper of now. QC changed the paper between the first and the second count: then nothing is "right the first time" any more, and it is judged from the start. */
+const whiOnPaper=(c,sent)=>c.first&&!_whiSame(_whiMap(c.sent),sent)?Object.assign({},c,{first:null,again:[],sent:null}):c;
 /* Save was pressed. -> {go:'empty'} | {go:'again', count, sizes}: these sizes are not as sent, they are emptied and counted once more | {go:'miss', sizes}: not counted yet the second
    time | {go:'save', sizes, first, scanned, typed} */
 function whiStep(c,sent){
@@ -101,7 +103,7 @@ function whiStep(c,sent){
   if(!whiCounted(c).length&&!c.first)return{go:'empty'};
   if(!c.first){
     const bad=all.filter(z=>now[z]!==(sent[z]||0));
-    if(bad.length){const cut=m=>Object.fromEntries(Object.keys(m).filter(z=>bad.indexOf(z)<0).map(z=>[z,m[z]]));return{go:'again',sizes:bad,count:{typed:cut(c.typed),scan:cut(c.scan),first:now,again:bad}};}
+    if(bad.length){const cut=m=>Object.fromEntries(Object.keys(m).filter(z=>bad.indexOf(z)<0).map(z=>[z,m[z]]));return{go:'again',sizes:bad,count:{typed:cut(c.typed),scan:cut(c.scan),first:now,again:bad,sent:sent}};}
   }else{const miss=c.again.filter(z=>!whiTouched(c,z));if(miss.length)return{go:'miss',sizes:miss};}
   return{go:'save',sizes:now,first:c.first,scanned:whiSum(c.scan),typed:whiSum(now)-whiSum(c.scan)};
 }
@@ -110,8 +112,9 @@ function whiStep(c,sent){
 const whiMay=(u,what)=>(what==='tu'?WHI_BOSS:WHI_USERS).indexOf(u)>=0;
 const whiMayUndo=(e,u,now)=>WHI_BOSS.indexOf(u)>=0||e.what==='in'&&e.by===u&&whiMay(u,'in')&&now-(porMs(e.at)||0)<=WHI_OWN_MS;
 /* The one gate for every save, on the PO as the server has it now. e: the new entry without its stamp. who: {u,name}. now: when he pressed.
+   seen: only for an entry that waited on a device: how long the list was when he pressed (the list only grows).
    -> {list}: write this as whIn | {same:true}: it is saved already | {code, error} */
-function whiAdd(po,e,who,now){
+function whiAdd(po,e,who,now,seen){
   const no=(code,error)=>({code:code,error:error});if(!_porObj(po))return no('missing','This PO is not on file any more.');
   const log=_porList(po.whIn),S=whiState(po),out={};
   if(log.some(x=>x.id===e.id))return{same:true};
@@ -121,8 +124,10 @@ function whiAdd(po,e,who,now){
     if(porStageOf(po)==='cancelled')return no('refused','This PO is cancelled. Tell Mustafa before you put the pieces away.');
     if(!b)return no('refused',`${e.stn} is not on ${po.id}.`);
     if(b.before)return no('refused',`${e.stn} was sent before this screen was used. It is not counted here.`);
+    if(b.got&&b.got.by===who.u&&_whiSame(_whiMap(b.got.sizes),_whiMap(e.sizes)))return{same:true};   // the answer to his first try was lost and he pressed again
     if(b.got)return no('stale',`${b.got.byName||b.got.by} received ${b.stn} already: ${whiSum(b.pieces)} pieces.`);
     if(!_whiSame(b.sent,_whiMap(e.sent)))return no('stale',`QC changed ${b.stn} after you counted it. Look again, then save.`);
+    if(typeof seen==='number'&&log.slice(seen).some(x=>x.what==='undo'&&log.some(y=>y.id===x.undo&&y.stn===e.stn)))return no('stale',`${b.stn} was received and taken back after you counted it. Look again, then save.`);
     if(!n.length||n.some(x=>_porWhole(x)===null||x<0||x>99999))return no('invalid','Write whole numbers.');
   }else if(e.what==='undo'){
     const t=log.find(x=>x.id===e.undo&&(x.what==='in'||x.what==='tu'));if(!t)return no('refused','That entry is not on this PO.');
