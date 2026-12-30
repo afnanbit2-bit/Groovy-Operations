@@ -1881,7 +1881,7 @@
 ### Next
 - Nothing: the panel is removed (below).
 
-# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v600)
+# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v601)
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
