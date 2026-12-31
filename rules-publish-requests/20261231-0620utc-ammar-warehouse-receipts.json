@@ -1,0 +1,19 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "Warehouse receipts: Umair and the owners save a count, only an owner corrects it, nobody deletes, test login looks (patch on live 5f331437)",
+ "session": "ammar",
+ "expires_at": "2027-01-01T06:07:40Z",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "match /courier_returns/{trackingNumber} {",
+    "new_text": "match /warehouse_receipts/{doc} {\nfunction whrOk(d) {\nreturn d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 200\n&& (d.lines.join('\\n') + '\\n').matches('^([^|\\n]{1,60}[|][^|\\n]{1,20}[|]([1-9][0-9]{0,3}[|][0-9]{1,4}|0[|][1-9][0-9]{0,3})\\n)+$')\n&& d.total is int && d.total >= 1\n&& d.countedBy in ['Umair', 'Fawad']\n&& d.note is string && d.note.size() < 300;\n}\nallow read: if isQaRead() || isOwner() || isFulfil();\nallow create: if (isOwner() || isFulfil()) && whrOk(request.resource.data)\n&& request.resource.data.keys().hasOnly(['uid', 'byName', 'at', 'countedBy', 'lines', 'total', 'note', 'poRef', 'edits'])\n&& request.resource.data.uid == request.auth.uid\n&& request.resource.data.byName is string && request.resource.data.byName.size() <= 60\n&& request.resource.data.at == request.time\n&& request.resource.data.get('poRef', '') is string && request.resource.data.get('poRef', '').size() <= 60\n&& request.resource.data.edits == [];\nallow update: if isOwner() && whrOk(request.resource.data)\n&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'total', 'note', 'countedBy', 'edits', 'editedAt'])\n&& request.resource.data.editedAt == request.time\n&& whrEditOk(request.resource.data.edits, resource.data);\nfunction whrEditOk(l, was) {\nlet n = was.edits.size();\nreturn l == was.edits.concat([l[n]])\n&& l[n].uid == request.auth.uid && l[n].at is number\n&& l[n].reason is string && l[n].reason.trim().size() > 0 && l[n].reason.size() < 300\n&& l[n].lines == was.lines && l[n].total == was.total && l[n].note == was.note && l[n].countedBy == was.countedBy;\n}\nallow delete: if false;\n}\nmatch /courier_returns/{trackingNumber} {",
+    "label": "warehouse receipts for Umair and owners"
+   }
+  ],
+  "transform": [
+   "shortnames"
+  ]
+ }
+}

@@ -10,6 +10,8 @@ module.exports=async function(){
   const type=(a,k,id,d,more)=>a.app.run(`_vna.dlg={type:'${k}',id:'${id||''}',d:Object.assign((_VNA_NEW['${k}']||(()=>({})))('${id||''}'),${J(d||{})}),start:'',err:'',field:''};${more||''}`),err=a=>a.app.run('_vna.dlg&&[_vna.dlg.field,_vna.dlg.err]');
   const FILE="_vna.dlg.file={name:'r.jpg',type:'image/jpeg',size:900}";
 
+  const MOVED=['pos?ts','pos?editedAt','pos?cutAt','pos?cancelledAt','gatepasses?ts','gatepasses?closedAt','returns?ts'];
+
   s.section('who opens it');
   for(const [u,see,led] of [['mustafa',1,0],['afnan',1,1],['ammar',1,1],['claude',1,1],['raees',0,0],['umair',0,0],['arfat',0,0],['uzaib',0,0]]){
     const a=mk(u),m={innerHTML:''};a.app.ctx.M=m;eq(u+' '+(see?'sees it':'does not'),a.app.run('vnaCanSee()'),!!see);
@@ -28,13 +30,17 @@ module.exports=async function(){
     await b.app.run('_vnaSetOpen()');const h=plain(page(b));s.ok('the four, and what the store owes',['Asghar Printing','Nisa Embroidery','Aqib Sublimation','Febknit','The store owes Rs 800 today'].every(x=>h.includes(x)),h);
     b.app.run("_vna.set.d.dye.opening='abc'");await b.app.run("_vnaSetSave('dye')");eq('letters are refused at the box',[b.app.run('_vna.set.err.dye.field'),b.ctl.saves],['opening',undefined]);
     b.app.run("_vna.set.d.dye.opening='800'");await b.app.run("_vnaSetSave('dye')");s.ok('one is set up, the others wait',b.app.run('vacVendors(vadData.book).length')===1&&(plain(page(b)).match(/Not set up/g)||[]).length===3);
+    const typed=(j,f,v)=>b.app.run(`_vnaTyped({dataset:{f:'set.${j}.${f}'},value:'${v}'})`),box=j=>b.app.run(`_vna.set.d.${j}.opening`);
+    typed('printing','day','2026-01-02');eq('another day: what is owed is empty until it is typed',box('printing'),'');b.app.run("_vna.set.open.dye=true");s.ok('a correction shows what it does',(typed('dye','opening','1000'),/Left to pay today: now Rs 800, after this Rs 1,000\./.test(plain(page(b)))));typed('dye','day','2026-01-02');eq('… also there',box('dye'),'');
     b.app.run("_vna.view='list'");s.ok('the list names the ones that are missing',/not set up yet/.test(page(b)));
   }
 
   s.section('reads');
   {
     const a=mk('mustafa');await open(a);eq('opening reads the book once and no PO',a.reads,['vendor_book']);await a.app.run('_vnaOpen()');eq('opening again soon reads nothing',a.reads.length,1);
-    await a.app.run('_vnaOpen(true)');eq('"Read again" reads the book and the POs of the new form',a.reads.slice(1),['pos?flow','vendor_book']);
+    await a.app.run('_vnaOpen(true)');eq('"Read again" reads the book, the POs of the new form, and what moved',a.reads.slice(1),['pos?flow',...MOVED,'vendor_book']);
+    const c=mk('mustafa');c.app.run('_posLoadAt=Date.now()-3600000');await c.app.run('_vnaOpen()');eq('POs that were read an hour ago: what moved since then is read, not every PO',c.reads,[...MOVED,'vendor_book']);
+    c.app.run('_vna.posAt=_vna.at=Date.now()-400000');c.reads.length=0;await c.app.run('_vnaOpen()');eq('… and again after 5 minutes, with the book',c.reads,[...MOVED,'vendor_book']);
     a.ctl.noRead=true;await a.app.run('_vnaOpen(true)');s.ok('a refused read is said, with Try again',/did not let this login read/.test(page(a))&&/Try again/.test(page(a)));
     const b=mk('mustafa');b.app.run("_posLoadFailed=['pos']");await b.app.run('_vnaOpen()');s.ok('no accounts without the POs',/The POs could not be read/.test(page(b))&&!/Left to pay/.test(page(b)));
   }
@@ -53,7 +59,7 @@ module.exports=async function(){
     s.ok('nothing was saved by the app meanwhile',!a.ctl.saves&&J(Object.assign({},a.db.vendor_book))===bill.replace('"amount":900','"amount":5'));
 
     const b=mk('mustafa');b.app.run("_POS_LOADS[0].cached=true;_posLoadAt=Date.now()");await b.app.run('_vnaOpen()');
-    eq('the app holds the POs of the device: they are read again, once',b.reads,['pos?flow','vendor_book']);await b.app.run('_vnaOpen()');eq('… and not a second time',b.reads.length,2);
+    eq('the app holds the POs of the device: they are read again, once',b.reads,['pos?flow',...MOVED,'vendor_book']);await b.app.run('_vnaOpen()');eq('… and not a second time',b.reads.length,9);
     const c=mk('afnan',{bare:true});await c.app.run('_vnaOpen()');c.ctl.off=true;await c.app.run('_vnaSetOpen()');s.ok('the set-up step: the message, no balance to start from',/Check the internet/.test(page(c))&&/Try again/.test(page(c))&&!/The store owes/.test(page(c)));
     const d=mk('mustafa');await open(d);d.ctl.off=true;await d.app.run("_vna.tab='old';_vnaOld()");s.ok('the store book: the same',/Check the internet/.test(d.app.run("_vna.old['V-asg01'].error")));
   }
@@ -67,6 +73,52 @@ module.exports=async function(){
     s.ok('the log has no amount',a.logs.length===1&&/PO-1404 printing/.test(a.logs[0])&&!/6,?300|52/.test(a.logs[0]),a.logs);
     const c='PO-1408-printing';a.app.run(`_vna.price['${c}']='30'`);a.ctl.before=()=>{a.ctl.before=null;a.db.vendor_book[c]=JSON.parse(a.app.run(`JSON.stringify(vacSetPrice(_vnaLine('${c}'),40,{by:'ammar',at:Date.now()}).data)`));};await a.app.run(`_vnaPrice('${c}')`);
     eq('somebody was first: that price stays',[a.db.vendor_book[c].rate,a.db.vendor_book[c].by,a.app.run(`_vna.price['${c}']`)],[40,'ammar',undefined]);
+  }
+
+  s.section('one product, two POs: the second is billed at once');
+  {
+    const a=mk('mustafa'),id='PO-1404-printing';await open(a);a.app.run("allPOs.push(Object.assign({},allPOs[0],{id:'PO-1420',fbKey:'PO-1420'}));_vnaCalc()");a.db.pos={'PO-1420':JSON.parse(a.app.run("JSON.stringify(allPOs.find(p=>p.id==='PO-1420'))"))};
+    a.app.run(`_vna.price['${id}']='50'`);await a.app.run(`_vnaPrice('${id}')`);await a.app.run('_vadAutoRun');await a.app.run('0');
+    eq('by the remembered price, without opening the page again',a.db.vendor_book['PO-1420-printing']&&a.db.vendor_book['PO-1420-printing'].amount,6000);
+  }
+
+  s.section('To check, one list on the front page');
+  {
+    const po=(n,vendor,x)=>Object.assign({id:'PO-'+n,fbKey:'PO-'+n,flow:2,code:'C'+n,name:'Tee '+n,createdAt:new Date().toISOString().slice(0,10),ts:Date.now(),qty:100,jobs:[{kind:'printing',vendor}]},x),pos=[po(1,'Asghar Printing'),po(2,'Asghar Printing'),po(3,'Star Prints'),po(4,'Asghar Printing')],a=mk('mustafa',{pos});a.db.pos=Object.fromEntries(pos.map(p=>[p.id,p]));await open(a);
+    for(const n of ['001','002','004']){a.app.run(`_vna.price['PO-${n}-printing']='10'`);await a.app.run(`_vnaPrice('PO-${n}-printing')`);}
+    await a.app.run("vadPay({vendor:'V-asg01',bill:'PO-004-printing',amount:'400',method:'cash',date:vacToday()})");
+    a.db.pos['PO-2'].poStatus='cancelled';delete a.db.pos['PO-1'];a.db.pos['PO-4'].poStatus='cancelled';
+    // the ids of these POs are short here; the server is asked by the number the bill keeps
+    await a.app.run("_vnaOpen(true)");a.app.run("_vna.view='list';_vna.checks=true");const h=plain(page(a));
+    s.ok('a deleted PO, two cancelled ones, a vendor nobody knows',/To check: 4/.test(h)&&/PO-001 was deleted\. Its printing bill of Rs 1,000 still counts\./.test(h)&&/PO-002 is cancelled/.test(h)&&/PO-003 printing is in no account\. The PO says Star Prints/.test(h),h.slice(0,900));
+    s.ok('Void bill only where nothing is paid',/data-a="void" data-id="PO-001-printing"/.test(page(a))&&/data-a="void" data-id="PO-002-printing"/.test(page(a))&&!/data-a="void" data-id="PO-004-printing"/.test(page(a))&&/Rs 400 is paid on it/.test(h));
+    a.app.run('_vna.checks=false');s.ok('three first, then all',/Show all 4/.test(plain(page(a))));
+    eq('nothing is voided by itself',Object.values(a.db.vendor_book).filter(d=>d.status==='void').length,0);
+    type(a,'move','PO-003-printing',{who:'V-nis01',reason:'He did it'});await a.app.run('_vnaSave()');eq('a vendor is chosen: it has an account',[a.db.vendor_book['PO-003-printing'].vendor,a.app.run("_vnaLine('PO-003-printing').warn")],['V-nis01','']);
+  }
+
+  s.section('what others did is said before money is saved');
+  {
+    const a=mk('mustafa'),id='PO-1404-printing';await open(a);a.app.run(`_vna.price['${id}']='50'`);await a.app.run(`_vnaPrice('${id}')`);await a.app.run('_vadAutoRun');type(a,'mark',id,{method:'cash',amount:'1000'});
+    const w=JSON.parse(a.app.run(`JSON.stringify(vacPayment({vendor:'V-asg01',bill:'${id}',line:_vnaLine('${id}'),amount:1000,method:'cash',date:vacToday()},{by:'ammar',at:Date.now()},vadData.book))`));a.db.vendor_book[w.id]=w.data;a.db.vendor_book[id]=w.touch.data;
+    const pays=()=>Object.values(a.db.vendor_book).filter(d=>d.kind==='payment').length;await a.app.run('_vnaSave()');
+    s.ok('who paid, how much, when; nothing is saved',/Ammar paid Rs 1,000 on PO-1404 printing, \d+ [A-Z]\w+ at \d\d:\d\d\. Yours is not saved/.test(plain(err(a)[1]))&&pays()===1,err(a));
+    await a.app.run('_vnaSave()');s.ok('then: is it a second payment?',/is there already, by Ammar, saved .* Is this a second payment\?/.test(plain(dlg(a)))&&/Yes, save it/.test(dlg(a))&&pays()===1);
+    a.app.run('_vnaTouched()');s.ok('typing takes the question away',!/second payment/.test(dlg(a)));await a.app.run('_vnaSave()');await a.app.run('_vnaSave()');eq('yes: saved',[pays(),a.app.run('_vna.dlg')],[2,null]);
+    type(a,'pay','',{method:'cash',amount:'5',date:'2025-11-01'});await a.app.run('_vnaSave()');s.ok('a day before the account starts is asked',/The day is before 1 January/.test(plain(dlg(a)).replace('1 Jan,','1 January,'))&&pays()===2,plain(dlg(a)));
+  }
+
+  s.section('damaged pieces, To pay, dates');
+  {
+    const a=mk('mustafa'),id='PO-1406-printing';await open(a);a.app.run(`allPasses=[{id:'GP-1',poId:'PO-1406',gpType:'garments',gpReason:'process',purpose:'Printing',totalUnits:118,returnedQty:111,expectReturn:false,closedShort:true,ts:1,log:[{action:'close-short',damaged:4,missing:3}]}];_vna.price['${id}']='62.5';_vnaCalc()`);await a.app.run(`_vnaPrice('${id}')`);
+    s.ok('the pass on the line, and the offer',/118 sent, 111 back, 4 damaged, 3 missing/.test(plain(page(a)))&&/7 x Rs 62\.5 = Rs 438, take off\?/.test(plain(page(a))),plain(page(a)).slice(0,1800));
+    a.app.run(`_vnaDlgOpen=(t,i,e,f)=>{_vna.dlg={type:t,id:i,d:Object.assign(_VNA_NEW[t](i),f),start:'',err:'',field:''};}`);a.app.run(`_VNA_DO.take('${id}')`);eq('it opens filled in',a.app.run('(d=>[d.amount,d.note,d.short])(_vna.dlg.d)'),['438','4 damaged, 3 missing',true]);
+    await a.app.run('_vnaSave()');s.ok('saved: not offered again',!/take off\?/.test(plain(page(a)))&&Object.values(a.db.vendor_book).some(d=>d.kind==='adjust'&&d.amount===-438&&d.pieces===7));
+    s.ok('left to pay in parts: work back, old balance',/Left to pay: Rs 6,937 work is back, Rs 900 old balance\./.test(plain(page(a))),plain(page(a)).slice(0,900));
+    a.app.run("_vna.only='pay'");const h=plain(page(a));s.ok('To pay: only what is left, with the old balance as its own line',/1 PO, Rs 7,837 to pay/.test(h)&&/Old balance Owed on 1 Jan: Rs 900/.test(h)&&!/PO-1408/.test(h),h.slice(0,1500));
+    a.app.run("_vna.range={key:'month',from:'2020-01-01',to:'2020-01-02'}");eq('"This month" is counted when it is looked at, not when it was chosen',a.app.run('_vnaRange()'),a.app.run("vacRange('month',vacToday())"));
+    s.ok('"Read" says the day too',/Read \d+ [A-Z]\w+( \d{4})?, \d\d:\d\d/.test(plain(page(a))));
+    s.ok('a refused save speaks of the clock',/clock/.test(a.app.run("_vnaWhy({code:'permission-denied'})")));
   }
 
   s.section('payments');

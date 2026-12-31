@@ -7,7 +7,7 @@ let _plibItRun=null;
 const _plibItems=()=>typeof allItems!=='undefined'&&allItems.length?allItems:_plibD&&_plibD.items&&_plibD.items.list||[];
 const _plibItem=code=>_plibItems().find(i=>i.code===code);
 const _plibItLabel=i=>i.itemCode?i.itemCode+(i.itemName&&i.itemName!==i.itemCode?' '+i.itemName:''):i.itemName||'';
-const _plibItStock=code=>{const i=_plibItem(code);return i?_plibNum(i.sizeSpecific?Object.values(i.sizes||{}).reduce((n,x)=>n+(parseInt(x)||0),0):Number(i.balance)||0)+' '+(i.unit||'pcs')+' in the Store':'';};
+const _plibItStock=code=>{const i=_plibItem(code);return i?_plibNum(gvdBalance(i))+' '+(i.unit||'pcs')+' in the Store':'';};
 async function _plibStoreWait(){for(let i=0;i<20&&typeof _storeLoadAttempted!=='undefined'&&_storeLoadAttempted&&!allItems.length&&!_storeLoadErrors.store_items;i++)await new Promise(r=>setTimeout(r,250));}   // the Store is reading them right now
 function _plibNeedItems(force){
   if(_plibItRun||!_plibD||typeof allItems!=='undefined'&&allItems.length||!force&&_plibD.items&&Date.now()-_plibD.items.at<3600000)return;

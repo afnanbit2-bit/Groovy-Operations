@@ -1,5 +1,5 @@
 /* Accounts > Vendors (js/vendor-accounts.js). Colours only from css/grvy-studio.css. Every rule starts with .vna, so nothing else changes.
-   Edge to edge. Rows are cards when the page itself is under 880px wide, whatever the window is. */
+   Edge to edge. Rows are cards when the page itself is under 1000px wide, whatever the window is. */
 #main-content:has(>.vna){padding:0;min-width:0;background:none}
 .vna{container-type:inline-size;min-height:100%;background:var(--background);color:var(--foreground);font-size:15px;line-height:1.5}
 .vna *{min-width:0}
@@ -57,6 +57,20 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 @keyframes vna-wait{to{opacity:.45}}
 .vna-note{display:flex;align-items:center;gap:10px 12px;padding:10px 16px;border-radius:calc(var(--radius) + 4px);background:var(--warning-soft);color:var(--warning-soft-foreground);font-size:14px}
 .vna-note p{flex:1}
+.vna-check{padding:12px 16px 4px}
+.vna .vna-check h2{display:flex;align-items:center;gap:8px;padding-bottom:8px}
+.vna-check h2 svg{color:var(--warning-soft-foreground)}
+.vna-check .vna-note{padding:8px 0;border-top:1px solid var(--border);border-radius:0;background:none;color:inherit}
+.vna-check>.vna-link{margin-bottom:4px}
+.vna-split b{white-space:nowrap}
+.vna .vna-sum .vna-split{flex:1 1 100%}
+.vna .vna-split b{font-size:inherit;color:var(--foreground)}
+.vna-nums>.vna-split{grid-column:1/-1}
+.vna-only{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 16px 10px}
+.vna-only .vna-count{padding:0}
+.vna-oldbal{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-top:1px solid var(--border);font-size:14px}
+.vna-oldbal>b{white-space:nowrap}
+.vna .vna-offer .vna-link{min-height:32px;margin:0;padding:0;font-size:13px;text-align:end}
 .vna-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
 .vna-chip.need{background:var(--warning-soft);color:var(--warning-soft-foreground)}
 .vna-chip.paid{background:var(--success-soft);color:var(--success-soft-foreground)}
@@ -160,9 +174,9 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 .vna-item .vna-mute{flex:none;white-space:nowrap}
 .vna-item svg{visibility:hidden}.vna-item[aria-pressed=true] svg{visibility:visible}
 
-@container (min-width:881px){.vna-t.lines th:nth-child(2){width:22%}.vna-t.lines th:nth-child(4){width:18%}.vna-t.lines th:nth-child(5){width:14%}}
-@container (min-width:1060px){.vna-t.lines td[data-l=Units] .vna-sub{white-space:nowrap}}
-@container (max-width:880px){
+@container (min-width:1001px){.vna-t.lines th:nth-child(2){width:20%}.vna-t.lines th:nth-child(4){width:16%}.vna-t.lines th:nth-child(5){width:14%}}
+@container (min-width:1001px){.vna-t.lines td:nth-child(2){min-width:122px}.vna-t.lines td:is(.left,.second) .vna-sub{min-width:100px}.vna-t.lines td[data-l=Units] .vna-sub{min-width:124px}}
+@container (max-width:1000px){
   .vna .vna-page{padding:16px 16px 96px}
   .vna-t,.vna-t :is(tbody,tfoot){display:block}
   .vna-t thead{display:none}
@@ -184,6 +198,7 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
   .vna-t td.second .vna-warn{text-align:start}
   .vna-t td.vna-end{align-self:end}
   .vna-t td.vna-none{text-align:center!important}
+  .vna .vna-offer .vna-link{text-align:start}
   .vna-enter,.vna-rowacts{justify-content:flex-start}
   .vna .vna-enter input{flex:1;width:auto;text-align:start}
   .vna-paycell .vna-err{text-align:start}

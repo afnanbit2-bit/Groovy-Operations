@@ -167,6 +167,11 @@ function ponJobs(S,F){
   const own=S.edit&&S.own&&S.code===S.editCode&&S.own.jobs||[],w=F&&F.raw&&F.raw.work||{};
   return[...new Set([...S.order||[],...PON_JOBS])].filter(k=>S.work[k]).map(kind=>({kind,vendor:(own.find(j=>j.kind===kind)||w[kind]||{}).vendor||PON_WORK.find(x=>x[0]===kind)[2]}));
 }
+/* Who dyes the garment, kept on the PO (vgpJobs): as the library says, else the usual one. A PO that was dyed already keeps what it has, also when that is nothing. */
+function ponDyer(S,F){
+  const own=S.edit&&S.own&&S.code===S.editCode&&S.own.work&&S.own.work.dye?S.own:null,w=F&&F.raw&&F.raw.work||{};
+  return own?own.dyeVendor||'':(w.dye||{}).vendor||PON_WORK.find(x=>x[0]==='dye')[2];
+}
 const _ponWorkText=(jobs,w)=>[...jobs.map(j=>j.kind),...PON_WORK.map(x=>x[0])].filter((k,i,l)=>w&&w[k]&&l.indexOf(k)===i).map(k=>PON_WORK.find(x=>x[0]===k)[1]);
 /* What the form needs to know about one product. it: a row of the library's list. o: {pos: the POs were read, now, not: the PO that is being changed}. */
 function ponFacts(it,o){   // raw: what is saved in the library, null when the product is not in it. miss: what is still missing there, of the details that this form can ask
@@ -321,7 +326,7 @@ function ponFields(S,F,x){
   const sizes=Object.fromEntries(PON_SZ.map(z=>[z,_ponNum(S.sizes[z])])),smp=S.type==='sample',w=Object.fromEntries(PON_WORK.map(([k])=>[k,S.work[k]===true]));
   return Object.assign({name:F.name,code:F.code,qty:_ponNum(S.total),sizes,ratio:S.loose?S.own.ratio:PON_SZ.map(z=>_ponNum(S.ratio[z])).join(':'),fabric:S.fab.trim(),colour:S.colour.trim(),finishedColour:w.dye?S.fin.trim():'',
     fabric2:S.fab2.trim()?{type:S.fab2.trim(),colour:S.colour2.trim()}:null,imgFront:F.imgs[0]||'',imgBack:F.imgs[1]||'',
-    jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,jobs:ponJobs(S,F),notes:S.notes.trim().slice(0,2000),
+    jobCopies:{embroidery:w.embroidery,printing:w.printing,washing:w.dye},embellishment:x&&x.emb||{required:false},work:w,jobs:ponJobs(S,F),dyeVendor:w.dye?ponDyer(S,F):'',notes:S.notes.trim().slice(0,2000),
     poType:S.type,reason:smp?'':S.reason,oversell:!smp&&S.over==='yes',priority:smp||S.over==='yes'?'urgent':S.prio,dueDate:S.due||'',sampleRoll:smp?S.roll.trim().slice(0,120):'',
     sizeChart:F.chart?{img:F.chart.img||'',rows:F.chart.rows.map(r=>({m:r.m,v:Object.fromEntries(Object.entries(r.v||{}).filter(([z])=>PON_SZ.includes(z)))}))}:null,
     suggestion:smp||S.reason!=='restock'?null:x&&x.sug||S.sug||null},S.loose?{}:{layers:_ponNum(S.layers)});
@@ -350,7 +355,7 @@ function ponFromPO(po){   // a draft PO back in the form
   Object.assign(s,{code:po.code,last:po.code,editCode:po.code,name:po.name,type:po.poType==='sample'?'sample':'production',reason:po.reason||'restock',over:po.poType==='sample'?'':po.oversell?'yes':'no',total:String(po.qty),
     sizes:Object.fromEntries(PON_SZ.filter(z=>po.sizes&&po.sizes[z]).map(z=>[z,String(po.sizes[z])])),prio:PON_PRIO[po.priority]?po.priority:'normal',was:po.oversell||po.poType==='sample'?'normal':'',fab:po.fabric||'',colour:po.colour||'',fin:po.finishedColour||'',fab2:f2.type||'',colour2:f2.colour||'',roll:po.sampleRoll||'',
     work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),order:(po.jobs||[]).map(j=>j.kind),hand:true,none:!PON_WORK.some(([k])=>po.work&&po.work[k]),due:po.dueDate||'',notes:po.notes||'',sug:po.suggestion||null,edit:po.fbKey||po.id,ver:po.sheetVersion,
-    own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),jobs:po.jobs||[],work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
+    own:{name:po.name,imgFront:po.imgFront||'',imgBack:po.imgBack||'',sizeChart:po.sizeChart||null,fabric:po.fabric||'',colour:po.colour||'',finished:po.finishedColour||'',ratio:po.ratio||'',notes:(po.notes||'').trim(),jobs:po.jobs||[],dyeVendor:po.dyeVendor||'',work:Object.fromEntries(PON_WORK.filter(([k])=>po.work&&po.work[k]).map(([k])=>[k,true])),sizes:PON_SZ.filter(z=>po.sizes&&po.sizes[z])}});
   const r=String(po.ratio||'').split(':').map(_ponNum),laid=po.layers>0&&r.length===PON_SZ.length&&PON_SZ.every((z,i)=>r[i]*po.layers===_ponNum(po.sizes&&po.sizes[z]));
   return laid?ponLay(s,{ratio:Object.fromEntries(PON_SZ.map((z,i)=>[z,r[i]])),layers:po.layers}):ponLoose(s);
 }

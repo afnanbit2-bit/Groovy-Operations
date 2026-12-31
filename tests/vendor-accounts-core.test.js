@@ -58,7 +58,7 @@ module.exports=async function(){
     const book=nb(),p1=po(1404),p2=po(1410,{code:'TEE-1404',createdAt:'2026-12-20',qty:50});
     save(book,call('vacSetPrice',lines([p1])[0],'82.5',mus));
     const b=rows(book)[0];
-    eq('the bill',[b.no,b.amount,b.rate,b.pieces,b.status,b.by,b.date,b.vendor,b.rev,b.edits.length],['PO-1404-printing',9900,82.5,120,'posted','mustafa','2026-12-30','asg',1,0]);
+    eq('the bill',[b.no,b.amount,b.rate,b.pieces,b.status,b.by,b.date,b.vendor,b.rev,b.edits.length],['PO-1404-printing',9900,82.5,120,'posted','mustafa','2026-12-10','asg',1,0]);
     const l=lines([p1,p2],book),auto=call('vacAutoBills',l,own(1));
     eq('the next PO of the product is billed by itself',auto.map(r=>[r.id,r.data.amount,r.data.auto]),[['PO-1410-printing',4125,true]]);
     eq('another process has no price',call('vacPrice',book,'TEE-1404','embroidery'),null);
@@ -166,10 +166,16 @@ module.exports=async function(){
     eq('figures',[a.balance,a.billed,a.paid,a.pieces,a.needPrice,a.unpaid,a.lines.length,a.adjusted,a.months.reduce((n,m)=>n+m.adjusted,0)],[1350,1200,700,120,1,1,2,-150,-150]);
     eq('ledger: brought forward, then a running balance',[g.forward,g.rows.map(r=>r.balance),g.closing],[1000,[2200,1500,1350],1350]);
     eq('closing is what is owed',g.closing,a.balance);
-    eq('Excel: four sheets',x.map(y=>y.name),['Summary','POs','Ledger','Payments']);
-    eq('… the ledger sheet closes on the same figure',x[2].rows[x[2].rows.length-1],['','Total','',1200,-150,700,1350]);
+    eq('Excel: five sheets',x.map(y=>y.name),['Summary','POs','Adjustments','Ledger','Payments']);
+    const sheet=n=>x.find(y=>y.name===n).rows,last=n=>sheet(n)[sheet(n).length-1],row=n=>(sheet('Summary').find(z=>z[0].startsWith(n))||[])[1];
+    eq('… the summary adds up: owed at the start, plus billed and adjusted, less paid, is owed at the end',[row('Owed at the start'),row('Billed'),row('Adjustments'),row('Paid'),row('Owed at the end')],[1000,1200,-150,700,1350]);
+    const jan=call('vacExport',Object.assign({name:'A',today:'2026-12-30'},o,{range:{from:'2026-12-01',to:'2026-12-12'}}))[0].rows.map(z=>z[1]);
+    eq('… a part of the month closes on its own last day, and today is said apart',[jan[3],jan[7],jan[9]],[1000,2200,1350]);
+    eq('… every list has its total',[last('POs').slice(9,14),last('Adjustments')[4],last('Payments')[2]],[[1200,-150,1050,0,1050],-150,700]);
+    eq('… the adjustments, each with its PO, reason and who',sheet('Adjustments')[1],['2026-12-20','PO-001','Printing','Tee 1',-150,'Late','mustafa']);
+    eq('… the ledger sheet closes on the same figure',last('Ledger'),['','Total','',1200,-150,700,1350]);
     eq('all vendors together',call('vacAccount',{lines:l,book,vendor:'',range:{}}).lines.length,3);
-    eq('… the POs sheet: bill, adjusted, to pay, and why',(r=>[r[r.length-7],r[r.length-6],r[r.length-5],r[r.length-1]])(x[1].rows.find(r=>r.includes('PO-001'))),[1200,-150,1050,call('maRsSigned',-150)+' Late']);
+    eq('… the POs sheet: bill, adjusted, to pay, and why',(r=>[r[9],r[10],r[11],r[r.length-1]])(x[1].rows.find(r=>r.includes('PO-001'))),[1200,-150,1050,call('maRsSigned',-150)+' Late']);
     const find=q=>call('vacSearch',l,q).map(y=>y.po);
     eq('search by number in any spelling',[find('po-001'),find('PO 3')],[['PO-001'],['PO-003']]);
     eq('… by words',find('nisa tee'),['PO-002']);
@@ -186,7 +192,8 @@ module.exports=async function(){
     const minus=save(book,adj('-2,000'));
     eq('the bill stays, what is to be paid moves',(l=>[l.amount,l.adjust,l.total,l.left,l.state,l.adjusts.length,rows(book)[0].rev])(L()),[12000,-2000,10000,10000,'unpaid',1,1]);
     save(book,call('vacPayment',{vendor:'asg',amount:9000,method:'cash',bill:L().id,line:L()},own(1),book));
-    eq('no more off than is left',adj('-1001').error,'Only ₨1,000 is left on this bill, so no more can be taken off.');
+    eq('more off than is left: said, and allowed up to the whole bill',(x=>[x.error,x.over,x.data.amount])(adj('-1001')),[undefined,1,-1001].map(x=>x===undefined?null:x));
+    eq('… never more than the bill',adj('-10001').error,'This bill is ₨10,000 after its adjustments, so no more can be taken off.');
     const plus=save(book,adj(500,2));
     eq('several on one bill',(l=>[l.total,l.left])(L()),[10500,1500]);
     eq('Mark paid takes the whole of it',call('vacPayment',{vendor:'asg',amount:1501,method:'cash',bill:L().id,line:L()},own(3),book).error,'Only ₨1,500 is left on this bill.');
@@ -210,6 +217,115 @@ module.exports=async function(){
     eq('a cut that takes the bill below its adjustments waits for a person',[r.save.length,r.ask[0].over],[0,100]);
     const orphan=book.concat([Object.assign({},rows(book)[1],{no:'VA-X',bill:'PO-9-printing',amount:70})]);
     eq('one whose bill is not there still counts, as in the owners’ books',[call('vacAccount',{book:orphan,lines:[],vendor:'asg',range:{}}).balance,call('vacAllocate',orphan,'asg').advance],[170,0]);
+  }
+
+  s.section('the day of a bill: the day of its PO, never before the vendor starts');
+  {
+    const book=nb();book[0].date='2026-12-05';
+    eq('the PO’s day',call('vacSetPrice',lines([po(1)],book)[0],10,mus).data.date,'2026-12-10');
+    eq('one function says it',[call('vacBillDay',{day:'2026-12-10',start:'2026-12-05'}),call('vacBillDay',{day:'2026-12-01',start:'2026-12-05'})],['2026-12-10','2026-12-05']);
+    const old=po(2,{createdAt:'2026-11-20'}),a=call('vacAddPo',{po:2,job:'printing',vendor:'asg',rate:5},mus,{pos:[old],book});
+    eq('an older PO added by hand gets the start day',a.data.date,'2026-12-05');
+    eq('… typed before it is refused',call('vacAddPo',{po:'77',job:'printing',vendor:'asg',articleName:'x',pieces:5,date:'2026-12-04'},mus,{pos:[],book}).field,'date');
+    const b=save(book,call('vacSetPrice',lines([po(1)],book)[0],10,mus)),l=lines([po(1)],book)[0],d=call('vacSetDay',l,'2026-12-20','Came late',own(1));
+    eq('changed with a trace',[d.data.date,d.data.amount,d.data.edits[0].before.date,d.data.edits[0].reason],['2026-12-20',b.amount,'2026-12-10','Came late']);
+    eq('… not without a reason, not before the start, not in the future',[call('vacSetDay',l,'2026-12-20',' ',own(1)).field,call('vacSetDay',l,'2026-12-04','x',own(1)).field,call('vacSetDay',l,'2027-02-01','x',own(1)).field],['reason','date','date']);
+  }
+
+  s.section('a price for this bill only');
+  {
+    const book=nb(),p1=po(1,{code:'T',createdAt:'2026-12-08'}),p2=po(2,{code:'T',createdAt:'2026-12-20'}),L=n=>lines([p1,p2],book).find(l=>l.po==='PO-00'+n);
+    save(book,call('vacSetPrice',L(2),50,mus));save(book,call('vacAutoBills',lines([p1,p2],book),own(1))[0]);
+    eq('offered for the next POs on the newer one, not on the older one',[call('vacNextOn',L(2)),call('vacNextOn',L(1))],[true,false]);
+    save(book,call('vacSetPrice',L(1),65,own(2),{reason:'Old rate'}));
+    eq('an old bill corrected: the newer price stays the one remembered',[call('vacPrice',book,'T','printing').rate,L(1).rate],[50,65]);
+    save(book,call('vacSetPrice',L(1),65,own(3),{reason:'It is the price now',once:false}));
+    eq('… unless the person says so',call('vacPrice',book,'T','printing').rate,65);
+    save(book,call('vacSetPrice',L(2),70,own(4),{reason:'Rush',once:true}));
+    eq('a price for one bill hides nothing: the one before it is remembered',call('vacPrice',book,'T','printing').rate,65);
+    save(book,call('vacPieceEdits',[Object.assign(L(2),{pieces:100})],own(5)).save[0]);
+    eq('a change of pieces leaves that as it is',[rows(book).find(b=>b.no==='PO-002-printing').once,call('vacPrice',book,'T','printing').rate],[true,65]);
+  }
+
+  s.section('no charge, and another vendor did it');
+  {
+    const book=nb(),p=po(1,{code:'T'}),L=()=>lines([p],book)[0];
+    save(book,call('vacSetPrice',L(),40,mus));save(book,call('vacPayment',{vendor:'asg',amount:1000,method:'cash',bill:L().id,line:L()},own(1),book));
+    eq('no charge needs a reason',call('vacFree',L(),' ',own(2)).field,'reason');
+    const f=call('vacFree',L(),'Done again for free',own(2));eq('what was paid is said',f.over,1000);save(book,f);
+    eq('it costs nothing, waits for nothing, and the price stays remembered',[L().state,L().amount,call('vacAccount',{lines:[L()],book,vendor:'asg'}).needPrice,call('vacPrice',book,'T','printing').rate,call('vacAccount',{lines:[],book,vendor:'asg'}).balance],['free',0,0,40,-1000]);
+    save(book,call('vacSetPrice',L(),45,own(3)));eq('a price later',[L().state,L().amount],['part',5400]);
+    eq('on a line without a bill: never remembered',(r=>[r.data.status,r.data.amount,r.data.note,call('vacPrice',nb().concat(r.data),'T','printing')])(call('vacFree',lines([p])[0],'Sample',mus)),['free',0,'Sample',null]);
+    eq('moving needs a reason and another vendor',[call('vacMove',L(),'nis','',own(4),book).field,call('vacMove',L(),'asg','x',own(4),book).field],['reason','vendor']);
+    save(book,call('vacAdjust',{line:L(),amount:-10,note:'x'},own(4)));eq('… and no live adjustment',call('vacMove',L(),'nis','x',own(5),book).error,'Cancel its adjustments first.');
+    const a=book.find(d=>d.kind==='adjust');a.status='void';
+    const m=call('vacMove',L(),'nis','Asghar was full',own(6),book);eq('the bill goes over as it is; the money paid stays with the first',[m.data.vendor,m.data.amount,m.over],['nis',5400,1000]);save(book,m);
+    eq('no advice to void it afterwards',[L().vendor,L().warn],['nis','']);
+    eq('… but a new vendor on the PO is said',lines([po(1,{code:'T',jobs:[{kind:'printing',vendor:'Febknit'}]})],book)[0].warn,'vendor');
+    const n=call('vacMove',lines([po(9,{jobs:[{kind:'printing',vendor:'Star'}]})])[0],'feb','He did it',mus,VS);eq('a PO with a vendor nobody knows gets one',[n.data.vendor,n.data.status,n.data.hand,n.data.note],['feb','open',true,'He did it']);
+  }
+
+  s.section('nothing falls out of the page');
+  {
+    const book=nb(),star=po(5,{jobs:[{kind:'printing',vendor:'Star Prints'}]}),chk=(pos,o)=>{const l=call('vacLines',Object.assign({pos,book},o));return call('vacChecks',l,call('vacPieceEdits',l,mus).ask,call('vacSetupPlan',{pos,book,stores:[],today:'2026-12-30'})).map(x=>[x.kind,x.line.po]);};
+    eq('a vendor nobody knows is listed',chk([star]),[['vendor','PO-005']]);
+    eq('… not one from before every account',chk([Object.assign({},star,{createdAt:'2026-11-01'})]),[]);
+    const p=po(6,{ts:5});save(book,call('vacSetPrice',lines([p],book)[0],10,mus));
+    eq('a PO that is not in the list is no deleted PO',lines([],book)[0].warn,'missing');
+    eq('… only when the server said so',[call('vacLines',{pos:[],book,gone:{'PO-006':true}})[0].warn,chk([],{gone:{'PO-006':true}})],['deleted',[['deleted','PO-006']]]);
+    eq('cancelled with a bill',chk([Object.assign({},p,{poStatus:'cancelled'})]),[['cancelled','PO-006']]);
+    save(book,call('vacPayment',{vendor:'asg',amount:1200,method:'cash',bill:'PO-006-printing',line:lines([p],book)[0]},own(1),book));
+    eq('… paid in full: only its line says it',chk([Object.assign({},p,{poStatus:'cancelled'})]),[]);
+    const hand=nb();save(hand,call('vacAddPo',{po:'1500',job:'printing',vendor:'asg',articleName:'Canvas bag',pieces:50,rate:20},mus,{pos:[],book:hand}));
+    const app=po(1500,{ts:AT+9e5,qty:300}),same=po(1500,{ts:AT+9e5,name:'Canvas Bag',qty:60}),c=lines([app],hand)[0];
+    eq('the number of another product: a clash, nothing changes',[c.warn,c.pieces,c.articleName,c.app.pieces,call('vacPieceEdits',[c],mus)],['clash',50,'Canvas bag',300,{save:[],ask:[]}]);
+    eq('the same product and vendor: the PO it was meant for',[lines([same],hand)[0].warn,lines([same],hand)[0].pieces],['',60]);
+    eq('another vendor on the PO: a clash too',lines([po(1500,{ts:AT+9e5,name:'Canvas bag',jobs:[{kind:'printing',vendor:'Febknit'}]})],hand)[0].warn,'clash');
+    const o={pos:[app],book:hand},y=call('vacClash',c,{how:'same'},own(1),o),z=call('vacClash',c,{how:'other',no:'1500-A'},own(1),o);
+    eq('it is that PO: its product and pieces, the price stays',[y.data.article,y.data.pieces,y.data.rate,y.data.hand,y.data.edits[0].before.article],['TEE-1500',300,20,false,'CANVAS BAG']);
+    eq('it is not: a number of its own, the old row is void',z.writes.map(w=>[w.id,w.data.status,w.data.amount]),[['1500-A-printing','posted',1000],['PO-1500-printing','void',1000]]);
+    eq('… not a number that is taken',[call('vacClash',c,{how:'other',no:'1500'},own(1),o).field,call('vacClash',c,{how:'other',no:'x'},own(1),o).field],['no','no']);
+  }
+
+  s.section('garment dye: the vendor by the PO, never by what the library holds');
+  {
+    const d=po(1,{code:'GP1',jobs:[],work:{dye:true}});app.run("_plibD={art:{GP1:{work:{dye:{vendor:'Other Dyers'}}}}}");
+    eq('an older PO that names none',[lines([d])[0].vendorName,call('vgpJobs',d)[0].vendor],['Febknit','Other Dyers']);
+    eq('the vendor that New PO saved',[lines([Object.assign({},d,{dyeVendor:'Nisa Embroidery'})])[0].vendor,call('vgpJobs',Object.assign({},d,{dyeVendor:'X Dyers'}))[0].vendor],['nis','X Dyers']);
+    app.run('_plibD=null');
+  }
+
+  s.section('gate passes: sent, back, damaged, missing');
+  {
+    const book=nb(),p=po(1,{qty:160,cutAt:'x',cutQty:{S:160}}),gp=x=>Object.assign({id:'GP-1',poId:'PO-1',gpType:'garments',gpReason:'process',purpose:'Printing',totalUnits:160,returnedQty:0,expectReturn:true,ts:1},x);
+    const short=gp({returnedQty:153,expectReturn:false,closedShort:true,closedAt:5,log:[{action:'close-short',damaged:4,missing:3}]}),L=l=>call('vacLines',{pos:[p],book,passes:l})[0];
+    eq('no pass: not known',L([]).out,null);
+    eq('out',(o=>[o.sent,o.back,o.done])(L([gp({returnedQty:100})]).out),[160,100,false]);
+    save(book,call('vacSetPrice',L([short]),62.5,mus));const l=L([short]);
+    eq('closed short: how many, and what to take off',[[l.out.sent,l.out.back,l.out.damaged,l.out.missing,l.out.done],l.offer],[[160,153,4,3,true],{pieces:7,amount:438}]);
+    const a=save(book,call('vacAdjust',{line:l,amount:-438,note:'4 damaged, 3 missing',pieces:7},own(1)));
+    eq('taken off: not offered again',[a.pieces,L([short]).offer],[7,null]);
+    const i=book.indexOf(a);book[i]=Object.assign({},a,{status:'void'});eq('… until it is cancelled',L([short]).offer.pieces,7);
+    book[0]=Object.assign({},book[0],{amount:900});const p2=po(2,{createdAt:'2026-12-20'}),two=()=>call('vacLines',{pos:[p,p2],book,passes:[short]});save(book,call('vacSetPrice',two().find(x=>x.po==='PO-002'),10,own(2)));
+    const left=()=>call('vacLeft',two(),book,'asg');eq('left to pay: work back, not back or not known, old balance',(x=>[x.left,x.back,x.out,x.old.left])(left()),[12100,10000,1200,900]);
+    save(book,call('vacPayment',{vendor:'asg',amount:700,method:'cash'},own(3),book));eq('… the parts always add up',(x=>[x.left,x.back+x.out+x.old.left,x.old.left])(left()),[11400,11400,200]);
+    save(book,call('vacPayment',{vendor:'asg',amount:20000,method:'cash'},own(4),book));eq('… also when more is paid than owed',(x=>[x.left,x.back,x.out,x.old.left])(left()),[0,0,0,0]);
+    eq('all vendors together',call('vacLeft',two(),book,'').left,0);
+  }
+
+  s.section('two people, one bill');
+  {
+    const book=nb(),p=po(1);save(book,call('vacSetPrice',lines([p],book)[0],10,mus));const l=lines([p],book)[0],row=l.row;
+    const w=[call('vacPayment',{vendor:'asg',amount:500,method:'cash',bill:l.id,line:l},own(1),book),call('vacAdjust',{line:l,amount:-5,note:'x'},own(1))];
+    w.forEach(x=>eq('the bill goes up by one rev and nothing else',[x.touch.id,x.touch.data,x.touch.was],[row.no,Object.assign({},row,{rev:2}),row]));
+    eq('a payment for the oldest bill touches none',call('vacPayment',{vendor:'asg',amount:500,method:'cash'},own(1),book).touch,null);
+    const after=book.concat(w[0].data).map(d=>d.no===row.no?w[0].touch.data:d);
+    eq('what others did: the payment, not the new rev',call('vacNews',book,after,{vendor:'asg',bill:l.id}).map(d=>d.kind),['payment']);
+    eq('nothing new',call('vacNews',after,after,{vendor:'asg',bill:l.id}),[]);
+    const ask=x=>call('vacPayAsk',Object.assign({vendor:'asg',amount:'500',date:w[0].data.date},x),own(2),after);
+    eq('the same amount on the same day is asked',ask().same.no,w[0].id);
+    eq('another amount is not',ask({amount:501}),null);
+    eq('a day before the start, and an old one',[ask({date:'2026-11-30'}).early,call('vacPayAsk',{vendor:'asg',amount:1,date:'2026-12-02'},{by:'afnan',at:AT+70*864e5},after).old],['2026-12-01',98]);
   }
 
   s.section('setting the four vendors up');
@@ -236,6 +352,10 @@ module.exports=async function(){
     r=su('printing',{opening:4100,reason:'Counted again'});
     eq('… a traced change of the same row',[r.vendor.no,r.vendor.rev,r.vendor.edits[0].fields,r.vendor.edits[0].before.amount],[v.no,2,['amount'],4000]);
     eq('the same again changes nothing',su('printing',{opening:4000,reason:'x'}).error,'Nothing is changed.');
+    eq('what a correction does to what is owed, before it is saved',call('vacSetupLeft',row('printing'),'5,000',o.book),{now:4000,after:5000});
+    o.book.push({kind:'bill',no:'b',vendor:v.no,date:'2026-12-10',status:'posted',amount:5,edits:[]});v.date='2026-12-01';o.book.find(d=>d.no===v.no).date='2026-12-01';
+    eq('a start day after the first bill is refused',su('printing',{day:'2026-12-20',reason:'x'}).field,'day');
+    eq('… up to it is fine',su('printing',{day:'2026-12-10',reason:'x'}).error,undefined);o.book.pop();
     r=su('embroidery',{});
     eq('nothing owed: 0; and the store gets a closed record so nobody starts a second one',[r.vendor.amount,r.writes[1].data.active,!!r.writes[1].data.moved,r.writes[1].was],[0,false,true,null]);
     o.book.push(vr('other','Al Nisa',{names:['Nisa Embroidery']}));
