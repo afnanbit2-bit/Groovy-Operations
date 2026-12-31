@@ -454,7 +454,47 @@ async function body(env, logs) {
   env.db.collection = colSave;
   s.ok('no collection named role_assignments or role_log is read', !readC.some((c) => /^role_/.test(c)), readC.join());
   const srcText = require('fs').readFileSync(path.join(__dirname, '..', 'netlify', 'functions', 'dash-summary.js'), 'utf8');
-  s.ok('the function holds no login, no @groovy.op pattern, no OM or pay list', !/@groovy|OM_EMAILS|PAY_EMAILS|isOmEmail|isPayEmail/.test(srcText.replace(/\/\/[^\n]*/g, '')));
+  const srcCode = srcText.replace(/\/\/[^\n]*/g, '');
+  s.ok('the function holds no login, no OM or pay list, and the one address pattern is the record lookup in loadOwnRecord', !/OM_EMAILS|PAY_EMAILS|isOmEmail|isPayEmail/.test(srcCode) && (srcCode.match(/@groovy/g) || []).length === 1 && /loadOwnRecord[\s\S]*@groovy[\s\S]*async function loadAllEmployees/.test(srcCode));
+
+  s.section('finding the caller\'s record: empId, then user_accounts, then the built-in login name (a lookup, never an access decision)');
+  user('U-UA', 'someone.else@groovy.op');
+  env.seed('user_accounts', 'U-UA', { employeeId: 'E-KA' });
+  T.byEmpId = { uid: 'U-HA', email: 'haris@groovy.op', empId: 'E-KA' };                     // the token's id wins over the name
+  T.byAccount = { uid: 'U-UA', email: 'someone.else@groovy.op' };                            // no id in the token: user_accounts names the record
+  T.byAccountWins = { uid: 'U-UA', email: 'haris@groovy.op' };                               // user_accounts beats the login name
+  T.byNameOnly = { uid: 'U-HA', email: 'haris@groovy.op' };                                  // built-in login, no id, no account link: found by its name
+  T.byNameAfterBadId = { uid: 'U-HA', email: 'haris@groovy.op', empId: 'E-NOPE' };           // an id that names nothing falls through to the name
+  T.byNameSlashId = { uid: 'U-HA', email: 'haris@groovy.op', empId: 'employees/E-KA' };      // an id with a slash is never used
+  T.byNothing = { uid: 'U-NONE', email: 'stranger@groovy.op' };                              // none of the three finds a record
+  T.byNothingPasskey = { uid: 'U-PK' };                                                      // no address at all
+  T.byNothingOutside = { uid: 'U-OUT', email: 'haris@example.com' };                         // an outside address is never turned into a login name
+  r = await call('byEmpId');
+  s.ok('the token\'s empId is used first', r.code === 200 && r.body.me.name === 'Kashif', JSON.stringify(r.body && r.body.me));
+  r = await call('byAccount');
+  s.ok('no empId: user_accounts names the record', r.code === 200 && r.body.me.name === 'Kashif');
+  user('U-UA', 'haris@groovy.op');
+  r = await call('byAccountWins');
+  s.ok('user_accounts is tried before the login name', r.code === 200 && r.body.me.name === 'Kashif');
+  r = await call('byNameOnly');
+  s.ok('a built-in login with no id and no account link is found by its login name (no new refusal)', r.code === 200 && r.body.me.name === 'Haris Basheer' && r.body.scope.kind === 'self' && !('loans' in r.body) && !('payroll' in r.body));
+  r = await call('byNameAfterBadId');
+  s.ok('an empId that names no record falls through to the login name', r.code === 200 && r.body.me.name === 'Haris Basheer');
+  r = await call('byNameSlashId');
+  s.ok('an id with a slash is not used: the login name decides which record is read', r.code === 200 && r.body.me.name === 'Haris Basheer');
+  for (const tok of ['byNothing', 'byNothingPasskey', 'byNothingOutside']) {
+    r = await call(tok);
+    s.ok(tok + ': found by none of the three, not an owner: 403 and no data', r.code === 403 && !/Mustafa|Shahmeer|attendance/.test(r.raw), String(r.code));
+  }
+  r = await call('ammar');
+  s.ok('an owner on the owner list with no employee record still gets the owner view (all scope, loans, payroll)', r.code === 200 && r.body.scope.kind === 'all' && r.body.scope.template === 'owner' && !!r.body.loans && !!r.body.payroll);
+  r = await call('roleOwnerPasskey');
+  s.ok('the Owner role with no employee record: the owner view too', r.code === 200 && r.body.scope.kind === 'all');
+  env.seed('employees', 'E-MU2', E('Name Match Only', 'Cutting', 'Co-Founder', 'matchonly'));
+  user('U-MO', 'matchonly@groovy.op');
+  T.nameMatchTitle = { uid: 'U-MO', email: 'matchonly@groovy.op' };
+  r = await call('nameMatchTitle');
+  s.ok('a record found by login name gives the same scope its designation always gave, and no codes: no loans, no payroll', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body));
 
   return s;
 }

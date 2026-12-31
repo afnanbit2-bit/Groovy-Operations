@@ -5,11 +5,15 @@ Data only. No screen, no rules change, nothing switched on. Files: `netlify/func
 
 ## The function
 `GET` or `POST /.netlify/functions/dash-summary` with `Authorization: Bearer <Firebase ID token>`.
-- Identity comes only from the verified token: the `empId` claim, else the employee id `user_accounts/{uid}` names (the link `role-grant` uses; never
-  derived from the address), then that `employees` document (read with `hrmFirestore(admin)`). Query and body fields that try to set scope, empId or department are never read. An act-as token is the
-  employee being acted as (logged); an expired one is 401.
-- `previewRole` (`owner|ops|head|lead|staff|helper`, plus `previewDepartment` for head and lead) is honoured only for a verified owner who is not
-  acting, and each use is logged (uid, role).
+- Identity comes only from the verified token. The caller's employee record is found in this order: the `empId` claim; the employee id
+  `user_accounts/{uid}` names (the link `role-grant` uses); then the record whose `username` is the built-in login's name (the lookup the dashboard
+  always made; an outside address never matches; `limit(2)`, the first is used). An id that names no record falls through to the next step. The third
+  step only FINDS a record to read: it grants nothing. Access comes from the role codes, the owner list and the record's designation, so nobody gains
+  or loses access while roles run beside names. Query and body fields that try to set scope, empId or department are never read. An act-as token is
+  the employee being acted as (logged); an expired one is 401.
+- **Final rule (31 Dec 2026).** (1) An owner (own code in the token, or the shared owner list, never through act-as or the look-only login) with NO
+  employee record still gets the owner view: scope all, loans and payroll blocks. (2) A non-owner found by none of the three steps is 403 with no data.
+  (3) A non-owner whose record is inactive (`status` or `active:false`) is 403. Tests: `tests/dash-summary.test.js` section "finding the caller's record".
 - Errors: 401 no or bad token, 403 no active employee record (non-owners), 405, 500 with a generic message.
 - Cache: in memory, 2 minutes, key = uid + acting + preview. Every call, cached or not, verifies the token with the revocation check
   (`verifyIdToken(token, true)`). A cache hit for a non-owner also re-reads that person's `employees` document: inactive or missing is
