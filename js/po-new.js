@@ -794,7 +794,7 @@ function _ponFill(o,say){Object.assign(_ponS,o,{dirty:true});_ponKeep();_ponDraw
 function _ponClick(e){
   const at=k=>e.composedPath().some(x=>x.id===k);                            // the path of the press: the button may have been drawn again since
   if(at('spo')&&!at('pon-rest')&&!at('pon-owed'))return;                                       // the list has its own (js/po-suggest.js)
-  if(e.currentTarget.classList.contains('pon-kit')&&at('pon-form'))return;   // the kit's buttons call _ponPress; that press may have left the page by now
+  if(e.composedPath().some(x=>x.classList&&x.classList.contains('pon-kit'))&&at('pon-form'))return;   // the kit's buttons call _ponPress; that press may have left the page by now
   if(at('pon-form')||_ponKit&&e.target.id==='pon')_ponOut(false);
   const b=e.target.closest('button');if(!b||b.disabled)return;
   const box=b.closest('[data-tabs]');_ponPress(box?{tabs:box.dataset.tabs,v:b.dataset.v}:b.dataset,b);
