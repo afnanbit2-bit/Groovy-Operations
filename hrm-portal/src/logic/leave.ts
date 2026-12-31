@@ -3,6 +3,7 @@
 // file and runs both on the same inputs. Days are Karachi calendar days as plain YYYY-MM-DD text: no device clock, no time zone maths.
 
 import { memoBy } from './dayMemo'
+import { holidayClash, holidayLabel, holidayRow, type Holiday } from './shifts'
 export const LEAVE_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // HLEAVE_USERS = firestore.rules isHrmExcuser(), by email local part
 // GRVY has NO unpaid leave (owner's decision, 20 Dec 2026): a day with no paid leave left is an absence. An old document that still says type 'unpaid' is not a valid type here,
 // so it is ignored everywhere (it covers nothing: the day is an ordinary absence).
@@ -263,14 +264,19 @@ export function holidayDates(policies: unknown): string[] {
 function holidayParts(policies: unknown): { map: Map<string, string>; fn: (d: string) => string } {
   const p = (policies && typeof policies === 'object' ? policies : {}) as Record<string, unknown>
   const map = new Map<string, string>()
+  const seen: Holiday[] = []
   const raw = p.holidays
   if (Array.isArray(raw)) {
     raw.forEach((x) => {
       const o = x as { date?: unknown; name?: unknown } | null
       const ok = !!o && typeof o === 'object' && !Array.isArray(o) && isDay(o.date)
       const name = ok && typeof o!.name === 'string' ? (o!.name as string).trim().replace(/\s+/g, ' ') : ''
-      if (!ok || !name || name.length > 60 || map.has(o!.date as string) || map.size >= 60) return
-      map.set(o!.date as string, name)
+      if (!ok || !name || name.length > 60 || seen.length >= 60) return
+      const h = holidayRow(o!.date as string, name, (o as { status?: unknown }).status)
+      if (holidayClash(seen, h)) return
+      seen.push(h)
+      const had = map.get(h.date)
+      map.set(h.date, had ? had + ' and ' + holidayLabel(h) : holidayLabel(h))
     })
   }
   const active = p.shiftTemplatesActive === true

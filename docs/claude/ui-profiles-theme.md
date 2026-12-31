@@ -457,3 +457,12 @@ reported inventory for (both `>0` and `<=0` false) reaches it. The first cut
 of the fragment used ordinary rows, **passed with the bug restored, and
 proved nothing.** `gate pass — dark summary panels` covers shape 1. Both
 verified by reverting: 3 dark checks fail each time, naming the elements.
+
+## The new menu (kit screen `Shell`, off for everyone)
+- `js/app-shell.js` (host), `ui-kit/src/logic/shell.js` (grouping, search, phone bar), `ui-kit/src/screens/shell/Shell.tsx` (view). Flag key `Shell`; startApp calls `shellStart()` right after `buildNav()`.
+- **`buildNav()` stays the only place that decides who sees what.** The host hands `#sidebar`'s and `#mob-nav`'s HTML to the kit; every new entry presses the old element (`#nav-<id>`, `#mobnav-<id>`), which is hidden by `body.kshell`, never removed. Adding a page: add it to buildNav as before, then give its id a group in `GROUPS` (`tests/kit-shell.test.js` fails until you do; the app would still show it, under Work).
+- A new detail page that should show a path ("PO Registry > PO Detail") goes in `PARENTS` in the same file.
+- The top bar is 52px like the old one, because pages stick things at 52px. `--sidebar` on `body.kshell` follows the menu's width.
+- A new full-screen mode must be added to the `body:is(.si-fullscreen,...) #kit-shell` rules at the end of css/main.css.
+- "Switch to today's menu" is kept per device (`grvy_shell_today`); narrow or wide too (`grvy_shell_rail`).
+- The look-only test login passes `kitEnabled()` for every kit screen, so it sees the new menu as soon as this is live.
