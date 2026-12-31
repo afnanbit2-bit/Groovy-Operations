@@ -1,6 +1,7 @@
 // The worker's Attendance and HR: a day HR excused is not counted, a day HR corrected is judged on the corrected punches, and the screen says so in plain words.
 // Parity: every number is compared with the staff engine (computeRange / dailyRows) given the SAME excuses and corrections. Privacy: the worker's reads are pinned to their own id.
 import { describe, it, expect, afterEach } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { workerMonth, EXCUSED_NOTE, CORRECTED_NOTE, type WorkerInput } from '@/logic/workerAttendance'
 import * as A from '@/logic/attendance'
 import * as C from '@/logic/corrections'
@@ -10,6 +11,8 @@ import { devFixtureAdapter } from '@/data/devFixtures'
 import { __setAttendanceSourceForTest } from '@/data/provider'
 import { devAttendanceSource } from '@/data/devAttendance'
 import { boot, flushPromises } from './helpers'
+
+pinMidMonthDay()
 
 const TODAY = '2026-12-22'
 const POL = { shiftTemplatesActive: true, shiftTemplatesFrom: '2026-12-01', attendanceCountsFrom: '2026-12-01', defaultShiftStart: '09:00', defaultShiftEnd: '18:00', lateGraceMinutes: 30, lateCountBeforeAbsent: 3, earlyLeaveCountBeforeAbsent: 3, missingOutCountBeforeAbsent: 3, earlyLeaveDeductFrom: '2026-12-01', holidays: [] }
