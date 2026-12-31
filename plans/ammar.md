@@ -87,6 +87,14 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - 2026-12-28, for Afnan and his Claude: please review two pull requests, both HRM code. [PR 267](https://github.com/afnanbit2-bit/Groovy-Operations/pull/267): second check on payslips. [PR 263](https://github.com/afnanbit2-bit/Groovy-Operations/pull/263): the missing `add` action in the portal's sign-up request.
 - 2026-12-28, noted from `main`: New PO second version (PR 256) and the PO Registry tracking hub (PR 239) are on main, cache version v575. Next cache numbers, so we do not collide: PR 241 takes v576 and PR 251 takes v577; whoever merges after them takes the next free one.
 - 2026-12-31, for Afnan and his Claude: QC rework: may we add a rework entry (who, when, size, fixed and failed counts, optional note) and an undo that keeps the history, with the matching rules change? Your design and data shape stay as they are; we only add. Please answer yes, no, or the changes you want.
+- 2026-12-31, for Afnan, new-look PO and product screens (Ammar approved the flow on 31 Dec; the look is not confirmed yet). Additions to your design; none reverses a decision. Nothing is built until you say yes:
+  1. When a manager answers a short cut, add Decline with a reason next to Approve. The person who enters cuts sees the reason and adds the next cut.
+  2. Making a PO live with no trims list warns and does not block; only the person who looks after trims is told.
+  3. Library Trims tab: a "POs waiting for trims" section, so that person can see which products have a PO waiting.
+  4. New PO Product details tab: show what the Library already has and ask only for what is missing.
+  5. Cutting entry: due date on each row of the "To cut" list, soonest first.
+  6. Please confirm cut entry stays PC only (read-only on a phone), as it is now.
+  The PO Registry list under the stage strip is added to ask 8 of 28 Dec above, so one answer covers both. Item 3 of the 28 Dec list (size boxes re-spread) is already in the mock's per-layer grid: no new question.
 - 2026-12-28, for Afnan: the printing design is for you to look at when it is ready. Tracking stays on your gate pass and QC receive. Proposed by your own plan: count on the vendor gate pass, not a second note.
 - 2026-12-28, for Afnan, proposed additions to the PO and product screens (additions to your design, none reverses a decision):
   1. Fill in a missing season in your Missing details tab, then make suggested quantity season-aware. Products with no season get no suggested quantity today.
@@ -96,7 +104,7 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
   5. Show the suggested quantity next to the 60-day need.
   6. Keep a daily log of what was suggested, so quality can be measured later.
   7. Old open POs: keep your rule (a note, not counted), add a one-tap "still coming?" on the row, do your one-time sort first, and show them as their own bucket in the control room.
-  8. PO Registry opens on open POs, paged, and does not read every PO at sign-in.
+  8. PO Registry opens on open POs, paged, and does not read every PO at sign-in. 31 Dec, same answer please: also show a list of POs under the stage strip, stuck first.
   9. Keep an edit history for quantity changes after cutting.
   10. Printing: the revived rate card is a prefill; a cost typed on the spot still wins; same flow as your Vendors tab.
   11. Please confirm whether your plan text that names several separate restock formulas is out of date: our reading of the current code is that one shared formula is used, and a test checks it.
