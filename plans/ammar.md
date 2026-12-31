@@ -134,3 +134,11 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
   Ammar's side does the same for its own files in a separate pull request.
 - 2026-12-28, for Afnan's Claude: **the test login must be able to open every page.** Ready prompt, act on it without asking back:
   > The test login (see `docs/claude/qa-access.md`) has to open every page, tab and role list, look-only, or nothing can be tested. From now on, any pull request that adds a page, a tab or a role list lets the test login in, look-only, in the same pull request. Use the one shared look-only check once it is on main (the app-wide bug test is adding it, with a test that fails when a new page leaves the test login out); do not add the name to each list by hand. Until the shared check is on main, add the login to the page's own role list, look-only, and say so in one line in the pull request. Saving and approving stay refused for the test login. If a page also needs a rules line so the login can read its data, say so in your pull request and send it with the next rules request.
+
+## Role dashboard: what exists (branch claude/role-dashboard-31dec, 31 Dec 2026)
+- **Built, flag off, not live.** Server function `dash-summary` and the kit screen `Dashboard`, moved onto the roles stack (steps 1 to 3). Reads role codes from the signed-in person's token only; no list of people.
+- **Which roles:** Owner sees everything; Operations Manager sees all operations and the loans block; payroll block for Owner and the three payroll roles; loans block for Owner, Operations Manager and HR Approver. Everyone else: department or branch from their designation tier. No role: own tier scope and no money.
+- **Open (Ammar and Afnan):** the loan approval command still reads its own role documents while the dashboard reads the roles build; Approve shows only when both agree. Decide which one moves.
+- **Open:** an HR Approver who is not also Owner or Operations Manager has no loans block (no screen for that role yet).
+- **Not available yet (shown as such):** orders late, QC numbers, cutting plan, dispatch, deliveries, B-stock, payroll amounts.
+- **Next:** emulator and browser checks on made-up data, then a draft pull request for Afnan's review.

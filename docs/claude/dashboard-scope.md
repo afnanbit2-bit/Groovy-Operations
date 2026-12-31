@@ -5,8 +5,8 @@ Data only. No screen, no rules change, nothing switched on. Files: `netlify/func
 
 ## The function
 `GET` or `POST /.netlify/functions/dash-summary` with `Authorization: Bearer <Firebase ID token>`.
-- Identity comes only from the verified token: `empId` claim, else the username part of the email in `employees` (read with
-  `hrmFirestore(admin)`). Query and body fields that try to set scope, empId or department are never read. An act-as token is the
+- Identity comes only from the verified token: the `empId` claim, else the employee id `user_accounts/{uid}` names (the link `role-grant` uses; never
+  derived from the address), then that `employees` document (read with `hrmFirestore(admin)`). Query and body fields that try to set scope, empId or department are never read. An act-as token is the
   employee being acted as (logged); an expired one is 401.
 - `previewRole` (`owner|ops|head|lead|staff|helper`, plus `previewDepartment` for head and lead) is honoured only for a verified owner who is not
   acting, and each use is logged (uid, role).
@@ -54,13 +54,31 @@ Exit code 0 means every check passed. It uses the same Realtime Database URL as 
 - Designation text maps to a tier (Co-founder, Operations Manager, Department Manager, Team Lead, Senior Staff, Staff, Helper) through ONE
   phrase table, `TIER_PHRASES` at the top of `dash-scope.js` (edit titles there). Unknown text and any unlisted "manager" is Staff. The CSR,
   CSR Lead, Support Lead and Account Manager titles are not in the table, so they are Staff (self scope).
-- Owner email: all. Operations Manager tier AND Mustafa's email: all departments except Management. Head or lead: the `reportsTo`
-  branch (self plus everyone below; same rules as the HRM portal's hierarchy: an employee id beats a username, per loop the lowest-id member's link is dropped, 8 levels with the top = 1, inactive people dropped) when anyone reports to them, else their own
-  department. A caller whose own chain is broken (in or below a loop, or deeper than 8) gets no branch: department/self, never wider. Senior, staff, helper, and any missing or inconsistent input: self only.
-- A designation that claims more than the email allows (an Operations Manager title on another email, Co-founder on a non-owner) is lowered to
-  department head, never raised.
-- Payroll and loan blocks need the email check (owners plus Mustafa, the same list as `isHrmExcuser()` in `firestore.rules`, held equal
-  by a test) AND the owner or Operations Manager tier. Payroll amounts are not read in phase 1.
+- **Roles, not names (31 Dec 2026).** The codes come from the roles build (`js/roles-core.js`), read from the VERIFIED token only (`tokenCodes` in
+  `netlify/lib/role-access.js`: the `r` claim; none for an act-as session, the look-only test login, an outside address or a label). No Firestore read of
+  roles: a role change reaches the dashboard when the token refreshes, up to about an hour. The one list of addresses left is the repo's owner list
+  (`OWNER_EMAILS`), "owner list OR the Owner role", as every step 3 check. No login, name or `@groovy.op` pattern is typed in the dashboard code.
+- ONE table, `ROLE_ROWS` in `dash-scope.js` (names confirmed against the role table):
+
+  | Row | Codes | What it opens |
+  |---|---|---|
+  | all | own (or the owner list) | all scope, hiring, tiles, the loans and payroll blocks, the owner's preview |
+  | ops | opm | all operations scope (every department but Management, plus themself) |
+  | payroll | own, ppr, pck, pcl | the payroll block |
+  | loans | own, opm, hra | the loans block |
+
+  The blocks themselves exist only in the owner and ops templates (`WIDE_SHAPE`): a payroll or HR role on a head, lead or staff scope adds nothing, and an
+  HR Approver who is not also Operations Manager or Owner has no loans block yet (no template for them; open point below). Payroll amounts are not read.
+- Everyone else: the tier from the designation (`TIER_PHRASES`, approved ladder) decides. A head or lead gets the `reportsTo` branch (self plus everyone below;
+  same rules as the HRM portal's hierarchy: an employee id beats a username, per loop the lowest-id member's link is dropped, 8 levels with the top = 1,
+  inactive people dropped) when anyone reports to them, else their own department. A caller whose own chain is broken (in or below a loop, or deeper than 8)
+  gets no branch: department/self, never wider. Senior, staff, helper, and any missing or inconsistent input: self only. The CSR, CSR Lead, Support Lead and
+  Account Manager titles are not in the table, so they are Staff (self scope).
+- A title that claims more than the roles allow (an Operations Manager title without `opm`, Co-founder without Owner) is lowered to department head, never raised.
+  The role decides, not the title: `opm` on a staff title is still ops scope (it needs an employee record; without one the person is self).
+- **No role record: fail closed.** No codes and not on the owner list means the scope the tier gives and NO money block. Labels (`bnd`, `fac`), made-up codes
+  and a claim that is not a list count as no codes.
+- Approver lines on a request ("Approver: Owner or Operations Manager") name roles from the role table, never people.
 - `shape(template, raw, caps)` builds the response from a per-template allow-list; a field not listed can never leave.
 
 ## Phase 2: the screen (flag off, made-up data only)
@@ -106,8 +124,8 @@ A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every 
 - Server: for loan rows built from a pending `loans` document (the collection the command `loan.approve` in `netlify/functions/cmd-loan-approve.js` decides), `dash-ext.loanApprove` adds `approve: {loanId, amount, version}`: raw id, the requested principal (a whole number, as the command compares it) and `loanVersion(loan)` imported from `netlify/lib/cmd-loan-approve.js` (one function, no copy). Only when the caller has `canSeeLoans`, is not previewing ("Viewing as") and not acting as someone. `dash-scope.shape` passes `approve` only for owner/ops templates with `caps.canApproveLoans === true` (fail closed). Rows with no calculated figures, or already decided, get none.
 - Two queues, counted and listed apart (Dec 2026, owner decision): `loans.loans` = pending `loans` documents, label "Loans waiting for approval", rows `type: 'loan'`, Approve when allowed; `loans.loanRequests` = workers' own `loan_requests` documents, label "Loan requests from workers", rows `type: 'loanRequest'`, Review only, never `approve`. The screen draws two labelled groups; the count rows carry the two labels. Both keys are in the owner/ops allow-list only (`LOANS` in `dash-scope.js`) and need `canSeeLoans`; head, lead, staff, helper never see either.
 - **Dedupe (hypothesis, unverified).** `hrm-portal/src` has NO code that turns a `loan_requests` document into a `loans` document: the worker writes `loan_requests/{employeeId}` (`stores/loans.ts requestMine`, `logic/loanOffer.ts loanRequestDoc`, status `pending`, `id: 'req-<employeeId>'`), the portal's Loans page (`views/Loans.vue`) lists and decides only `loans`, and no `requestId` / `source` field exists on a loan. So the link field and the status a request gets after conversion could not be determined from code. Safest rule used (`dash-ext.loanRequestsLeft`): a request is listed only if its status is exactly `pending` AND no loan refers to it, where "refers" = a loan names it in `requestId`, `loanRequestId`, `sourceRequestId`, `fromRequest` or `source` (request doc id, its `id` field, or `loan_requests/<id>`; these field names are guesses, none is written today), or a pending loan has the same `employeeId`, `principal` and months. Not covered: a request already turned into an ACTIVE loan whose request document still says `pending` and carries no reference (only pending loans are read). Confirm with Afnan how requests are decided today.
-- Mustafa safety: `approve` is attached only when the caller is not previewing or acting, `canSeeLoans`, AND `staff_roles/{uid}` (default database, the same lookup `cmd-loan-approve.js` does) passes the command's own `authorize()` (`mayApproveLoans`: owner or hr_approver, status active, not disabled). Missing, unreadable or refused document = no `approve`, the row keeps Review. The answer is cached per caller for the function's 2-minute cache.
-- Who may press (earlier note, now superseded by the staff_roles check above): the dashboard set is the email list (owners, Mustafa); the command's set is `staff_roles` docs with owner or hr_approver, with its own-loan block for hr_approver. Neither contains the other; the emulator shows Mustafa without a `staff_roles` doc gets `approve` and the command answers NOT_ALLOWED. Nothing was widened; the server re-checks everything.
+- Approve safety: `approve` is attached only when the caller is not previewing or acting, `canSeeLoans`, AND `staff_roles/{uid}` (default database, the same lookup `cmd-loan-approve.js` does) passes the command's own `authorize()` (`mayApproveLoans`: owner or hr_approver, status active, not disabled). Missing, unreadable or refused document = no `approve`, the row keeps Review. The answer is cached per caller for the function's 2-minute cache.
+- **Open decision for Ammar and Afnan.** The loan command still reads `staff_roles/{uid}` (`design/policy/policy.js`, seeded by hand, nothing writes it) while the dashboard reads the roles build. Approve shows only when BOTH agree (the loans row of `ROLE_ROWS` AND the command's own `authorize()`), so a person with the role but no `staff_roles` document sees Review, never Approve. Either the command moves to the roles build's helper, or `staff_roles` becomes something the grant function writes. Not done here; the dashboard never reads `staff_roles` itself, it only calls the command's `authorize`.
 - Kit: `js/dash-kit.js` `DASHK_LOAN_APPROVE = false`; off means the screen is handed no approve props and every row shows Review (the old no-op Approve and Decline buttons on rows are gone). On: Approve, one confirm step, POST with the user's own ID token, one request id per attempt reused on retry, short messages per outcome (`src/logic/dashboard.js`, `loan-approve.tsx`). Outcome mapping: `NOT_ALLOWED` is treated like `OFF` ("Not switched on yet" plus the Review link, not an error: the command's role list is not seeded yet); `SELF_APPROVAL` stays "You can't approve this one" plus Review. Decline is the Review button.
 - Tests: `tests/dash-ext`, `dash-scope`, `dash-summary`, `kit-dashboard`; `dev/emulator/dash-summary.js` (real command, emulators) and `dev/emulator/dashboard-screen.js`.
 

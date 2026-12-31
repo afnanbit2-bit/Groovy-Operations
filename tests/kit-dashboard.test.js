@@ -158,8 +158,10 @@ module.exports = async function () {
     s.ok('renderPage tries dashKitShow, then the unchanged old draw', i > 0 && /dashKitShow\(m,_dashDrawOld\)/.test(shared.slice(i, i + 1400)) && /m\.innerHTML=renderDashboard\(\)/.test(shared.slice(i, i + 200)));
     s.ok('index.html loads js/dash-kit.js after js/kit-mount.js', /kit-mount\.js[^\n]*\n<script src="\/js\/dash-kit\.js\?v=/.test(read('index.html')));
     s.ok('sw.js precaches /js/dash-kit.js', /'\/js\/dash-kit\.js'/.test(read('sw.js')));
-    const entry = read('ui-kit/src/entry.tsx');
-    s.ok('one SCREENS entry for Dashboard', /import Dashboard from '@\/screens\/Dashboard'/.test(entry) && /SCREENS[^\n]*\bDashboard\b[^\n]*\}/.test(entry) && (entry.match(/\bDashboard\b(?=[ ,}])/g) || []).length >= 2);
+    const entry = read('ui-kit/src/entry.tsx'), reg = read('ui-kit/src/screens/dashboard/register.ts');
+    s.ok('one registry entry for Dashboard (screens/dashboard/register.ts), entry.tsx names no screen', /import Dashboard from '@\/screens\/Dashboard'/.test(reg) && /screens:\s*\{\s*Dashboard\s*\}/.test(reg) && !/\bDashboard\b/.test(entry));
+    s.ok('entry.tsx hands the charts script the kit\'s own React (__shared)', /export const __shared = \{ react: React, 'react-dom': ReactDOM, 'react\/jsx-runtime': jsxRuntime \}/.test(entry));
+    s.ok('the build runs the charts step after the main one and keeps the registry and scope checks', /vite build && vite build --config vite\.charts\.config\.ts && node scripts\/check-scope\.mjs && node scripts\/check-registry\.mjs/.test(read('ui-kit/package.json')));
     s.ok('the shipped entry and screen never import the fixtures', !/fixtures/.test(entry) && !/fixtures/.test(read('ui-kit/src/screens/Dashboard.tsx')) && !fs.readdirSync(path.join(ROOT, 'ui-kit/src')).some(f => false));
     const files = ['ui-kit/src/screens/Dashboard.tsx', 'ui-kit/src/screens/dashboard/parts.tsx', 'ui-kit/src/screens/dashboard/charts.tsx', 'ui-kit/src/screens/dashboard/hr.tsx', 'ui-kit/src/screens/dashboard/views.tsx', 'ui-kit/src/logic/dashboard.js'];
     s.ok('no write call, no Firestore in the screen, logic or mount file', files.every(f => !/setDoc|addDoc|updateDoc|deleteDoc|fsSet|fsAdd|fsDelete|firebase|method:\s*'(POST|PUT|PATCH|DELETE)'/.test(read(f))));

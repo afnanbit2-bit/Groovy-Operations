@@ -1983,3 +1983,13 @@
 - The files it reads say who holds what: they stay outside every git folder, and so does the output.
 - `tests/roles-compare.test.js` (about 40 s): made-up people for each code and base role, every built-in login without codes, and a wrong role planted in a copy of each side. On the CI's node 20 the portal half is skipped and says so; `hrm-portal/tests/roles.access.test.ts` covers it there by code.
 - Checking a payslip takes the Owner role alone in the app, as in the portal, until the rules let a Payroll Checker write the check.
+
+## Role dashboard on the roles build (branch claude/role-dashboard-31dec, 31 Dec 2026, phase A)
+- Goal: the role dashboard (old branch project-thread-v26mw4) ported onto the roles step 3 stack (PR 313 -> 317 -> 320), deciding by role, flag OFF, no PR yet.
+- Decision: scope and money blocks read the VERIFIED token's codes (`tokenCodes` in netlify/lib/role-access.js); ONE table `ROLE_ROWS` in netlify/lib/dash-scope.js; owner = owner list OR `own`; no name list in the dashboard code.
+- Decision: no codes = the tier's scope and no money block. Payroll block: own, ppr, pck, pcl. Loans block: own, opm, hra. The blocks exist only in the owner and ops templates.
+- Decision: employee found by token `empId`, else `user_accounts/{uid}.employeeId`; the username-from-address fallback is gone.
+- Gotcha: the loan command still reads `staff_roles` (policy.js) while the dashboard reads the roles build; Approve needs both (open decision, docs/claude/dashboard-scope.md).
+- Gotcha: dash-ext store alert rule now comes from js/gvd-core.js (the Store's own default is 200, not 500).
+- Gotcha: charts are a second script; entry.tsx exports `__shared` (React) for it; screen registered in ui-kit/src/screens/dashboard/register.ts; `npm run build` has the extra vite step.
+- Done in phase A: files ported, switched to roles, unit tests. Next (phase B): emulator runs, screenshots, flag test, then the draft PR.
