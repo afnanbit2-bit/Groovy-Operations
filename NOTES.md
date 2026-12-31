@@ -1932,9 +1932,10 @@
 - Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
 
 ## New PO on the kit (task 14, 31 Dec 2026)
-- Off for everyone except the look-only test login, which cannot save. To switch on: names under `NewPO` in `KIT_PILOT_SCREENS`. The form only: the list of suggestions stays today's, on a phone too.
+- Off for everyone except the look-only test login, which cannot save. To switch on: names under `NewPO` in `KIT_PILOT_SCREENS`. One switch for the form (`NewPO`) and the list of suggestions (`NewPOList`), on a phone too: a phone shows the list only.
 - Nothing is decided twice: the kit screen sends what is typed to `_ponType` and every press to `_ponPress` (js/po-new.js); the save is `_ponSave`. The end of that file makes the screen's model (`_ponKitVm`).
-- The ids are the same in both forms, so the old form's id styles in css/workbench.css carry `:where(.wb)`: without it they also hit the kit form.
+- The list: the order, words and numbers of a row come from `_spoSay` and `_spoNumSay` (js/po-suggest.js) for today's list and for the kit; the end of that file makes the kit's model (`_spoKitVm`). It has no moving row of late products: they are first in the list and under Late.
+- The ids are the same in both forms, so the old styles by id in css/workbench.css carry `:where(.wb)` or `:where(.wb *)`: without it they also hit the kit.
 - Browser walk: `node tests/e2e/po-new-kit.e2e.js` (build ui-kit first).
 
 ## Returns scan on the kit (task 08, 30 Dec 2026)

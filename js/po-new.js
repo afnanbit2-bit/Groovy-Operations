@@ -360,8 +360,8 @@ let _ponWas={};
 function renderPOCreate(){   // what renderPage puts on the page; ponStart fills it
   _ponWas=_ponHere()?{f:(document.activeElement||{}).id||'',lay:_ponLayer?_ponLayer.id:''}:{};   // the page can be drawn again while someone types (the PO list arrived)
   if(!session.canPO||!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
-  if(!poFlowIsPc())return`<div class="wb" id="pon"><div class="wb-page pon-page"><p class="wb-note" id="po-create-pc-note"><b>Creating a PO needs a computer.</b> Nothing can be saved from this screen on a phone or tablet.</p>${spoShell()}</div></div>`;
-  if(_ponKitWant())return`<div class="pon-kit" id="pon"><div class="wb"><div class="wb-page pon-page">${spoShell()}</div></div><section id="pon-form" tabindex="-1" aria-label="New PO"></section></div>`;
+  if(!poFlowIsPc())return _spoKitWant()?`<div class="pon-kit" id="pon">${spoShell()}</div>`:`<div class="wb" id="pon"><div class="wb-page pon-page"><p class="wb-note" id="po-create-pc-note"><b>Creating a PO needs a computer.</b> Nothing can be saved from this screen on a phone or tablet.</p>${spoShell()}</div></div>`;
+  if(_ponKitWant())return`<div class="pon-kit" id="pon">${_spoKitWant()?spoShell():`<div class="wb"><div class="wb-page pon-page">${spoShell()}</div></div>`}<section id="pon-form" tabindex="-1" aria-label="New PO"></section></div>`;
   return`<div class="wb" id="pon"><div class="wb-page pon-page">
   <div class="pon-head"><button type="button" class="wb-btn wb-press" id="pon-back" data-do="back"><span aria-hidden="true">←</span> Back to all suggestions</button><button type="button" class="wb-btn wb-press" id="pon-sugs" data-do="sugs" aria-expanded="false" aria-controls="spo">Suggestions</button>
     <div class="pon-top"><h1 id="pon-h">${_ponEsc(_ponTitle())}</h1><span class="wb-mute wb-small" id="pon-sub"></span></div><ol class="pon-rail" id="pon-rail" aria-label="Where this PO goes"></ol></div>
@@ -411,7 +411,7 @@ function renderPOCreate(){   // what renderPage puts on the page; ponStart fills
 function ponStart(){
   const R=document.getElementById('pon');if(!R)return;
   _ponLayer=null;if(!_ponFresh.run)_ponFresh.say='';
-  const E=_ponE('form');if(!E){spoStart();return;}                               // a phone: the list only
+  spoPlace();const E=_ponE('form');if(!E){spoStart();return;}                               // a phone: the list only
   _ponKit=R.classList.contains('pon-kit')?_ponKitPlace(E):null;
   R.addEventListener('click',_ponClick);E.addEventListener('keydown',_ponKeys);E.addEventListener('paste',_ponPaste);
   if(!_ponKit){E.addEventListener('input',_ponInput);['dragover','dragleave','drop'].forEach(k=>E.addEventListener(k,_ponDrag));}   // the kit's boxes and drop areas answer by themselves
@@ -536,7 +536,7 @@ function _ponTurn(){
 }
 /* The list where there is no room beside the form: it slides over it. */
 function _ponOut(on){const R=document.getElementById('pon');R.classList.toggle('is-out',on);if(_ponKit)_ponKit.draw();else _ponE('sugs').setAttribute('aria-expanded',on);}
-function _ponFind(){if(getComputedStyle(document.getElementById('spo')).visibility==='hidden')_ponOut(true);const q=_spoE('q');q.focus({preventScroll:true});q.select();}
+function _ponFind(){if(getComputedStyle(document.getElementById('spo')).visibility==='hidden')_ponOut(true);const q=_spoE('q');if(q){q.focus({preventScroll:true});q.select();}}
 function _ponFollow(){   // the library can have changed since the form was filled in (another day, a colleague, the copy on this device was old)
   const S=_ponS,was=[S.base,S.news].map(_ponStr).join();if(_ponBusy||!S.code)return;
   ponSync(S,_ponF());if([S.base,S.news].map(_ponStr).join()!==was)_ponKeep();
@@ -794,7 +794,7 @@ function _ponFill(o,say){Object.assign(_ponS,o,{dirty:true});_ponKeep();_ponDraw
 function _ponClick(e){
   const at=k=>e.composedPath().some(x=>x.id===k);                            // the path of the press: the button may have been drawn again since
   if(at('spo')&&!at('pon-rest')&&!at('pon-owed'))return;                                       // the list has its own (js/po-suggest.js)
-  if(e.composedPath().some(x=>x.classList&&x.classList.contains('pon-kit'))&&at('pon-form'))return;   // the kit's buttons call _ponPress; that press may have left the page by now
+  if(e.composedPath().some(x=>x.classList&&x.classList.contains('pon-kit'))&&(at('pon-form')||_spo.kit&&at('spo')))return;   // the kit's buttons call _ponPress; that press may have left the page by now
   if(at('pon-form')||_ponKit&&e.target.id==='pon')_ponOut(false);
   const b=e.target.closest('button');if(!b||b.disabled)return;
   const box=b.closest('[data-tabs]');_ponPress(box?{tabs:box.dataset.tabs,v:b.dataset.v}:b.dataset,b);
@@ -944,9 +944,14 @@ async function _ponLibNow(){   // the library, after the PO. It never touches th
 }
 let _ponOwedNews=[];                                                         // what a later try found: somebody else's value stayed
 /* Details of a saved PO that did not reach the library: said above the list, with a button. */
-function _ponOwedSay(){
+function ponOwedNow(){
   const l=_ponS.on?[]:_ponS.owe.filter(o=>o.lib&&o.why&&!o.busy),n=_ponS.on?[]:_ponOwedNews;
-  _ponPut('owed',(n.length?`<p class="wb-note warn pon-rest"><span>${_ponEsc(n.join(' '))}</span> <button type="button" class="wb-btn wb-press" id="pon-owedok" data-do="owedok">Close</button></p>`:'')+(l.length?`<p class="wb-note warn pon-rest"><span>${_ponEsc(l.map(o=>`${o.lib.id} is saved, but its ${_ponAnd(Object.keys(o.lib.want).map(_ponLibWord))||'approval'} did not reach the Product Library. ${o.why}`).join(' '))}</span> <button type="button" class="wb-btn wb-press" data-do="libsave">Try again</button></p>`:''));
+  return{news:n.join(' '),lib:l.map(o=>`${o.lib.id} is saved, but its ${_ponAnd(Object.keys(o.lib.want).map(_ponLibWord))||'approval'} did not reach the Product Library. ${o.why}`).join(' ')};
+}
+function _ponOwedSay(){
+  if(_spo.kit){if(!_ponS.on)_spo.kit.draw();return;}                         // the new look has it in its own list
+  const O=ponOwedNow();
+  _ponPut('owed',(O.news?`<p class="wb-note warn pon-rest"><span>${_ponEsc(O.news)}</span> <button type="button" class="wb-btn wb-press" id="pon-owedok" data-do="owedok">Close</button></p>`:'')+(O.lib?`<p class="wb-note warn pon-rest"><span>${_ponEsc(O.lib)}</span> <button type="button" class="wb-btn wb-press" data-do="libsave">Try again</button></p>`:''));
 }
 async function _ponTellNow(){   // the notices, after the PO is safe. What fails is said and can be tried again
   const D=_ponDone;if(!D||D.busy)return;
@@ -993,10 +998,10 @@ function _ponDoneDraw(){
 /* ── the new look (ui-kit, screen 'NewPO') ──
    Off for everyone: kitEnabled('NewPO'), js/kit-mount.js. The form is then a kit screen; everything above stays as it is: what is typed goes through _ponType, every press through _ponPress, the save
    through _ponSave. What draws the old form (_ponDraw, _ponLight, _ponMsg, _ponShow ...) hands over to _ponKit here, which makes one plain object for the screen (_ponKitVm).
-   The list of suggestions stays today's: the whole page before a product is picked, and a panel that slides in beside the form. When the kit does not load, today's form comes back with what was typed. */
+   The list of suggestions is a kit screen of its own (the end of js/po-suggest.js): the whole page before a product is picked, and a panel that slides in beside the form. When the kit does not load, today's form comes back with what was typed. */
 let _ponKit=null,_ponKitNow=null,_ponKitFell=false;                          // Kit: set while the page on the screen is the kit's. Now: the mounted screen, kept when the page is drawn again. Fell: today's form for the rest of this visit
 const _ponKitWant=()=>!_ponKitFell&&typeof kitEnabled==='function'&&kitEnabled('NewPO');
-function _ponKitDrop(){if(_ponKitNow){clearTimeout(_ponKitNow.t);kitUnmount(_ponKitNow.host);}_ponKit=_ponKitNow=null;_ponKitFell=false;}
+function _ponKitDrop(){spoKitDrop();if(_ponKitNow){clearTimeout(_ponKitNow.t);kitUnmount(_ponKitNow.host);}_ponKit=_ponKitNow=null;_ponKitFell=false;}
 function _ponKitPlace(E){   // into the page that was just drawn. A screen that is there already moves over with its boxes as they are
   if(_ponKitNow){E.append(_ponKitNow.host);return _ponKitNow;}
   const K=_ponKitNow=_ponKitMake();E.append(K.host);
@@ -1063,11 +1068,11 @@ function _ponKitClash(S,F){
   const p=C.po,on=PON_SZ.filter(z=>_ponNum(S.sizes[z])||_ponNum(p.sizes[z])),row=(t,z,n)=>({t,n:[...on.map(k=>_ponNum(z[k])),n]});
   return{by:C.by,ver:C.ver,id:p.id,sizes:on,rows:[row('You typed',S.sizes,_ponNum(S.total)),row('Version '+C.ver,p.sizes,_ponNum(p.qty))],more:F?ponChanges(p,ponFields(S,F,{})).filter(t=>!/^((quantity|XS|S|M|L|XL|2XL) \d|layers |in one layer )/.test(t)).join(', '):''};
 }
+const ponFresh=()=>{const X=_ponFresh,t=ponStockAt();return t||X.run?{at:t?t[1]:'',run:!!X.run,old:!!t&&powOld(t[0],Date.now()),say:X.say||'',bad:!!X.bad}:null;};   // ponFreshHtml as data
 function _ponKitSell(S,F,v){
   if(!F)return{note:'Pick a product to see how it is selling.'};
   if(!v)return{note:'A sample is not counted against sales.'};
-  const X=_ponFresh,t=v.dl&&ponStockAt();
-  return{head:v.head,cls:v.cls,say:v.say,again:!!v.again,season:!!v.link&&F.gaps.some(g=>g.k==='season'),dl:v.dl||null,rows:v.rows||[],fresh:v.dl&&(t||X.run)?{at:t?t[1]:'',run:!!X.run,old:!!t&&powOld(t[0],Date.now()),say:X.say||'',bad:!!X.bad}:null};
+  return{head:v.head,cls:v.cls,say:v.say,again:!!v.again,season:!!v.link&&F.gaps.some(g=>g.k==='season'),dl:v.dl||null,rows:v.rows||[],fresh:v.dl?ponFresh():null};
 }
 function _ponKitRec(F){
   const r=F&&ponRecipe(F.last);if(!r)return{note:!F?'Pick a product to see its last PO.':F.first===null?'The PO list did not load.':'First PO for this product. It starts learning from here.'};

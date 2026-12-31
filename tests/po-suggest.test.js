@@ -141,8 +141,20 @@ module.exports=async function(){
    s.ok('the narrow row: pieces, and the open one is marked once',slim.includes('<span class="q">'+r.fit.total.toLocaleString('en-US')+'<')&&(slim.match(/aria-current/g)||[]).length===1);
    const h=b.rowsHtml();s.ok('the wide row: stock and pieces by size, and the total of the plan',(h.match(/<table class="spo-z"/g)||[]).length===b.g().rows.length&&h.includes('<td>'+r.fit.total.toLocaleString('en-US')+'</td></tr></tbody><caption>'));s.ok('and sells a day, lasts, making time, on order',['Sells a day','Lasts','Making','On order'].every(t=>h.includes('<small>'+t+'</small>')));}
 
+  s.section('the new look: the model that the kit draws');
+  {b=await screen();b.R('currentPage="po-create";_spo.G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip);_ponS={code:"",on:false,dirty:false,owe:[],edit:""}');const vm=(set)=>b.R('('+(set||'0')+',_spoKitVm())'),G=b.g(),v=vm();
+   s.eq('the same products in the same order, 30 at a time',J(v.rows.map(r=>r.code)),J(G.rows.slice(0,30).map(r=>r.code)));s.eq('the filters of today, with their numbers',J(v.shows.map(x=>[x.k,x.n])),J(['all','late','soon','ok','small','draft','none'].map(k=>[k,G.n[k]])));
+   let same=true;for(const k of ['late','soon','ok','small','draft','none']){const got=vm('_spo.show="'+k+'"').rows.map(r=>r.code),want=b.R('powShow(_spo.G,"'+k+'").slice(0,30).map(r=>r.code)');if(J(got)!==J(want))same=false;}s.ok('each filter shows its rows',same);b.R('_spo.show="all"');
+   s.ok('the button says the pieces of the plan',v.rows.every((r,i)=>r.go===(G.rows[i].fit?'Make '+G.rows[i].fit.total.toLocaleString('en-US'):'Make a PO')));
+   s.ok('Late is late and Soon is soon; what comes next season counts as Enough, as in the filter; a small top-up is none of them',v.rows.every((r,i)=>r.level===(G.rows[i].list==='small'?'small':G.rows[i].late.level==='next'?'ok':G.rows[i].late.level)));
+   const h=b.rowsHtml();s.ok('sells a day, lasts, making, on order and the stock by size are the ones of today\'s row',v.rows.every(r=>h.includes('</small> '+r.n.pace+'</div>')&&h.includes(r.n.making)&&r.n.sizes.every(z=>h.includes('>'+z.q+'</td>'))));
+   const one=G.rows[0].code,f=vm('_spo.q='+J(one.toLowerCase()));s.eq('the search: the exact code first, and no filters are needed',J([f.state,f.rows[0].code]),J(['found',one]));
+   s.eq('nothing found, and a new product can be made',J([vm('_spo.q="zzzz"').found,vm().add]),J(['No product found',true]));b.R('_spo.q=""');
+   s.eq('for a sample a press picks the product',vm('_spo.mode="sample"').rows[0].go,'Pick it');b.R('_spo.mode="";_spo.G=null');s.eq('no numbers: said, and the search still works',J([vm('_ponSellR={st:"err",why:"x",again:true}').state,vm().again]),J(['fail',true]));}
+
   s.section('phone, and who');
-  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens the form',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));}
+  b=await screen({phone:true});{const h=b.rowsHtml(),G=b.g();s.ok('phone: it says to make it on a PC, and nothing opens the form',(h.match(/Make it on a PC/g)||[]).length===G.rows.length+G.none.length&&!/data-go/.test(h));
+   b.R('currentPage="po-create";_spo.G=powSuggest(_ponSellR.plan,_spoFact,_spoSkip)');s.ok('the new look on a phone: no button makes a PO',b.R('_spoKitVm()').rows.length>0&&b.R('_spoKitVm()').rows.every(r=>!r.go));}
   {const src=SRC('po-suggest.js');s.ok('no browser dialogs, no listener on the database, no writing',!/\b(alert|confirm|prompt)\(|onSnapshot|setDoc|updateDoc|runTransaction|getDocs/.test(src));
    s.ok('it never works out a quantity',!/stkMake|\bmake\s*[*+-]/.test(src));s.ok('"Garment dye" is the only word for it',!/wash/i.test(src));}
   b.R('session.u="arfat"');s.ok('for nobody else',/Not authorized/.test(b.R('renderPOCreate()')));
