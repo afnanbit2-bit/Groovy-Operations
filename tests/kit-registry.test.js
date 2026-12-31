@@ -14,8 +14,8 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 // Every key the app passed before the registry moved into groups (entry.tsx, 28 Dec 2026). Never remove one.
 const OLD_KEYS = ['KitCheck', 'Profile', 'Activity', 'Users', 'Monitor', 'OrderLookup', 'StoreRoom', 'FabricInventory', 'ProdOps', 'BugTracker', 'CourierReports', 'Postex'];
-// kitEnabled() keys that are flag keys, not screen names (js/fulfillment.js asks 'Courier:<tab>'); documented in ui-kit/SCREENS.md.
-const FLAG_ONLY = ['Courier'];
+// kitEnabled() keys that are flag keys, not screen names (js/fulfillment.js asks 'Courier:<tab>', js/bridge.js asks 'Bridge:<screen>'); documented in ui-kit/SCREENS.md.
+const FLAG_ONLY = ['Courier', 'Bridge'];
 
 // Parses one register.ts source. hasScreens = it exports a `screens: { ... }` object (may be EMPTY: a group thread lands an empty register.ts before its first screen).
 function parseGroup(src) {
