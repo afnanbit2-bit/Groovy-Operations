@@ -156,6 +156,8 @@ module.exports=async function(){
   s.section('Who, and no writes');
   const see=u=>app({session:{u,role:'owner',title:'x'}}).run('plibCanSee()');
   eq(['afnan','ammar','mustafa','uzaib','raees'].map(see),[true,true,true,false,true],'the three, and Raees for the trims');
+  const seeQa=(u,isQa)=>{const a=app({session:{u,role:'owner',title:'x'}});a.run('globalThis.qaCanLook=()=>'+isQa);return [a.run('plibCanSee()'),a.run('plibCanEdit()'),a.run('plibCanTrim()')];};
+  eq([seeQa('claude',true),seeQa('uzaib',false)],[[true,false,false],[false,false,false]],'the test login (shared qaCanLook) looks, and cannot change anything, not even trims');
   B=app({session:{u:'uzaib',role:'worker',title:'x'}});B.run("(m=>{plibRenderPage(m);globalThis.__m=m.innerHTML})({})");ok(/is for Afnan, Ammar and Mustafa/.test(B.ctx.__m)&&!B.reads.length,'anyone else gets a line, and nothing is read');
   eq([A.tx.length+A.state.writes.length,A.state.activity.length,A.state.fetches.length],[0,0,0],'nothing is written or logged');
   const src=require('fs').readFileSync(__dirname+'/../js/product-library.js','utf8');

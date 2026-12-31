@@ -20,9 +20,10 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
 - **Nightly stock report and small fixes (Built on branches, not merged).**
 - **Started 28 Dec, each in its own thread, all on branches, nothing live:** a full test copy of the app and database (emulator only), the roles table and server checks for loan approval, Store stock logic, order sync, one shared data layer, PO and product logic (Product Library, Suggested POs, New PO, PO Registry), printing with pricing, a courier connection, and rebuilt factory, store, accounts, sales and HR pages.
+- **Bridge courier in GRVY Ops (Built on a branch, not live).** Tracking, labels, cancel and booking are built and tested; booking stays switched off until Trade Unleashed stops booking Bridge. Open: credentials to be set in Netlify by the owners, and sign-ins for the booking staff after the new portal is deployed.
 
 ## Next
-- Release one view-only screen to Ammar, Afnan and Mustafa for 48 hours. It was going to be the Production Ops overview, but Afnan has taken Overview out of Production Ops (28 Dec), so another screen is to be chosen; Ammar will confirm it (Open). Needs Ammar's go for the release. The speed pass mark is Open.
+- Release one view-only screen to Ammar, Afnan and Mustafa for 48 hours. It was going to be the Production Ops overview, but Afnan has taken Overview out of Production Ops (28 Dec). Proposed replacement: Courier Analytics (key `Courier:analytics`; runner-up Courier Log). Ammar will confirm it (Open). Needs Ammar's go for the release. The speed pass mark is Open.
 - Review Afnan's four areas (Product Library, Suggested POs, New PO, PO Registry) together with Afnan. The screens and functionality are Ammar's; Afnan's logic is the base to review and improve.
 
 ## Decided

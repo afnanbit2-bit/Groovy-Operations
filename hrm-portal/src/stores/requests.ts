@@ -1,6 +1,5 @@
 // Attendance requests (worker asks, approver answers) and the worker's advance requests. All writes sit behind the `selfService`
-// flag: today's firestore.rules refuse a worker's create on advance_requests (isOM() only) and have no match block for
-// attendance_requests. See DECISIONS.md "Phase 2 write paths". Approving or paying an advance is Phase 6 (main app transaction): not here.
+// flag. A worker's advance request is a reason and a wish; HR decides the amount (stores/advances.ts). See DECISIONS.md "Phase 2 write paths".
 import { usePending, optimistic, later, money } from './p6'
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -137,21 +136,24 @@ export const useRequestsStore = defineStore('requests', () => {
     }
   }
 
-  async function sendAdvance(input: { amount: unknown; reason: unknown; plan?: unknown }, flagOn: boolean): Promise<Done> {
-    if (!flagOn) return fail('Asking for an advance here needs new rules published first. Ask HR to enter it for you.')
+  /** A worker's advance request: a reason and an optional wish; HR decides the amount and the months. `field` says which input the message belongs to. */
+  async function sendAdvance(input: { reason: unknown; wish?: unknown }, flagOn: boolean): Promise<Done & { field?: 'reason' | 'wish'; id?: string }> {
+    if (!flagOn) return fail('HR has not switched requests on for your login yet. Tell HR.')
     const who = await me()
     if (!who) return fail('Your employee record is not linked to this login yet, so a request cannot be sent as you.')
-    const b = A.buildAdvanceRequest(who, input, Date.now())
-    if ('error' in b) return fail(b.error)
+    await ensureServerClock()
+    const b = A.buildAdvanceRequest(who, input, serverNow())
+    if ('error' in b) return { ok: false, message: b.error, field: b.field }
     try {
       const id = await store.value.createDoc('Advance Request', b.data as unknown as Record<string, unknown>)
       adv.value = [{ ...b.data, _id: id }, ...adv.value]
-      // like stores/advances.ts create: the owners and Mustafa are told (best effort, after the write; createDoc so a worker can send it)
-      const msg = { type: 'advance_request', title: `Advance request: ${who.name}`, message: `${who.name} requested ${money(b.data.amount)} for ${b.data.reason}.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
+      // the owners and Mustafa are told (best effort, silent when refused: staff queues carry the request anyway)
+      const asked = b.data.wishAmount ? ` and has ${money(b.data.wishAmount)} in mind` : ''
+      const msg = { type: 'advance_request', title: `Advance request: ${who.name}`, message: `${who.name} asked for an advance${asked}: ${b.data.reason}.`, relatedTo: id, createdAt: Date.now(), readBy: [] as string[], priority: 'high', actionRequired: true, actionUrl: 'hrm-advances' }
       for (const to of [{ forRole: 'owner', forUser: '' }, { forRole: '', forUser: 'mustafa' }]) later(store.value.createDoc('Notification', { ...msg, ...to }))
-      return { ok: true, message: 'Request sent to an owner.' }
+      return { ok: true, message: 'Request sent to HR. You will see the answer here.', id }
     } catch (e) {
-      return refused(e, 'it')
+      return isDenied(e) ? fail('HR has not switched requests on for your login yet. Tell HR.') : fail('Not sent. Your connection may have dropped. Your text is still here. Try again in a moment.')
     }
   }
 

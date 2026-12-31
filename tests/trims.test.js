@@ -10,7 +10,7 @@ const POS=(o)=>Object.assign({id:'PO-1',name:'Orbit Tee',code:'GP001',qty:100},o
 function app(o){
   o=o||{};
   const T=o.tpl||{},writes=[],tx=[],box={};
-  const A=loadApp({files:['js/trims.js','js/store.js',...(o.old?['tests/fixtures/store-before-trim-sizes.js']:[]),...(o.files||[])],session:o.session||{u:'afnan',name:'Afnan',role:'owner'},globals:{
+  const A=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js',...(o.old?['tests/fixtures/store-before-trim-sizes.js']:[]),...(o.files||[])],session:o.session||{u:'afnan',name:'Afnan',role:'owner'},globals:{
     allItems:clone(o.items||[]),allTransactions:[],allTemplates:Object.entries(clone(T)).map(([k,v])=>Object.assign(v,{_id:k})),allRequests:[],allActivePOs:clone(o.pos||[]),allStoreCategories:[],allPoIssueRequests:clone(o.reqs||[]),allPoEditRequests:clone(o.edits||[]),allPoShortfalls:[],_issueViewingId:'PIR-PO-1',
     auth:{currentUser:{getIdToken:async()=>'tok'}},currentPage:'store',poAsk:async()=>true,confirm:m=>{box.asked=(box.asked||[]).concat(m);return box.no?false:true;},
     fetch:async(url,init)=>{const w=init&&init.method&&init.method!=='GET'&&init.method!=='POST';if(w)writes.push({m:init.method,url:decodeURIComponent(String(url).split('/documents/')[1]||'').split('?')[0],body:init.body?JSON.parse(init.body):null});
@@ -21,6 +21,7 @@ function app(o){
     runTransaction:async(d,fn)=>{let tpl=0;try{await fn({get:async r=>{if(r.n==='trim_templates')tpl=1;throw 0;}});}catch(e){}
       if(!tpl)return storeTx(()=>A.ctx,(r,v)=>writes.push({m:'PATCH',url:r.n+'/'+r.id,body:{fields:A.ctx.toFsFields(v)}}))(d,fn);
       const w=[];await fn({get:async r=>({exists:()=>!!T[r.id],data:()=>clone(T[r.id])}),set:(r,v)=>w.push([r,v])});if(box.fail)throw new Error('net');w.forEach(([r,v])=>{T[r.id]=clone(v);tx.push(r.n+'/'+r.id);});}}});
+  if(o.old)A.ctx.getBalance=A.ctx.gvdBalance;   // the frozen fixture (store before trim sizes) calls the old name; same numbers as js/gvd-core.js gvdBalance
   return Object.assign(A,{T,writes,tx,box,doc1:re=>{const w=writes.filter(x=>re.test(x.url)).pop();return w&&w.body?A.ctx.fromFsDoc({fields:w.body.fields}):null;}});
 }
 

@@ -49,6 +49,10 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
+- 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
+- 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
+- 29 Dec 2026: loan made from a worker request carries `fromRequestId` (loan_requests doc id); decideWish skips creating a second loan if one with that id exists (not rejected/removed). hrm-portal/src/stores/loans.ts, data/registry.ts (Loan field), tests/loans.requests.test.ts. Rules accept the extra key (no hasOnly on create/owner update; Mustafa hasOnly is on the diff). Note: repo firestore.hrm.rules loan_requests update only allows reject, so marking approved is refused until the worker-request rules are published.
 - QC Department phases 0-1: 756c65a; phase 2: 8a73790 (merge 7ebdcf9); phase 3: 8dba28e (merge 9af1fb9); phase 4: 5ee739c (merge 8235d43); phase 5: 207b9cb (merge 16a17ab).
 - Over-receiving for flow:2: 444160b.
 - M0 safe QC writers: a1a559f, merged 6c9fa25 (v431).
@@ -63,6 +67,9 @@
 - M3 MERGED TO MAIN 21 Dec 2026 (client + po_qc_entries rules block + index + qc-m3 tests, cache v495, on top of main 08d6339). po_qc_entries rules + firestore.indexes.json poId+at were already live/deployed 21 Dec (rules 09:38 UTC). Repo-only change, nothing to publish.
 
 - QC audit safe-fixes PR (branch claude/project-thread-krq7xu, sw v504): _qcLastBy shows PKT; rules-refusal texts say "rules publisher (Afnan's session)"; removed dead qcdDetailRetry/phmReset/_phqcWhen/_phGateOf/_qcdDlgRun kind/shared.js haris clause; M2 comments fixed; qc-dept-receiving "Faizan may close short" mutation retargeted.
+- QC rights change (Ammar, 27 Dec 2026, rules NOT published): ADDITIVE ONLY, nothing taken from anyone (Ammar, 28 Dec: "Don't overturn Afnan's own design"). shahmeer joins the QC floor (QCD_USERS, _PH_QC_USERS, rules isQcFloor + isQcWorker, isQCWorker list haris+shahmeer, phone bar). The floor (faizan, haris, shahmeer) KEEPS "Close PO as Ready" inside tolerance, on screen and in rules, as on main; close short stays a manager's, reopen an owner's. canApproveRepeatPP = main's list + shahmeer (haris keeps it). qcIncharge default and SLA owners (pp_approval, final_qc) stay 'haris' (a single stored name; choice reported to Ammar). Not built: Haris-records / Shahmeer-confirms step. Publish: the rules change is additive (isQcFloor, isQcWorker lists), so rules BEFORE the code.
+- The manager-only plain close of the first version of this branch (3ae018d) was reverted in a later commit; the repeat-button gating fix (4c192ed) stays: the buttons show only to canApproveRepeatPP users (haris, shahmeer, mustafa, owners, arfat), never to faizan.
+
 ## Next
 - M3 DECIDED (Afnan, go with recommendations): A server-bound stamp (not a second person), B own 24h + managers, D legacy gets no entries, E client at +-5 min, F receive + disp only.
 - M3 deferred: entry types transfer/box/rework/carton_out/close/start; separate LATER release tightening stock_transfers/bstock_items/bstock_cartons (+ change tests/qc-m2.test.js:59; confirm who else writes them; Arfat boxing); sat/server time; rules-emulator-qc.js has 8 stale Haris-refused failures since M2.
@@ -789,6 +796,13 @@
 - Gotchas: no Google creds here -> rules draft built on rules-live-log LATEST md5 6cd1f06b, publisher must rebase; rules cannot verify recv (needs recvTotal counter).
 - Next: owner approves PR; then publisher sends /mnt/project-files/audit-qc/rules/qc-tightening.edits.json as a pinned patch AFTER v506 is live.
 
+## Worker requests (23 Dec 2026, Ammar's Claude, branch claude/worker-requests-build)
+- Workers send advance and loan requests (reason + optional wish); only owners and Mustafa decide amount, months, note. Mockup approved by Ammar ("Solid, build it").
+- Rules requests on main: 20261223-1300utc-ammar-worker-requests (default db), 20261223-1301utc-ammar-worker-requests-hrmdb. PORTAL PR MUST NOT MERGE BEFORE THE RULES ARE LIVE.
+- New: hrm-portal/src/logic/workerRequests.ts, styles/workerRequests.css, tests/rules-emulator-worker-requests.js. Removed: logic/loanOffer.ts, worker offer/cancel, adapter remove() (no portal delete exists any more).
+- loan_limits is still written by staff stores (employees/policy/loans) but no screen reads it now: removal is a separate follow-up.
+- 28 Dec merge of origin/main (loan terms edit PR 244, Mustafa's two-save, `loanMonths`): `loanMonths` kept in stores/loans.ts for Loans.vue; worker LoansSelf.vue stays the request-only screen (shows no total months). Live default rules are now 86e04865 (names shortened): edits-default.json old_text no longer matches, rules thread must re-patch.
+
 ## Support lookup cap fix (23 Dec 2026)
 - Late list pages the whole 45-day window (olkPageAll, 1000/page, ceilings 20000 orders / 20000 postex), cached per session with Refresh; CACHE_VERSION v511.
 
@@ -1324,6 +1338,79 @@
 - Not checked: a real export (bucket, roles, naming a collection that has no documents). The first night after the deploy is the test.
 - PR 216 approved by Afnan on 26 Dec 2026, merged via branch claude/project-thread-nueqvu. First run to check: after 08:30 PKT on 27 Dec; it should show 60 collections (62 once PR 231 is in).
 
+## Second check on payslips (27 Dec 2026, branch claude/project-thread-tup518, sw v538; NOT pushed)
+- Decision (Ammar): Mustafa prepares, Afnan/Ammar checks, Mustafa marks paid. Status gate only; fields checkedBy/ByName/At/Net; statuses unchanged.
+- Files: js/hrm.js (_canCheckPayslips, _payCheckGate, guard in _payMarkPaidTx), js/payroll-individual.js (pindCheck, pindCheckSelected, clear on unapprove/save, Pay selected skip), js/payslip-screen.js, css/main.css (.pind-tag*), index.html ?v=, sw.js v538; portal: stores/payrollWriter.ts, stores/payroll.ts, PayslipDialog.vue, Payroll.vue, data/registry.ts, data/devFixtures.ts, styles/portal.css.
+- Gotcha: portal registry rejects unregistered fields ("field not registered"); the dev owner is afnan, dev manager is mustafa. Rules NOT changed, so the gate is app-side only.
+- Gotcha: older payroll suites run with the gate off (tests/harness.js payCheckGate); new tests turn it on.
+
+## Second check: UI fixes (27 Dec 2026, sw.js v539)
+- Legacy bulk Check/Pay selected: toast kind follows the outcome (all ok plain, partial amber `warn`, none done red); showToast(msg,'warn') + `.toast.warn` (js/shared.js, css/main.css).
+- Bulk ticks (legacy + portal Due tab): processed rows unticked, skipped rows stay ticked. Portal: `untickDone` in views/Payroll.vue.
+- Portal PayslipDialog footer: two groups (`.pf-grp`), one row at 1280, two rows at 360.
+
+## Shahmeer sees what Haris sees (27 Dec 2026, branch claude/project-thread-j45zot, sw v580 after the 29 Dec merge of main v578; posMyStages kept in js/pos.js, the flow:2 PO page moved to main's version)
+### Goal
+- Sign-up account shahmeer (worker, stages []) gets Haris's QC reach, nothing outside QC.
+### Decisions
+- Recipe Directory link: `isQCWorker()` (haris, shahmeer) replaces the hard-coded haris test in js/shared.js (sidebar + More sheet).
+- Legacy "Go to stage" gate was `session.stages`: new `posMyStages()` (js/pos.js) = stages plus 'qc' for isQCWorker; used by js/pos.js PO detail, js/po-registry.js `_porStageActions`, My Work in js/embellishments.js.
+- Title: comes from USER_DEFS row, else ROLE_TEMPLATES (js/auth.js); no employee-record link. `_GV_SIGNUP_TITLES` ({shahmeer:'QC Manager'}) feeds `_gvDefFromAccount`; title only, no rights. Haris unchanged.
+### Files touched
+- js/shared.js, js/pos.js, js/po-registry.js, js/embellishments.js, js/auth.js, sw.js, tests/signup-account.test.js, tests/qc-shahmeer-parity.test.js.
+### Gotchas
+- Phone More sheet: a worker has none, so that parity check is null===null; the sidebar check is the real one.
+
+## Job notes row wraps at 360px (27 Dec 2026, sw v541)
+- js/embellishments.js notes row: `flex-wrap:wrap`, input `flex:1 1 160px;min-width:0`. Measured 360/1280, light/dark: no sideways scroll, Send inside the screen. Test: tests/job-notes-row-layout.test.js (source check). Shots: /mnt/project-files/qc-rights-test/shots2/.
+
+## Emulator close cases: the floor closes again, Shahmeer added (28 Dec 2026, tests only)
+- Ammar, 28 Dec: Afnan's design stands. tests/rules-emulator-ph.js and rules-emulator-qc.js are main's files plus SHAHMEER (PEOPLE, floor loops, his own end-to-end writer case, raw plain close allowed for him and Haris, close short and reopen refused for both). Floor close allowed (writer and raw rule); close_short manager-only and reopen owner-only unchanged.
+- One unrelated fix kept from the earlier commit: the stale-rev probe passes autoMerge:false (phQcAddLot auto-merge made it succeed).
+- ph-mod-classic.test.js: md5 401ea5e8... of the rules (shahmeer in isQcFloor and isQcWorker) added to the allow-list.
+
+# UI kit pilot rehearsal (27 Dec 2026, branch claude/kit-foundations-k7q2)
+
+## Goal
+- One view-only kit screen live for afnan, ammar, mustafa for 48 h. Now: Courier Analytics (`Courier:analytics`); Production Ops Overview (`ProdOps:overview`) is gone, Afnan removed it from Production Ops on 28 Dec. Plan: project library notes/pilot-release-plan.md.
+
+## Decisions
+- Flag is per screen: `KIT_PILOT_SCREENS` in js/kit-mount.js, key `Screen` or `Screen:view`, only read when a call site passes its key (today only ph-mod-classic.js). `KIT_PILOT_USERS` (all screens) stays empty.
+- No-deploy off-switch: Firestore doc `settings/kit_pilot` `{off:true}` (existing `settings` rule: signed-in read, owner write; no rule change). Unreadable in 4 s = old screen. Device switch: localStorage `grvy_kit_off='1'`. Counters in localStorage `grvy_kit_stats` (`kitStats()`), never sent.
+- Switch and manifest asked together; script added only after "on". `kitWarm()` prefetches the two hashed files for listed people only.
+
+## Files touched
+- js/kit-mount.js, js/ph-mod-classic.js (`_phkFlag(view)`), tests/kit-mount.test.js, tests/kit-prodops.test.js, ui-kit/README.md, sw.js v546, index.html (kit-mount ?v=...kit5).
+
+## Gotchas
+- dev/emulator/firebase.json (array form) makes firebase-tools 13.35.1 ignore the rules file: emulator runs OPEN_RULES. Use a single-object `firestore` with a path inside the config dir.
+- Playwright `context.route` switches the HTTP cache off: no warm-cache timing through the isolation helper.
+- Speed on a throttled phone (CPU 4x, Fast 3G): today 1.47 s, kit cached 1.65 s, kit first open 4.2 s. Pass mark "no slower" NOT met; next lever = per-screen chunks.
+- (fixed 27 Dec, see Update below) A hung kit script used to leave the content area empty up to KIT_LOAD_MS (11 s) before today's screen.
+
+## Next
+- Ammar approves screen, names, pass mark; Afnan applies netlify.toml kit line + headers + CI job; merge branch; release commit = one line in KIT_PILOT_SCREENS + sw.js bump.
+
+## Update 27 Dec (merge of PR 234, emulator rules, speed)
+- Merged origin/main e412ab8c (PR 234, Afloat POs removed, sw v537) into the branch (merge commit 9dd72d6a); index.html and sw.js conflicts resolved keeping both sides, sw.js CACHE_VERSION v547 (past both). The kit's Production Ops glue followed the removal: buttons say "Open QC Department" / "Open <PO> in QC Department" (ui-kit ProdOps.tsx), new action `openQcDept` in js/ph-mod-classic.js (showPage('qc-dept') when `qcdCan('tab:live')`), no reference to the Afloat tab is left in the kit.
+- dev/emulator now enforces the repo's real firestore.rules: firebase.json is ONE firestore object (an array of databases makes firebase-tools 13.35.1 ignore rules: open rules); start.js copies firestore.rules + indexes next to a temp config (rules path outside the config dir is refused), prints the md5; rules-proof.js proves enforcement; EMU_FS_PORT / EMU_AUTH_PORT move the ports for start.js, seed.js, serve.js (rewrites js/env.js ports in what it serves) and every test script. hrm-db is not emulated. All seven kit browser suites (956 steps) and the pilot rehearsal (38 steps) pass under the enforced rules.
+- Speed: per-screen ES chunks + modulepreload + kept manifest + early entry run were built and measured: no gain beyond noise (about 0.1 s) in the cached / warm-up rows; cold bytes -25%. Not kept (patch in the project notes folder). "No slower than today" is not reachable; suggested pass mark +0.25 s (Fast 3G) / +0.3 s (Slow 4G) with files cached.
+- Gotcha: after the fourth big emulator suite in a row the emulator can wedge (fetch HeadersTimeout, 409 on seed writes); restart it and re-run. `qc-dept-cut-actions.test.js` takes about 286 s of the 300 s limit.
+
+## Update 27 Dec (hung kit script: today's screen after 3 s)
+- js/kit-mount.js: new `KIT_FALLBACK_MS = 3000`. kitMount starts a timer; if the kit has not mounted when it fires, today's screen is drawn (once, via the call site's fallback) and the mount is marked "gave up". `KIT_LOAD_MS` (11 s) now only bounds the background script load. `KIT_SWITCH_MS` 4000 -> 2500 so an unreadable off-switch still ends first and keeps its own counter.
+- Late-kit rule: a kit that arrives after the 3 s fallback is ignored for that mount (no mount, no unmount, no second render, no flicker); counted as `late` (+ `lastLateMs`). The slow fallback itself is counted as `slowFallbacks` (not as `fallbacks`, which stays "errors"). The script stays in memory/cache, so the next mount (or a reload) uses the kit. The Production Ops wrapper stays on today's tabs for the rest of the visit after any fallback (`_phkDown`).
+- Fast mounts: the timer is cleared on success and on any failure; verified nothing happens at the 3 s mark.
+- Tests: tests/kit-mount.test.js section 3d (hung, slow-arrives-after-3s, fast, fails fast, left the page); rehearsal func.js 3.4 (hung, <= 3.6 s), 3.7 (slow, 0 DOM mutations after the late kit), 3.8 (fast unchanged), perf5.js (time-to-fallback on Fast 3G / Slow 4G). sw v548, kit-mount ?v=...kit6.
+
+
+## Update 28 Dec (pilot screen is now Courier Analytics, branch claude/kit-foundations-k7q2)
+- Decision (Afnan): Production Ops Overview, PO Queue, Today's Cutting, Calendar leave Production Ops, so `ProdOps:overview` is dropped. Replacement `Courier:analytics` (call site js/fulfillment.js passes 'Courier:'+tab). Runner-up `Courier:log`. Ammar approved a 48 h view-only pilot for ammar, afnan, mustafa; the code list stays `{}`, `KIT_PILOT_USERS` stays `[]`.
+- Release line (text only, not in the code): `const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa']};`
+- Files: ui-kit/src/screens/courier-warm.ts (new, warm-up draws a made-up Analytics tab), courier/register.ts (warm entry), prodops-warm.ts and its registry entry deleted (no dead code), tests/kit-mount.test.js (keys), ui-kit/README.md, plans/ammar.md. sw.js v553 (past main v548 and branch v551; the rehearsal ran on the v552 build, merged main only changed other files).
+- Rehearsal and speed: project notes pilot-rehearsal-results.md, speed-round-4-courier.md. Hand-off links verified: Export Excel = fulfillExport, Record Day = _fulfillKitHandOff('entry'), Log Edit = fulfillEditDate.
+- Gotcha: tests/kit-bugs.test.js pins js/shared.js to commit cc9c459e; main's PO changes to shared.js make that one assertion fail (before this change too).
+- The kit ProdOps screen and its tests (tests/kit-prodops.test.js, dev/emulator/prodops-screen.js) are still in the kit; whether to remove them with the Overview is Ammar's call.
 ## PO Registry as a tracking hub (27 Dec 2026, branch claude/project-thread-bx5iv3, sw v562; the three screens of 28 Dec are NOT pushed, PR 239 not merged. CI compares with the last push: bump on every push that changes a served file)
 ### Goal
 - See in 5 seconds: how many POs are in the chain, in which mile, how many are stuck; find any PO by a part of its name.
@@ -1388,6 +1475,95 @@
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
 
+## Server checks for money, R2 + R3 (28 Dec 2026, branch claude/project-thread-t7uuio; NOT pushed, no rules, no sw.js)
+### Goal
+- R2: roles from a table, not typed emails (`design/policy/policy.js`). R3: first server command `loan.approve`, OFF by default, tested on the real Firestore emulator.
+### Decisions
+- Roles come from the LIVE user doc (`staff_roles/{uid}`: `status`, `role`, `roles[]`, `username`, `displayName`). That collection does NOT exist yet: owners and Mustafa have no such doc (they are USER_DEFS logins), so the command refuses everyone (NOT_ALLOWED) until the owner seeds it. Nothing was written to live data.
+- Today's rights kept: owner or `hr_approver`; own-loan block and "edited it myself" block for hr_approver only (owners were never blocked by the rules); not-eligible / override = owner only.
+- Request record keyed by request id alone (doc id), holds actor + command + input hash; checked AFTER authorize. Only OK results are stored; refusals write an audit-only row.
+- expectedVersion = `loanVersion(loan)` (status|principal|calcMonths|calcInstallment|totalAmount|editedAt|requestedAt): loans have no version field and none is added; the web SDK cannot read updateTime.
+- Judgement + patch = the portal's own `plnJudge` / `plnApprovalPatch` (hrm-portal/src/logic/loans.ts), passed in as `rules`; the function requires the .ts file and relies on Netlify's esbuild to bundle it (NOT yet proven on a deploy).
+- Audit/request collections: `audit` + `cmd_requests`, or `hr_audit` + `hr_cmd_requests` when HRM_DB=1 (same database as the loan).
+### Files touched
+- design/policy/policy.js, netlify/lib/cmd-core.js, netlify/lib/cmd-loan-approve.js, netlify/functions/cmd-loan-approve.js (env CMD_LOAN_APPROVE=live to switch on), tests/policy-roles.test.js, tests/cmd-loan-approve.test.js, tests/cmd-loan-approve-emulator.js (by hand), tests/actas.test.js (function listed in GUARDED).
+### Gotchas
+- Emulator: `npm install --prefix /tmp/emu firebase-tools@13`, then `/tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-groovy-ops "node tests/cmd-loan-approve-emulator.js"` (EMU_DEPS=<dir>/node_modules with esbuild adds the portal-rules block). Jar downloaded fine through the proxy.
+- Real finding: throwing a refusal inside an Admin-SDK transaction callback that Firestore had already aborted surfaced as `3 INVALID_ARGUMENT: Transaction is invalid or closed` under concurrent submits (2 of ~9 runs). Fix: refusals are returned, not thrown, inside the transaction, plus a bounded re-run on contention errors.
+- Rules (firestore.rules / firestore.hrm.rules) need NO change for this: the Admin SDK bypasses them. Closing client writes to `loans` (write: if false) is a later, separate step.
+### Done
+- R2 and R3 built and tested; see the test commands in the report.
+### Next
+- Owner: seed `staff_roles` (needs a decision), set CMD_LOAN_APPROVE only in a staging site, compare with the portal's approval on the same dummy month (gate A6) before any UI calls it.
+
+## Second check: toast contrast + merge (28 Dec 2026, sw v543)
+- Merged origin/main (sw v541 + ours v539 -> v542; main.css ?v= -> 20261228paycheck4). Main has NO change to firestore.rules/firestore.hrm.rules since our base; rules-diet is only a publish request file (87e10f5a). PATCHED-DRAFTs still apply cleanly (patch --dry-run, output identical to drafts).
+- Fix: `.toast.warn` text was white on amber (3.8:1 light, 2:1 dark); now #1A1205; test checks >=4.5:1 in both themes (tests/payroll-check.test.js).
+- hrm-db emulator (28 Dec): tests/rules-emulator-hrm-db.js, unpatched firestore.hrm.rules: hrm.js 943 pass/21 fail, employees 59/2, other 8 suites 0 fail. Patched draft (CHECK_RULE=on): hrm.js 951/21 (same 21). All 23 failures pre-exist (loan-policy/purchase/umair cases whose collections are not in hrm rules, plus the 107-cell differentials). Original test on unpatched hrm rules: 929/26; our test fixes 5, adds none.
+
+## Second check: pay without a check, with a reason (28 Dec 2026, Ammar; sw v545; NOT pushed)
+- Rule change: Mustafa/afnan/ammar may pay an unchecked approved slip (or one whose net moved since the check) by typing a reason (5-200 chars). Owner check stays the normal route. Others (Arfat, QA, workers) stay blocked.
+- Code: js/hrm.js (`_payUnchecked`, `_payNoCheckReason`, `_payCheckGate(slip,reason)`, flag fields + history line in `_payMarkPaidTx`), js/payroll-individual.js (reason passed through, activity "Payslip paid without check", `_pindAskNoCheck` bulk confirm), js/payslip-screen.js (amber notice, reason field, "Paid without check" line), js/payroll-history.js (chip + amber tag), portal payrollWriter.ts / payroll.ts / PayslipDialog.vue / Payroll.vue / registry.ts, css/main.css, portal.css.
+- Changed old assertions (they asserted the old block): old code `check-stale` is now `not-checked`; old message "has not been checked yet..." is now "Not checked. Add a reason to pay it anyway."; Mark paid no longer disabled on an unchecked slip (payslip-screen, portal screens); legacy+portal Pay selected now asks instead of skipping silently. tests/harness.js gate-off sandbox also stubs `_payUnchecked`.
+- Rules draft only (not in repo): reason route added to payroll-check/rules-draft/*; full variant +1,340 B main / +1,291 B hrm (grew from +1,022/+973). Emulator payslip-check 34/34 on both drafts.
+- Gotcha: the vitest parity world (tests/payWorld.ts) must list every hrm.js helper the gate calls (`_canManagePayslips`, `_payUnchecked`, `_payNoCheckReason`).
+- Verified 28 Dec: node tests/run.js 40642 passed; hrm-portal vitest 4435 passed (129 files); vue-tsc clean; browser walks (legacy 136 steps x 4 views, portal 28 steps x 4 views) 0 fail; rules emulator tests/rules-emulator-hrm.js on patched main draft (CHECK_RULE=on) 977 pass / 2 fail (pre-existing D and E differentials); payslip-check.emulator.js 34/34 on both drafts.
+
+## Bridge courier (server side, Dec 2026)
+- Statuses in `BRG_STATUS_MAP` are portal-UI words, NOT verified from API responses; API fields/shapes still unverified.
+- Booking guards in `bridge-book`: other-courier check (both modes), our own `bridge_parcels` doc, and live only `BRIDGE_TU_BOOKING_OFF==='yes'` (else `tu_still_booking`). The old Bridge lookup by client_order_id was removed (no such endpoint in the collection). Nothing can stop Trade Unleashed booking Bridge afterwards.
+- `bridge_parcels` read rule PUBLISHED live 2026-12-29 06:35:42 UTC (md5 fe2e393a); same block now in repo `firestore.rules` (written with `signedIn() && userEmail() in [...]`, the un-reduced form of the live `signedEmailIn(sp(...))`). Invariant test green.
+- Details: docs/claude/bridge-courier.md.
+- QA look-only (29 Dec 2026): `js/bridge.js` `brgCanLook()` = `brgCanBook() || qaCanLook()`; `brgCanSee`, panel visibility, Settings card mount and `bridge_parcels` reads use it; `brgCanBook` still gates book / cancel / label / advice / charges / cities / Test connection. `_brgCall` and `_brgLoadInfo` return before any fetch unless `brgCanBook()` (QA makes zero function calls). QA sees parcel + status, a Look only note, no form / buttons. Repo rule: `isQaRead() || (signedIn() && userEmail() in [five])`, NOT published yet (live still fe2e393a); rules thread must publish. ph-mod-classic md5 entry a27bbe2d... is for the CURRENT repo file only; the live release md5 comes later. sw.js v582.
+- Added (Dec 2026): `bridge-ping`, `bridge-webhook`, `bridge-advise`, `bridge-charges`; `brgPing`, `webhookHttp`, `planStatus` (shared by poller and webhook), `returnState`. Public Postman collection read: tracking/bulk/label/charges/advise request fields fixed to match;  New env: `BRIDGE_WEBHOOK_SECRET`. Coverage table in the doc.
+- Dec 2026 (book/cancel): `book` sends the Postman bookingapi fields (name, mobile, city, address, instructions, details, qty, weight, total, source 'GRVY Ops', open_allow from `openParcel`, shipment_services from `BRIDGE_SHIPMENT_SERVICE`, client_order_id, shopify_order_id gid). `js/bridge.js` sends `openParcel` + `details`, no more 'OPEN PARCEL ALLOWED' remark. Booking answer id stored as `bridgeOrderId` (keys order_id/orderid/orderId/id); `cancel` sends `{id}`, falls back to trackingapi (`order_id` keys only), else refuses `no_bridge_id` (portal link). New env `BRIDGE_SHIPMENT_SERVICE` (value for Bridge UNKNOWN), `BRIDGE_TU_BOOKING_OFF`. UNVERIFIED: shipment_services value, booking/tracking response shapes, where the order id sits. sw.js v543.
+
+## Update 27 Dec, speed round 2 (kit Production Ops Overview, branch claude/kit-foundations-k7q2)
+### Goal
+- Close the gap to today's Overview on a 360px phone (CPU 4x, Fast 3G / Slow 4G, n=7 interleaved medians). Pass mark not restated here (Ammar's call).
+### Decisions
+- KEPT: early boot (js/kit-mount.js `kitWarm` -> `kitBoot`): after the two hashed files are cached and ONLY if the off-switch says "on", the stylesheet + script are added while idle, then `GRVYKit.warm()` (ui-kit/src/entry.tsx + src/screens/prodops-warm.ts, typed ProdVm) draws a made-up Overview off the page once. The switch answer is re-read every 15 s while the page is visible (`kitKeepFresh`, `kitSwitchOff(force)`; a failed re-read never replaces a good answer), so a mount waits for nothing.
+- Guarantee change to tell Ammar: "off" => script never added (same); but for a listed person the script now RUNS (nothing mounted) a few seconds after sign-in while the switch says on, instead of only when a screen opens.
+- NOT kept (measured, no gain beyond noise): below-the-fold deferral (useDeferredValue) of the QC / Health / buttons cards; stripping Tailwind's 69 global `@property` rules into scoped declarations; unminified build (same time as minified: parse is lazy, so bundle bytes do not matter warm); Overview-only bundle (-24% bytes, cold only, not worth losing the all-screens build).
+- Not tried: service-worker cache of /kit/ (the warm-up already puts the files in the HTTP cache; sw.js is untouched); HTTP header changes (text proposal in the project notes, netlify.toml untouched).
+### Files touched
+- js/kit-mount.js (kitLoad(gate, manifest), kitSwitchOff(force), kitKeepFresh, kitBoot), tests/kit-mount.test.js (3c rewritten, 113 assertions), ui-kit/src/entry.tsx (`warm`), ui-kit/src/screens/prodops-warm.ts (new), ui-kit/README.md, index.html (kit-mount ?v=kit7), sw.js v549 (merge of origin/main 9e31818a, v541, with the branch v548).
+### Numbers (ms to the six tiles; today / before / after; Fast 3G | Slow 4G)
+- Files cached, no early boot (old method): 1435|627 / 1629|801 / 1619|818 (unchanged: this row switches the warm-up off).
+- Warm-up done (about 10 s after sign-in): 1444|614 / 1582|823 / 1484|659 = gap +0.14|+0.21 s before, +0.04|+0.05 s after.
+- Cold, nothing cached: 1429|633 / 4098|2895 / 4102|2900 (unchanged).
+### Done (tests on the merged head, sw v549)
+- kit-*.test.js all pass (mount 113); rehearsal 41/41 original + 6 new = 47/47 (4.1-4.3 pinned `_kitWarmed`, 3.8 `mounts >= 1`, premise changed, see project notes speed-round-2.md); seven browser suites 956/956 (one first-screens flake "B2 Board name after reload" under parallel load, 202/202 alone); whole node suite 339/339 exit 0, 42,610 assertions, qc-dept-cut-actions 285.6 s of 300.
+### Next
+- Not reached: "no slower than today" (about 40 ms left, one React render of the final data plus a larger stylesheet). Cold first open still needs the 177 KB download.
+---
+
+# Cutting to vendor gate pass (branch claude/project-thread-tx6ecx, 27 Dec 2026)
+
+## Goal
+- PO live = the first outside vendor's gate pass is made with it; the PO barcode is scanned to open data entry.
+
+## Decisions
+- Only the first vendor's pass at make-live, same transaction, numbers n and n+1. The next vendor's pass is made by hand after the pieces come back.
+- The pass points to the PO by `poId` only (no new PO key, no rules change).
+- Exact count for these passes; short is closed by a manager.
+- Garment dye has no pass here (it leaves after stitching, from QC).
+
+## Files touched
+- New: js/vendor-pass.js (`vgp*`), js/scan-box.js (`scb*`), tests/vendor-pass.test.js.
+- js/shared.js `mintNextIdInTx` (`count`), js/fabric.js `fabIssueCommit` (`mintCount`), js/po-entry.js (`poeMakeLive`, `_poeJobs`, `_poeAddScanned`), js/ph-mod-cutting.js (`phkScanGo`), js/gatepass.js `_gpTolFor`, js/gp-nav.js, js/gp-load.js, js/gp-parties.js, js/store-accounts.js `_acctVendorPasses`, js/po-print.js `poPrintFinal` (the one-page final sheet; took the place of `poPrintOutside`), js/print-engine.js `_renderPoFinal`, js/ph-i18n.js, css/main.css.
+
+## Gotchas
+- `mintNextIdInTx` with `count` returns the extra numbers in `more`; the caller must write those documents itself.
+- js/product-library.js `_PLIB_WORK` has no sublimation row; `VGP_JOBS` names Aqib Sublimation itself.
+- Urdu of the new lines was written by Claude, not read by an Urdu speaker.
+
+## Done
+- Built and tested; both rules emulator suites pass with the new pass shape.
+
+## Next
+- Owner: read the Urdu lines, try one real barcode scan from paper.
+
 ## New PO and the suggestions are one screen (27 Dec 2026, branch claude/project-thread-gv9usw, sw v538)
 ### Goal
 - Afnan: two tabs "kills the whole purpose". New PO lands on the suggestions; a pick opens the form on the same screen with the list beside it.
@@ -1444,6 +1620,10 @@
 - 27 Dec: full run 40566 pass. PR 238 (oversell) is in main and merged here.
 - Not checked: live data, a real upload to Cloudinary, a real phone, a paper print.
 
+## New PO and PO Registry merged into tx6ecx (27 Dec 2026, sw v544)
+- Merged origin/claude/project-thread-gv9usw, then bx5iv3. Conflicts: NOTES.md, index.html (version marks), sw.js, css/workbench.css, docs/claude/po-flow.md; both sides kept.
+- Joined clickable test copy: source in the project files, `joined-test-copy/src` (not in the repo).
+
 ## Vendor jobs in travel order, sublimation (28 Dec 2026, branch claude/project-thread-gv9usw, sw v543)
 ### Decisions
 - Owner: after cutting a PO goes to its next job, printing, embroidery, sublimation; Aqib Sublimation does the sublimation; the draft sheet's barcode is for every later stage.
@@ -1456,6 +1636,28 @@
 ### Next
 - 28 Dec: full run 40588 pass; barcode decoded from a 300 dpi render of the sheet, versions 1 and 3. Not checked: a paper print with a scanner, live data.
 - js/po-entry.js (another thread) lists printing, embroidery and dye only: a sublimation PO reads "none" there; needs `poe.w_sublimation` in js/ph-i18n.js, better the list of `po.jobs`.
+- js/stock-calc.js and js/stock-plan-data.js count no making days for sublimation (+3 for the others).
+- js/product-library.js `_PLIB_WORK` has no sublimation yet; New PO works before and after.
+
+## Production Ops made simple (27 Dec 2026, branch claude/project-thread-tx6ecx, cache v549)
+- Goal (Afnan): one Cutting screen; no PO Queue, Today's Cutting, Calendar, Overview; the draft on screen = the printed sheet; reprint with ease.
+- Decision: the sheet on screen is the print engine's own drawing as SVG (`deliver:'svg'`), not a second layout.
+- Decision: `phSaveCutJob` and the draft builders in js/ph-write.js stay (they mirror live rules; rules tests use them); no screen calls them.
+- Decision: a lost answer on make-live is success when the PO is live by the same person from the same revision.
+- Files: js/ph-mod-cutting.js (lists, scan box), js/po-sheet.js (sheet, finished PO, papers), js/po-entry.js (three views, local typing, follow-ups), js/ph-ui.js (tabs, reads per tab), js/print-engine.js (svg), js/ph-i18n.js (English first).
+- Gone: js/ph-mod-queue.js, js/ph-mod-calendar.js, Overview, `po_drafts` read, `phLegacyNote`, `phLegacyCount`. Firestore data untouched.
+- Gotcha: a tab reads only the lists in its `stages`; a new `ctx.get('x')` needs 'x' there or it says "not loaded".
+- Gotcha: the "Make gate pass" button shows only when `window.vgpOpenMake` exists (gate pass session).
+- Details: docs/claude/production-ops.md, first section.
+
+## Floor test of the Cutting screen fixed (27 Dec 2026, branch claude/project-thread-tx6ecx, sw v553)
+- Merged: vendor-fixes-local, bx5iv3, gv9usw.
+- Decision (Afnan): each day's cut is its own dated entry -> `cutEntry.days`; `sizes` stays the sum. Rules allow it, none changed.
+- Decision: started POs come first in the list. (The rule that split a cut into bundles is gone, 28 Dec 2026, see the end.)
+- Files: js/po-entry.js (days, typing guard, focus, split all), js/scan-box.js (`scbCatch`), js/ph-mod-cutting.js, js/po-sheet.js (old paper, papers, print all), js/po-new.js (`sheetWas`), js/pos.js (prints of a live PO, variance text and bell), js/shared.js (`typing`, My Work of Kashif), js/print-engine.js (`window.printPapers`, last function), js/ph-mod-marks.js (old panel removed, js/po-marks.js replaced it).
+- Gotcha: `scbCatch` listens on the whole document, but acts only while a PO is open in Cutting.
+- Gotcha: the joined test copy packs the app's scripts into 4 files; each still runs as a script of its own (`JTC_RUN`).
+
 
 ## Review of 04f781ea fixed, sublimation in the library (28 Dec 2026, branch claude/project-thread-gv9usw, sw v544)
 ### Decisions
@@ -1489,3 +1691,224 @@
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+### Server checks, test-copy run (28 Dec)
+- End to end in the test copy (made-up staff_roles, emulators): 14 of 14. Worker, manager (Arfat) and bad token refused; Mustafa approves; retry with the same body replays; stored loan equals what the portal's own plnJudge/plnApprovalPatch write (every field but time stamps); employee balance +total once; one OK audit row plus audit-only refusal rows; double click ALREADY_DECIDED; Mustafa and Afnan at once over HTTP: one wins.
+- Gotcha: raw `node` cannot load `hrm-portal/src/logic/loans.ts` (extensionless `./ppol` import fails, 500 "failed closed"). It works when the function is bundled with esbuild (what netlify.toml node_bundler=esbuild does). Only the PR's Netlify preview proves Netlify itself bundles it.
+- Gotcha: a replay must resend the ORIGINAL body (its expectedVersion); a new body with the same request id is ID_REUSED.
+- Proposed live staff_roles list: /mnt/project-files/server-checks/staff-roles-proposal.md (not seeded).
+
+## Payslip second check: no info banner (28 Dec 2026, Ammar's rule: no blue/green info banners in HRM)
+- PayslipDialog.vue: the blue `bn blue` check-note is now a plain muted `<p data-testid=check-note>`; wording unchanged; amber pay-form warning kept. Legacy js/payslip-screen.js already used plain text, unchanged.
+- Test: hrm-portal/tests/payroll.screens.test.ts asserts no `bn`/`blue` class, "Prepared by" present, dashed tag text. No sw.js bump: no served file changed (portal is not precached).
+- Rules emulator (hrm-db suite, patched hrm draft CHECK_RULE=on vs repo CHECK_RULE=off): hrm.js 958/21 vs 943/21 (same 21 fails, +15 new passes); excuse suite has a random-date flake.
+- "zero unintended differences" D and E (107 cells): fail on clean origin/main too; laterExpected in tests/rules-emulator-hrm.js lacks collections added after Phase C (order_holds etc.).
+
+## Make next shows whole layers (28 Dec 2026, branch local/lay, sw v582)
+### Decisions
+- Every quantity to make in Inventory Intel is New PO's fitted one: `powFitOf` (js/po-work-core.js) through `stkpPcs` / `stkpSum` (js/stock-plan.js). `make` in js/stock-calc.js stays the raw count.
+- The 30-piece minimum is compared with count + estimate, before layers, in both screens (`isPO`); `estCounts` and the chip "Would join This season" are gone.
+- Careful count is laid too. Bought-in products stay raw. Ignored, retired and not made here show no pieces to make.
+### Files touched
+- js/stock-calc.js, js/stock-plan.js, js/stock-money.js, js/shopify.js, js/po-work-core.js, js/po-suggest.js, js/po-new.js; tests po-suggest, stock-calc, stock-plan-screens, stock-money, shopify-one-count, shopify-sizes; docs inventory-intel.md, po-flow.md.
+### Gotchas
+- js/stock-plan.js now needs po-flow, po-work-core and po-suggest at run time: a test that draws Inventory Intel with a plan loads them.
+---
+
+# Joined round: vendor passes, one-page final PO, QC and vendor losses (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v554)
+
+## Decisions
+- `vendor-fixes-local` and gv9usw (6882ad5a) are merged. bx5iv3 and main were in already.
+- One final sheet for both ways to print: `poPrintFinalNow` (js/po-print.js) feeds `poPrintRun` and "Print all" (`povPrintAll`, js/po-sheet.js).
+- QC of a new-style PO expects the cut less the pieces lost at a vendor (a pass closed short). The cut itself never changes; `closeVerdict.total.lost` keeps the number.
+- "Pieces still at a vendor" is judged inside the QC transactions (`phQcAddLot`, `phQcClose`) on the server's passes. `vgpTxPasses` reads the number counter first, so a pass made meanwhile runs the transaction again. `vgpQcBlock` is gone.
+- Roll colour (`poeTintSame`, js/po-entry.js): warns only when both texts name a colour we know and none is close. Garment dye compares the colour before dyeing.
+
+## Gotchas
+- `_pdsHead` (js/print-engine.js) is shared by the draft and the final sheet; the final has no version.
+- Screens take the lost pieces from the passes in memory (`vgpLost`); the close takes them from the server.
+- Each `?v=` tag in index.html must be different from all others (tests/ph-integration.test.js).
+- tests/rules-emulator-ph.js has 3 failures from before this round (same on 371005ab).
+
+## Next
+- Owner: try it in the joined test copy, then decide on merging to main.
+
+# QC close after a vendor loss, garment dye at QC, data entry fixes (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v555)
+
+## Decisions
+- Verdict keeps the true cut, loss beside it: the live rules need `total.cut == cutLock.total`. Loss over 2 %: manager closes, reason filled in.
+- Garment dye = a vendor job made by QC, one pass per PO, from what QC received. Its return is never a QC receipt.
+- Job marks `after:'cut'|'dye'` in `po.jobs`; none on a dye PO = after the dye. New PO has no control for it yet (gv9usw).
+
+## Gotchas
+- Test copy: assets/vendor/xlsx stays out of site/ (the publisher refuses its control characters).
+- Report Bug in Production Ops sits as an icon at the foot of the rail; other pages keep it bottom right.
+
+## Next
+- Rules, optional: `total.lost` in `phqcTotOk`, so QC closes a bigger loss itself.
+- Pieces lost at Febknit stay "to sort" in Disposition.
+- Left alone: damaged per size on returns, Monitor against Registry numbers.
+
+# Outside work vendors' money hidden in Store Accounts (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v557)
+
+## Decisions
+- Afnan: hide balances and bills of printing, embroidery, sublimation and garment dye vendors from Raees. Same for every login but afnan, ammar, mustafa (today also Arfat).
+- `_acctHideOutside` (js/store-accounts.js) takes them out of the lists in memory; every reader follows. Marker `outside` on the vendor: Afnan or Ammar set it (live rules accept the field; Mustafa cannot write vendors).
+- Lists and spending or vendor totals leave them out. Cash, bank and float balances include all entries (Raees counts the drawer); one line says so (`_acctOutMoney`, `_acctOutMerge`).
+
+## Files touched
+- js/store-accounts.js, css/main.css, tests/acct-outside.test.js (new), tests/smoke-layout.js, docs/claude/store-accounts.md.
+
+## Next
+- Rules, open: any signed-in login can still read `acct_entries` / `acct_vendors`.
+
+# Faults of the fifty dummy POs: QC close, cancel, list, weight (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v558)
+
+## Decisions
+- QC never closes a new-style PO with an outside job not sent or still out. Afnan, Ammar or Mustafa may, with a reason (`closeVerdict.dropped`, `dropReason`).
+- "Ask Afnan, Ammar and Mustafa" is a question on the PO (`po.qcAsk`), shown as a bell from the POs in memory.
+- Saved cut = no cancel, no delete. Kashif can empty the entry; then it can be cancelled.
+- Odd weight a piece is asked, never blocked.
+- Checked: all 330 suites; emulator qc, qc-m3, poflow, gatepass on both rules texts; layout 1,960; test copy walk 143; the tester's 50 POs again: 0 end wrong (4 closed without a job before).
+
+## Files touched
+- js/vendor-pass.js, ph-qc-write.js, qc-dept.js, hrm.js, shared.js, pos.js, po-entry.js, ph-i18n.js, gp-nav.js, gp-core.js, css/main.css; docs qc-department, po-flow, gate-pass.
+
+## Gotchas
+- Live rules: Faizan and Haris cannot write `hrm_notifications` (hnStaff); the repo file allows it. Never build a QC bell on that collection without a rules change.
+- New-style POs from before the vendor passes, with the work ticked, need the pass or a manager's reason to close.
+
+## Next (open, not built)
+- Owner: who may send a cut back to cutting.
+- A return has no sizes, so the next pass starts with all cut sizes. Pieces back late from one job and not sent to the next do not stop the close.
+
+# Final PO print: bundles as tickets (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v560)
+- Decision (Afnan): sketch B "ticket", black and white, no black boxes, no grey; tickets change size so the PO is always one page.
+- js/print-engine.js: `PO_TICKET`, `_poTicketFit` (pure), `_poFlowCells`, `_poBundleRanges`, `_poTickets`, `_poTicketsDraw`, `_poFinalTop`, `_poFinalLow`, `_renderPoFinal`; `_pdsHead` takes `mono` (no filled URGENT band on the final sheet).
+- js/po-print.js `poPrintFinal`: gives `bundles`, `rolls`, `fabricLine`, `diff` (was text for each size and `fabricLines`).
+- Limits: 134 bundles usual page, 92 with 20 rolls; then "5019 to 5042". Largest saved on a real PO: 13.
+- Pictures: /mnt/project-files/final-po-tickets/. Next: rebuild the test copy (not done); a real floor printer not tried.
+
+# Join of 28 Dec 2026 (branch claude/project-thread-tx6ecx, sw v561)
+- Joined: main, mustafa-bills-local, bx5iv3 (three screens of the PO Registry, js/por-screens.js), gv9usw.
+## Decisions
+- One cancel check: `_poCutDone` + `_poCutSaved` (js/pos.js), any saved roll or piece; Kashif may empty the entry, then it can be cancelled.
+- A PO opened from Production Ops stays inside: `phOpenPO` (js/ph-ui.js), called by `openPODetail`; `_prs.out` is its Close. `poeOpen` without a box opens the Cutting tab there. `_poRedraw` (js/pos.js) after a save.
+- Garment dye with a gate pass: pieces QC counts while Febknit has the lot do not end it (`dyeOut`, js/por-core.js); the pass coming back does. With a word only, the next count ends it.
+## Gotchas
+- Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
+- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
+
+# Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v571)
+- Decision (Afnan): the app never decides or suggests how many pieces go in a bundle. No bundle size, no Split button, no example number. Do not bring one back.
+- js/po-entry.js: one box for each size (`_poeSplitBox`), "20 20 15"; Enter = next bundle, then next size (`_poeEnter`); "Remove last"; running total beside it. `poeBundles`, `_poeSplitSize`, `_poeDoSplit` deleted.
+- Saved as before: `cutEntry.split` {size:[pieces]}, `bundles/*.units`. No new field, no rules change.
+- js/print-engine.js `_poBundleRanges(list, any)`: "14 each" only when really equal, else "34 bundles, 528 pieces". Pieces that are not recorded (`units` null) are left out, never made up.
+- js/po-print.js `poPrintReadMark`: one read of `po_marks/<PO>` at print time; the final sheet shows the more urgent of PO and mark, and "ON HOLD" with the reason in Notes.
+- Joined: main 0fe778c3 and bx5iv3 5ee804d5 (More of a PO is drawn fresh, `prsShow`; tests/e2e/po-new.e2e.js opens More first).
+- Limits with uneven bundles: 134 usual page, 92 with 20 rolls (same as before).
+
+# Release of Cutting: main 405c9740 (PO Registry live, v575) merged in (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v576)
+## Decisions
+- This release is Cutting only: data entry, vendor passes, QC and gate pass, prints, Store Accounts. PO Registry files are main's; js/po-track.js and js/po-marks.js are main's to the byte.
+- Join points put back on main's files: js/por-screens.js (`out`, `_prsRoot`, Escape, "at QC, back from X": a PO inside Production Ops), js/por-core.js and one text in js/po-registry.js (garment dye pass, the jobs after it). `porWashWord` is gone, js/embellishments.js says "Washing" as on main.
+- js/pos.js: `_poCutDone` is main's line. `_poCutBegun` = that or a cut saved with rolls only; cancel and delete ask this one.
+- The cutting sheet, on paper and on screen, prints the priority and hold as they are now: `poPrintMarkNow` (js/po-print.js), used by `ponSheet` and `poPrintFinal`; `_povKey` draws the screen again when a mark changes.
+- css/workbench.css: an old phone block of the Registry that main had removed came back in the merge; taken out.
+## Go-live (from the code and the list of 27 Dec on disk: 28 new-style POs, 14 drafts, 14 cut; only PO-392 has a ticked job)
+- Unsaved typing in Data entry of v575 and before is not kept anywhere: a reload or a page switch loses it. Kashif saves before the release, then reloads.
+- Bundles saved under the old "12" split stay as they are and can go live as they are; correct them by hand where the table differs.
+- POs without ticked jobs (all but PO-392 on that list) get no vendor pass by themselves and QC closes them as before. A live PO with a ticked job and no pass: the pass is offered (first job: the cut pieces), QC cannot close it until the pass is made and back, or a manager closes it with a reason. A pass typed by hand has no PO in it and does not count.
+- PO Queue, Today's Cutting, Calendar and Overview leave Production Ops with this release.
+- Mustafa's bills of outside vendors are refused on the live rules (md5 86e04865) until run 52308118871 is released; with its patch on the readable live text the emulator suite passes (49). Each vendor also needs "outside work" set in Store Accounts. Raees no longer sees those vendors' money.
+## Tests on e5e2dff0 (sw v576)
+- 330 suites, 47,150 checks, 0 failures. Layout: registry 72, production ops 190, po entry 46, cutting 44, print 24, qc 114, gate pass 138, store accounts 44, po flow 12.
+- Emulator on the live text: qc 185, qc-m3 64, gatepass 191, poflow 158 and 1 known failure (it looks for three key lists by their old shape).
+- Walk of the test copy: passes; run it alone (with other tests beside it three steps timed out once), and from a folder outside /mnt/project-files.
+
+# Release of Cutting: main 743394aa merged in (branch claude/project-thread-tx6ecx, 29 Dec 2026, sw v585)
+### Goal
+- Afnan's yes of 29 Dec ("make it live"). The merge to main is done by the main session.
+### Decisions
+- js/ph-mod-cutting.js and js/ph-mod-monitor.js: ours. Main's repair of Today's Cutting (`phkSplitJobs` with a PO lookup) went with that tab.
+- js/ph-mod-classic.js (Ammar's new look of Production Ops): the Overview and Calendar parts are out, because the tabs are gone; Monitor, Reports and Data health stay. The strip lists only tabs that exist.
+- js/qc-dept.js bundle table: main's phone layout (`data-l`, `qcd-btbl`) with our "by size".
+- js/store-accounts.js: main's `ssStockUnposted` with our `may`.
+- The test login looks at the new screens too: `vgpSeesMake` (js/vendor-pass.js) opens the button and the form, `vgpCanMake` still refuses the pass; `_acctSeesOutside` opens the bills. Cut entry opens read-only for it.
+- Cache v584: main took v582 meanwhile (743394aa, Make next in whole layers, merged in too; its Production Ops snapshot stays out with the Overview card).
+### Gotchas
+- `phmkTextOf` (js/ph-mod-marks.js) is back: only the new look uses it. `_phmQcLack` lives inside `_phkQcOf` now.
+- ui-kit/src/screens/ProdOps.tsx still has the Overview and Calendar views, and dev/emulator/prodops-screen.js still walks them (Ammar's files, not changed): that script fails on this version until it is cut down.
+- Tests that load js/store.js or js/store-accounts.js need js/store-stock-core.js before them.
+### Done
+- 349 suites, 42,196 checks, all green (one run, Node 20, as on GitHub). Inventory layout 340. Layout: registry 72, production ops 190, entry 46, cutting 44, QC 114, gate pass 138, store accounts 44, PO flow 12, print 24, fabric and warehouse too.
+- Rules emulator on the live text (md5 fe2e393a...): qc 203, qc-m3 64, gatepass 191, ph 206, store-stock 15, store-hardening 141, writesafety 52; poflow 158 with the one known failure (long key names). The qa suite has one failure that compares two old rule files, not ours. Mustafa's outside bills wait for the patch request (49 checks pass with it).
+- Walk of the joined copy passed in both modes (one run stopped at a user change and passed when repeated). The kit was built and Monitor, Reports, Data health opened with the new look on.
+- CI of PR 274 (v585): (1) the Production Ops title was cut on a 390 px phone with a wider font than ours (runner: DejaVu Sans, 155 of 146 px); it now takes two lines (css/main.css). (2) tests/si-cache-signout.test.js lost a race of a 20 ms against a 60 ms timer on a stalled machine; it now runs the page's timers itself.
+### Gotchas (CI)
+- The runner has other fonts: run tests/smoke-layout.js with a FONTCONFIG_FILE that puts DejaVu Sans in place of Inter before a release.
+- `node tests/run.js NAME` runs every suite whose name CONTAINS it, so sums over single runs count some suites twice (49,658 was 42,196 checks).
+### Next
+- Main session merges to main. Then Studio colours on Cutting.
+- 30 Dec 2026 branch claude/gvd-store-step2-v2 (from parcelstage-step1): store.js getBalance/_thresholdOf/getStatus deleted, callers use gvdBalance/gvdThresholdOf/gvdStockStatus (js/gvd-core.js loads first); product-library-trims stock line uses gvdBalance. Redone on current store.js after the kit refactor.
+
+# Article rollup: the memory crash (30 Dec 2026, branch claude/rollup-survives-early-death, PR 281)
+### Decisions
+- Cause proven, not guessed: out of memory while encoding one commit of 400 year docs (docs/claude/inventory-intel.md). Commits are bounded by values, not documents.
+- Retry cap in the rollup itself, so the schedule and the watchdog share it.
+### Files touched
+- netlify/functions/shopify-article-rollup-background.js, shopify-sync-watchdog-background.js, their two suites, tests/article-rollup-emulator.js (by hand, needs the emulator).
+### Gotchas
+- The Firestore emulator refuses requests over 4 MB; the OLD code's 11 MB commit needs a proxy that splits it, or its retries blur the result.
+- On a Windows checkout with CRLF many suites that match source text fail; run them on Linux or with LF.
+### Next
+- After the merge: start one run with the owners' button, then read shopify_rollup_meta/status (state done, memory).
+
+## Second check: merge of origin/main (30 Dec 2026, sw v589)
+- Merged origin/main (sw v588 vs ours v549 -> v589). Conflicts: sw.js, index.html (main's ?v= tags kept; main.css/shared.js/hrm.js got a `paycheck` suffix so they stay distinct), NOTES.md (both kept).
+- Main changed no payroll screen files; js/hrm.js only gains QC-ask notifications; portal data layer (registry/gate/scope/devFixtures) changed.
+
+# Draft PO tag in Cutting (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v589)
+### Goal
+- Afnan, 30 Dec: "there should be a tag of draft po in cutting".
+### Decisions
+- js/ph-mod-cutting.js `_phkRow`: a quiet outline tag "Draft PO" (`.wb-tag.line`) beside the PO number while `poeStageOf` is draft or in_progress, so also when a part is cut; gone when the PO is live. Search results are the same rows.
+- `poe.s_draft` is now "Draft PO" (Urdu too), so the open sheet's chip says the same. A started PO's chip on the sheet still says "In progress".
+- css/workbench.css: the PO number column is 160 px (was 130), 148 px (was 110) up to 1100 px wide, so number and tag stay on one line.
+- v589: open branches already use up to v588.
+### Gotchas
+- Not changed: in Urdu the text of the Urgent tag has poor contrast (the Urdu text colour wins over the tag's), older than this change.
+
+# The picture of a PO on paper (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v591: main has v590, PR 278)
+- Problem: the live final PO of PO-376 printed "No picture here. See the app.".
+- Why (tried in Chromium): prints asked for the ORIGINAL file, once, 8 s, no reason kept. An original that is slow (36 MB on a 10 Mbit line), HEIC, gone, or kept in the browser by a screen without the right to read it prints nothing, though the Cutting screen shows its small version. NOT known: which of these PO-376 has (its address is on the live document only).
+- Ruled out: no picture on the PO (the New PO form of 18 Dec, `poCreateSubmit`, refused a draft without an uploaded front picture); the service worker (keeps only readable pictures); a CSP (there is none); the new final PO (same loader and same address as 6b1b2724; that version left the picture out silently).
+- Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
+- Nothing is written to a PO. Test: tests/po-print-picture.test.js.
+
+# The full sheet for POs of the old New PO form (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v593)
+- Afnan, 30 Dec: a PO "made before sheets had versions" gets the same sheet as a new one, "but for these po only": those still to be cut.
+- Rule: `ponOldToCut` (js/po-work-core.js): flow 2, no sheetVersion, draft or cut in part. Cut, cancelled and old-style POs are as before (a cancelled one keeps the facts in words, `pov.no_sheet`).
+- `ponSheetNow` (js/po-new.js) gives the data for screen (js/po-sheet.js) and print (`ponPrint`); the size chart is the product's in the Product Library now. `_ponOldLines`: fabric code, pattern, extra work (ticked job copies, or a locked recipe), recipe, parts, size ratio, supply store, made by.
+- `embellishment.required` was also set when the old form knew nothing: such a PO says "Extra work: Not written on this PO", never "None" and never a job.
+- Nothing is written to these POs: no version, and the print is not noted on them.
+- No place on the sheet: recipe tier and rate (money), recipe status, totalRoll. Test: tests/po-old-sheet.test.js.
+
+# Outside work of the older POs (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v597)
+### Decisions (Afnan, 30 Dec)
+- No outside job: 372 374 375, and the cut ones 365 366 367 368 370 373 376 382 386 387. Printing: 378 379 381, cut 369 371 377 380 383 384. Embroidery: 388 389 391 (413 has it already), cut 385. Garment dye: cut 390.
+- "can you update the pos as well with the detail i provided so they can be updated to the newer form": done by an owner's own press in the app, panel "Update older POs" on top of Cutting (js/older-pos.js).
+### How
+- js/po-outside.js (stays): the general window and the one writer `pwoSave`. js/older-pos.js (for once): the list with the answers, what the live record and the gate passes say, one button.
+- Written: jobs, work, jobCopies, embellishment.required; for a job sent before the app made passes also jobsBefore. No sheetVersion (it would claim a priority, a version and a missing size chart). Backup: the history row of the PO, `data.was`.
+- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-po-outside.js. No rules change.
+### Gotchas
+- Printing jobs that the app made by itself for POs with no outside work (embellishment.required was true) stay on the printing screens: cancel them there.
+- "Edit PO" of these POs is still the old edit page.
+### Next
+- Nothing: the panel is removed (below).
+
+# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v601)
+- Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
+- Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
+- Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".

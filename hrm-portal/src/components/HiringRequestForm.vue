@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // New hiring request (approved mock, frame 2): one compact page, no wizard and no preview. Internal only: nothing here is shown to candidates, the ad is posted on other sites and
-// tracked on the request. Owners only; the store checks the role and the VITE_RECRUITMENT_WRITE switch again. "+ Create new department" keeps the answers (sessionStorage)
+// tracked on the request. Owners and managers; saving sends it for approval (it opens when both owners say yes) and the store checks the role and the VITE_RECRUITMENT_WRITE switch again. "+ Create new department" keeps the answers (sessionStorage)
 // and opens the Departments page with its Create dialog ready, then comes back here with the new department selected.
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -24,6 +24,9 @@ const busy = ref(false)
 const skillIn = ref('')
 
 const deptOptions = computed(() => (d.dept && !rs.departments.includes(d.dept) ? [...rs.departments, d.dept] : rs.departments))
+const editing = computed(() => (props.editId ? rs.openingOf(props.editId) : undefined))
+/** A draft left over from before approval existed saves open, as it always did; every other save goes to the owners. */
+const legacyDraft = computed(() => !!editing.value && R.isLegacy(editing.value))
 const salLine = computed(() => (R.num(d.salMin) && R.num(d.salMax) ? R.salaryText(d.salMin, d.salMax) : ''))
 
 const NEW_DEPT = '__new__'
@@ -75,7 +78,7 @@ async function save() {
       <button type="button" class="rc-bk" data-testid="hr-exit" @click="emit('exit')"><Icon name="back" :size="14" /> Back to hiring requests</button>
     </div>
     <form class="kcard" novalidate @submit.prevent="save">
-      <div class="kch"><b>{{ editId ? 'Edit draft' : 'New hiring request' }}</b><span class="pill gray">Internal only</span></div>
+      <div class="kch"><b>{{ legacyDraft ? 'Edit draft' : editId ? 'Edit request' : 'New hiring request' }}</b><span class="pill gray">Internal only</span></div>
       <div class="kcb">
         <div class="kform">
           <div class="kf rc-full"><label for="hr-title">Role title*</label><input id="hr-title" v-model="d.title" class="inp" type="text" maxlength="120" placeholder="For example, Machine Operator, Stitching" :class="{ bad: err.title }" @input="clear('title')" /><span v-if="err.title" class="rc-err" role="alert">{{ err.title }}</span></div>
@@ -103,10 +106,11 @@ async function save() {
         <div v-if="err._form" class="se-err" role="alert" data-testid="hr-error" style="margin-top: 12px">{{ err._form }}</div>
       </div>
     </form>
+    <div v-if="!legacyDraft" class="hnt" data-testid="hr-approval-hint">{{ editId ? 'Changing the role, department, openings, grade, salary or needed-by date asks both owners again.' : 'It opens only after both owners say yes. If you are an owner, your own yes is recorded when you send it.' }}</div>
     <div class="rc-nav">
       <button class="btn out" type="button" data-testid="hr-cancel" @click="emit('exit')">Cancel</button>
       <span class="rc-sp" />
-      <button class="btn pri" type="button" data-testid="hr-save" :disabled="busy" @click="save">Save hiring request</button>
+      <button class="btn pri" type="button" data-testid="hr-save" :disabled="busy" @click="save">{{ legacyDraft ? 'Save hiring request' : editId ? 'Save changes' : 'Send for approval' }}</button>
     </div>
   </div>
 </template>

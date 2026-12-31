@@ -11,7 +11,7 @@
    Load order: after js/ph-ui.js and before js/qc-confirms.js and js/qc-dept.js (index.html). Nothing here runs at load time except
    declarations. Globals keep their phqc / _phqc / PHAF_ prefixes (classic scripts share ONE lexical scope).
    ─────────────────────────────────────────────────────────────────────────── */
-const PHAF_POS_LIMIT=1000;          // newest POs read (the PO Queue's bound)
+const PHAF_POS_LIMIT=1000;          // newest POs read
 const PHAF_TIMEOUT_MS=20000;
 const PHAF_STALE_MS=60000;          // a visit after this long re-reads the POs
 const PHAF_CLOSED_DAYS=7;           // closed reconciliations listed for this many days
@@ -134,7 +134,6 @@ function phqcModel(pos,recon,lots,o){
   (Array.isArray(x.jobs)?x.jobs:[]).forEach(function(j){const k=j&&_phqcKeyOf(j.fbKey||j.poId);if(k)jobBy[k]=j;});
   const out={tiles:[],groups:{},counts:{afloat:0,finishing:0,ready:null,short:null,closed:null,units:0},cancelled:0,reserved:0,closedOlder:0,junk:0,reconOk:reconOk,lotsOk:lotsOk};
   PHAF_GROUPS.forEach(function(g){out.groups[g.id]=[];});
-  out.legacy=typeof phLegacyCount==='function'?phLegacyCount(pos):null;
   (Array.isArray(pos)?(typeof phMonitoredRows==='function'?phMonitoredRows(pos):pos):[]).forEach(function(p){
     const st=typeof phStageOf==='function'?phStageOf(p):null;
     if(st===null){out.junk++;return;}
@@ -146,7 +145,7 @@ function phqcModel(pos,recon,lots,o){
     // a PO the classic flow completed is afloat only while its reconciliation is open (unknown when po_qc_recon was not read)
     if(st==='completed'&&(!reconOk||!rc))return;
     const plist=lotsOk?(lotsBy[key]||[]):null;
-    const rec=phQcReconcile(p,rc,plist,{reconRead:reconOk});
+    const rec=phQcReconcile(p,rc,plist,{reconRead:reconOk,lost:vgpLost(p)});
     const exp=phQcExpected(p,reconOk?rc:null);
     const group=phQcGroup({stage:st,phase:rec.ok?rec.phase:null});
     if(!group)return;
@@ -426,7 +425,7 @@ function phqcPoCard(po,r){
   const rc=r.recon,lots=Array.isArray(r.lots)?r.lots:[];
   if(!rc&&!lots.length)return null;
   card.setAttribute('data-state','ok');
-  const rec=phQcReconcile(po,rc,lots,{reconRead:true});
+  const rec=phQcReconcile(po,rc,lots,{reconRead:true,lost:vgpLost(po)});
   const t={id:key,po:po,rec:rec,recon:rc,reconOk:true,lotsOk:true,lots:lots};
   const v=phqcVerdictOf(t);
   const head=phEl('p','phaf-pc-v phaf-tone-'+v.tone);
@@ -450,9 +449,10 @@ function phqcPoCard(po,r){
       [label,String(s.cut),String(s.recv),s.diff===0?'0':(s.diff>0?'+'+s.diff:'−'+(-s.diff))].forEach(function(x,i){const c=document.createElement('td');c.className=i?'phaf-n':'phaf-k';phI18nSet(c,x);tr.appendChild(c);});
       tbody.appendChild(tr);};
     rec.verdict.order.forEach(function(k){row(k,rec.verdict.sizes[k]);});
-    row(phI18nD('afloat.t_total'),rec.verdict.total,'phaf-total');
+    const T=rec.verdict.total;row(phI18nD('afloat.t_total'),T,'phaf-total');
     tb.appendChild(tbody);
     const wrap=phEl('div','phaf-tablewrap');wrap.appendChild(tb);card.appendChild(wrap);
+    if(T.lost)card.appendChild(phEl('p','phaf-pc-lost',phI18nD('afloat.pc_lost',{cut:T.cut,lost:T.lost,want:T.expected})));   // which sizes were lost is not known: said under the table, not in it
   }else card.appendChild(phEl('p','ph-note',phI18nD('afloat.pc_nocut')));
   // the lots, oldest first (void ones struck through), each with its 12-hour PKT stamp
   const l=_phqcLotsSorted(lots);

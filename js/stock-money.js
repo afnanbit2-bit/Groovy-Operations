@@ -49,13 +49,13 @@ function _stkmInput(plan){
   const today=plan.today,from=_siAxDayAdd(today,-30),to=_siAxDayAdd(today,-1),sales=stkmSalesNow(from,to),rates=_stkmRates();
   const all=typeof _stkdMemo!=='undefined'&&_stkdMemo&&_stkdMemo.input?_stkdMemo.input.products:plan.items.map(i=>i.p);
   const products=all.map(p=>{
-    const it=plan.by.get(p.id),on=it&&!p.ignored,s=sales.get(p.code)||{kept:0,val:0,back:0},w=p.work||{},fam=_stkmFam(p.code);
+    const it=plan.by.get(p.id),on=it&&!p.ignored,mk=on?stkpPcs(it):{},s=sales.get(p.code)||{kept:0,val:0,back:0},w=p.work||{},fam=_stkmFam(p.code);
     const one=s.kept>0?s.val/s.kept:p.price||0,m=s.money;   // a returned piece is valued as the kept ones of the same product
     return{id:p.id,code:p.code,t:p.name,cat:p.cat,sub:p.sub,fam,famName:fam?fam.replace(/^[^.]*\./,'').replace(/-/g,' ').replace(/^./,c=>c.toUpperCase()):'',
       prn:!!w.print,emb:!!w.emb,dye:!!w.dye,rate:rates[p.code]==null?null:rates[p.code],pr:p.price,
       stock:p.sizes.reduce((n,z)=>n+Math.max(0,z.q||0),0),st:p.sizes.reduce((n,z)=>n+(z.q||0),0),
       gross:m?m.gross:s.val+s.back*one,net:m?m.net:s.val,rets:m?m.rets:s.back*one,ord:s.kept+s.back,rtd:s.back,nu:s.kept,ordR:p.ord,rtdR:p.rtd,
-      ret:it&&it.returns||0,retHigh:!!(it&&it.retHigh),make:on&&it.make||0,care:on&&it.care||0,pace:it?it.pace:null,mk:it?it.making.days:null,sleep:on&&it.left||0,
+      ret:it&&it.returns||0,retHigh:!!(it&&it.retHigh),make:mk.n||0,care:mk.care||0,pace:it?it.pace:null,mk:it?it.making.days:null,sleep:on&&it.left||0,
       live:!!(it&&it.live),doMake:!!(on&&it.isPO),ends:!!(it&&it.days.ends),restOver:on&&it.restOver||0,order:!!(on&&it.isOrder),seasonOk:!!p.seasonOk};
   });
   return{products,today,from,to,season:plan.season&&plan.season.name?plan.season.name.toLowerCase():''};

@@ -53,7 +53,7 @@ function _phistToast(msg,isErr){if(typeof showToast==='function')showToast(msg,!
 // ═════════════════════════════ 1. THE HISTORY VIEW ═════════════════════════════
 const _PHIST_PAGE=100;
 let _phistHost=null;
-const _phistState={person:'',cycle:'',month:'',status:'',limit:_PHIST_PAGE,retrying:false};
+const _phistState={person:'',cycle:'',month:'',status:'',nocheck:false,limit:_PHIST_PAGE,retrying:false};
 let _phistBody=null;                              // the element the table is painted into (filters repaint only this)
 const _phistLocal={error:null,cache:false};       // the result of THIS view's own Retry, used only when hrm.js keeps no flags
 
@@ -162,6 +162,7 @@ function _phistFiltered(rows){
     if(st.month!==''&&r.month!==st.month)return false;
     if(st.status==='paid'&&r.s.status!=='paid')return false;
     if(st.status==='unpaid'&&r.s.status==='paid')return false;
+    if(st.nocheck&&!(r.s.paidWithoutCheck===true&&r.s.status==='paid'))return false;      // the 'Paid without a check' chip
     return true;
   }).sort(_phistCompare);
 }
@@ -179,13 +180,22 @@ function _phistCell(text,cls,title){
 function _phistRowEl(r){
   const s=r.s,outside=_phistIsOutside(s);
   const statusKids=[_phistEl('span',{className:'phist-status'+(outside?' phist-out':(s.status==='paid'?' phist-paid':' phist-draft')),text:_phistStatusText(s)})];
+  // paid with no valid check: the amber tag, then why, who and when, UNDER THE PERSON (the first column stays on screen on a phone; this view is for owners and Mustafa only)
+  const flagged=s.paidWithoutCheck===true&&s.status==='paid';
+  const personTd=_phistCell(r.name||'—','phist-person');
+  if(flagged){
+    personTd.appendChild(_phistEl('div',{className:'phist-nc'},[
+      _phistEl('span',{className:'pslip-tag pslip-tag-amber phist-nocheck',text:'Paid without check'}),
+      _phistEl('div',{className:'phist-note phist-nocheck-why',text:(s.paidWithoutCheckReason||'')+' · by '+(s.paidWithoutCheckByName||s.paidWithoutCheckBy||'—')+(s.paidWithoutCheckAt?' on '+new Date(s.paidWithoutCheckAt).toLocaleDateString('en-GB'):'')})
+    ]));
+  }
   if(outside&&typeof s.notes==='string'&&s.notes.trim()!=='')statusKids.push(_phistEl('div',{className:'phist-note',text:s.notes}));
   const statusTd=_phistEl('td',{className:'phist-td'},statusKids);
   if(outside&&s.notes)statusTd.setAttribute('title',String(s.notes));
   const btn=_phistEl('button',{className:'btn-outline btn-sm phist-reprint',text:'Reprint',on:{click:()=>window.phistReprint(r.id,s.employeeId)}});
   btn.setAttribute('type','button');
   return _phistEl('tr',{className:'phist-row'},[
-    _phistCell(r.name||'—','phist-person'),
+    personTd,
     _phistCell(r.period?r.period.label:'Unknown period','phist-period'),
     _phistCell(_phistCycleLabel(r.cycle)),
     statusTd,
@@ -313,6 +323,10 @@ function phistRender(host){
     _phistSelect('phist-f-month','Month',[['','All months']].concat(months.map(m=>[m,_payrollMonthLabel(m)])),_phistState.month,v=>{_phistState.month=v;repaint();}),
     _phistSelect('phist-f-status','Status',[['','All'],['paid','Paid'],['unpaid','Not paid']],_phistState.status,v=>{_phistState.status=v;repaint();})
   ]);
+  const chip=_phistEl('button',{className:'pind-chip-filter phist-nocheck-chip',text:'Paid without a check ('+rows.filter(r=>r.s.paidWithoutCheck===true&&r.s.status==='paid').length+')'});
+  chip.setAttribute('type','button');chip.setAttribute('id','phist-f-nocheck');chip.setAttribute('aria-pressed',_phistState.nocheck?'true':'false');
+  chip.addEventListener('click',()=>{_phistState.nocheck=!_phistState.nocheck;chip.setAttribute('aria-pressed',_phistState.nocheck?'true':'false');repaint();});
+  bar.appendChild(_phistEl('div',{className:'phist-filter phist-filter-chip'},[chip]));
   wrap.appendChild(bar);
   _phistBody=_phistEl('div',{className:'phist-body'});
   wrap.appendChild(_phistBody);

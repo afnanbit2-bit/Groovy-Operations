@@ -19,7 +19,7 @@ const BASE={
 };
 function app(items,pos){
   const writes=[];
-  const a=loadApp({files:['js/trims.js','js/store.js'],globals:Object.assign({},BASE,{
+  const a=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js'],globals:Object.assign({},BASE,{
     doc:(d,n,id)=>({n,id}),
     runTransaction:storeTx(()=>a.ctx,(r,v)=>writes.push({url:'/'+r.n+'/'+encodeURIComponent(r.id),body:{fields:a.ctx.toFsFields(v)}})),
     allItems:items,allActivePOs:pos||[],allPoIssueRequests:[],allTransactions:[],allPoShortfalls:[],allPoEditRequests:[],

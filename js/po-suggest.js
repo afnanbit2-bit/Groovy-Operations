@@ -118,7 +118,7 @@ function _spoNotes(G,P){
 function _spoRows(P,L){
   const slim=_spo.side,all=_spo.show==='all'&&!_spo.q.trim();
   return(!slim&&L.some(r=>r.it)?'<div class="spo-lh" aria-hidden="true"><span></span><span></span><span>Product</span><span>Why</span><span class="fx"><span>Sells a day</span><span>Lasts</span><span>Making</span><span>On order</span></span><span>Stock, and pieces to make</span></div>':'')
-    +`<ol class="spo-rows">${L.map((r,i)=>(all&&powSmall(r)&&(!i||!powSmall(L[i-1]))?`<li class="spo-grp"><b>Small top-ups</b> <span class="wb-mute">Under ${STK.minPO} pieces, too few for a PO of their own.</span></li>`:'')+(slim?_spoSlim(P,r):_spoRow(P,r))).join('')}</ol>`;
+    +`<ol class="spo-rows">${L.map((r,i)=>(all&&powSmall(r)&&(!i||!powSmall(L[i-1]))?`<li class="spo-grp"><b>Small top-ups</b> <span class="wb-mute">Under ${STK.minPO} pieces counted, too few for a PO of their own.</span></li>`:'')+(slim?_spoSlim(P,r):_spoRow(P,r))).join('')}</ol>`;
 }
 const _spoDot=r=>`<i class="wb-dot ${{late:'red',soon:'amber'}[r.it&&!powSmall(r)?r.late.level:'']||(r.it&&!powSmall(r)?'green':'')}"></i>`;
 const _spoPic=r=>{const u=r.F&&_plibImg(r.F.img,160);return`<span class="wb-pic">${u?`<img src="${_ponEsc(u)}" alt="" loading="lazy" decoding="async">`:''}</span>`;};

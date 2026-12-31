@@ -160,14 +160,14 @@ module.exports=function(){
     s.eq('defaults: backdating 7 days',d.values.backdateDays,7);
     s.eq('defaults: one page = 10 lines',d.values.pdfOnePageLines,10);
     s.eq('defaults: units pcs, m, kg',J(d.values.units),'["pcs","m","kg"]');
-    s.eq('defaults: nine process kinds',d.values.purposes.length,9);
+    s.eq('defaults: ten process kinds',d.values.purposes.length,10);
     s.eq('defaults: four reason labels',Object.keys(d.values.reasonLabels).length,4);
     const r=C.gpcSettings({expectedBackDays:30,backdateDays:'x',pdfOnePageLines:99,units:['kg'],purposes:[],reasonLabels:{process:'x'}});
     s.eq('a good value is used',r.values.expectedBackDays,30);
     s.eq('a bad number falls back to its default',r.values.backdateDays,7);
     s.eq('out of range falls back (51 > 50)',r.values.pdfOnePageLines,10);
     s.eq('a good list is used',J(r.values.units),'["kg"]');
-    s.eq('an empty list falls back',r.values.purposes.length,9);
+    s.eq('an empty list falls back',r.values.purposes.length,10);
     s.eq('an incomplete label map falls back',r.values.reasonLabels.sale,'Sale');
     s.eq('the bad keys are NAMED',J(r.bad.sort()),J(['backdateDays','pdfOnePageLines','purposes','reasonLabels']));
     s.eq('a null document is the defaults',C.gpcSettings(null).values.expectedBackDays,21);

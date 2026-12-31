@@ -14,9 +14,9 @@ let bestRtt = Infinity
 let syncedAt = 0
 let busy: Promise<number> | null = null
 
-/** Server time in ms: Date.now() plus the last measured offset (0 until a sync succeeds). */
+/** Server time in whole ms: Date.now() plus the last measured offset (0 until a sync succeeds). Always an integer: the offset carries half a round trip, and rules compare stamps with `is int`. */
 export function serverNow(): number {
-  return Date.now() + offset
+  return Math.round(Date.now() + offset)
 }
 
 /** Offset (ms) and round trip from a Date header and the send/receive times; null when the header or times are unusable. */

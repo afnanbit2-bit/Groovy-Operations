@@ -4,6 +4,8 @@
 // does); nothing the page says about who it is counts.
 //
 //   list        pending and recent requests, with HR's match flags
+//   add         {name, machineId, cnicLast6, mobile}: HR enters a pending request for a worker (same stored shape and
+//               match flags as the public signup-request, plus addedBy). Replies {request}.
 //   approve     {requestId, employeeId, username, role}: maps the request to
 //               an employee, reserves the username, issues the activation
 //               code. Creates NO Auth user yet (signup-activate does).
@@ -88,6 +90,7 @@ const handler = async function (event) {
     switch (body.action) {
       case 'list': return await doList(db, hdb);
       case 'logins': return await doLogins(db, hdb);
+      case 'add': return await doAdd(admin, db, hdb, body, owner, now, pep);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
       case 'username-available': return await doUsernameAvailable(admin, db, body);
       case 'reject': return await doReject(db, body, owner, now);
@@ -99,6 +102,34 @@ const handler = async function (event) {
     return fail(500, 'Something went wrong. Try again.');
   }
 };
+
+// HR types a request for a worker (the portal's "Add Sign-up Request"). Same checks and the same stored document as the
+// public signup-request function (the match is computed here, on the server), minus the per-IP limit; `addedBy` marks it.
+async function doAdd(admin, db, hdb, body, owner, now, pep) {
+  const name = core.cleanName(body.name);
+  const machineId = core.cleanMachineId(body.machineId);
+  const cnicLast6 = core.cleanCnicLast6(body.cnicLast6);
+  const mobile = core.normalisePhone(body.mobile);
+  if (!name || !machineId || !cnicLast6 || !mobile) return fail(400, 'Check the name, machine ID, CNIC last 6 digits and mobile number.');
+  const personKey = core.keyHash('person', machineId + ':' + cnicLast6, pep);
+  const open = await db.collection(COLL).where('personKey', '==', personKey).where('status', '==', 'pending').get();
+  if (open.size >= 3) return fail(409, 'This person already has open requests. Decide one of them first.');
+  const cands = new Map();
+  for (const v of [machineId, Number(machineId)]) {
+    const snap = await hdb.collection('employees').where('k40UserId', '==', v).get();
+    snap.docs.forEach(d => cands.set(d.id, { id: d.id, data: d.data() }));
+  }
+  const list = Array.from(cands.values());
+  const haveLogin = new Set();
+  for (const c of list) {
+    const a = await db.collection('user_accounts').where('employeeId', '==', c.id).get();
+    if (a.size > 0) haveLogin.add(c.id);
+  }
+  const flags = core.matchFlags({ name, cnicLast6, mobile }, list, haveLogin);
+  const data = { name, machineId, cnicLast6, mobile, status: 'pending', createdAt: now, personKey, flags, addedBy: owner.email };
+  const ref = await db.collection(COLL).add(data);
+  return srv.json(200, { ok: true, request: view(ref.id, data) });
+}
 
 async function doList(db, hdb) {
   const snap = await db.collection(COLL).orderBy('createdAt', 'desc').limit(100).get();
