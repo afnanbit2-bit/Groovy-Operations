@@ -1989,7 +1989,12 @@
 - The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
 - Hold is for what cannot be undone. Something that can be put back keeps a plain question.
 
-# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v616)
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.
+
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v617)
 ### Goal
 - One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
 ### Decisions
