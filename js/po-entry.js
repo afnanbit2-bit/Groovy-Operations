@@ -1354,6 +1354,7 @@ function _pcuKitDrop(){if(_pcuKit){clearTimeout(_pcuKit.t);if(typeof kitUnmount=
 /* The kit draws a moment after the store changes, so a focus by id waits for it. true = it was put off (it runs again in a moment). */
 function _pcuKitLater(f){if(!_pcuKit||_pcuKitBusy)return false;setTimeout(function(){_pcuKitBusy=true;try{f();}finally{_pcuKitBusy=false;}},0);return true;}
 function _pcuKitDrawn(){if(_pcuKit)_pcuKit.draw();}   // the sheet's drawing arrived (js/po-sheet.js)
+function _pcuKitFailed(po){if(!_pcuKit||_pcuKit.name!=='CuttingSheet')return false;_pcuKit.failed=_povKey(po);_pcuKit.draw();return true;}   // the sheet could not be drawn: its facts are shown in words (js/po-sheet.js)
 function _pcuKitTry(host){
   const view=_poe.view,name=view==='sheet'?'CuttingSheet':view==='entry'?'CuttingEntry':'';
   if(!name||!_pcuKitWant()){_pcuKitDrop();return false;}
@@ -1483,9 +1484,9 @@ function _pcuKitMgr(po,st,T){
 /* The PO page: the sheet as it prints (the engine's drawing goes into #pov-paper), the notes beside it. */
 function _pcuKitSheet(po,st,on){
   const own=ponOwns(po),sheet=own||ponOldToCut(po),A=function(key,params){return _pcuKitD(key,params).toString();};
-  const out={sheet:!!sheet,paperKey:_povKey(po),drawn:!!_pov.svg&&_pov.key===_povKey(po),printed:'',phone:'',work:null,plain:null,info:null};
-  if(sheet)setTimeout(function(){_povDraw(po);},0);
-  else out.plain={text:A('pov.no_sheet'),info:_pcuKitInfo(po,_poeWorkingCheck())};
+  const failed=!!_pcuKit&&_pcuKit.failed===_povKey(po),out={sheet:!!sheet&&!failed,paperKey:_povKey(po),drawn:!!_pov.svg&&_pov.key===_povKey(po),printed:'',phone:'',work:null,plain:null};
+  if(sheet&&!failed)setTimeout(function(){_povDraw(po);},0);
+  else out.plain={text:A(sheet?'pov.no_draw':'pov.no_sheet'),info:_pcuKitInfo(po,_poeWorkingCheck())};
   if(own){const p=povPrinted(po);if(p.state!=='old')out.printed=A('pov.print_'+p.state,{when:_poeFmtDue(p.at),by:p.by});}
   if(poeCanEnter(_poeUser())&&!_poeIsPc())out.phone=A('poe.ro_phone');
   if(sheet&&!own&&typeof pwoMay==='function'&&pwoMay())out.work={text:'Outside work: '+(pwoKnown(po)?pwoText(pwoOf(po)):'not written on this PO'),known:!!pwoKnown(po),btn:pwoKnown(po)?'Change':'Write it'};

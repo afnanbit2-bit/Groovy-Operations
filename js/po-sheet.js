@@ -49,7 +49,7 @@ async function _povDraw(po){
     }catch(e){
       console.warn('[po-sheet] the sheet could not be drawn:',e);
       if(_pov.key!==key||_pov.svg)return;
-      _pov.key='';const b=document.getElementById('pov-paper');if(b)b.replaceWith(_povPlain(po,'pov.no_draw'));return;
+      _pov.key='';if(typeof _pcuKitFailed==='function'&&_pcuKitFailed(po))return;const b=document.getElementById('pov-paper');if(b)b.replaceWith(_povPlain(po,'pov.no_draw'));return;
     }
   }
   if(/could not|did not load/.test(_pov.svg))_pov.key='';   // a picture is missing: ask again the next time it is opened

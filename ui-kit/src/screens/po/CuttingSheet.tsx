@@ -18,7 +18,7 @@ export default function CuttingSheet({ store, actions: a }: { store: { get: () =
       <TopBar b={s.bar} a={a} />
       <Notices list={s.notices} a={a} />
       <ReadOnly s={s} a={a} />
-      {s.phone ? <Note tone="plain" live="status"><span>{s.phone}</span></Note> : null}
+      {s.phone && !s.ro ? <Note tone="plain" live="status"><span>{s.phone}</span></Note> : null}
       {s.printed ? <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">{s.printed}</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         {s.sheet ? (

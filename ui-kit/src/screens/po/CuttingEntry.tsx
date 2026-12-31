@@ -125,7 +125,7 @@ function Master({ s, a }: Part) {
 function Chip({ s, a, z }: { s: Vm; a: Actions; z: string }) {
   const n = s.sizes.find(x => x.z === z)!.n, c = sumChip(n)
   const text = a.say(c.key, c.params)
-  return <span id={'poe-check-' + z}>{c.tone === 'none' ? <span className="text-muted-foreground">{text}</span> : <StatusChip tone={c.tone as StatusTone} label={text} />}</span>
+  return <span id={'poe-check-' + z} className="block [&_*]:whitespace-normal [&_*]:h-auto">{c.tone === 'none' ? <span className="text-muted-foreground">{text}</span> : <StatusChip tone={c.tone as StatusTone} label={text} />}</span>
 }
 function Sizes({ s, a }: Part) {
   const pc = pctLine(s.T)
