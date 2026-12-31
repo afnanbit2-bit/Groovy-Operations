@@ -33,10 +33,10 @@ module.exports=async function(){
   {
     const a=await open('afnan',{world:{fabric_book:BOOK()}});eq('opening: the book and the returns; receipts and rolls are in the app',a.reads,['fabric_book 3','fabric_movements?subtype 1','gatepasses?gpReason 1']);
     await a.run('_fspOpen()');eq('again: nothing',a.reads.length,3);a.run('_fsp.at-=12*3600000');await a.run('_fspOpen()');eq('the book is 12 hours old: it is read again',a.reads.length,6);
-    a.run('_posLoadAt-=13*3600000');await a.run('_fspOpen()');eq('the rolls are 12 hours old: they too',a.reads.slice(6).sort(),['fabric_book 3','fabric_inventory 5','fabric_movements?subtype 1','fabricin 5','gatepasses?gpReason 1']);
+    a.run('_posLoadAt-=13*3600000;_fsp.recAt=_posLoadAt');await a.run('_fspOpen()');eq('the rolls are 12 hours old: they too',a.reads.slice(6).sort(),['fabric_book 3','fabric_inventory 5','fabric_movements?subtype 1','fabricin 5','gatepasses?gpReason 1']);
     a.reads.length=0;a.run("_fsp.view='price'");page(a);a.run("_FSP_PG.typed({value:'77'},'fp','FAB-004')");a.db.fabricin['FAB-006']=mk.rec('FAB-006','Akhlaq',1,'Fleece',320,'Navy','kg',9,1);await a.run('_fspOpen(true)');
     s.ok('Refresh reads only these five, brings what is new, and keeps typed text',a.reads.length===5&&/FAB-006/.test(page(a))&&/value="77"/.test(page(a)),a.reads);s.ok('the time is shown',/Updated \d\d:\d\d/.test(plain(page(a))));
-    a.ctl.noRead=true;await a.run('_fspOpen(true)');s.ok('a refused read is said; the last figures stay',/did not let this login read/.test(page(a))&&/last ones that were read/.test(page(a))&&/FAB-006/.test(page(a)));
+    a.ctl.noRead=true;await a.run('_fspOpen(true)');s.ok('a refused read is said; the last figures stay',/did not let this login read/.test(page(a))&&/Could not refresh/.test(page(a))&&/These are the figures of \d\d:\d\d/.test(page(a))&&/FAB-006/.test(page(a)));
     const b=mk('afnan',{world:{fabric_book:BOOK()}});b.ctl.reading=async q=>{if(q.col==='fabric_book'){b.ctl.reading=null;b.run("_fsp.mine.push({kind:'adjust',no:'A-x',rev:1})");}};await b.run('_fspOpen()');eq('saved while it was being read: still there',b.run("_fsp.book.some(d=>d.no==='A-x')"),true);
     const c=mk('afnan');c.run('_posLoadAt=null');await c.run('_fspOpen()');eq('the app is still reading its rolls: wait, read nothing twice',c.reads,[]);
   }
@@ -72,6 +72,69 @@ module.exports=async function(){
     const b=await open('ammar',{world:{fabric_book:JSON.parse(J(Object.values(a.db.fabric_book)))}});b.run(`_fsp.view='supplier';_fsp.supplier='${jr}'`);s.ok('Ammar pays, and enters nothing else',/data-a="fpay"/.test(page(b))&&!/data-a="(fsup|fadj|fbuy|fback)"/.test(page(b)));
     type(b,'fpay','',{amount:'100',method:'cash'});await save(b);eq('... his payment is saved',rows(b,'payment').length,2);type(b,'fadj','',{amount:'1',note:'x'});await save(b);s.ok('... his adjustment is not',/Only Afnan/.test(err(b)[1]));
     a.db.gatepasses['GP-7'].voided=true;type(a,'fback','R-GP-7-FAB-004',{rate:'100'});await save(a);await a.run('_fspOpen(true)');a.run("_fsp.view='over'");s.ok('a voided pass with a credit is flagged, with one tap',/GP-7 was voided/.test(plain(page(a)))&&/Take the credit off/.test(page(a)));await a.run("_fspFixIt('R-GP-7-FAB-004')");eq('... which takes the credit off',a.db.fabric_book['R-GP-7-FAB-004'].status,'void');
+  }
+
+  s.section('one part of a read fails, or the device answers for the server: nothing is worked out from it');
+  const jrOf=a=>a.run("fscSuppliers(_fsp.book).find(x=>x.name==='JR Traders').no"),flags=a=>JSON.parse(a.run('JSON.stringify(_fsp.C.flags.map(f=>f.why.join()))'));
+  const K=await open('afnan',{world:{fabric_book:BOOK()}});type(K,'fback','R-mv1-FAB-001',{rate:'400'});await save(K);type(K,'fbuy','FAB-002',{rate:'500'});await save(K);
+  const FULL=()=>JSON.parse(J(Object.values(K.db.fabric_book)));
+  for(const col of ['fabric_book','fabric_movements','gatepasses','fabricin','fabric_inventory'])for(const how of ['reading','cache']){
+    const set=a=>{if(how==='cache')a.ctl.cache=q=>q.col===col;else a.ctl.reading=async q=>{if(q.col===col)throw new Error('offline');};};
+    const a=mk('afnan',{world:{fabric_book:FULL()}});a.run("_posLoadFailed=['fabricin']");set(a);await a.run('_fspOpen()');
+    s.ok(`${col}, ${how}: first time, no figure and no flag`,a.run('!_fsp.C&&!_fsp.book&&!_fsp.at')&&/Try again/.test(page(a))&&!/Take the credit off|Void this price/.test(page(a)));
+    a.ctl.cache=a.ctl.reading=null;await a.run('_fspOpen()');eq('... the next opening heals it',[flags(a),a.run('_fsp.fail')],[[],'']);
+    const at=a.run('_fsp.at-=20*3600000');set(a);a.db.fabric_movements={};await a.run('_fspOpen(true)');s.ok('... later: the old figures with their own time',a.run('_fsp.at')===at&&!flags(a).length&&/Could not refresh/.test(page(a))&&a.run('_fspDue()'));
+  }
+  {
+    const a=mk('afnan',{world:{fabric_book:FULL()}});a.run("allFabricIn=[];_POS_LOADS.find(j=>j.name==='fabricin').cached=true");await a.run('_fspOpen()');eq('the app started with no internet: its receipts are read from the server',[flags(a),a.run('allFabricIn.length')],[[],5]);
+    a.run("allFabricIn=[];_POS_LOADS.find(j=>j.name==='fabricin').cached=true;_fspCalc()");eq('the app took a device copy later: the last good receipts stay',flags(a),[]);
+    const p=harness.loadApp({files:['js/pos.js'],session:{u:'x'},currentPage:'x'});p.ctx.L=[{name:'a',run:async()=>({metadata:{fromCache:true}}),apply(){}},{name:'b',run:async()=>({metadata:{fromCache:false}}),apply(){}}];await p.run('_posRunLoads(L)');eq('the app marks what the device answered',p.ctx.L.map(j=>j.cached),[true,false]);
+    const b=await open('afnan',{world:{fabric_book:FULL()}});b.run('_fsp.at-=11*3600000');b.db.fabric_movements={};b.db.fabric_book['P-FAB-002'].rev=5;type(b,'fbuy','P-FAB-002',{rate:'1',reason:'x'});await save(b);s.ok('somebody else was first: the returns are read again too, not only the book',/Somebody else/.test(err(b)[1])&&flags(b).length===1&&b.run('Date.now()-_fsp.at')<60000);
+    const v=await open('afnan',{world:{fabric_book:FULL()}});v.ctl.reading=async q=>{if(q.col==='gatepasses'){v.ctl.reading=null;v.run("_fsp.mine.push(Object.assign({},_fsp.book.find(d=>d.no==='P-FAB-002'),{status:'void'}))");}};await v.run('_fspOpen(true)');eq('voided here while it was being read: stays void',v.run("_fsp.book.find(d=>d.no==='P-FAB-002').status"),'void');
+  }
+
+  s.section('a credit is compared with the return as it was seen');
+  {
+    const ret=(a,x)=>{Object.assign(a.db.fabric_inventory['jersey__220gsm__black'].rolls[1],x);return a.run('_fspOpen(true)');},ak=a=>a.run("fscSuppliers(_fsp.book).find(x=>x.name==='Akhlaq').no"),row=a=>a.db.fabric_book['R-mv1-FAB-001'];
+    const a=await open('afnan',{world:{fabric_book:BOOK()}});type(a,'fback','R-mv1-FAB-001');s.ok('no price known: said',/What was paid for it is not known/.test(dlg(a)));{const k=await open('afnan',{world:{fabric_book:FULL()}});type(k,'fback','R-GP-7-FAB-004');k.run("_fsp.C.returns.find(r=>r.fab==='FAB-004').rate=700");s.ok('... known: said too',/The price is what was paid/.test(dlg(k)));}
+    type(a,'fback','R-mv1-FAB-001',{rate:'400',qty:'55',vendor:ak(a)});await save(a);eq('less, and to another supplier, on purpose: no flag',flags(a),[]);
+    type(a,'fback','R-mv1-FAB-001',{rate:'410',reason:'x'});await save(a);eq('edited: still none',[flags(a),row(a).qty,row(a).rcpt.qty],[[],55,60]);
+    await ret(a,{weight:58});s.ok('the return says 58 now: flagged, with both answers',/60 kg then, 58 kg now/.test(flags(a)[0])&&/Use the new details/.test(page(a))&&/Keep the credit/.test(page(a)));
+    await a.run("_fspFixIt('R-mv1-FAB-001',true)");eq('Keep the credit',[row(a).qty,row(a).rcpt.qty,row(a).vendor===ak(a),flags(a)],[55,58,true,[]]);
+    await ret(a,{weight:50});await a.run("_fspFixIt('R-mv1-FAB-001')");eq('Use the new details: the quantity follows, the chosen supplier stays',[row(a).qty,row(a).amount,row(a).vendor===ak(a),flags(a)],[50,20500,true,[]]);
+  }
+
+  s.section('suppliers: an old name, two open pages, a table that adds up');
+  {
+    const a=await open('afnan',{world:{fabric_book:BOOK()}}),jr=jrOf(a);type(a,'fsup',jr,{name:'Junaid Fabrics',reason:'Full name'});await save(a);s.ok('the old name stays as a spelling',a.db.fabric_book[jr].names.includes('JR Traders')&&a.run("fscSupplierOf(_fsp.book,'jr traders').name")==='Junaid Fabrics');
+    const d={date:day(60),amount:'9000'},x=mk('afnan'),y=mk('afnan');await x.run('_fspOpen()');await y.run('_fspOpen()');type(x,'fsup','Akhlaq',d);await save(x);y.db.fabric_book=x.db.fabric_book;type(y,'fsup','',Object.assign({name:' AKHLAQ '},d,{amount:'1'}));await new Promise(r=>setTimeout(r,5));await save(y);
+    s.ok('made in a second page: refused, one supplier',/Somebody else/.test(err(y)[1])&&Object.keys(y.db.fabric_book).length===1);await save(y);s.ok('... and then said by name',/belongs to Akhlaq/.test(err(y)[1]));
+    const b=await open('afnan',{world:{fabric_book:FULL()}}),n=t=>Number(t.replace(/[^\d-]/g,'')),sums=()=>[...page(b).matchAll(/<tr class="go" data-k="S-[\s\S]*?<\/tr>/g)].map(m=>{const c=l=>{const v=new RegExp('data-l="'+l+'[^"]*">([^<]*)(<span class="vna-sub">paid ahead)?').exec(m[0]);return v?n(v[1])*(v[2]?-1:1):0;};return[c('Owed before')+c('Bought')-c('Went back')+c('Adjusted')-c('Paid'),c('Left to pay')];});
+    type(b,'fpay','',{amount:'700',method:'cash'});b.run(`_fsp.supplier='${jr}'`);await save(b);b.run("_fsp.view='over'");
+    for(const r of ["{key:'all',from:'',to:''}",`{key:'custom',from:'${day(20)}',to:''}`,`{key:'custom',from:'${day(20)}',to:'${day(7)}'}`]){b.run('_vna.range='+r);const L=sums();s.ok('every row adds up, '+r,L.length===3&&L.every(([p,q])=>p===q)&&L.some(([p])=>p),L);}
+    const S=(no,am)=>({kind:'supplier',no,vendor:no,name:no,names:[],date:day(60),amount:am,status:'posted',edits:[]}),B=[S('S-a',0),S('S-b',500),{kind:'purchase',no:'P-1',fab:'1',vendor:'S-a',date:day(9),amount:1000,status:'posted',ts:1},{kind:'back',no:'R-1',src:'m',fab:'1',vendor:'S-b',date:day(5),amount:300,status:'posted',ts:2}];
+    eq('a credit to another supplier: "Not paid yet" adds up to the balance',['S-a','S-b'].map(k=>[b.V('fscUnpaid',B,k).reduce((t,q)=>t+q.left,0),b.V('fscBalance',B,k)]),[[1000,1000],[200,200]]);
+  }
+
+  s.section('returns that returned nothing');
+  {
+    const a=mk('afnan',{world:{fabric_book:BOOK()}}),up="_fabInvUpsert({fabType:'Jersey',gsm:220,color:'Black',unit:'kg',supplierReturnRollCodes:['J2'],reason:'x'}).then(()=>'saved',e=>e.message)";s.ok('the same roll again: refused, nothing written',/J2 \(returned supplier\)/.test(await a.run(up))&&!a.ctl.saves);
+    a.db.fabric_movements.old={type:'out',subtype:'return_out',fabType:'Jersey',gsm:220,color:'Black',unit:'kg',qty:0,rollCodes:[],ts:mk.ts(1)};await a.run('_fspOpen()');eq('an old empty one is not offered for a credit',a.run('_fsp.C.returns.length'),2);
+  }
+
+  s.section('typed and not saved: a reload brings it back');
+  {
+    const T=mk.tab(),again=async(book,u)=>{const a=mk(u||'afnan',{tab:T,world:{fabric_book:book||BOOK()}});a.run('_fsp.back=false');await a.run('_fspOpen()');return a;},keep=a=>a.run('_FSP_PG.keep()'),key='gv-fsp-afnan';
+    let a=await again();a.run("_fsp.view='price'");page(a);a.run("_FSP_PG.typed({value:'77'},'fp','FAB-004')");keep(a);a=await again();s.ok('a price on its line',/value="77"/.test((a.run("_fsp.view='price'"),page(a))));
+    const jr=jrOf(a);a.run(`_fsp.view='supplier';_fsp.supplier='${jr}'`);type(a,'fpay','',{amount:'700',method:'cash'});keep(a);
+    const o=await again(null,'ammar');eq('not shown to another login',[o.run('!!_vna.dlg'),o.run('Object.keys(_fsp.row).length')],[false,0]);
+    a=await again();eq('a payment, on the page of its supplier',[a.run('_vna.dlg.d.amount'),a.run('_fsp.supplier')===jr],['700',true]);
+    a.ctl.after=()=>{throw new Error('offline');};await save(a);keep(a);const book=JSON.parse(J(Object.values(a.db.fabric_book)));a=await again(book);s.ok('it was saved, only the answer was lost: said so, not offered twice',!a.run('_vna.dlg')&&a.toasts.some(t=>/is saved/.test(t))&&rows(a,'payment').length===1);
+    await a.run("_fspPrice('FAB-004')");keep(a);eq('all saved: nothing is kept',T.getItem(key),null);
+    type(a,'fadj','',{amount:'5'});keep(a);s.ok('kept',!!T.getItem(key));a.run('_vna.dlg=null');keep(a);eq('Cancel clears it',T.getItem(key),null);
+    a=await again();type(a,'fbuy','FAB-002',{rate:'9'});keep(a);a=await again(FULL());s.ok('somebody else entered it: closed, and said',!a.run('_vna.dlg')&&a.toasts.some(t=>/somebody else/.test(t)));
+    type(a,'fbuy','P-FAB-002',{rate:'9',reason:'x'});keep(a);const c=FULL();c.find(d=>d.no==='P-FAB-002').rev=2;a=await again(c);s.ok('an edit of a row that changed: back, with a warning',a.run('_vna.dlg.d.rate')==='9'&&/Somebody else changed/.test(err(a)[1]));
+    T.removeItem('u');mk('afnan',{tab:T});eq('signed out: gone',T.getItem(key),null);s.ok('never in localStorage',!/localStorage[.[]/.test(fs.readFileSync(path.join(ROOT,'js/fabric-suppliers.js'),'utf8')));
   }
 
   s.section('wired in');

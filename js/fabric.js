@@ -1407,11 +1407,13 @@ window.saveFabricRoll=async function(fabId,rollCode){
   if(!_fabBusyStart('Saving roll…'))return;
   try{
     let pending=null;
+    // What came in stays what was received: only a typed correction of an untouched roll changes it, never a tick after a count or a cut.
+    const r0=inv.roll,fix=Math.abs(weight-(Number(r0.weight)||0))>=0.005&&!r0.count&&!r0.partiallyConsumed&&!r0.remnant&&!(r0.consumptionLog||[]).length&&!(r0.drawsRestored||[]).length;
     if(f){
       const idx=(f.rolls||[]).findIndex(r=>(r.rollCode||r.rollNumber)===rollCode);
       if(idx>=0){
-        const newRolls=f.rolls.map((r,i)=>i===idx?{...r,weight,gsm,qcPassed:qc,qcBy:qc?session.name:'',qcAt:qc?Date.now():null}:r);
-        const newTotal=parseFloat(newRolls.reduce((a,r)=>a+(Number(r.weight)||0),0).toFixed(2));
+        const newRolls=f.rolls.map((r,i)=>i===idx?{...r,...(fix?{weight}:{}),gsm,qcPassed:qc,qcBy:qc?session.name:'',qcAt:qc?Date.now():null}:r);
+        const newTotal=fix||f.totalWeight==null?parseFloat(newRolls.reduce((a,r)=>a+(Number(r.weight)||0),0).toFixed(2)):f.totalWeight;
         pending={newRolls,newTotal};
       }
     }
@@ -1492,7 +1494,7 @@ window._fabDoCorrect=async function(oldKey){
     const unit=s.unit||'kg';
     const base=_fabBaseCode(newType,newGsm,newColor);
     const lot=await _allocFabLot(base);
-    const newRolls=movable.map((r,i)=>({rollCode:`${base}-${lot}-R${String(i+1).padStart(2,'0')}`,weight:r.weight,gsm:newGsm,unit,sourceFabId:r.sourceFabId}));
+    const newRolls=movable.map((r,i)=>({rollCode:`${base}-${lot}-R${String(i+1).padStart(2,'0')}`,weight:r.weight,gsm:newGsm,unit,sourceFabId:r.sourceFabId,addedAt:r.addedAt||0,count:r.count}));   // the same roll: the day it came in and its count stay
     const codeMap={};movable.forEach((r,i)=>{codeMap[r.rollCode]=newRolls[i].rollCode;});
     // 1) add corrected rolls to the NEW combo, 2) remove old codes from OLD combo.
     await _fabInvUpsert({fabType:newType,gsm:newGsm,color:newColor,unit,oneUnit:true,addRolls:newRolls,note:`Corrected from ${s.fabType} ${s.gsm}gsm ${s.color}`,sourceCol:'fabric_inventory',sourceId:newKey});

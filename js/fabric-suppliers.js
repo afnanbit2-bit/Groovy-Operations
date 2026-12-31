@@ -1,38 +1,40 @@
 /* fabric-suppliers.js: Accounts > Fabric suppliers, the screen and its reads and saves. Prefix fsp. For Afnan and Ammar only; Afnan enters, Ammar looks and records payments.
    The test login opens the page and is told it cannot see fabric costs: nothing is read for it. Mustafa and everybody else have no menu line, no page and no figure (and the rule of fabric_book refuses them).
    Every sum and check is js/fabric-suppliers-core.js (fsc). The frame (mount, dialogs, clicks, one save at a time) is the one of js/vendor-accounts.js, whose tables get this page's lines at the end of this file.
-   Reads: the book, the returns (movements "return_out", gate passes "return_vendor"), and the receipts and fabric stock the app holds already. All of them again when they are 12 hours old, or with Refresh.
+   Reads: the book, the returns (movements "return_out", gate passes "return_vendor"), and the receipts and fabric stock the app holds already. All of them again when they are 12 hours old, or with Refresh: only the server's answer counts, and only when every part came.
    Only this page is drawn again, so typed text, focus and scroll stay. docs/claude/fabric-suppliers.md */
 const FSP_PAGE='fabric-suppliers',_FSP_OLD=12*3600000;
-const _fsp={book:null,moves:[],passes:[],at:0,stockAt:0,load:'',fail:'',view:'over',supplier:'',tab:'ledger',all:false,filt:'all',open:{},row:{},mine:[],C:null,timer:0};
+const _fsp={book:null,moves:[],passes:[],at:0,stockAt:0,recs:null,stocks:null,recAt:0,back:false,load:'',fail:'',view:'over',supplier:'',tab:'ledger',all:false,filt:'all',open:{},row:{},mine:[],C:null,timer:0};
 const _fspOwner=()=>['afnan','ammar'].includes(session&&session.u);
 const fspCanSee=()=>_fspOwner()||_vnaQa();
 const _fspMay=kind=>fscMay(kind,session&&session.u);
 
 /* ── reading and saving ── */
-const _fspStockAt=()=>Math.max(_fsp.stockAt,_posLoadAt&&!(_posLoadFailed||[]).includes('fabricin')&&!(_posOptFailed||[]).some(f=>f.name==='fabric_inventory')?_posLoadAt:0);
-const _fspAt=()=>Math.min(_fsp.at,_fspStockAt());
-const _fspDue=()=>Date.now()-_fspAt()>=_FSP_OLD;
-const _fspDocs=async q=>(await getDocs(q)).docs.map(d=>Object.assign({_id:d.id},d.data()));
-async function _fspReadBook(){
-  _fsp.mine=[];const at=Date.now(),b=(await getDocs(collection(db,'fabric_book'))).docs.map(d=>d.data());
-  _fsp.mine.forEach(d=>{const x=b.find(r=>r.no===d.no);if(!x||x.rev<d.rev)vadPut(b,d);});   // saved here while it was read
-  _fsp.book=b;_fsp.at=at;
-}
+const _fspJobs=()=>_POS_LOADS.filter(j=>['fabricin','fabric_inventory'].includes(j.name));
+/* When the server gave the receipts and rolls the app holds. 0: it did not, or the device answered in its place. */
+const _fspStockAt=()=>_fspJobs().some(j=>j.cached)?0:Math.max(_fsp.stockAt,_posLoadAt&&!(_posLoadFailed||[]).includes('fabricin')&&!(_posOptFailed||[]).some(f=>f.name==='fabric_inventory')?_posLoadAt:0);
+const _fspAt=()=>Math.min(_fsp.at,_fsp.recAt);
+const _fspDue=()=>!_fspStockAt()||Date.now()-_fspAt()>=_FSP_OLD;
+/* With no internet the device can answer with a few old rows, and what is missing would look deleted. */
+const _fspServer=s=>{if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error('offline'),{code:'unavailable'});return s;};
+const _fspDocs=async q=>_fspServer(await getDocs(q)).docs;
+/* All or nothing: no part is put in place before every part has arrived. */
 async function _fspRead(stock){
-  const at=Date.now(),[,m,p,failed]=await Promise.all([_fspReadBook(),_fspDocs(query(collection(db,'fabric_movements'),where('subtype','==','return_out'))),_fspDocs(query(collection(db,'gatepasses'),where('gpReason','==','return_vendor'))),
-    stock?_posRunLoads(_POS_LOADS.filter(j=>['fabricin','fabric_inventory'].includes(j.name))):[]]);
-  if(failed.length)throw failed[0].err;
-  _fsp.moves=m;_fsp.passes=p;if(stock)_fsp.stockAt=at;
+  const at=Date.now(),jobs=stock?_fspJobs():[],id=d=>Object.assign({_id:d.id},d.data());
+  const [b,m,p,...got]=await Promise.all([_fspDocs(collection(db,'fabric_book')),_fspDocs(query(collection(db,'fabric_movements'),where('subtype','==','return_out'))),_fspDocs(query(collection(db,'gatepasses'),where('gpReason','==','return_vendor')))].concat(jobs.map(async j=>_fspServer(await j.run()))));
+  const book=b.map(d=>d.data());
+  _fsp.mine.forEach(d=>{const x=book.find(r=>r.no===d.no);if(!x||x.rev<d.rev||x.rev===d.rev&&d.status==='void')vadPut(book,d);});   // saved here while it was read
+  jobs.forEach((j,i)=>{j.apply(got[i]);j.cached=false;});if(stock)_fsp.stockAt=at;
+  Object.assign(_fsp,{book,moves:m.map(id),passes:p.map(id),at});
 }
 /* again: Refresh. Otherwise only what was never read, or is 12 hours old. */
 async function _fspOpen(again){
   if(!_fspOwner()||_fsp.load||_vna.busy||_posLoadAt===null)return;   // the app itself is still reading: renderPage comes back here after it
-  if(!again&&_fsp.book&&!_fspDue()){_fspCalc();_vnaPaint();return _fspClock();}
+  if(!again&&_fsp.book&&!_fspDue()){_fspCalc();_vnaPaint();_fspDraft();return _fspClock();}
   _fsp.load='on';_fsp.fail='';_vnaPaint();
   try{await _fspRead(again||Date.now()-_fspStockAt()>=_FSP_OLD);}catch(e){_fsp.fail=_vnaWhy(e,'read');}
-  _fsp.load='';if(_fsp.book)_fspCalc();
-  if(_vnaPg===_FSP_PG)_vnaPaint();
+  _fsp.load='';_fspCalc();
+  if(_vnaPg===_FSP_PG){_vnaPaint();_fspDraft();}
   _fspClock();
 }
 /* A page left open reads again by itself after 12 hours; a hidden one waits until somebody looks. */
@@ -44,13 +46,41 @@ window.addEventListener('beforeunload',e=>{const D=_vna.dlg;if(Object.values(_fs
 async function _fspSave(w){
   if(w.error)throw new Error(w.error);
   if(!_fspMay(w.data.kind))throw new Error(_fspOwner()?'Only Afnan enters this.':'Only Afnan and Ammar record here.');
-  try{await vadCommit([{col:'fabric_book',id:w.id,data:w.data,was:w.was}]);}catch(e){if(e.stale)await _fspReadBook();throw e;}
+  _fspKeep();
+  try{await vadCommit([{col:'fabric_book',id:w.id,data:w.data,was:w.was}]);}catch(e){if(e.stale)await _fspRead().catch(x=>{_fsp.fail=_vnaWhy(x,'read');});throw e;}
   vadPut(_fsp.book,w.data);_fsp.mine.push(w.data);return w.data;
 }
-/* All the figures, worked out from what is in memory. */
+/* All the figures, worked out from what the server gave. Receipts and rolls the device gave in its place are left alone: the last good ones stay. */
 function _fspCalc(){
-  const o={book:_fsp.book,receipts:allFabricIn.map(fscReceipt),stocks:allFabricInventory,moves:_fsp.moves,passes:_fsp.passes,today:vacToday()},returns=fscReturns(o);
+  const at=_fspStockAt();if(at)Object.assign(_fsp,{recs:allFabricIn,stocks:allFabricInventory,recAt:at});
+  if(!_fsp.book||!_fsp.recs)return;
+  const o={book:_fsp.book,receipts:_fsp.recs.map(fscReceipt),stocks:_fsp.stocks,moves:_fsp.moves,passes:_fsp.passes,today:vacToday()},returns=fscReturns(o);
   _fsp.C={o,returns,wait:returns.filter(r=>!r.row&&!r.before),price:fscToPrice(o),flags:fscFlags(o,returns),worth:fscWorth(o),loose:fscLoose(_fsp.book,o.receipts.concat(returns.map(r=>({supplier:r.text}))))};
+}
+
+/* ── typed and not saved: kept for this tab under the user's name, so a reload loses nothing. A save, Cancel and signing out clear it. Never localStorage ── */
+const _FSP_KEPT='gv-fsp-',_fspSent=r=>[r.ts,(r.edits[r.edits.length-1]||{}).at||0].join();
+try{if(!sessionStorage.getItem('u'))Object.keys(sessionStorage).filter(k=>k.startsWith(_FSP_KEPT)).forEach(k=>sessionStorage.removeItem(k));}catch(_){}   // every way out of the app takes 'u' away and loads it again
+function _fspKeep(){
+  if(!_fsp.back||!session)return;   // not before the old text was put back
+  const D=_vna.dlg,rows={},w=D&&D.w&&!D.w.error&&D.w;
+  Object.keys(_fsp.row).forEach(k=>{const S=_fsp.row[k];if(S.typed&&S.d.rate)rows[k]=S.d.rate;});
+  const dlg=D&&JSON.stringify(D.d)!==D.start?{type:D.type,id:D.id,d:D.d,start:D.start,up:D.up||null,rev:(_vnaRowOf(D.id)||{}).rev||0,sent:w?[w.id,_fspSent(w.data)]:null,view:_fsp.view,supplier:_fsp.supplier}:null;
+  try{if(dlg||Object.keys(rows).length)sessionStorage.setItem(_FSP_KEPT+session.u,JSON.stringify({rows,dlg}));else sessionStorage.removeItem(_FSP_KEPT+session.u);}catch(_){}
+}
+function _fspDraft(){
+  if(_fsp.back||!_fsp.C)return;
+  let x=null;try{x=JSON.parse(sessionStorage.getItem(_FSP_KEPT+session.u));}catch(_){}
+  _fsp.back=true;if(!x)return;
+  Object.keys(x.rows).forEach(k=>{if(_fsp.C.price.some(r=>r.id===k))_fsp.row[k]={d:{rate:x.rows[k]},typed:true,err:''};});
+  const k=x.dlg,sent=k&&k.sent&&_fsp.book.find(d=>d.no===k.sent[0]);
+  if(sent&&_fspSent(sent)===k.sent[1])showToast('What you were saving before is saved.');   // only its answer was lost
+  else if(k&&!_vna.dlg){
+    const old=_vnaRowOf(k.id),was=[_fsp.view,_fsp.supplier],D={type:k.type,id:k.id,d:k.d,start:k.start,up:k.up,err:old&&old.rev!==k.rev?'Somebody else changed this. Look at it again, then save.':'',field:''};
+    Object.assign(_fsp,{view:k.view,supplier:k.supplier});
+    try{if(!_FSP_PG.still(D))throw 0;_vna.dlg=D;_VNA_DLG[D.type](D);}catch(_){_vna.dlg=null;[_fsp.view,_fsp.supplier]=was;showToast('What you were typing was entered or removed by somebody else, so it is not open any more.','warn');}
+  }
+  _vnaPaint();const box=_vnaEl('vna-dlg');if(_vna.dlg&&box&&!box.open)box.showModal();
 }
 
 /* ── words ── */
@@ -72,7 +102,7 @@ function _fspHead(){
   const t=_fspAt(),d=t?new Date(t):null,time=d?(vacToday(t)===vacToday()?'':_vnaDay(vacToday(t))+', ')+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'}):'';
   const right=`<span class="vna-small vna-mute vna-read"><span role="status">${_fsp.load?'Reading':time?'Updated '+time:''}</span>${_vnaB('fagain','','Refresh','vna-btn',_fsp.load?' disabled':'')}</span>`;
   const s=_fsp.view==='supplier'&&_fsp.book&&_fspS(_fsp.supplier),C=_fsp.C;
-  const err=_fsp.fail?`<div class="vna-note" role="alert" data-k="fail">${_vnaI('warn',18)}<p>${_vnaEsc(_fsp.fail)}${C?' The figures below are the last ones that were read.':''}</p>${_vnaB('fagain','','Try again')}</div>`:'';
+  const err=_fsp.fail?`<div class="vna-note" role="alert" data-k="fail">${_vnaI('warn',18)}<p>${C?'Could not refresh. ':''}${_vnaEsc(_fsp.fail)}${C?` These are the figures of ${time}.`:''}</p>${_vnaB('fagain','','Try again')}</div>`:'';
   if(s)return`<div class="vna-back">${_vnaB('fgo','over',_vnaI('back')+'Fabric suppliers','vna-link')}</div>`+_vnaHead(_vnaEsc(s.name),`From ${_vnaDay(s.date)}.${s.names.length?' Also written '+s.names.map(_vnaEsc).join(', ')+'.':''}`,right)+err;
   const n=C?C.price.filter(r=>r.need).length+C.wait.length:0;
   return _vnaHead('Fabric suppliers','Only Afnan and Ammar see this.',right)+err+(C?`<div class="vna-togs" role="group" aria-label="Show">${[['over','Overview'],['price','Prices to enter'+(n?` (${n})`:'')],['worth','Fabric worth']].map(([k,t])=>_vnaTog('fgo',k,t,_fsp.view===k)).join('')}</div>`:'');
@@ -85,7 +115,7 @@ function _fspHTML(){
 const _fspNote=(k,text,btns)=>`<div class="vna-note" data-k="${_vnaEsc(k)}">${_vnaI('warn',18)}<p>${text}</p>${btns||''}</div>`;
 /* What a saved price or credit no longer agrees with. vendor '' = all. */
 const _fspFlagHTML=vendor=>_fsp.C.flags.filter(f=>!vendor||f.row.vendor===vendor).map(f=>_fspNote('g'+f.row.no,`<b>${_vnaEsc(_fspWhat(f.row))}: ${_vnaRs(f.row.amount)} was entered.</b> ${f.why.map(_vnaEsc).join('. ')}.`,!_fspMay('purchase')?'':f.gone?_vnaB('ffix',f.row.no,f.row.kind==='back'?'Take the credit off':'Void this price')
-  :f.row.kind==='purchase'&&!f.now.sup?_vnaB('fsup',f.now.supplier,'Set its supplier'):_vnaB('ffix',f.row.no,'Use the new details')+(f.row.kind==='purchase'&&f.now.sup.no===f.row.vendor?_vnaB('fkeep',f.row.no,'Keep the bill'):''))).join('');
+  :f.row.kind==='purchase'&&!f.now.sup?_vnaB('fsup',f.now.supplier,'Set its supplier'):_vnaB('ffix',f.row.no,'Use the new details')+(f.row.kind==='back'||f.now.sup.no===f.row.vendor?_vnaB('fkeep',f.row.no,f.row.kind==='back'?'Keep the credit':'Keep the bill'):''))).join('');
 const _fspTile=(name,val,sub,go,cls)=>`<${go?`button type="button" data-a="ffilt" data-id="${go}"`:'div'} class="fsp-tile ${cls||''}"><span>${name}</span><b>${val}</b>${sub?`<small>${sub}</small>`:''}</${go?'button':'div'}>`;
 function _fspTiles(){
   const s=_fsp.C.worth.sum,n=s.none,by=k=>_fsp.C.worth.fabrics.filter(f=>f.state===k).length;
@@ -94,13 +124,13 @@ function _fspTiles(){
 }
 function _fspOverHTML(){
   const C=_fsp.C,L=fscSuppliers(_fsp.book),r=_vnaRange(),need=C.price.filter(x=>x.need),may=_fspMay('supplier'),add=may?_vnaB('fsup','','Add supplier','vna-btn'+(L.length?'':' vna-main')):'';
-  const A=L.map(s=>({s,g:fscLedger(_fsp.book,s.no,r),owed:fscBalance(_fsp.book,s.no),n:need.filter(x=>x.supplier===s).length+C.wait.filter(x=>x.supplier===s).length})),sum=f=>A.reduce((n,a)=>n+f(a),0),ahead=sum(a=>Math.max(0,-a.owed)),names=C.loose.slice(0,4).map(x=>_vnaEsc(x.name)).join(', ')+(C.loose.length>4?` and ${C.loose.length-4} more`:'');
+  const end=r.to&&r.to<vacToday()?_vnaDay(r.to):'today',A=L.map(s=>({s,g:fscLedger(_fsp.book,s.no,r),owed:fscBalance(_fsp.book,s.no),n:need.filter(x=>x.supplier===s).length+C.wait.filter(x=>x.supplier===s).length})),sum=f=>A.reduce((n,a)=>n+f(a),0),ahead=sum(a=>Math.max(0,-a.owed)),adj=A.some(a=>a.g.adjust),names=C.loose.slice(0,4).map(x=>_vnaEsc(x.name)).join(', ')+(C.loose.length>4?` and ${C.loose.length-4} more`:'');
   const notes=(C.loose.length?_fspNote('loose',`<b>${_vnaMany(C.loose.length,'name')} on receipts ${C.loose.length===1?'has':'have'} no supplier here yet:</b> ${names}.${may?'':' Afnan sets them up.'}`,may?_vnaB('fsup',C.loose[0].name,'Set up'):''):'')
     +(need.length&&L.length?_fspNote('price',`<b>${_vnaMany(need.length,'receipt')} ${need.length===1?'waits':'wait'} for a price.</b>`,_vnaB('fgo','price','Open')):'')+(C.wait.length&&L.length?_fspNote('back',`<b>${_vnaMany(C.wait.length,'return')} to a supplier ${C.wait.length===1?'waits':'wait'} for a price.</b> Until then nothing is taken off what we owe.`,_vnaB('fgo','price','Open')):'')+_fspFlagHTML('');
   if(!L.length)return`<div class="vna-card vna-pad vna-stop"><h2>Set up the fabric suppliers</h2><p>For each supplier: its name, the other ways it is written on receipts, and what was owed on the day you start.</p>${may?'':'<p>Afnan does this first.</p>'}${add}</div>`+_fspTiles();
   return _vnaDates(_fspSay)+`<div class="vna-card fsp-tiles">${_fspTile('We owe, today',_vnaRs(sum(a=>Math.max(0,a.owed))),ahead?`${_vnaRs(ahead)} is paid ahead to others`:'','','lead')}${_fspTile('Bought',_vnaRs(sum(a=>a.g.bought)))}${_fspTile('Went back',_vnaRs(sum(a=>a.g.back)))}${_fspTile('Paid',_vnaRs(sum(a=>a.g.paid)))}</div>`+_fspTiles()+(notes?`<div class="vna-card fsp-do">${notes}</div>`:'')
-    +`<div class="vna-card"><div class="vna-top"><h2>Suppliers</h2><span class="vna-grow"></span>${add}</div><table class="vna-t"><thead><tr><th>Supplier</th><th class="n">Needs price</th><th class="n">Bought</th><th class="n">Went back</th><th class="n">Paid</th><th class="n">Left to pay, today</th></tr></thead><tbody>${A.map(({s,g,owed,n})=>`<tr class="go" data-k="${s.no}" data-a="fopen" data-id="${s.no}">
-      <td class="s4 first">${_vnaB('fopen',s.no,_vnaEsc(s.name),'vna-open')}</td><td class="n s2 second" data-l="Needs price">${n?`<span class="vna-chip need">${_vnaI('clock')}${n} to price</span>`:'0'}</td><td class="n s2" data-l="Bought">${_vnaRs(g.bought)}</td><td class="n s2" data-l="Went back">${_vnaRs(g.back)}</td><td class="n s2" data-l="Paid">${_vnaRs(g.paid)}</td><td class="n s2 left" data-l="Left to pay">${_fspLeft(owed)}</td></tr>`).join('')}</tbody></table></div>`;
+    +`<div class="vna-card"><div class="vna-top"><h2>Suppliers</h2><span class="vna-grow"></span>${add}</div><table class="vna-t"><thead><tr><th>Supplier</th><th class="n">Needs price</th><th class="n">Owed before</th><th class="n">Bought</th><th class="n">Went back</th>${adj?'<th class="n">Adjusted</th>':''}<th class="n">Paid</th><th class="n">Left to pay, ${end}</th></tr></thead><tbody>${A.map(({s,g,n})=>`<tr class="go" data-k="${s.no}" data-a="fopen" data-id="${s.no}">
+      <td class="s4 first">${_vnaB('fopen',s.no,_vnaEsc(s.name),'vna-open')}</td><td class="n s2 second" data-l="Needs price">${n?`<span class="vna-chip need">${_vnaI('clock')}${n} to price</span>`:'0'}</td><td class="n s2" data-l="Owed before">${_vnaRs(g.forward+g.open)}</td><td class="n s2" data-l="Bought">${_vnaRs(g.bought)}</td><td class="n s2" data-l="Went back">${_vnaRs(g.back)}</td>${adj?`<td class="n s2" data-l="Adjusted">${_vnaRs(g.adjust)}</td>`:''}<td class="n s2" data-l="Paid">${_vnaRs(g.paid)}</td><td class="n s2 left" data-l="Left to pay, ${end}">${_fspLeft(g.closing)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /* ── prices to enter ── */
@@ -155,14 +185,14 @@ const _FSP_TAB={
 function _fspSupplierHTML(){
   const s=_fspS(_fsp.supplier),g=fscLedger(_fsp.book,s.no,_vnaRange()),owed=fscBalance(_fsp.book,s.no),n=_fsp.C.price.filter(r=>r.need&&r.supplier===s).length+_fsp.C.wait.filter(r=>r.supplier===s).length,may=_fspMay('supplier');
   return`<div class="vna-acts2">${_vnaB('fexcel','','Export to Excel','vna-btn',_vna.busy==='excel'?' disabled':'')}${may?_vnaB('fsup',s.no,'Edit supplier')+_vnaB('fadj','','Adjust'):''}${_vnaB('fpay','','Record payment','vna-btn vna-main')}</div>`+(n?_fspNote('sp',`<b>${n} of its receipts or returns ${n===1?'waits':'wait'} for a price.</b>`,_vnaB('fgo','price','Open')):'')+_fspFlagHTML(s.no)+_vnaDates(_fspSay)
-    +`<div class="vna-card fsp-tiles">${owed<0?_fspTile('Paid ahead, today',_vnaRs(-owed),'','','lead'):_fspTile('Left to pay, today',_vnaRs(owed),'','','lead')}${_fspTile('Bought',_vnaRs(g.bought))}${_fspTile('Went back',_vnaRs(g.back))}${_fspTile('Adjusted',_vnaRs(g.adjust))}${_fspTile('Paid',_vnaRs(g.paid))}</div>
+    +`<div class="vna-card fsp-tiles">${owed<0?_fspTile('Paid ahead, today',_vnaRs(-owed),'','','lead'):_fspTile('Left to pay, today',_vnaRs(owed),'','','lead')}${_fspTile('Owed before',_vnaRs(g.forward+g.open))}${_fspTile('Bought',_vnaRs(g.bought))}${_fspTile('Went back',_vnaRs(g.back))}${_fspTile('Adjusted',_vnaRs(g.adjust))}${_fspTile('Paid',_vnaRs(g.paid))}</div>
     <div class="vna-card"><div class="vna-top"><div class="vna-togs" role="group" aria-label="Show">${_FSP_TABS.map(([k,t])=>_vnaTog('ftab',k,t,_fsp.tab===k)).join('')}</div></div>${_FSP_TAB[_fsp.tab](s)}</div>`;
 }
 
 /* ── the dialogs: the same one enters and edits. D.id is the row that is edited, or what the new one is about ── */
 const _fspWas=D=>_fsp.book.find(d=>d.no===D.id&&d.status==='posted')||null;
 const _fspBuyOf=id=>{const w=_vnaRowOf(id);return w?fscOfRow(w,_fsp.book):_fsp.C.price.find(r=>r.id===id);};
-const _fspBackOf=id=>{const w=_fsp.book.find(d=>d.no===id&&d.status==='posted'&&d.kind==='back');return w?_fsp.C.returns.find(r=>r.src===w.src&&r.fab===w.fab)||w:_fsp.C.returns.find(r=>r.id===id);};
+const _fspBackOf=id=>{const w=_fsp.book.find(d=>d.no===id&&d.status==='posted'&&d.kind==='back');return w?fscOfBack(w):_fsp.C.returns.find(r=>r.id===id);};
 const _fspRateOf=id=>{const w=_fsp.book.find(d=>d.no===id&&d.kind==='rate');return w?{key:w.key,name:w.fabric,unit:w.unit}:_fsp.C.worth.fabrics.find(f=>f.key===id);};
 const _fspOld=key=>{const f=_fspRateOf(key);return f&&_fsp.book.find(d=>d.kind==='rate'&&d.status==='posted'&&d.key===f.key&&d.unit===f.unit);};
 const _fspWhy=D=>'reason' in D.d?_vnaInput(D,'reason','Why is it changed',{more:' maxlength="200"'}):'';
@@ -183,7 +213,7 @@ Object.assign(_VNA_DLG,{
   fback(D){
     const r=_fspBackOf(D.id),t=_fscTyped(Object.assign({unit:r.unit},D.d));
     return _vnaDlgHead('Credit for fabric that went back',`${_vnaEsc(r.fabric)}, ${_fspQ(r.qty,r.unit)}, ${_vnaDay(r.date)}. ${_fspBack(r)}.${r.fab?` From ${r.fab}.`:''}`)+_fspPick(D,'vendor','Supplier',(D.d.vendor?[]:[['','Pick the supplier']]).concat(fscSuppliers(_fsp.book).map(s=>[s.no,s.name])))+`<div class="vna-two">${_vnaInput(D,'qty',`Quantity, ${r.unit}`,{more:' inputmode="decimal"'})}${_vnaInput(D,'rate',`Price of one ${_fspU(r.unit)}`,{more:' inputmode="decimal" placeholder="Rs"',focus:true})}</div>${_fspNoteIn(D)}${_fspWhy(D)}${_vnaDlgErr(D)}
-      <div class="vna-pays">${t.error?'':`<p>Takes ${_vnaRs(t.amount)} off what we owe.</p>`}<p class="vna-mute">${D.p0?'The price is what was paid for it. Change it if they give less.':'What was paid for it is not known.'}</p></div>${_vnaDlgActs(D,'Save credit')}`;
+      <div class="vna-pays">${t.error?'':`<p>Takes ${_vnaRs(t.amount)} off what we owe.</p>`}${'reason' in D.d?'':`<p class="vna-mute">${r.rate?'The price is what was paid for it. Change it if they give less.':'What was paid for it is not known.'}</p>`}</div>${_vnaDlgActs(D,'Save credit')}`;
   },
   fpay(D){const w=_fspWas(D);D.proof=!!(D.up||w&&w.proof);const s=_fspS(w?w.vendor:_fsp.supplier),b=fscBalance(_fsp.book,s.no);return _vnaDlgPay(D,w?'Edit payment':'Record payment',`${_vnaEsc(s.name)}. ${b<0?_vnaRs(-b)+' is paid ahead':_vnaRs(b)+' left to pay'}.`,s.no,null,w?'Save the change':'Save payment');},
   fadj(D){
@@ -199,7 +229,7 @@ Object.assign(_VNA_DLG,{
   fhist(D){
     const r=_vnaRowOf(D.id),name={vendor:'Supplier',date:'Date',amount:'Amount',note:'Note',names:'Other names',qty:'Quantity',unit:'Unit',rate:'Price',recv:'Received',method:'How it was paid',proof:'Proof',fabric:'Fabric',name:'Name'};
     const v=(k,x)=>x===null||x===undefined||x===''?'nothing':k==='vendor'?(_fspS(x)||{name:x}).name:k==='amount'?_vnaRs(x):k==='rate'?_vnaRate(x):k==='proof'?x.name:k==='method'?_fspHow(x):Array.isArray(x)?x.join(', ')||'none':String(x);
-    return _vnaDlgHead('History',_vnaEsc(_fspWhat(r)))+`<ul class="vna-had fsp-hist"><li><span>Entered by ${_vnaEsc(_vnaWho(r.by))}<span class="vna-sub">${_vnaDay(vacToday(r.ts))}</span></span></li>${vacHistory(r).map((e,i)=>`<li data-k="e${i}"><span>${e.fields.filter(k=>name[k]).map(k=>`${name[k]}: ${_vnaEsc(v(k,e.before[k]))} to ${_vnaEsc(v(k,e.after[k]))}`).join('<br>')||'The receipt changed, the bill stayed'}<span class="vna-sub">${_vnaDay(vacToday(e.at))}, ${_vnaEsc(_vnaWho(e.by))}: ${_vnaEsc(e.reason)}</span></span></li>`).join('')}</ul>`+_vnaDlgActs(D);
+    return _vnaDlgHead('History',_vnaEsc(_fspWhat(r)))+`<ul class="vna-had fsp-hist"><li><span>Entered by ${_vnaEsc(_vnaWho(r.by))}<span class="vna-sub">${_vnaDay(vacToday(r.ts))}</span></span></li>${vacHistory(r).map((e,i)=>`<li data-k="e${i}"><span>${e.fields.filter(k=>name[k]).map(k=>`${name[k]}: ${_vnaEsc(v(k,e.before[k]))} to ${_vnaEsc(v(k,e.after[k]))}`).join('<br>')||(r.kind==='back'?'The return changed, the credit stayed':'The receipt changed, the bill stayed')}<span class="vna-sub">${_vnaDay(vacToday(e.at))}, ${_vnaEsc(_vnaWho(e.by))}: ${_vnaEsc(e.reason)}</span></span></li>`).join('')}</ul>`+_vnaDlgActs(D);
   }
 });
 const _fspEdit=(w,d)=>w?Object.assign(d,{reason:''}):d;
@@ -214,7 +244,7 @@ Object.assign(_VNA_NEW,{
 Object.assign(_VNA_SAVE,{
   fsup:D=>_vnaOnce(D,()=>fscSupplier(D.d,vadMeta(),_fsp.book,_fspWas(D))),
   fbuy:D=>_vnaOnce(D,()=>{const w=_fspWas(D);return fscPurchase(_fspBuyOf(D.id),Object.assign({},D.d,w?{recv:w.recv,seen:w.rcpt.date}:{}),vadMeta(),_fsp.book,w);}),
-  fback:D=>_vnaOnce(D,()=>fscBack(_fspBackOf(D.id),D.d,vadMeta(),_fsp.book,_fspWas(D))),
+  fback:D=>_vnaOnce(D,()=>{const w=_fspWas(D);return fscBack(_fspBackOf(D.id),Object.assign({},D.d,w?{unit:w.unit,seen:w.rcpt.date}:{}),vadMeta(),_fsp.book,w);}),
   fpay:async D=>{
     const w=_fspWas(D),cash=D.d.method==='cash',make=()=>fscPayment(Object.assign({vendor:w?w.vendor:_fsp.supplier,proof:!cash&&D.up||w&&w.proof||null},D.d),vadMeta(),_fsp.book,w);
     if(D.file&&!cash&&D.upOf!==D.file){   // the file goes up first, once
@@ -244,12 +274,12 @@ async function _fspFixIt(id,keep){
   const f=_fsp.C.flags.find(x=>x.row.no===id);if(!f)return;
   const r=await _vnaRun('fix',async()=>{const w=fscFix(f,keep,vadMeta(),_fsp.book);return w.error?w:_fspSave(w);});
   _vnaPaint();if(!r)return;if(r.error)return showToast(_vnaTxt(r.error),true);
-  _vnaLog(r.status==='void'?'Fabric accounts entry voided':'Fabric accounts entry follows the receipt',_vnaPg.about(r));showToast(r.status==='void'?'It is void.':keep?'The bill stays as it is.':`Saved: ${_vnaRs(r.amount)}.`);
+  _vnaLog(r.status==='void'?'Fabric accounts entry voided':'Fabric accounts entry follows the receipt',_vnaPg.about(r));showToast(r.status==='void'?'It is void.':keep?`The ${r.kind==='back'?'credit':'bill'} stays as it is.`:`Saved: ${_vnaRs(r.amount)}.`);
 }
 
 /* ── this page in the frame ── */
 const _fspGo=x=>{Object.assign(_fsp,x);Object.assign(_vna,{q:'',n:_VNA_MORE,ln:_VNA_MORE,menu:''});_vnaTop();};
-const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),html:()=>_fspHTML(),calc:()=>{if(_fsp.book)_fspCalc();},book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
+const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),html:()=>_fspHTML(),calc:()=>_fspCalc(),keep:()=>_fspKeep(),book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
   proofSave:async(r,f)=>{const u=await _vadUpload(f);if(u.error)return u;const w=vacProof(r,u,vadMeta());return w.error?w:_fspSave(w);},
   still:D=>{const r=_vnaRowOf(D.id);return'reason' in D.d||D.type==='proofadd'?!!r&&r.status!=='void':D.type==='fbuy'?_fsp.C.price.some(x=>x.id===D.id):D.type==='fback'?_fsp.C.wait.some(x=>x.id===D.id):true;},
   about:r=>[(_fspS(r.vendor)||{}).name,r.fab||r.src||(r.kind==='rate'?r.fabric:r.kind==='supplier'?'':r.no)].filter(Boolean).join(', '),
@@ -268,7 +298,7 @@ Object.assign(_VNA_DO,{fagain:()=>_fspOpen(true),fgo:id=>_fspGo({view:id}),fopen
 
 function fspRenderPage(m){
   if(!fspCanSee()){m.innerHTML='<div class="empty">Fabric suppliers are for Afnan and Ammar.</div>';return;}
-  if(_vnaMount(m,_FSP_PG))_vna.q='';
-  if(_fsp.book)_fspCalc();
+  if(_vnaMount(m,_FSP_PG)){_vna.q='';_fsp.back=false;}
+  _fspCalc();
   _vnaPaint();_fspOpen();
 }

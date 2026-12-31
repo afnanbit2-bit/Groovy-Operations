@@ -45,6 +45,7 @@ const mk=require('./fabric-suppliers-seed'),{V}=mk('afnan'),J=JSON.stringify,cop
   const file=u=>({publicId:'ma/'+'a'.repeat(64),format:'jpg',type:'authenticated',version:1,bytes:9,name:'r.jpg',mime:'image/jpeg'}),pay=(u,x)=>V('fscPayment',Object.assign({vendor:S.no,amount:'1000',date:day,method:'cash'},x),me(u),book);
   const c=pay('ammar'),b=pay('afnan',{method:'bank',proof:file()});await t('Ammar pays in cash',true,put(AM,c));await t('Afnan by bank with proof',true,put(A,b));
   await t('by bank without proof',false,raw(AM,copy(pay('ammar').data,{method:'bank'})));await t('Mustafa pays',false,raw(as('mustafa'),copy(pay('ammar').data,{by:'mustafa'})));await t('0 rupees',false,raw(AM,copy(pay('ammar').data,{amount:0})));
+  await t('a payment under the id of a price',false,raw(AM,copy(pay('ammar').data,{no:'P-FAB-004'})));
   const c2=V('fscPayment',{vendor:S.no,amount:'1200',date:day,method:'bank',proof:file(),reason:'It was by bank'},me('ammar'),book.concat(c.data),c.data);await t('Ammar edits it, with a proof now',true,put(AM,c2));
   await t('proof added to a payment',true,put(AM,V('vacProof',b.data,Object.assign(file(),{publicId:'ma/'+'b'.repeat(64)}),me('ammar'))));
 

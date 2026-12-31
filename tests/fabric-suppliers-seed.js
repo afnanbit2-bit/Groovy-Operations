@@ -23,6 +23,8 @@ function world(){
   };
 }
 const FILES=['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-accounts-data.js','js/vendor-accounts.js','js/gatepass.js','js/fabric.js','js/fabric-suppliers-core.js','js/fabric-suppliers.js','js/fabric-count.js'];
+/* The store of one browser tab. */
+function tab(){const m={u:'x'};Object.defineProperties(m,{getItem:{value:k=>k in m?m[k]:null},setItem:{value:(k,v)=>{m[k]=String(v);}},removeItem:{value:k=>{delete m[k];}}});return m;}
 function mk(u,o){
   o=o||{};
   const W=Object.assign(world(),o.world),db={},reads=[],logs=[],toasts=[],ctl={},roles={afnan:'owner',ammar:'owner',mustafa:'manager'};
@@ -31,14 +33,15 @@ function mk(u,o){
   const read=c=>Object.keys(db[c]).map(id=>Object.assign({_id:id},clone(db[c][id])));
   let n=0;
   const app=harness.loadApp({files:FILES,session:{u,name:u[0].toUpperCase()+u.slice(1),role:roles[u]||'x'},currentPage:'fabric-suppliers',globals:{_posLoadAt:NOW,_posLoadFailed:[],_posOptFailed:[],allFabricIn:read('fabricin'),allFabricInventory:read('fabric_inventory'),allFabricMovements:[],
-    _POS_LOADS:['pos','fabricin','fabric_inventory','fabric_movements'].map(name=>({name})),qaCanLook:()=>u==='claude',isCsrLead:()=>u==='sami',logActivity:(a,d)=>{logs.push(a+': '+d);},showToast:(t,bad)=>{toasts.push(t);},
+    _POS_LOADS:[],sessionStorage:o.tab||tab(),qaCanLook:()=>u==='claude',isCsrLead:()=>u==='sami',logActivity:(a,d)=>{logs.push(a+': '+d);},showToast:(t,bad)=>{toasts.push(t);},
     _maFn:async(f,b)=>{ctl.fn=b;return b.action==='url'?{url:'https://res.cloudinary.com/x'}:{publicId:'ma/'+'a'.repeat(64),type:'authenticated',name:'r.jpg',mime:'image/jpeg'};},_maCloudUpload:async(sg,f)=>{ctl.ups=(ctl.ups||0)+1;return{public_id:sg.publicId,type:'authenticated',resource_type:'image',format:'jpg',bytes:f.size,version:1};},
     doc:(d,c,id)=>c?{col:c,id}:{col:d.col,id:'new'+ ++n},collection:(_d,c)=>({col:c}),where:(f,op,v)=>({f,v}),query:(c,w)=>({col:c.col,w}),getDoc:async r=>{reads.push(r.col+'/'+r.id);return snap(r.col,r.id);},
-    getDocs:async q=>{const L=Object.keys(db[q.col]||{}).filter(id=>!q.w||db[q.col][id][q.w.f]===q.w.v);reads.push(q.col+(q.w?'?'+q.w.f:'')+' '+L.length);if(ctl.reading)await ctl.reading(q);if(ctl.noRead)throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return{docs:L.map(id=>snap(q.col,id))};},
+    getDocs:async q=>{const L=Object.keys(db[q.col]||{}).filter(id=>!q.w||db[q.col][id][q.w.f]===q.w.v);reads.push(q.col+(q.w?'?'+q.w.f:'')+' '+L.length);if(ctl.reading)await ctl.reading(q);if(ctl.noRead)throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return{docs:L.map(id=>snap(q.col,id)),metadata:{fromCache:!!(ctl.cache&&ctl.cache(q))}};},
     runTransaction:async(_d,fn)=>{if(ctl.before)await ctl.before();const ops=[];await fn({get:async r=>snap(r.col,r.id),set:(r,d,x)=>ops.push([r,clone(d),x])});if(!ops.length)return;ops.forEach(([r,d,x])=>{db[r.col]=db[r.col]||{};db[r.col][r.id]=Object.assign({},x&&x.merge?db[r.col][r.id]:{},d);});ctl.saves=(ctl.saves||0)+1;if(ctl.after)await ctl.after();}}});
-  app.ctx._posRunLoads=async jobs=>{for(const j of jobs){reads.push(j.name+' '+Object.keys(db[j.name]).length);if(ctl.noStock)return[{job:j,err:new Error('offline')}];app.ctx.STOCK=read(j.name);app.run(j.name==='fabricin'?'allFabricIn=STOCK':'allFabricInventory=STOCK');}return[];};
+  app.ctx.JOB=(name,s)=>{app.ctx.STOCK=s.docs.map(d=>Object.assign({_id:d.id},d.data()));app.run(name==='fabricin'?'allFabricIn=STOCK':'allFabricInventory=STOCK');};
+  app.run("_POS_LOADS=['pos','fabricin','fabric_inventory','fabric_movements'].map(name=>({name,run:()=>getDocs({col:name}),apply:s=>JOB(name,s)}))");
   app.run('_vnaPaint=()=>{};_vnaWire=()=>{};_vnaDlgShut=()=>{_vna.dlg=null;};document.getElementById=id=>id==="vna-h"?{focus(){}}:null;window.scrollTo=()=>{};_fabFocusScan=()=>{};setTimeout=()=>0;_vnaPg=_FSP_PG');
   const V=(fn,...a)=>JSON.parse(app.run(`JSON.stringify(${fn}(${a.map(x=>JSON.stringify(x===undefined?null:x)).join(',')}))`));   // through JSON: an object of the harness belongs to another realm
   return{app,db,reads,logs,toasts,ctl,V,run:x=>app.run(x)};
 }
-module.exports=Object.assign(mk,{world,roll,stock,rec,day,ts,NOW});
+module.exports=Object.assign(mk,{world,tab,roll,stock,rec,day,ts,NOW});

@@ -2,17 +2,17 @@
    The sums of an account (oldest first, paid ahead) are the ones of js/vendor-accounts-core.js: fscBook() gives this book in that form. Nothing of Master Accounts is touched.
    Everything is one collection, fabric_book, which only Afnan and Ammar read. No price is ever put on fabricin, fabric_inventory or fabric_movements: every login reads those. Nothing is deleted.
    Every row: {kind, no: its id, vendor: the supplier's id, date, amount, note, status posted | void, by, ts, rev, edits}, and by kind:
-     supplier  id "S-lx2k3a9": name, names (its other spellings on receipts). date, amount: what was owed on that day (0 = nothing, minus = paid ahead). Fabric received up to that day, and payments before it, are in that amount
+     supplier  id "S-jr-traders", from its first name, so two open pages cannot make it twice: name, names (its other spellings on receipts). date, amount: what was owed on that day (0 = nothing, minus = paid ahead). Fabric received up to that day, and payments before it, are in that amount
      purchase  id "P-FAB-012": the price of one receipt. fab, key, fabric; qty, unit, rate: as it is billed (amount = qty x rate); recv: what came in, in the stock unit (the cost of one kg or metre in stock is amount / recv);
                rcpt {qty,unit,key,date}: the receipt as Afnan saw it. When the receipt says something else later, fscFlags names it
-     back      id "R-<movement or gate pass>-<receipt>": fabric that went back to the supplier, a credit. src, fab, key, fabric, qty, unit, rate
+     back      id "R-<movement or gate pass>-<receipt>": fabric that went back to the supplier, a credit. src, fab, key, fabric, qty, unit, rate; rcpt {qty,unit,key,date,vendor}: the return as Afnan saw it. Crediting less, or to another supplier, is his choice and no difference
      payment   id "VP-…": method, proof, bill (always null), as in the vendor accounts
      adjust    id "A-…": plus or minus, with a reason (note)
      rate      id "RT-<fabric key>-<unit>": a typed price for one kg or metre of a fabric. key, fabric, unit, rate. No supplier
    A void row stays void. The same receipt priced again gets the next id, "P-FAB-012-2".
    docs/claude/fabric-suppliers.md */
 const FSC_STILL_DAYS=60;   // Afnan: 60 days without moving is dead
-const _FSC_MORE={supplier:'name,names',purchase:'fab,key,fabric,qty,unit,rate,recv,rcpt',back:'src,fab,key,fabric,qty,unit,rate',payment:'method,proof',adjust:'',rate:'key,fabric,unit,rate'};
+const _FSC_MORE={supplier:'name,names',purchase:'fab,key,fabric,qty,unit,rate,recv,rcpt',back:'src,fab,key,fabric,qty,unit,rate,rcpt',payment:'method,proof',adjust:'',rate:'key,fabric,unit,rate'};
 const _fscKeys=kind=>['vendor','date','amount','note'].concat(_FSC_MORE[kind]?_FSC_MORE[kind].split(','):[]);
 /* Afnan enters everything; Ammar records payments too. */
 const fscMay=(kind,u)=>u==='afnan'||u==='ammar'&&kind==='payment';
@@ -42,9 +42,10 @@ const fscBefore=(d,s)=>!!s&&(d.kind==='purchase'||d.kind==='back'?d.date<=s.date
 /* This book as js/vendor-accounts-core.js reads one: a purchase is a bill, fabric that went back is a minus on it. Only what counts in a balance. row: the row it was made from. */
 function fscBook(book){
   const sup={},bill={};
-  (book||[]).forEach(d=>{if(d.kind==='supplier')sup[d.no]=d;if(d.kind==='purchase'&&d.status==='posted')bill[d.fab]=d.no;});
-  return(book||[]).filter(d=>d.status==='posted'&&d.kind!=='rate'&&(d.kind==='supplier'||sup[d.vendor]&&!fscBefore(d,sup[d.vendor])))
-    .map(d=>Object.assign({},d,{row:d},d.kind==='supplier'?{kind:'vendor'}:d.kind==='purchase'?{kind:'bill'}:d.kind==='back'?{kind:'adjust',amount:-d.amount,bill:bill[d.fab]||''}:{}));
+  (book||[]).forEach(d=>{if(d.kind==='supplier')sup[d.no]=d;});
+  const L=(book||[]).filter(d=>d.status==='posted'&&d.kind!=='rate'&&(d.kind==='supplier'||sup[d.vendor]&&!fscBefore(d,sup[d.vendor])));
+  L.forEach(d=>{if(d.kind==='purchase')bill[d.vendor+' '+d.fab]=d.no;});   // a credit comes off a bill of the same supplier only; without one it stands by itself
+  return L.map(d=>Object.assign({},d,{row:d},d.kind==='supplier'?{kind:'vendor'}:d.kind==='purchase'?{kind:'bill'}:d.kind==='back'?{kind:'adjust',amount:-d.amount,bill:bill[d.vendor+' '+d.fab]||''}:{}));
 }
 const _FSC_SIDE={supplier:'open',purchase:'bought',back:'back',payment:'paid',adjust:'adjust'};
 /* The ledger inside the dates, oldest first ('' = every supplier): {forward, rows:[{row,side,move,balance}], bought, back, adjust, paid, open, closing}. move has its sign: plus is owed. */
@@ -84,7 +85,7 @@ function fscCost(costs,roll,key,unit){
 }
 
 /* ── moving or dead ── */
-/* The last day this roll moved, '' = not known. Held, released, relabelled, weighed or counted is not a move. addedAt counts only without a receipt (a corrected fabric gets a new one) and for the rest of a cut roll that came back. */
+/* The last day this roll moved, '' = not known. Held, released, relabelled, weighed or counted is not a move. addedAt counts only without a receipt and for the rest of a cut roll that came back. */
 function fscLastMove(roll,receipt){
   const ms=Math.max(0,...['issuedAt','lastDrawAt','returnedAt','lastRestoreAt','returnedToSupplierAt'].concat(receipt&&!roll.remnant?[]:['addedAt']).map(k=>Number(roll[k])||0)),day=ms?vacToday(ms):'',came=receipt?receipt.date:'';
   return day>came?day:came;
@@ -134,7 +135,7 @@ function fscReturns(o){
     codes.forEach(c=>{const r=roll[c],f=r&&r.sourceFabId||'';(by[f]=by[f]||{codes:[],qty:0}).codes.push(c);if(r){by[f].qty+=Number(r.weight)||0;rest-=Number(r.weight)||0;}});
     if(!codes.length)by['']={codes:[],qty:0};
     if(by['']&&rest>0)by[''].qty=rest;   // rolls the stock does not know any more: the rest of the total
-    Object.keys(by).forEach(fab=>{
+    Object.keys(by).filter(f=>fscQty(by[f].qty)>0).forEach(fab=>{
       const rec=recs.get(fab),text=vendor||rec&&rec.supplier||'',supplier=fscSupplierOf(o.book,text),key=_fabInvKey(x.fabType,x.gsm,x.color),c=costs.fab[fab]||costs.last[key+' '+unit];
       out.push({id:'R-'+src+'-'+(fab||'none'),src,fab,date,text,supplier,key,fabric:fscFabric(x),qty:fscQty(by[fab].qty),unit,codes:by[fab].codes,rate:c&&c.unit===unit?Math.round(c.cost*100)/100:0,before:!!supplier&&date<=supplier.date,row:_fscPriced(o.book,'back',d=>d.src===src&&d.fab===fab)});
     });
@@ -149,11 +150,11 @@ function fscFlags(o,returns){
   return(o.book||[]).filter(d=>d.status==='posted'&&(d.kind==='purchase'||d.kind==='back')).map(row=>{
     const back=row.kind==='back',now=back?returns.find(r=>r.src===row.src&&r.fab===row.fab):recs.get(row.fab),why=[];
     if(!now)return{row,gone:true,now:null,why:[back?`The return ${row.src.startsWith('GP')?row.src+' ':''}was voided or deleted`:`The receipt ${row.fab} was deleted`]};
-    const was=back?row:row.rcpt,sup=back?now.supplier:fscSupplierOf(o.book,now.supplier);
+    const was=row.rcpt,sup=back?now.supplier:fscSupplierOf(o.book,now.supplier);
     if(now.qty!==was.qty||now.unit!==was.unit)why.push(`${back?'Returned':'Received'} ${q(was.qty,was.unit)} then, ${q(now.qty,now.unit)} now`);
     if(now.key!==was.key)why.push(`It was ${row.fabric}, now ${now.fabric}`);
     if(now.date!==was.date)why.push(`The date was ${was.date}, now ${now.date}`);
-    if(sup&&sup.no!==row.vendor)why.push(`The supplier is ${sup.name} now`);else if(!back&&!sup)why.push(`${now.supplier||'No name'} is no supplier here yet`);
+    if(sup&&sup.no!==row.vendor&&sup.no!==was.vendor)why.push(`The supplier is ${sup.name} now`);else if(!back&&!sup)why.push(`${now.supplier||'No name'} is no supplier here yet`);
     return why.length?{row,now:Object.assign({},now,{sup}),why,gone:false}:null;
   }).filter(Boolean);
 }
@@ -176,16 +177,16 @@ function _fscTyped(x){
   const qty=fscQty(n),amount=vacAmount(qty,rate);
   return amount>0?{qty,unit:x.unit,rate,amount}:{error:'This would be 0 rupees.',field:'rate'};
 }
-/* x: {name, names, date, amount, reason}, was: the supplier corrected. One spelling belongs to one supplier. */
+/* x: {name, names, date, amount, reason}, was: the supplier corrected; its old name stays as a spelling, the receipts have it. One spelling belongs to one supplier. */
 function fscSupplier(x,meta,book,was){
-  const name=maStr(x.name,80),amount=maParseRupees(x.amount),day=_vacDayErr(x.date,meta),names=(x.names||[]).map(n=>maStr(n,80)).filter((n,i,l)=>n&&maNorm(n)!==maNorm(name)&&l.findIndex(m=>maNorm(m)===maNorm(n))===i);
+  const name=maStr(x.name,80),amount=maParseRupees(x.amount),day=_vacDayErr(x.date,meta),names=(x.names||[]).concat(was?was.name:[]).map(n=>maStr(n,80)).filter((n,i,l)=>n&&maNorm(n)!==maNorm(name)&&l.findIndex(m=>maNorm(m)===maNorm(n))===i);
   if(!name)return{error:'Write the name of the supplier.',field:'name'};
   const dup=[name].concat(names).map(n=>[n,fscSupplierOf((book||[]).filter(d=>!was||d.no!==was.no),n)]).find(p=>p[1]);
   if(dup)return{error:`${dup[0]} belongs to ${dup[1].name} already.`,field:'name'};
   if(names.length>40)return{error:'That is more than 40 spellings.',field:'name'};
   if(day)return{error:day,field:'date'};
   if(!Number.isInteger(amount)||Math.abs(amount)>1000000000)return{error:'Write what is owed on that day in whole rupees, or 0.',field:'amount'};
-  const no=was?was.no:'S-'+meta.at.toString(36)+Math.random().toString(36).slice(2,6);
+  let no=was?was.no:'S-'+maNorm(name).replace(/[^\p{L}\p{N}]+/gu,'-');for(const id=no,n=[1];!was&&(book||[]).some(d=>d.no===no);)no=id+'-'+ ++n[0];
   return _fscDoc('supplier',no,{vendor:no,date:x.date,amount,note:x.note},{name,names},meta,was,x.reason);
 }
 /* The price of a receipt. r: a line of fscToPrice, or {…receipt, supplier: the row}. x: {qty, unit, rate, note, reason}: as it is billed. */
@@ -199,14 +200,16 @@ function fscPurchase(r,x,meta,book,was){
 }
 /* The receipt of a saved price, as it was then: what an edit of the price starts from. */
 const fscOfRow=(row,book)=>({id:row.fab,fabric:row.fabric,key:row.key,qty:row.rcpt.qty,unit:row.rcpt.unit,date:row.date,supplier:fscSuppliers(book).find(s=>s.no===row.vendor)});
+/* The return of a saved credit, as it was then: what an edit of the credit starts from. */
+const fscOfBack=row=>Object.assign({},row,{qty:row.rcpt.qty,unit:row.rcpt.unit,supplier:row.rcpt.vendor?{no:row.rcpt.vendor}:null,codes:[]});
 /* A credit for a return (a line of fscReturns). x: {vendor, qty, rate, note, reason}. */
 function fscBack(r,x,meta,book,was){
-  const s=fscSuppliers(book).find(d=>d.no===x.vendor),t=_fscTyped(Object.assign({},x,{unit:r.unit}));
+  const s=fscSuppliers(book).find(d=>d.no===x.vendor),t=_fscTyped(Object.assign({},x,{unit:x.unit||r.unit}));
   if(!s)return{error:'Pick the supplier.',field:'vendor'};
   if(t.error)return t;
   if(!was&&r.row)return{error:'This return has its credit already.',field:'rate'};
   if(!was&&r.date<=s.date)return{error:`It went back before ${s.name}'s opening day, so the opening balance has it already.`,field:'vendor'};
-  return _fscDoc('back',was?was.no:_fscNext(book,r.id),{vendor:s.no,date:r.date,amount:t.amount,note:x.note},{src:r.src,fab:r.fab,key:r.key,fabric:r.fabric,qty:t.qty,unit:r.unit,rate:t.rate},meta,was,x.reason);
+  return _fscDoc('back',was?was.no:_fscNext(book,r.id),{vendor:s.no,date:r.date,amount:t.amount,note:x.note},{src:r.src,fab:r.fab,key:r.key,fabric:r.fabric,qty:t.qty,unit:t.unit,rate:t.rate,rcpt:{qty:r.qty,unit:r.unit,key:r.key,date:x.seen||r.date,vendor:(r.supplier||{}).no||''}},meta,was,x.reason);
 }
 const _fscEarly=(book,vendor,date)=>{const s=fscSuppliers(book).find(d=>d.no===vendor);return s&&date<s.date?{error:`The opening balance of ${s.date} has everything before that day in it. Pick that day or later.`,field:'date'}:null;};
 /* x: {vendor, amount, date, method, note, proof, no, reason}. The checks are vacPayment's. advance: rupees above everything owed. */
@@ -234,7 +237,10 @@ function fscRate(f,x,meta,book){
 function fscFix(flag,keep,meta,book){
   const {row,now}=flag;
   if(flag.gone)return fscVoid(row,row.kind==='back'?'The return was voided or deleted':'The receipt was deleted',meta);
-  if(row.kind==='back')return fscBack(now,{vendor:(now.supplier||{no:row.vendor}).no,qty:now.qty,rate:row.rate,note:row.note,reason:'Follows the return'},meta,book,row);
+  if(row.kind==='back'){   // only what changed follows; what Afnan chose himself stays
+    const v=(now.supplier||{}).no,w=row.rcpt;
+    return fscBack(keep?Object.assign({},now,{date:row.date}):now,{vendor:!keep&&v&&v!==w.vendor?v:row.vendor,qty:!keep&&now.qty!==w.qty?now.qty:row.qty,unit:keep?row.unit:now.unit,rate:row.rate,note:row.note,seen:now.date,reason:keep?'The return changed, the credit stays':'Follows the return'},meta,book,row);
+  }
   if(!now.sup)return{error:`Put ${now.supplier||'this name'} under a supplier first.`};
   const same=row.unit===row.rcpt.unit&&row.qty===row.rcpt.qty;   // billed for what came in: the bill follows. Billed in another way: only the cost of one unit does
   return fscPurchase(Object.assign({},now,{supplier:keep?{no:row.vendor}:now.sup},keep?{date:row.date}:{}),{qty:keep||!same?row.qty:now.qty,unit:row.unit,rate:row.rate,note:row.note,recv:keep?row.recv:now.qty,seen:now.date,reason:keep?'The receipt changed, the bill stays':'Follows the receipt'},meta,book,row);
@@ -250,7 +256,7 @@ function fscVoid(row,reason,meta){
 function fscExport(o){
   const g=fscLedger(o.book,o.supplier.no,o.range),r=o.range||{},n=(x,s)=>x.side===s?x.move:'';
   return[
-    {name:'Summary',rows:[['Supplier',o.supplier.name],['From',r.from||'the start'],['To',r.to||'today'],['Bought',g.bought],['Went back',g.back],['Adjusted',g.adjust],['Paid',g.paid],['Owed today',fscBalance(o.book,o.supplier.no)]]},
+    {name:'Summary',rows:[['Supplier',o.supplier.name],['From',r.from||'the start'],['To',r.to||'today'],['Owed before',g.forward+g.open],['Bought',g.bought],['Went back',g.back],['Adjusted',g.adjust],['Paid',g.paid],['Owed today',fscBalance(o.book,o.supplier.no)]]},
     {name:'Ledger',rows:[['Date','Entry','Quantity','Unit','Rate','Purchase','Went back','Adjusted','Paid','Balance','Note','Entered by'],['','Brought forward','','','','','','','',g.forward,'','']].concat(g.rows.map(x=>[x.row.date,o.what(x.row),x.row.qty||'',x.row.unit||'',x.row.rate||'',n(x,'bought'),x.side==='back'?-x.move:'',n(x,'adjust'),x.side==='paid'?-x.move:'',x.balance,x.row.note,o.who(x.row.by)]))},
     {name:'Not paid yet',rows:[['Date','Entry','Bill','Paid','Left']].concat(fscUnpaid(o.book,o.supplier.no).map(x=>[x.row.date,o.what(x.row),x.total,x.paid,x.left]))}
   ];

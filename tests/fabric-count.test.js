@@ -50,11 +50,28 @@ module.exports=async function(){
   s.section('kg or metres in Fabric In');
   {
     const a=open('afnan'),call=o=>a.run(`_fabInvUpsert(Object.assign({oneUnit:true,addRolls:[{rollCode:'N1',weight:5}]},${J(o)})).then(()=>'done',e=>e.message)`);
-    s.ok('metres into a fabric whose rolls are in kg: refused, said plainly',/Jersey 220 gsm Black is kept in kg, and its rolls are still here\. Receive it in kg too\. Nothing was saved\./.test(await call({fabType:'Jersey',gsm:220,color:'Black',unit:'m'}))&&!R(a,'N1'));
+    s.ok('metres into a fabric whose rolls are in kg: refused, said plainly',/Jersey 220 gsm Black is kept in kg, and it has rolls in the app\. Receive it in kg too\. Nothing was saved\./.test(await call({fabType:'Jersey',gsm:220,color:'Black',unit:'m'}))&&!R(a,'N1'));
     eq('the same unit goes in',await call({fabType:'Jersey',gsm:220,color:'Black',unit:'kg'}),'done');s.ok('kg into metres: refused',/kept in metres/.test(await call({fabType:'Twill',gsm:240,color:'Khaki',unit:'kg'})));eq('a new fabric takes either',await call({fabType:'Twill',gsm:240,color:'Red',unit:'kg'}),'done');
     a.db.fabric_inventory[TK].rolls.forEach(r=>{r.status='issued';});eq('no roll left of it: the other unit is fine',await call({fabType:'Twill',gsm:240,color:'Khaki',unit:'kg'}),'done');
     const el={'fab-unit':{value:'kg',dataset:{}},'fab-supplier':{value:'Daniyal Twill'}};a.app.ctx.EL=el;a.run('document.getElementById=id=>EL[id]||null;document.querySelectorAll=()=>[]');a.run('window.updateFabUnit()');eq('prefilled by the supplier, as before',el['fab-unit'].value,'m');
     el['fab-unit'].dataset.picked='1';el['fab-unit'].value='kg';a.run('window.updateFabUnit()');eq('what the person picked stays',a.run('_fabInUnit()'),'kg');
+  }
+
+  s.section('a counted roll in the rest of Fabric Inventory');
+  {
+    const w=mk.world(),up=(a,o)=>a.run(`_fabInvUpsert(Object.assign({fabType:'Jersey',gsm:220,color:'Black',unit:'kg'},${J(o)})).then(()=>'done',e=>e.message)`),inv=x=>{const v=JSON.parse(J(w.fabric_inventory));Object.assign(v[0].rolls[0],x);return{world:{fabric_inventory:v}};};
+    const dom="document.getElementById=id=>EL[id]||null;confirm=()=>true;_fabCanDelete=()=>true;_fabBusyStart=()=>true;_fabBusyEnd=()=>{};window.hrmCloseModal=()=>{};_fabAfterRollChange=()=>{};LOT=70;_allocFabLot=async()=>String(++LOT);loadData=async()=>{};window.fabInvDrill=()=>{};logActivity=async()=>{}";
+    const edit=async(x,v)=>{const a=open('afnan',inv(x));a.db.fabricin['FAB-001'].rolls=[{rollCode:'J1',weight:40},{rollCode:'J2',weight:60}];a.run('allFabricIn.find(f=>f.id==="FAB-001").rolls=[{rollCode:"J1",weight:40},{rollCode:"J2",weight:60}]');a.app.ctx.updateDoc=async(r,d)=>{Object.assign(a.db[r.col][r.id],JSON.parse(J(d)));};a.app.ctx.EL={'fer-weight':{value:String(v)},'fer-gsm':{value:'220'},'fer-qc':{checked:true}};a.run(dom);await a.run("window.saveFabricRoll('FAB-001','J1')");const f=a.db.fabricin['FAB-001'];return[f.totalWeight,f.rolls[0].weight,f.rolls[0].qcPassed,R(a,'J1').weight,R(a,'J1').qcPassed];};
+    eq('QC tick after a count that changed the weight: the receipt keeps what came in',await edit({weight:38,count:{state:'ok',at:1,was:40,weight:38}},38),[100,40,true,38,true]);
+    eq('... after a part was cut',await edit({weight:30,partiallyConsumed:true,consumptionLog:[{gp:'GP-1',weight:10}]},30),[100,40,true,30,true]);eq('a weight typed after a count: the roll only',await edit({count:{state:'ok',at:1,was:40,weight:40}},39),[100,40,true,39,true]);
+    eq('a tick alone',await edit({},40),[100,40,true,40,true]);eq('a typing mistake on an untouched roll is corrected on the receipt, as before',await edit({},42),[102,42,true,42,true]);
+
+    const c=open('afnan');go(c,'J1');await same(c);const left=c.run('fctModel(allFabricInventory).left');c.app.ctx.updateDoc=async()=>{};c.app.ctx.EL={'fc-type':{value:'Jersey'},'fc-color':{value:'Olive'},'fc-gsm':{value:'260'}};c.run(dom);
+    await c.run("window._fabDoCorrect('drill__260gsm__olive')");eq('Correct fabric on an uncounted roll: still to count',c.run('fctModel(allFabricInventory).left'),left);await c.run(`window._fabDoCorrect('${JK}')`);const n=c.db.fabric_inventory['jersey__260gsm__olive'].rolls;eq('... on a counted one: its count and the day it came stay',[n.filter(r=>r.count&&r.count.state==='ok').length,n.every(r=>r.addedAt<2),c.run('fctModel(allFabricInventory).left')],[1,true,left]);
+
+    const d={restockRollCodes:['J1'],restockDraws:{J1:{weight:10,po:'PO-1',ts:1}},sourceId:'GP-5'},cut={weight:30,partiallyConsumed:true,originalWeight:40,consumptionLog:[{gp:'GP-5',weight:10,po:'PO-1',ts:1}]},m=open('afnan',inv(Object.assign({status:'missing',missingAt:1},cut)));
+    s.ok('a voided pass gives nothing back to a roll that was not found, and says what to do',/J1 \(not found at the count: press Found/.test(await up(m,d))&&R(m,'J1').weight===30&&!m.ctl.saves);await m.run("_VNA_DO.fctfound('J1')");eq('... after Found it does',[await up(m,d),R(m,'J1').weight],['done',40]);
+    const z=JSON.parse(J(w.fabric_inventory));z[4].rolls[0].status='missing';const q=open('afnan',{world:{fabric_inventory:z}});s.ok('metres into a fabric whose only roll was not found in kg: refused',/kept in kg/.test(await q.run("_fabInvUpsert({fabType:'Rib 1x1',gsm:240,color:'Black',unit:'m',oneUnit:true,addRolls:[{rollCode:'N',weight:9}]}).then(()=>'done',e=>e.message)")));
   }
   {const f=fs.readFileSync(path.join(__dirname,'../js/fabric.js'),'utf8');s.ok('the Count tab is in the page, for Kashif in Production Ops too (same page)',/\['count','Count'\]/.test(f)&&/tab==='count'\)fctRender\(el\)/.test(f));}
   return s;

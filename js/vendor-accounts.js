@@ -47,10 +47,10 @@ function _vnaMorph(a,b){
 }
 const _vnaEl=id=>document.getElementById(id);
 function _vnaPut(id,html){const el=_vnaEl(id);if(!el||el._h===html&&!el.querySelector('input,select'))return;const t=el.cloneNode(false);t.innerHTML=html;for(const x of [...el.attributes])t.setAttribute(x.name,x.value);_vnaMorph(el,t);el._h=html;}
-function _vnaPaint(){if(_vnaEl('vna')&&_vnaPg.can()){_vnaPut('vna-page',_vnaPg.html());_vnaPut('vna-dlg',_vnaDlgHTML());}}
+function _vnaPaint(){if(_vnaEl('vna')&&_vnaPg.can()){_vnaPut('vna-page',_vnaPg.html());_vnaPut('vna-dlg',_vnaDlgHTML());if(_vnaPg.keep)_vnaPg.keep();}}
 /* The lines and who does which work, worked out again after a read or a save. */
 /* The page on the screen. id, can: who opens it, html: its text, calc: work the figures out again, book: its rows, save: saves one answer of the core, proofUrl and proofSave,
-   still: is there still something to do in this dialog after somebody else saved first, about: a row in words for the log, saved: after a save, gives the row to mark. */
+   still: is there still something to do in this dialog after somebody else saved first, about: a row in words for the log, saved: after a save, gives the row to mark, keep: after each drawing, what is typed and not saved. */
 const _VNA_PG={id:'vendor-accounts',can:()=>vnaCanSee(),html:()=>_vnaHTML(),calc:()=>_vnaCalc(),book:()=>vadData.book,save:w=>vadSave(w),proofUrl:r=>vadProofUrl(r),proofSave:(r,f)=>vadProof(r,f),still:D=>_vnaStill(D),about:r=>_vnaAbout(r),saved:(D,r)=>_vnaSaved(D,r)};
 let _vnaPg=_VNA_PG;
 /* Puts the empty page there. false: it is on the screen already. */

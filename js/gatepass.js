@@ -1800,7 +1800,7 @@ window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 const FAB_ROLLS_UNAVAILABLE='fabric/rolls-unavailable';
 function _fabUnitClash(stock,unit){
   const u=_fabUnitNorm(unit);
-  return stock&&(stock.rolls||[]).some(r=>['in_stock','reserved'].includes(r.status||'in_stock')&&Number(r.weight)>0&&_fabUnitNorm(r.unit||stock.unit)!==u)?`${stock.fabType} ${stock.gsm} gsm ${stock.color} is kept in ${u==='m'?'kg':'metres'}, and its rolls are still here. Receive it in ${u==='m'?'kg':'metres'} too.`:'';
+  return stock&&(stock.rolls||[]).some(r=>['in_stock','reserved','missing'].includes(r.status||'in_stock')&&Number(r.weight)>0&&_fabUnitNorm(r.unit||stock.unit)!==u)?`${stock.fabType} ${stock.gsm} gsm ${stock.color} is kept in ${u==='m'?'kg':'metres'}, and it has rolls in the app. Receive it in ${u==='m'?'kg':'metres'} too.`:'';
 }
 function _fabInvError(verb,items,why){
   const codes=items.map(i=>i.code);
@@ -1904,7 +1904,7 @@ async function _fabInvUpsert({fabType,gsm,color,unit,oneUnit,addRolls,addRollsFn
         for(const r of addList){const c=r&&r.rollCode;if(rolls.some(x=>x.rollCode===c)||seenCodes.has(c))dup.push({code:c,why:'already in this fabric'});seenCodes.add(c);}
         if(dup.length)throw _fabInvError('add',dup,dup.length>1?'those codes are already used by other rolls.':'that code is already used by another roll.');
       }
-      for(const r of addList){rolls.push({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm||gsm||0,unit:r.unit||unit,status:'in_stock',sourceFabId:r.sourceFabId||sourceId,addedAt:Date.now(),addedBy:session.name});movQty+=r.weight||0;movCodes.push(r.rollCode);}
+      for(const r of addList){rolls.push({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm||gsm||0,unit:r.unit||unit,status:'in_stock',sourceFabId:r.sourceFabId||sourceId,addedAt:r.addedAt!=null?r.addedAt:Date.now(),addedBy:session.name,...(r.count?{count:r.count}:{})});movQty+=r.weight||0;movCodes.push(r.rollCode);}
       movType='in';movSub='receipt';
     }else if(Array.isArray(removeRollCodes)){
       // Every named roll — in EVERY bucket of the issue — must be issuable BEFORE
@@ -2013,6 +2013,7 @@ async function _fabInvUpsert({fabType,gsm,color,unit,oneUnit,addRolls,addRollsFn
       movType='in';movSub='return_in';
     }else if(Array.isArray(supplierReturnRollCodes)){
       for(const rc of supplierReturnRollCodes){const r=findRoll(rc,['in_stock']);if(r){r.status='returned_supplier';r.returnedToSupplierAt=Date.now();r.returnReason=reason||'';movQty+=r.weight||0;movCodes.push(rc);}}
+      if(!movCodes.length)throw _fabInvError('return',supplierReturnRollCodes.map(rc=>({code:rc,why:String((rolls.find(r=>r.rollCode===rc)||{status:'not in inventory'}).status).replace('_',' ')})),'nothing of this is in stock any more.');
       movType='out';movSub='return_out';
     }else if(Array.isArray(restockRollCodes)){
       // Reverse an issue (see the header). Whole rolls flip issued → in_stock; a
@@ -2037,6 +2038,8 @@ async function _fabInvUpsert({fabType,gsm,color,unit,oneUnit,addRolls,addRollsFn
           movQty+=r.weight||0;movCodes.push(rc);rs.returned.push(rc);
         }else if(st==='returned_supplier'){
           bad.push({code:rc,why:'returned to the supplier'});
+        }else if(st==='missing'&&d){
+          bad.push({code:rc,why:'not found at the count: press Found for it in Fabric Inventory, Count, first'});
         }else{
           // in_stock / reserved: already back — or a partly drawn roll.
           if(!d){rs.alreadyInStock.push(rc);continue;}
