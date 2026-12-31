@@ -1,8 +1,8 @@
 {
-  "md5": "5f3314377209081eac83a4de7fcba67a",
-  "bytes": 128029,
-  "rulesetName": "projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
-  "releasedAt": "2026-12-30T12:20:03.629851Z",
-  "seenAt": "2026-12-30T12:20:04.135Z",
-  "request": "20261229-1306utc-afnan-outside-vendor-bills"
+  "md5": "98f435257326be831e545dd96415ea0e",
+  "bytes": 129588,
+  "rulesetName": "projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+  "releasedAt": "2026-12-31T06:14:06.356336Z",
+  "seenAt": "2026-12-31T06:14:06.853Z",
+  "request": "20261231-0620utc-ammar-warehouse-receipts"
 }

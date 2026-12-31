@@ -1,0 +1,32 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "90850e366b83eb0de73d818b5661c1ea2f86ec21a8e32f8e7f65f35ef38ee0a2",
+  "requestId": "20261231-0620utc-ammar-warehouse-receipts",
+  "kind": "patch",
+  "liveMd5": "5f3314377209081eac83a4de7fcba67a",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-30T12:20:04.135Z",
+  "resultMd5": "98f435257326be831e545dd96415ea0e",
+  "resultBytes": 129588,
+  "nodes": {
+    "live": 17706,
+    "result": 17953
+  },
+  "compiledBytes": {
+    "live": 237347,
+    "result": 240606
+  },
+  "diff": {
+    "added": 377,
+    "removed": 348
+  },
+  "blocks": {
+    "added": [
+      "/databases/{*}/documents/warehouse_receipts/{*}"
+    ],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2026-12-31T06:10:32.790Z",
+  "expiresAt": "2027-01-01T06:07:40Z"
+}

@@ -1,0 +1,140 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2026-12-31T06:13:57.487Z",
+  "request": {
+    "id": "20261231-0620utc-ammar-warehouse-receipts",
+    "source": "rules-publish-requests/20261231-0620utc-ammar-warehouse-receipts.json @ 776bddce05c21ce215832c54caa2611f63aa285b"
+  },
+  "who": "Ammar's Claude",
+  "what": "Warehouse receipts: Umair and the owners save a count, only an owner corrects it, nobody deletes, test login looks (patch on live 5f331437)",
+  "warnings": [
+    "[W] 2156:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 5f3314377209081eac83a4de7fcba67a, 128,029 B, projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad, released 2026-12-30T12:20:03.629851Z, published by Afnan's Claude",
+    "rollback copy saved: ROLLBACK-live-20261231-0613utc-5f331437.rules",
+    "live is the shortened text of the readable copy READABLE-5f3314377209081eac83a4de7fcba67a.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #1 at line 1389",
+    "transform shortnames: 146,383 B -> 129,588 B, 334 function names (live is shortened: kept so)",
+    "result: md5 98f435257326be831e545dd96415ea0e, 129,588 B",
+    "match blocks: live 175, result 176, added 1, missing 0, waived 0",
+    "compiled size (calculated): live 237,347 B, result 240,606 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,706, result 17,953, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 98f435257326be831e545dd96415ea0e",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+    "release updated -> projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+    "verified: live md5 98f435257326be831e545dd96415ea0e equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2027-01-01T06:07:40Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 12787,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "5f3314377209081eac83a4de7fcba67a",
+    "bytes": 128029,
+    "rulesetName": "projects/groovy-gatepass/rulesets/2514867d-44b4-4a2f-8129-b24e13fafaad",
+    "updateTime": "2026-12-30T12:20:03.629851Z",
+    "file": "ROLLBACK-live-20261231-0613utc-5f331437.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Afnan's Claude",
+    "nodes": 17706,
+    "compiledBytes": 237347
+  },
+  "maxNodes": 19300,
+  "readableMd5": "bdd3250c173c1a667bf5b73f71306188",
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "warehouse receipts for Umair and owners",
+        "line": 1389,
+        "removedBytes": 41,
+        "addedBytes": 1660
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 146383,
+        "bytesAfter": 129588,
+        "functions": 334,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "98f435257326be831e545dd96415ea0e",
+    "bytes": 129588,
+    "source": "patch applied to live 5f3314377209081eac83a4de7fcba67a",
+    "compiledBytes": 240606,
+    "nodes": 17953
+  },
+  "blocks": {
+    "liveCount": 175,
+    "candCount": 176,
+    "missing": [],
+    "waived": [],
+    "added": [
+      "/databases/{*}/documents/warehouse_receipts/{*}"
+    ],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 377,
+    "removed": 348
+  },
+  "preview": {
+    "resultMd5": "98f435257326be831e545dd96415ea0e",
+    "liveMd5": "5f3314377209081eac83a4de7fcba67a",
+    "computedAt": "2026-12-31T06:10:32.790Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+  "released": {
+    "md5": "98f435257326be831e545dd96415ea0e",
+    "bytes": 129588,
+    "rulesetName": "projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+    "updateTime": "2026-12-31T06:14:06.356336Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2026-12-31 06:14:06 | Ammar's Claude | 98f435257326be831e545dd96415ea0e | 129,588 | Warehouse receipts: Umair and the owners save a count, only an owner corrects it, nobody deletes, test login looks (patch on live 5f331437) (patch on live 5f331437) | ROLLBACK-live-20261231-0613utc-5f331437.rules |",
+  "message": "Published 98f435257326be831e545dd96415ea0e (129,588 B) at 2026-12-31T06:14:06.356336Z. Rollback file: ROLLBACK-live-20261231-0613utc-5f331437.rules.",
+  "endedAt": "2026-12-31T06:14:06.853Z"
+}
