@@ -18,6 +18,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
 - **Stitching tab in Production Ops (Built on a branch, not live, 30 Dec).** What came from cutting or from an outside job, what is being sewn, finished batches to QC, damaged pieces, stops with a reason, and a second round for labels after the garment dye. It uses the Studio stylesheet. No rules change is needed.
+- **Trims for each PO (Built on a branch, test copy only, 31 Dec).** The Store sets the trims of each PO aside, sees what is urgent and what to buy, and puts trims back after a change.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next

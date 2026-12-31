@@ -109,6 +109,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Embellishments, fabric engine, cutting | docs/claude/embellishments-fabric.md | fabric issue, cutting integrity, number burn, embroidery codes |
 | Production Ops | docs/claude/production-ops.md | js/ph-*.js modules, marks, instructions, Urdu-first |
 | PO flow redesign (flow:2), New PO, Suggested POs, PO print | docs/claude/po-flow.md | js/po-new.js, js/po-suggest.js, js/po-work-core.js, PO creation, data entry, make-live, PO printing |
+| Trims for each PO: set aside, put back, bags, To buy | docs/claude/po-trims.md | js/po-trims-core.js, js/po-trims-save.js, js/po-trims.js, po_issue_requests |
 | QC Department | docs/claude/qc-department.md | QC phases/M0-M1 |
 | Product Library, the daily Shopify copy (`shopify_articles`) | docs/claude/product-library.md | js/product-library.js, js/product-library-edit.js, js/product-library-fill.js, shopify-catalog-sync.js |
 | Pattern Hub (removed): what data remains | docs/claude/pattern-hub.md | old patterns data, patternCode on old POs |

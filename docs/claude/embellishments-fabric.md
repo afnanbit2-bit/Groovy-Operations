@@ -468,8 +468,8 @@ PDF on a real screen** — the sandbox cannot sign in [29 Sept: a headless QA se
 `js/store.js`. Tests: `tests/store-stock.test.js` (two people on one database), `tests/store-po-trim-sized.test.js`, `tests/trims.test.js`.
 
 - **Every issue and receipt is one transaction** (`_storeStockTx`): it reads the items as they are now, then saves the stock, the movements and the
-  request together or not at all. The page's own copy of an item is never written back. Used by `submitReceive`, `submitIssueManual`, `submitPoIssue`,
-  `submitPoBatchIssue`. `_storeOnce` lets one save run at a time, so a double press counts once.
+  request together or not at all. The page's own copy of an item is never written back. Used by `submitReceive`, `submitIssueManual`, `submitPoIssue` and
+  the trims of a PO (`trpMove`, docs/claude/po-trims.md). `_storeOnce` lets one save run at a time, so a double press counts once.
 - If there is less stock now than was asked for, nothing is issued and the message says how many are left.
 - Stock keeps its decimals (`_storeNum`), also on the item form. A receipt of less than 0 is refused; corrections are made on the item in Inventory.
 - **A PO's trims go out in one place.** A PO with an issue request is issued from the request; "Issue against PO" reads the request, shows its amounts

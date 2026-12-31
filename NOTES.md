@@ -1933,3 +1933,26 @@
 - The old My Work page of the stitching login stays for old-style POs.
 ### Next
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
+
+# Trims for each PO (branch claude/project-thread-hxlykz, 31 Dec 2026, sw v604; test copy only)
+### Goal
+- The Store sets the trims of each PO aside from the draft on, sees what is urgent, short and to buy, and puts trims back. docs/claude/po-trims.md
+### Decisions
+- "Set aside" is the existing `issued`: it takes the shelf stock. No second stock number. No rules change, nothing old is rewritten.
+- Put back = an `issued` movement with a negative quantity (`putBack:true`): usage goes down, no receipt.
+- A PO keeps its own copy of the trims list; the count follows the cut; lines changed by hand stay. Urgent is worked out, never stored.
+- Change: raees, afnan, ammar, mustafa. The rest look.
+### Files touched
+- New: js/po-trims-core.js, js/po-trims-save.js, js/po-trims.js, css/po-trims.css, tests/po-trims.test.js, docs/claude/po-trims.md.
+- Removed from js/store.js: `_createPoIssueRequest`, `renderPoIssueList`, `renderPoIssuePickList`, `submitPoBatchIssue`. Changed: `decideEditRequest`, `_checkShortfallsOnReceive`, the log and dashboard rows.
+- Hooks: `ponTell`, `ponTellCancel` (js/po-new.js), `_poeAfterLive` (js/po-entry.js), Stitching rows, the Registry's PO screen, menu (js/shared.js), print type `trims-slip`.
+- Merged in: the Stitching test copy (claude/project-thread-9qlmsg).
+### Gotchas
+- Prefix is `trp`; `ptr` is pull-to-refresh.
+- The Store login holds no POs: `trpLoad` reads the open new-style ones itself.
+- Kashif's page has no store items: `trpRecount` works without them.
+- `po_shortfalls` are written only when a press set something aside; what the shelf had none of is known from `shortfall` on the line.
+### Done
+- Built and tested on the branch.
+### Next
+- Afnan looks at the test copy; Ammar's app shell branch (menu) must show the new menu name and number when it merges.
