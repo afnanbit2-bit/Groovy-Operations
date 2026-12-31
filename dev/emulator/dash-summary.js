@@ -287,7 +287,7 @@ async function callKeep(token, query, method) {
   ok('owner previewing staff gets the staff ext shape: no trend, no loans', r.body.scope.template === 'staff' && !('attendance14' in (r.body.ext || {})) && !items(r).some((x) => x.type === 'loan' || x.type === 'loanRequest'));
 
   // ── loan Approve: the dashboard's `approve` pair, and the REAL command netlify/functions/cmd-loan-approve.js (CMD_LOAN_APPROVE=live) run against the same emulators ──
-  section('loan Approve: approve pair from the dashboard, accepted or refused by the real command (made-up loans and made-up staff_roles)');
+  section('loan Approve: approve pair from the dashboard, accepted or refused by the real command (made-up loans and made-up role assignment records)');
   const cmdMod = require(path.join(__dirname, '../../netlify/functions/cmd-loan-approve.js'));
   const { loanVersion } = require(path.join(__dirname, '../../netlify/lib/cmd-loan-approve.js'));
   let rules = null;
@@ -308,8 +308,10 @@ async function callKeep(token, query, method) {
     const LN = { status: 'pending', principal: 30000, calcMonths: 6, calcInstallment: 5000, totalAmount: 30000, gradeAtApproval: 'P3', remainingBalance: 30000, eligibility: { ok: true, reasons: [] }, requestedAt: Date.now() - 3600000, createdVia: 'policy', reason: 'PRIVATE-REASON-LN' };
     // one borrower per loan: the portal's rules allow one open loan per person
     for (const id of ['a', 'b', 'c', 'd', 'e']) await fs.collection('employees').doc('E-BORR-' + id).set({ name: 'Loan Borrower ' + id.toUpperCase(), department: 'Stitching', designation: 'Stitcher', username: 'loan.borrower.' + id, status: 'active', joinDate: '2024-01-01', basicSalary: 60000, loanBalance: 0, loanMonthlyDeduction: 0 });
-    await fs.collection('staff_roles').doc('U-OWN').set({ status: 'active', username: 'owner.test', displayName: 'Owner Test', role: 'owner' });
-    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'] });
+    // what the loan command reads now: open role assignment records (role_assignments, read live), the way tests/cmd-loan-approve*.js seed them
+    const apRec = (id, uid, code, extra) => fs.collection('role_assignments').doc(id).set(Object.assign({ role: code, code, uid, employeeId: '', from: Date.now() - 1e6, to: null, closing: null, endedAt: null }, extra || {}));
+    await apRec('ap-own', 'U-OWN', 'own');
+    await apRec('ap-om-hra', 'U-OM', 'hra');
     for (const id of ['a', 'b', 'c', 'd', 'e']) await fs.collection('loans').doc('loan-' + id).set(Object.assign({ employeeId: 'E-BORR-' + id, employeeName: 'Loan Borrower ' + id.toUpperCase(), requestedBy: 'loan.borrower.' + id }, LN));
     // a worker's request that is ALREADY a loan: same person, same figure, same months as loan-e. It must be listed once (as the loan), never also as a request.
     await fs.collection('loan_requests').doc('E-BORR-e').set({ employeeId: 'E-BORR-e', employeeName: 'Loan Borrower E', status: 'pending', principal: 30000, totalMonths: 6, requestedAt: Date.now() - 3600000, reason: 'PRIVATE-REASON-REQ' });
@@ -329,7 +331,7 @@ async function callKeep(token, query, method) {
     ok('command OFF (env not set): 503 OFF and the loan stays pending', c.code === 503 && c.body.outcome === 'OFF' && (await stored('loan-a')).status === 'pending', J(c));
     // permitted owner, fresh pair -> OK
     c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-aaaa-1'));
-    ok('owner with a staff_roles doc: the command accepts the dashboard pair: 200 OK, loan active, figures from the portal\'s own rules', c.code === 200 && c.body.ok === true && c.body.outcome === 'OK' && c.body.result.status === 'active' && c.body.result.principal === 30000, J(c));
+    ok('owner with an open Owner record: the command accepts the dashboard pair: 200 OK, loan active, figures from the portal\'s own rules', c.code === 200 && c.body.ok === true && c.body.outcome === 'OK' && c.body.result.status === 'active' && c.body.result.principal === 30000, J(c));
     const after = await stored('loan-a'); const emp = (await fs.collection('employees').doc('E-BORR-a').get()).data();
     ok('the loan is active and the borrower\'s balance and deduction were set in the same write', after.status === 'active' && emp.loanBalance === 30000 && emp.loanMonthlyDeduction === 5000, J([after.status, emp.loanBalance, emp.loanMonthlyDeduction]));
     c = await runCmd(tok['E-OWN'], bodyFor(apA, 'req-aaaa-1'));
@@ -354,7 +356,7 @@ async function callKeep(token, query, method) {
     // who gets approve at all
     for (const who of ['E-HEAD', 'E-QC2', 'E-LEAD', 'E-HELP']) { r = await call(tok[who]); ok(who + ' (not loan-permitted): no approve object, no raw loan id, no loan row', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw) && !items(r).some((x) => x.type === 'loan'), r.raw.slice(0, 120)); }
     c = await runCmd(tok['E-HEAD'], bodyFor(apB2, 'req-hhhh-1'));
-    ok('a non-permitted caller who somehow holds a pair: the command says 403 NOT_ALLOWED (no staff_roles doc) and nothing changes', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
+    ok('a non-permitted caller who somehow holds a pair: the command says 403 NOT_ALLOWED (no Owner or HR Approver record) and nothing changes', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
     // viewing as
     for (const pv of ['owner', 'ops', 'head', 'staff']) { r = await call(tok['E-OWN'], { previewRole: pv }); ok('owner viewing as ' + pv + ': no approve object, no raw loan id', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw)); }
     // act-as: a loan-permitted login acting as someone
@@ -366,32 +368,32 @@ async function callKeep(token, query, method) {
     ok('the command itself refuses an act-as token (403 NOT_ALLOWED)', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
     await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM', r: ['opm'] });
     const omTok = await signIn('mustafa@groovy.op', pw);
-    // Mustafa: Operations Manager ROLE in the token (loans block) AND hr_approver in staff_roles (what the command asks)
+    // Mustafa: Operations Manager ROLE in the token (loans block) AND an HR Approver record (what the command asks)
     r = await call(omTok);
     const apOM = approveOf(r, 'loan-c');
-    ok('Mustafa (opm role in the token AND a staff_roles hr_approver document): approve present on the loan rows, none on the request row', !!apOM && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve));
+    ok('Mustafa (opm role in the token AND an open HR Approver record): approve present on the loan rows, none on the request row', !!apOM && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve));
     c = await runCmd(omTok, bodyFor(apOM, 'req-cccc-1'));
-    ok('Mustafa with staff_roles hr_approver: the command accepts (200 OK)', c.code === 200 && c.body.outcome === 'OK', J(c));
-    // the sets differ: the roles build lets him see loans but there is no staff_roles document -> the command would refuse him, so NO approve is sent
+    ok('Mustafa with an open HR Approver record: the command accepts (200 OK)', c.code === 200 && c.body.outcome === 'OK', J(c));
+    // the sets differ: the Operations Manager role lets him see loans, only an HR Approver or Owner record lets him approve -> without it NO approve is sent
     const apD = approveOf(await call(tok['E-OWN']), 'loan-d');
-    await fs.collection('staff_roles').doc('U-OM').delete();
+    await fs.collection('role_assignments').doc('ap-om-hra').delete();
     r = await call(omTok);
-    ok('Mustafa WITHOUT a staff_roles document: loan rows still listed, NO approve object, no raw loan id', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":|loan-[a-e]/.test(r.raw), r.raw.slice(0, 100));
+    ok('Mustafa WITHOUT an HR Approver record: loan rows still listed, NO approve object, no raw loan id', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":|loan-[a-e]/.test(r.raw), r.raw.slice(0, 100));
     c = await runCmd(omTok, bodyFor(apD, 'req-dddd-1'));
     ok('... and the command refuses him anyway: 403 NOT_ALLOWED, the loan stays pending', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-d')).status === 'pending', J(c));
-    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'], disabled: true });
+    await apRec('ap-om-hra', 'U-OM', 'hra', { endedAt: Date.now() - 1000 });
     r = await call(omTok);
-    ok('Mustafa with a DISABLED hr_approver document: NO approve', r.code === 200 && !/"approve":/.test(r.raw));
-    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager' });
+    ok('Mustafa with an ENDED HR Approver record: NO approve', r.code === 200 && !/"approve":/.test(r.raw));
+    await apRec('ap-om-hra', 'U-OM', 'hra', { closing: { by: 'x', at: Date.now() } });
     r = await call(omTok);
-    ok('Mustafa with a staff_roles document that has no approving role (manager only): NO approve', r.code === 200 && !/"approve":/.test(r.raw));
-    await fs.collection('staff_roles').doc('U-OM').set({ status: 'active', username: 'mustafa', displayName: 'Ops Manager', role: 'manager', roles: ['hr_approver'] });
+    ok('Mustafa with an HR Approver record whose removal is under way: NO approve', r.code === 200 && !/"approve":/.test(r.raw));
+    await apRec('ap-om-hra', 'U-OM', 'hra');
     r = await call(omTok);
-    ok('Mustafa with a staff_roles hr_approver document again: approve is back (loan-d)', !!approveOf(r, 'loan-d'));
-    await fs.collection('staff_roles').doc('U-OWN').delete();
+    ok('Mustafa with an open HR Approver record again: approve is back (loan-d)', !!approveOf(r, 'loan-d'));
+    await fs.collection('role_assignments').doc('ap-own').delete();
     r = await call(tok['E-OWN']);
-    ok('an owner whose staff_roles document is missing: loans listed, NO approve (fail closed)', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":/.test(r.raw));
-    await fs.collection('staff_roles').doc('U-OWN').set({ status: 'active', username: 'owner.test', displayName: 'Owner Test', role: 'owner' });
+    ok('an owner-list owner whose Owner role record is missing: loans listed, NO approve (fail closed)', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":/.test(r.raw));
+    await apRec('ap-own', 'U-OWN', 'own');
     // not signed in
     c = await runCmd('', bodyFor(apD, 'req-xxxxxx'));
     ok('no token: 401', c.code === 401);
@@ -464,14 +466,14 @@ async function callKeep(token, query, method) {
   ok('act-as: own and opm in an acting token open nothing; the person acted as is not widened', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r), J(r.body && r.body.scope));
   r = await call(rtok.actOwner, { previewRole: 'owner' });
   ok('act-as: previewRole is not honoured', r.code === 200 && r.body.scope.template !== 'owner' && noMoney(r));
-  await fs.collection('staff_roles').doc(QA_UID).set({ status: 'active', role: 'owner' });
+  await fs.collection('role_assignments').doc('ap-qa').set({ role: 'own', code: 'own', uid: QA_UID, employeeId: '', from: Date.now() - 1e6, to: null, closing: null, endedAt: null });
   r = await call(rtok.qa);
-  ok('the look-only login: a full look-only owner view, money blocks included, NEVER an approve object (even with an owner staff_roles document)', r.code === 200 && r.body.scope.template === 'owner' && r.body.scope.lookOnly === true && !!r.body.loans && !!r.body.payroll && !/"approve":/.test(r.raw), String(r.code));
+  ok('the look-only login: a full look-only owner view, money blocks included, NEVER an approve object (even with an open Owner record)', r.code === 200 && r.body.scope.template === 'owner' && r.body.scope.lookOnly === true && !!r.body.loans && !!r.body.payroll && !/"approve":/.test(r.raw), String(r.code));
   for (const role of ['ops', 'head', 'lead', 'staff', 'helper']) {
     r = await call(rtok.qa, { previewRole: role, previewDepartment: 'Cutting' });
     ok('the look-only login may view as ' + role + ' (no approve)', r.code === 200 && r.body.scope.template === role && !/"approve":/.test(r.raw), String(r.code));
   }
-  await fs.collection('staff_roles').doc(QA_UID).delete();
+  await fs.collection('role_assignments').doc('ap-qa').delete();
   r = await call(rtok.outsider);
   ok('an outside address with own and opm in its token: nothing opened', r.code === 403 || (r.code === 200 && r.body.scope.kind === 'self' && noMoney(r)), String(r.code));
   r = await call(rtok.byName);
@@ -481,15 +483,15 @@ async function callKeep(token, query, method) {
   r = await call(tok['E-NONE']);
   ok('found by none of the three steps and not an owner: 403, no data', r.code === 403 && !/Quality|attendance/.test(r.raw));
 
-  // loan Approve for a role-only owner: allowed only with a staff_roles owner or hr_approver document (what the command asks)
+  // loan Approve for a role-only owner: the Owner role record that opens the loans block is the same record the command reads, so Approve is present;
+  // once the record ends, the block (and Approve) go with it
   if (rules) {
     await fs.collection('loans').doc('loan-r').set({ status: 'pending', principal: 30000, calcMonths: 6, calcInstallment: 5000, totalAmount: 30000, gradeAtApproval: 'P3', remainingBalance: 30000, eligibility: { ok: true, reasons: [] }, requestedAt: Date.now() - 3600000, createdVia: 'policy', employeeId: 'E-BORR-e', employeeName: 'Loan Borrower E', requestedBy: 'loan.borrower.e' });
     r = await call(rtok.roleOwner);
-    ok('role-only owner WITHOUT a staff_roles document: loan rows listed, NO approve (the command would refuse)', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":/.test(r.raw));
-    await fs.collection('staff_roles').doc('U-ROWN').set({ status: 'active', username: 'role.owner', displayName: 'Role Owner', role: 'owner' });
+    ok('role-only owner with an open Owner record: approve is present on the loan', items(r).some((x) => x.type === 'loan' && x.approve && x.approve.loanId === 'loan-r'));
+    for (const d of (await fs.collection('role_assignments').where('uid', '==', 'U-ROWN').get()).docs) await d.ref.update({ endedAt: Date.now() - 1000 });
     r = await call(rtok.roleOwner);
-    ok('role-only owner WITH a staff_roles owner document: approve is present', items(r).some((x) => x.type === 'loan' && x.approve && x.approve.loanId === 'loan-r'));
-    await fs.collection('staff_roles').doc('U-ROWN').delete();
+    ok('role-only owner whose Owner record has ended: no loans block, NO approve', r.code === 200 && !r.body.loans && !/"approve":/.test(r.raw));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

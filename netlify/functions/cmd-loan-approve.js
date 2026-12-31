@@ -10,8 +10,6 @@ const core = require('../lib/cmd-core.js');
 const cmd = require('../lib/cmd-loan-approve.js');
 const actas = require('../lib/actas-core.js');
 const srv = require('../lib/ma-server.js');
-const roles = require('../lib/roles-server.js');
-const { fromAssignments } = require('../../design/policy/policy.js');
 const { hrmFirestore, hrmDbOn } = require('../lib/hrm-firestore.js');
 
 const STATUS = { OK: 200, INVALID: 400, NOT_ALLOWED: 403, SELF_APPROVAL: 403, NOT_FOUND: 404, CONFLICT: 409, ALREADY_DECIDED: 409, ID_REUSED: 409 };
@@ -38,7 +36,7 @@ async function handle(event, deps) {
   const hrmOn = hrmDbOn(env);
   const result = await core.runCommand(cmd.loanApproveCommand(deps.rules || defaultRules()), rb.body, claims.uid, {
     db: hrmFirestore(admin, { env }),
-    loadUser: async (uid) => fromAssignments(await roles.liveRolesOf(admin, admin.firestore(), uid, (deps.now || Date.now)())),
+    loadUser: (uid) => cmd.liveApprover(admin, uid, (deps.now || Date.now)()),
     now: deps.now || Date.now,
     auditCollection: hrmOn ? 'hr_audit' : 'audit',
     requestCollection: hrmOn ? 'hr_cmd_requests' : 'cmd_requests'

@@ -10,7 +10,7 @@
    Docs: docs/claude/dashboard-scope.md */
 
 const DASHK_PILOT_USERS = [];   // sign-in names (session.u). Empty = off. Add a name only with the owners' yes.
-// The loan Approve button. OFF. Turn on only after: the command PR is merged, the owners set CMD_LOAN_APPROVE=live, and staff_roles docs exist
+// The loan Approve button. OFF. Turn on only after: the command PR is merged, the owners set CMD_LOAN_APPROVE=live, and the role assignment records exist
 // (until then the command answers "not switched on" or refuses everyone, and the screen says so and shows Review).
 const DASHK_LOAN_APPROVE = false;
 const DASHK_APPROVE_URL = '/.netlify/functions/cmd-loan-approve';

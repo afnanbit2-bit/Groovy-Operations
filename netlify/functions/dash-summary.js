@@ -21,7 +21,7 @@ const { tokenCodes, liveCodes, isLookOnly } = require('../lib/role-access.js'); 
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
 const tiles = require('../lib/dash-tiles.js');
 const ext = require('../lib/dash-ext.js');
-const { loanApproveCommand } = require('../lib/cmd-loan-approve.js');
+const { loanApproveCommand, liveApprover } = require('../lib/cmd-loan-approve.js');
 
 const RTDB_URL = 'https://groovy-gatepass-default-rtdb.firebaseio.com';   // same instance as netlify/functions/iclock.js
 const TTL_MS = 2 * 60 * 1000;
@@ -179,14 +179,13 @@ async function waiting(hdb, coll, status, scope, employees, ownId, ownEmp) {
     return { res: snap.docs.length >= lim ? { count: n, truncated: true } : { count: n }, rows };
   } catch (_) { return { res: { unavailable: true }, rows: [] }; }
 }
-// Would the command `loan.approve` accept this caller? It reads `staff_roles/{uid}` in the default database and asks its own authorize() (policy:
-// role owner or hr_approver, status active, not disabled). The dashboard's own loans block (the roles of ROLE_ROWS.loans) is wider, so `approve` is
-// attached only when this is true. A missing or unreadable document, or any error, is false (fail closed).
+// Would the command `loan.approve` accept this caller? The command's own authorize() is asked, with the user it now needs: what the login holds
+// RIGHT NOW in the role assignment records (liveApprover, the same call the command's function makes). The dashboard's own loans block (the roles of
+// ROLE_ROWS.loans) is wider (the Operations Manager sees loans), so `approve` is attached only when this is true. An unreadable record or any error is false.
 async function commandAllows(admin, uid) {
   try {
     if (typeof uid !== 'string' || !uid) return false;
-    const snap = await admin.firestore().collection('staff_roles').doc(uid).get();
-    return !!(snap && snap.exists) && loanApproveCommand(null).authorize(snap.data()) === null;
+    return loanApproveCommand(null).authorize(await liveApprover(admin, uid, Date.now())) === null;
   } catch (_) { return false; }
 }
 async function plainCount(hdb, coll, status) {

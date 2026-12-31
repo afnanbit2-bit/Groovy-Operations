@@ -8,7 +8,8 @@
    expectedVersion = loanVersion(loan) of the loan the approver was looking at. */
 'use strict';
 const { CmdRefusal } = require('./cmd-core.js');
-const { mayApproveLoans, canApprove, policy } = require('../../design/policy/policy.js');
+const { mayApproveLoans, canApprove, policy, fromAssignments } = require('../../design/policy/policy.js');
+const roles = require('./roles-server.js');
 
 const COMMAND = 'loan.approve';
 const KARACHI_MS = 5 * 3600000;
@@ -28,6 +29,12 @@ function validateInput(input) {
   if (!Number.isSafeInteger(input.amount) || input.amount < 1) return 'amount must be a whole number of rupees, 1 or more.';
   if (input.override !== undefined && (typeof input.override !== 'string' || input.override.length > policy.loans.approval.overrideReasonMax)) return 'override must be text of at most ' + policy.loans.approval.overrideReasonMax + ' characters.';
   return null;
+}
+
+/** The live user document this command decides by: what the login holds RIGHT NOW in the assignment records, read on every call, never the token.
+    The one place that turns a uid into the user the command's authorize() and canApprove() take (the function and the role dashboard both ask it). */
+async function liveApprover(admin, uid, now) {
+  return fromAssignments(await roles.liveRolesOf(admin, admin.firestore(), uid, now));
 }
 
 /** @param {{judge: Function, approvalPatch: Function}} rules the portal's plnJudge / plnApprovalPatch */
@@ -81,4 +88,4 @@ function loanApproveCommand(rules) {
   };
 }
 
-module.exports = { loanApproveCommand, loanVersion, validateInput, COMMAND };
+module.exports = { loanApproveCommand, liveApprover, loanVersion, validateInput, COMMAND };
