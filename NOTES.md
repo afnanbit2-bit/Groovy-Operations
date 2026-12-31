@@ -1945,3 +1945,12 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
+
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.

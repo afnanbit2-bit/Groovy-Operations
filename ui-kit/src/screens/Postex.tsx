@@ -1,24 +1,22 @@
 import { useState } from 'react'
-import { AlertTriangle, RefreshCw, Zap } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { ToggleButton, segmentTabClass } from '@/components/ui/toggle-button'
+import { ToggleButton } from '@/components/ui/toggle-button'
 import { RateChip } from '@/components/RateChip'
 import { num, rs } from '@/logic/courier.js'
+import { PostexFrame } from '@/screens/courier/parts/PostexFrame'
 
 // Courier Performance, PostEx: Overview and Return rate. js/fulfillment.js computes the numbers with the old tabs' own helpers (_postexOverview,
-// _postexCohorts) and owns `actions`: "Sync now" is today's sync function, Retry is today's retry function. Pipeline, COD and CPR are
-// today's views (no mockup yet): their tabs hand over to them. Status wording and counts are today's (statusCategory), not js/parcel-stage.js.
+// _postexCohorts) and owns `actions`: "Sync now" is today's sync function, Retry is today's retry function. The Pipeline,
+// COD and CPR tabs are screens of their own (courier/Postex*.tsx), each behind its own flag. Counts are today's, by stage (_postexOverview).
 type Cohort = { period: string; rows: { key: string; label: string; ship: number; delivered: number; returned: number; inTransit: number; rate: number | null; mature: boolean; resolvedPct: number }[]; totShip?: number; totDel?: number; totRet?: number; totIn?: number; totRes?: number; portfolio?: number; trueRate?: number; mRes?: number }
 export type PostexVm = {
   tab: string; error: string; parcels: number; syncedAgo: string; syncing: boolean; wrote: number; period: string
-  overview: { total: number; dispatched: number; delivered: number; returned: number; inTransit: number; pending: number; cancelled: number; delRate: number; retRate: number; codDelivered: number; codInFlight: number }
+  overview: { total: number; dispatched: number; delivered: number; returned: number; back: number; inTransit: number; pending: number; cancelled: number; delRate: number; retRate: number; codDelivered: number; codInFlight: number }
   cohort: { weekly: Cohort; monthly: Cohort }
 }
 type Actions = { sync: () => void; retry: () => void; tab: (t: string) => void; remember: (s: { tab?: string; period?: string }) => void }
-const TABS = [['overview', 'Overview'], ['pipeline', 'Pipeline'], ['cohort', 'Return rate'], ['cod', 'COD'], ['cpr', 'CPR']] as const
 
 function Tile({ label, value, sub, testid, children }: { label: string; value: string; sub?: string; testid: string; children?: React.ReactNode }) {
   return (
@@ -33,16 +31,7 @@ function Tile({ label, value, sub, testid, children }: { label: string; value: s
   )
 }
 
-function SyncBar({ vm, a }: { vm: PostexVm; a: Actions }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary px-4 py-3 text-primary-foreground" data-testid="px-sync">
-      <div className="flex min-w-0 items-center gap-3"><Zap aria-hidden className="size-5 shrink-0" /><div><div className="font-semibold">PostEx courier data</div><div className="text-sm" data-testid="px-sync-text">{num(vm.parcels)} parcels cached · synced {vm.syncedAgo}</div></div></div>
-      <Button size="sm" variant="secondary" className="h-9" disabled={vm.syncing} onClick={a.sync} data-testid="px-sync-btn"><RefreshCw aria-hidden className={vm.syncing ? 'animate-spin' : ''} />{vm.syncing ? 'Syncing...' : 'Sync now'}</Button>
-    </div>
-  )
-}
-
-const STATUS = [['delivered', 'Delivered'], ['inTransit', 'In transit'], ['pending', 'Pending'], ['returned', 'Returned'], ['cancelled', 'Cancelled']] as const
+const STATUS = [['delivered', 'Delivered'], ['inTransit', 'In transit'], ['pending', 'Unbooked'], ['back', 'On the way back'], ['returned', 'Returned'], ['cancelled', 'Cancelled']] as const
 
 function OverviewView({ vm }: { vm: PostexVm }) {
   const o = vm.overview
@@ -60,7 +49,7 @@ function OverviewView({ vm }: { vm: PostexVm }) {
         <CardHeader><CardTitle className="text-lg">By status</CardTitle><CardDescription>Share of all synced parcels</CardDescription></CardHeader>
         <CardContent className="flex flex-col gap-3">
           {segs.map(x => (
-            <div key={x.k} className="grid grid-cols-[6rem_1fr_4rem] items-center gap-3 text-sm" data-testid="px-status-row" data-status={x.k}>
+            <div key={x.k} className="grid grid-cols-[7.5rem_1fr_4rem] items-center gap-3 text-sm" data-testid="px-status-row" data-status={x.k}>
               <span>{x.l}</span>
               <span className="h-2 rounded-full bg-muted" aria-hidden="true"><span className="block h-full rounded-full bg-primary" style={{ width: (100 * x.v / tot).toFixed(1) + '%' }} /></span>
               <span className="text-right tabular-nums" data-testid="px-status-n">{num(x.v)}</span>
@@ -128,24 +117,8 @@ export default function Postex({ vm, actions }: { vm: PostexVm; actions: Actions
   const [tab, setTab] = useState(vm.tab)
   const pick = (t: string) => { if (t === 'overview' || t === 'cohort') { setTab(t); actions.remember({ tab: t }) } else actions.tab(t) }
   return (
-    <div data-testid="kit-postex" className="flex flex-col gap-4 pb-32 text-foreground sm:pb-24">
-      <SyncBar vm={vm} a={actions} />
-      {vm.error ? (
-        <Alert variant="destructive" data-testid="px-error"><AlertTriangle aria-hidden /><AlertTitle>The courier data could not be read</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-2">({vm.error}). This is not an empty list. If this mentions permissions, the postex_orders read rule needs publishing. <Button size="sm" variant="outline" className="text-foreground" onClick={actions.retry}><RefreshCw aria-hidden />Try again</Button></AlertDescription></Alert>
-      ) : vm.parcels === 0 ? (
-        <div role="status" data-testid="px-empty" className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{vm.wrote ? 'Synced ' + num(vm.wrote) + ' parcels, but this account cannot read them yet.' : 'No PostEx parcels synced yet.'}</span>
-          {vm.wrote ? 'The last sync wrote ' + num(vm.wrote) + ' parcels but the app read back 0: the postex_orders read rule needs publishing. Then press Sync now or reload.' : 'Press Sync now, or the scheduled sync will pull them within a few hours.'}
-        </div>
-      ) : (
-        <>
-          <div role="tablist" aria-label="PostEx views" className="flex w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1 sm:w-fit">
-            {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} data-tab={k} className={segmentTabClass(tab === k)} onClick={() => pick(k)}>{l}</button>)}
-          </div>
-          {tab === 'cohort' ? <CohortView vm={vm} a={actions} /> : <OverviewView vm={vm} />}
-        </>
-      )}
-    </div>
+    <PostexFrame vm={vm} actions={actions} tab={tab} onTab={pick} testid="kit-postex">
+      {tab === 'cohort' ? <CohortView vm={vm} a={actions} /> : <OverviewView vm={vm} />}
+    </PostexFrame>
   )
 }
