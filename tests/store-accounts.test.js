@@ -2187,7 +2187,7 @@ module.exports=async function(){
     // firestore.rules mirrors all of it
     const rules=read('firestore.rules');
     const src=read('js/store-accounts.js');
-    s.ok('isAcctSuper() names afnan and ammar',/function isAcctSuper\(\) \{ return signedIn\(\) && userEmail\(\) in \['afnan@groovy\.op','ammar@groovy\.op'\]; \}/.test(rules));
+    s.ok('isAcctSuper() names afnan and ammar, or the Owner role',/function isAcctSuper\(\) \{ return signedIn\(\) && userEmail\(\) in \['afnan@groovy\.op','ammar@groovy\.op'\] \|\| hasRole\('own'\); \}/.test(rules));
     s.ok('… and never isOwner()',!/function isAcctSuper\(\)[^\n]*isOwner/.test(rules));
     const entries=/match \/acct_entries\/\{doc\} \{([\s\S]*?)\n    \}/.exec(rules);
     s.ok('acct_entries: delete is isAcctSuper() only',entries&&/allow delete: if isAcctSuper\(\);/.test(entries[1]));

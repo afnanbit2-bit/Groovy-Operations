@@ -64,7 +64,7 @@ const BROKEN=[['a string','own'],['a joined string','own,opm'],['a map',Object.f
   console.log('1. helpers');
   const asking=NAMES.filter(n=>n!=='hasRole'&&/hasRole\(/.test(fnText(n))&&!/^(jo|pof)/.test(n)||n==='joOM'&&/hasRole\(/.test(fnText(n)));
   ok('every helper that asks for a role has a row in ROLE_TABLE',asking.every(n=>ROLE_TABLE[n]),asking.filter(n=>!ROLE_TABLE[n]).join(' '));
-  ok('hasRole() stands on signedIn() and accepts a list only',/function hasRole\(c\) \{ return signedIn\(\) && .*\.get\('r', \[\]\) is list && /.test(CODE));
+  ok('hasRole() stands on signedIn() and accepts a list only',/function hasRole\(c\) \{ return request\.auth != null && 'r' in \S+ && \S+\.r is list && \S+\.r\.hasAny\(\S+\) && signedIn\(\); \}/.test(CODE));
   const used=[...new Set([...CODE.matchAll(/hasRole\('([^']*)'\)/g)].flatMap(m=>m[1].split(',')))];
   ok('every code in the rules is a known code',used.every(c=>CODES.includes(c)),used.filter(c=>!CODES.includes(c)).join(' '));
   ok('no code that is not grantable yet is used',!used.some(c=>['dnm','dna','dnr','qat'].includes(c)));
@@ -135,6 +135,13 @@ const BROKEN=[['a string','own'],['a joined string','own,opm'],['a map',Object.f
     await each('xsc','own opm col xpr','write the scoring bands',w=>set(w,'scoring_config/x',{x:1}));
     await each('xpr','own opm col xsc','reject a paid PR',async w=>{await seed('paid_pr_requests/r1',{status:'pending',requested_by_user_id:'u-z'});
       return upd(w,'paid_pr_requests/r1',{status:'rejected',decided_by_user_id:w.uid,decided_at:NOW,rejection_reason:'No budget'});});
+    // one request may take 1000 steps: the longest accounts edit must still fit, for the old address and for the role, with and without codes
+    const D0=new Date(),day=D0.getFullYear()+'-'+String(D0.getMonth()+1).padStart(2,'0')+'-01',LONG={date:day.slice(0,8)+'02',amount:1500,vendorId:'v2',vendorName:'V2',payee:'p',person:'q',account:'mcb',via:'x',source:'cash',category:'Other',ref:'7',note:'n',photo:'u',lines:[{desc:'a',qty:1}],expense:true};
+    await seed('acct_vendors/v1',{name:'V1',active:true,outside:true});await seed('acct_vendors/v2',{name:'V2',active:true,outside:true});
+    const longEdit=async w=>{const u=w.email.split('@')[0];await seed('acct_entries/x1',{type:'payment',date:day,month:day.slice(0,7),by:u,vendorId:'v1',vendorName:'V1',amount:1200,account:'cash',status:'posted'});
+      return upd(w,'acct_entries/x1',Object.assign({edits:[{at:1,by:u,byName:u,reason:'typo',fields:Object.keys(LONG).filter(k=>k!=='vendorName'),before:{},after:{}}],editedAt:1,editedBy:u,needsReview:true,reviewFlags:['edited']},LONG));};
+    await each('own str'+(/acctOutOwn/.test(CODE)?' opm':''),'mgr acl ffl','make the longest edit of an own accounts entry',longEdit);
+    for(const f of ['isStoreAccounts'].concat(/acctOutOwn/.test(CODE)?['isMustafa']:[]))for(const c of [{},{r:CODES.filter(x=>x!=='own')},{r:['zz']}])ok('the old address of '+f+' makes the longest accounts edit, r='+JSON.stringify(c.r),await longEdit({uid:'u-l',email:emailsOf(fnText(f)).slice(-1)[0],claims:c}),'refused');
     // QC rows in a PO's history: one of the floor codes, signed with one's own username
     await seed('pos/PO-900',{id:'PO-900',poStatus:'in_production'});
     const hist=(by,type)=>({at:NOW,by,byName:'Test A',type,data:{}}),hid=()=>NOW+'-'+String(1000+(++n));

@@ -18,7 +18,7 @@ service cloud.firestore {
     }
     function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
     // Roles, not names, step 3: does the login token carry one of these role codes ('own,opm')? Codes: docs/claude/rules-and-credentials.md.
-    function hasRole(c) { return signedIn() && request.auth.token.get('r', []) is list && request.auth.token.get('r', []).hasAny(c.split(',')); }
+    function hasRole(c) { return request.auth != null && 'r' in request.auth.token && request.auth.token.r is list && request.auth.token.r.hasAny(c.split(',')) && signedIn(); }
     function authed() { return request.auth != null; }
     // QA READS EVERYTHING (29 Sept 2026, Afnan's decision). Every read rule
     function isQaRead() { return isQa() && request.method in ['get', 'list']; }
@@ -489,7 +489,7 @@ service cloud.firestore {
       allow read: if isQaRead() || (signedIn());
       allow create: if isStoreAccounts()
         && (request.resource.data.get('src', '') != 'wh' || whConfValid(doc));
-      allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();
+      allow update: if isAcctSuper() || acctControl() || acctOwnEdit() || acctReview();   // this order keeps a long edit inside the 1000-step limit
       allow delete: if isAcctSuper();
       // -- Store Accounts (Sept 2026 -- replaces the Store Cash Ledger) --
       function acctClosed(month) {
@@ -500,8 +500,8 @@ service cloud.firestore {
         let r = resource.data;
         let d = request.resource.data;
         let keys = d.diff(r).affectedKeys();
-        return isStoreAccounts()
-          && keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
+        return keys.hasOnly(['status','voidedAt','voidedBy','voidReason','confirmedAt','confirmedBy','stockPosted','stockError','stockTx','vendorBillAmount'])
+          && isStoreAccounts()
           && (((d.status == r.status || (r.status == 'pending' && d.status == 'posted'))
                 && !keys.hasAny(['voidedAt','voidedBy','voidReason']))
               || (r.status in ['posted','pending'] && d.status == 'void'
