@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>GRVY's Operating Brain</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0d12;color:#cfd3dc;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{min-height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
+h1{font-size:20px;font-weight:600;margin:0 0 8px;color:#fff}
+p{margin:0 0 14px;max-width:34em}
+a{color:#9ec5ff}
+</style>
+</head>
+<body>
+<main><div>
+<h1>GRVY's Operating Brain</h1>
+<p id="msg">Checking your sign-in…</p>
+<p id="act"></p>
+</div></main>
+<!-- This page holds no data. It signs in with the same login as GRVY Ops, asks the server for the map, and the
+     server answers only the two owners. See tools/brain/README.md. -->
+<script type="module">
+import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
+import{getAuth,onAuthStateChanged}from'/assets/vendor/firebase-auth-10.12.2.js';
+const msg=document.getElementById('msg'),act=document.getElementById('act');
+function say(t,html){msg.textContent=t;act.innerHTML=html||'';}
+const app=initializeApp({apiKey:'AIzaSyAcIrudpSPLbZMmoWMyTM1l8Z7GnxwelFw',authDomain:'groovy-gatepass.firebaseapp.com',projectId:'groovy-gatepass',appId:'1:986200726255:web:3a263cea3e7456d73c591a'});
+const auth=getAuth(app);
+let done=false;
+onAuthStateChanged(auth,async user=>{
+  if(done)return;
+  if(!user){say('Sign in to GRVY Ops first, then open this page again.','<a href="/">Open GRVY Ops</a>');return;}
+  done=true;
+  say('Loading the map…');
+  try{
+    const tok=await user.getIdToken();
+    const r=await fetch('/.netlify/functions/brain',{headers:{Authorization:'Bearer '+tok},cache:'no-store'});
+    if(r.status===403){done=false;say('This page is for the two owners only.','<a href="/">Back to GRVY Ops</a>');return;}
+    if(r.status===404){say('No map has been built yet. The first build is on its way.');return;}
+    if(!r.ok){say('The map could not be loaded ('+r.status+'). Try again in a minute.','<a href="">Try again</a>');return;}
+    const html=await r.text();
+    document.open();document.write(html);document.close();
+  }catch(e){say('The map could not be loaded. Check your connection and try again.','<a href="">Try again</a>');}
+});
+</script>
+</body>
+</html>

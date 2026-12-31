@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>GRVY's Operating Brain</title>
+<meta name="claude:search" content="An interactive 3D galaxy of a codebase. Thousands of glowing points, coloured by department, are joined by threads of light and rotate slowly on black. Drag to turn, zoom, search, pick a department or tap a point to see its connections. Also known as a knowledge graph or network visualisation.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:#04050b;color:#eef1ff;font:15px/1.45 "Space Grotesk",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}#tags span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:500;font-size:14px;background:#04050bb8;border-radius:7px;padding:1px 7px;will-change:transform}
+header{position:fixed;left:24px;top:20px;pointer-events:none}h1{font-size:30px;line-height:1.05;margin:0 0 4px}header p{margin:0;color:#aab2d8}
+#ui{position:fixed;left:24px;bottom:22px;display:flex;gap:10px;flex-wrap:wrap;right:24px;pointer-events:none}#ui>*{pointer-events:auto}
+input,select,button{font:16px "Space Grotesk",sans-serif;color:#eef1ff;background:#10132acc;border:1px solid #3a4170;border-radius:22px;height:44px;padding:0 16px}input{width:210px}select{width:230px}button{cursor:pointer}button:hover{background:#262d5c}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#info{position:fixed;right:24px;top:20px;width:min(320px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:#0b0e20e6;border:1px solid #3a4170;border-radius:14px;padding:16px;overflow-wrap:anywhere}#info[hidden]{display:none}#info h2{font-size:18px;margin:0 32px 4px 0}#info p{margin:0 0 8px;color:#aab2d8;font-size:14px}#info ul{list-style:none;margin:0;padding:0}#info li button{all:unset;cursor:pointer;display:block;width:100%;padding:7px 0;border-top:1px solid #262b4d;font-size:14px}#info li button:hover{color:#fff;text-decoration:underline}#info li button:focus-visible{outline:2px solid #fff}
+#x{position:absolute;right:8px;top:8px;width:44px;padding:0;border:0;background:none}
+#tip{position:fixed;left:0;top:0;pointer-events:none;background:#0b0e20f0;border-radius:8px;padding:5px 10px;font-size:14px;max-width:280px;overflow-wrap:anywhere}#tip[hidden]{display:none}
+.cinema header,.cinema #ui,.cinema #info,.cinema #tip{display:none}
+#behind,#slow{position:fixed;left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));background:#2a1d05f2;border:1px solid #8a6a1f;color:#ffe2a0;border-radius:12px;padding:8px 14px;font-size:14px;z-index:5}#behind{top:64px}#slow{bottom:84px}#behind[hidden],#slow[hidden]{display:none}.cinema #behind,.cinema #slow{display:none}
+@media(max-width:600px){header,#ui{left:16px}#ui{right:16px;bottom:16px;gap:8px}h1{font-size:24px}#ui input,#ui select{flex:1 1 130px;width:auto}#ui button{flex:1 1 auto}#info{right:16px;top:auto;bottom:130px;max-height:40vh}#tags span{font-size:13px}}
+</style></head><body>
+<canvas id="c" aria-label="3D map of the code, coloured by department"></canvas><div id="tags" aria-hidden="true"></div>
+<header><h1>GRVY's Operating Brain</h1><p id="count"></p><p id="built">Built __BUILD__</p></header>
+<div id="info" hidden><button id="x" aria-label="Close">✕</button><h2 id="it"></h2><p id="ip"></p><ul id="il"></ul></div><div id="tip" hidden></div>
+<div id="ui"><input id="q" type="search" placeholder="Find anything" aria-label="Find a function, file or collection"><select id="d" aria-label="Department"><option value="-1">All departments</option></select><button id="spin" aria-pressed="true">Pause</button><button id="cin">Cinema mode</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>{
+const D=__DATA__,$=i=>document.getElementById(i),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
+const P=new Int16Array(raw(D.p)),E=new Uint16Array(raw(D.e)),G=new Uint8Array(raw(D.g)),F=new Uint16Array(raw(D.f)),N=G.length,M=E.length/2,K=D.groups.length;
+const pos=Float32Array.from(P,v=>v/100),deg=new Uint16Array(N),adj=Array.from({length:N},()=>[]);
+for(let i=0;i<M;i++){const a=E[2*i],b=E[2*i+1];deg[a]++;deg[b]++;adj[a].push(b);adj[b].push(a)}
+$('count').textContent=`${N.toLocaleString('en')} parts, ${M.toLocaleString('en')} connections`;
+const col=D.groups.map((_,i)=>new THREE.Color().setHSL(((i*0.381966)+.52)%1,.95,.62)),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setClearColor(0x04050b);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(50,1,1,4000),U={t:{value:0},grow:{value:calm?1:0},px:{value:1}};
+const mat=(v,f)=>new THREE.ShaderMaterial({uniforms:U,vertexShader:'uniform float t,grow,px;attribute vec3 tint;attribute float on;varying vec3 vc;varying float va;'+v,fragmentShader:'varying vec3 vc;varying float va;'+f,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending});
+const at=(a,n)=>new THREE.BufferAttribute(a,n),geo=o=>{const g=new THREE.BufferGeometry();for(const k in o)g.setAttribute(k,at(...o[k]));return g};
+const dot='float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float h=pow(1.-r,2.6);float k=smoothstep(.34,.12,r);gl_FragColor=vec4(mix(vc,vec3(1.),k*.4),(h*.3+k*.55)*va);';
+// points
+const tint=new Float32Array(N*3),size=new Float32Array(N),seed=new Float32Array(N),on=new Float32Array(N).fill(1);
+for(let i=0;i<N;i++){col[G[i]].toArray(tint,i*3);size[i]=2.1+Math.min(15,Math.sqrt(deg[i])*1.05);seed[i]=Math.random()*6.283}
+const pg=geo({position:[pos,3],tint:[tint,3],size:[size,1],seed:[seed,1],on:[on,1]});
+S.add(new THREE.Points(pg,mat(`attribute float size,seed;void main(){float g=clamp(grow*1.6-fract(seed)*.6,0.,1.);g=1.-pow(1.-g,3.);vec4 m=modelViewMatrix*vec4(position*g,1.);gl_Position=projectionMatrix*m;gl_PointSize=max(size*px*(.6+.4*on)/-m.z,1.6);float tw=.82+.18*sin(t*1.4+seed);va=tw*mix(.05,1.,on)*clamp(1.35+m.z/900.,.25,1.);vc=tint;}`,`void main(){${dot}}`)));
+// threads
+const lp=new Float32Array(M*6),lt=new Float32Array(M*6),lo=new Float32Array(M*2).fill(1);
+for(let i=0;i<M*2;i++){const n=E[i];lp.set(pos.subarray(n*3,n*3+3),i*3);lt.set(tint.subarray(n*3,n*3+3),i*3)}
+const lg=geo({position:[lp,3],tint:[lt,3],on:[lo,1]});
+S.add(new THREE.LineSegments(lg,mat('void main(){float g=1.-pow(1.-grow,3.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position*g,1.);vc=tint;va=grow*(on>1.5?.75:.085*on);}','void main(){gl_FragColor=vec4(vc,va);}')));
+// signals moving along threads
+const W=calm?0:1400,sa=new Float32Array(W*3),sb=new Float32Array(W*3),sc=new Float32Array(W*3),so=new Float32Array(W),sn=new Float32Array(W).fill(1),se=[];
+for(let i=0;i<W;i++){const e=Math.floor(Math.random()*M),a=E[2*e],b=E[2*e+1];se.push([a,b]);sa.set(pos.subarray(a*3,a*3+3),i*3);sb.set(pos.subarray(b*3,b*3+3),i*3);sc.set(tint.subarray(a*3,a*3+3),i*3);so[i]=Math.random()}
+const sg=geo({position:[sa,3],to:[sb,3],tint:[sc,3],off:[so,1],on:[sn,1]});
+const sig=new THREE.Points(sg,mat('attribute vec3 to;attribute float off;void main(){float f=fract(t*(.12+off*.16)+off*9.);vec4 m=modelViewMatrix*vec4(mix(position,to,f),1.);gl_Position=projectionMatrix*m;gl_PointSize=max(4.5*px/-m.z,2.);vc=tint;va=on*grow*sin(f*3.1416);}',`void main(){${dot}}`));sig.frustumCulled=false;S.add(sig);
+// stars
+const Q=1500,q=new Float32Array(Q*3),qt=new Float32Array(Q*3).fill(.7);for(let i=0;i<Q;i++){const z=Math.random()*2-1,w=Math.random()*6.283,k=Math.sqrt(1-z*z);new THREE.Vector3(k*Math.cos(w),z,k*Math.sin(w)).multiplyScalar(900+Math.random()*900).toArray(q,i*3)}
+S.add(new THREE.Points(geo({position:[q,3],tint:[qt,3],on:[new Float32Array(Q).fill(1),1]}),mat('void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=1.6;vc=tint;va=.5*on;}','void main(){gl_FragColor=vec4(vc,va);}')));
+// department centres and labels
+const cen=D.groups.map(()=>new THREE.Vector3()),num=new Array(K).fill(0);for(let i=0;i<N;i++){num[G[i]]++;cen[G[i]].add(new THREE.Vector3(pos[i*3],pos[i*3+1],pos[i*3+2]))}
+const rad=new Array(K).fill(0);cen.forEach((c,i)=>c.divideScalar(num[i]));for(let i=0;i<N;i++)rad[G[i]]+=cen[G[i]].distanceTo(new THREE.Vector3(pos[i*3],pos[i*3+1],pos[i*3+2]))/num[G[i]];
+const order=[...num.keys()].sort((a,b)=>num[b]-num[a]),tag=D.groups.map((g,i)=>{const s=document.createElement('span');s.textContent=g;s.style.color='#'+col[i].clone().lerp(new THREE.Color(1,1,1),.6).getHexString();$('tags').append(s);return s});
+for(const i of [...order].sort((a,b)=>D.groups[a].localeCompare(D.groups[b])))$('d').append(new Option(`${D.groups[i]} (${num[i].toLocaleString('en')})`,i));
+// camera
+let yaw=.5,pitch=.28,dist=calm?430:900,want=430,spin=!calm,dept=-1,sel=-1,vw=1,vh=1;const eye=new THREE.Vector3(),look=new THREE.Vector3(),goal=new THREE.Vector3(),v=new THREE.Vector3();
+const home=()=>375*Math.max(1,1.25/(vw/vh));
+const fit=()=>{const o=home();vw=innerWidth;vh=innerHeight;R.setSize(vw,vh,false);C.aspect=vw/vh;C.updateProjectionMatrix();U.px.value=vh*R.getPixelRatio()*1.05;if(dept<0&&sel<0)want=home();else want*=home()/o};addEventListener('resize',fit);fit();dist=want*(calm?1:2.1);
+const light=()=>{const near=sel>=0?new Set(adj[sel]):null;for(let i=0;i<N;i++)on[i]=sel>=0?(i==sel||near.has(i)?1:0):dept<0||G[i]==dept?1:0;for(let i=0;i<M;i++){const a=E[2*i],b=E[2*i+1],w=sel>=0?(a==sel||b==sel?2:0):dept<0?1:G[a]==dept&&G[b]==dept?2.2-1:G[a]==dept||G[b]==dept?1:0;lo[2*i]=lo[2*i+1]=w}se.forEach(([a,b],i)=>sn[i]=sel>=0?+(a==sel||b==sel):+(dept<0||G[a]==dept||G[b]==dept));pg.attributes.on.needsUpdate=lg.attributes.on.needsUpdate=sg.attributes.on.needsUpdate=true};
+const at3=i=>v.set(pos[i*3],pos[i*3+1],pos[i*3+2]);
+const pickDept=i=>{dept=i;sel=-1;$('info').hidden=true;$('d').value=i;if(i<0){goal.set(0,0,0);want=home()}else{goal.copy(cen[i]);want=Math.max(70,rad[i]*4.2)*home()/430}light()};
+const pickNode=i=>{sel=i;goal.copy(at3(i));want=Math.min(want,130*home()/430);$('it').textContent=D.names[i];$('ip').textContent=`${D.groups[G[i]]}. ${D.files[F[i]]||'No source file'}. ${adj[i].length} connection${adj[i].length==1?'':'s'}.`;$('il').replaceChildren(...[...new Set(adj[i])].sort((a,b)=>deg[b]-deg[a]).slice(0,40).map(j=>{const l=document.createElement('li'),b=document.createElement('button');b.textContent=D.names[j];b.onclick=()=>pickNode(j);l.append(b);return l}));$('info').hidden=false;$('tip').hidden=true;light()};
+const hit=(x,y)=>{let best=-1,bd=15;for(let i=0;i<N;i++){if(!on[i])continue;at3(i).project(C);if(v.z>1)continue;const d=Math.hypot((v.x+1)/2*vw-x,(1-v.y)/2*vh-y)-Math.min(6,deg[i]/20);if(d<bd){bd=d;best=i}}return best};
+const pts=new Map();let moved=0,gap=0,hx=null;const cv=$('c');
+cv.addEventListener('pointerdown',e=>{if(document.body.classList.contains('cinema'))document.body.classList.remove('cinema');cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;gap=0});
+cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p){hx=e.pointerType=='mouse'?[e.clientX,e.clientY]:null;return}const dx=e.clientX-p[0],dy=e.clientY-p[1];moved+=Math.abs(dx)+Math.abs(dy);pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size==1){yaw-=dx*.005;pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.005))}else{const [a,b]=[...pts.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)want=Math.max(20,Math.min(1400,want*gap/g));gap=g}});
+const up=e=>{const tap=e.type=='pointerup'&&pts.size==1&&moved<6;pts.delete(e.pointerId);gap=0;if(tap){const i=hit(e.clientX,e.clientY);if(i>=0)pickNode(i);else if(sel>=0)pickDept(dept)}};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',()=>{hx=null;$('tip').hidden=true});
+cv.addEventListener('wheel',e=>{e.preventDefault();want=Math.max(20,Math.min(1400,want*Math.exp(e.deltaY*.0012)))},{passive:false});
+$('d').onchange=e=>pickDept(+e.target.value);$('x').onclick=()=>pickDept(dept);
+$('q').addEventListener('keydown',e=>{if(e.key!='Enter')return;const s=e.target.value.trim().toLowerCase();if(!s)return;let b=-1,bs=-1;D.names.forEach((n,i)=>{const l=n.toLowerCase(),k=l.indexOf(s);if(k<0)return;const w=(l==s||l==s+'()'?1e6:k==0?1e5:0)+deg[i];if(w>bs){bs=w;b=i}});e.target.setCustomValidity(b<0?'Nothing matches that name':'');e.target.reportValidity();if(b>=0){dept=-1;$('d').value=-1;pickNode(b)}});$('q').addEventListener('input',e=>e.target.setCustomValidity(''));
+const setSpin=s=>{spin=s;$('spin').textContent=s?'Pause':'Rotate';$('spin').setAttribute('aria-pressed',s)};setSpin(spin);$('spin').onclick=()=>setSpin(!spin);
+$('cin').onclick=()=>{pickDept(-1);setSpin(true);document.body.classList.add('cinema');if(!calm){U.grow.value=0;dist=home()*2.1}};
+addEventListener('keydown',e=>{if(e.key=='Escape'){if(document.body.classList.contains('cinema'))document.body.classList.remove('cinema');else pickDept(-1)}});
+let last=performance.now(),n=0;
+const frame=now=>{const dt=Math.min(.05,(now-last)/1000);last=now;U.t.value+=calm?0:dt;U.grow.value=Math.min(1,U.grow.value+dt/3.2);if(spin&&!pts.size)yaw+=dt*.075;const k=1-Math.exp(-dt*2.6);dist+=(want-dist)*k;look.lerp(goal,k);
+eye.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(dist).add(look);C.position.copy(eye);C.lookAt(look);C.updateMatrixWorld();R.render(S,C);
+const used=[];for(const i of order){v.copy(cen[i]).project(C);const s=tag[i],x=(v.x+1)/2*vw,y=(1-v.y)/2*vh,w=s.offsetWidth/2+6;let show=v.z<1&&sel<0&&(dept<0||dept==i)&&x>w&&x<vw-w&&y>90&&y<vh-90&&U.grow.value>.7;if(show&&used.some(u=>Math.abs(u[0]-x)<u[2]+w&&Math.abs(u[1]-y)<22))show=false;if(show){used.push([x,y,w]);s.style.transform=`translate(${x-w+6}px,${y-11}px)`}s.style.opacity=show?1:0}
+if(hx&&++n%4==0){const i=hit(...hx),t=$('tip');t.hidden=i<0;if(i>=0){t.textContent=D.names[i];t.style.transform=`translate(${Math.min(hx[0]+14,vw-290)}px,${Math.min(hx[1]+14,vh-60)}px)`}}
+requestAnimationFrame(frame)};requestAnimationFrame(frame);
+}</script><div id="behind" hidden role="status"></div><div id="slow" hidden role="status"></div>
+<script>
+/* Added for the Operating Brain: (1) says so when the live app is newer than this build, (2) says so when the browser is drawing in software. */
+(()=>{const BUILT='__COMMIT__',AT=Number('__BUILT_AT__')||0;
+fetch('/version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{
+ const m=v&&/^(\d+)-([0-9a-zA-Z]{4,40})$/.exec(String(v.build||''));if(!m||!BUILT)return;
+ const live=m[2],short=BUILT.slice(0,live.length);
+ if(live!==short&&Number(m[1])>AT){const b=document.getElementById('behind');b.textContent='This map is behind the live app. Built from '+BUILT.slice(0,7)+', live is '+live.slice(0,7)+'. A rebuild is on its way.';b.hidden=false}
+}).catch(()=>{});
+try{const g=document.createElement('canvas').getContext('webgl'),e=g&&g.getExtension('WEBGL_debug_renderer_info'),n=e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)):'';
+ if(!g||/swiftshader|llvmpipe|software|microsoft basic render/i.test(n)){const s=document.getElementById('slow');s.textContent='Graphics acceleration looks off, so this may run choppy. In Chrome: Settings > System > turn on "Use graphics acceleration when available", then restart.';s.hidden=false}}catch(e){}
+})();
+</script>
+</body></html>
