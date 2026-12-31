@@ -2026,3 +2026,13 @@
 - Files: netlify/lib/roles-server.js, netlify/functions/cmd-loan-approve.js, design/policy/policy.js, tests/{cmd-loan-approve,cmd-loan-approve-emulator,policy-roles,roles-copies}, docs/claude/roles.md.
 - Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
 - Not changed: env switch (off), rules, live data, sw.js (no served file changed).
+
+## Role dashboard on the roles build (branch claude/role-dashboard-31dec, 31 Dec 2026, phase A)
+- Goal: the role dashboard (old branch project-thread-v26mw4) ported onto the roles step 3 stack (PR 313 -> 317 -> 320), deciding by role, flag OFF, no PR yet.
+- Decision: scope and money blocks read the VERIFIED token's codes (`tokenCodes` in netlify/lib/role-access.js); ONE table `ROLE_ROWS` in netlify/lib/dash-scope.js; owner = owner list OR `own`; no name list in the dashboard code.
+- Decision: no codes = the tier's scope and no money block. Payroll block: own, ppr, pck, pcl. Loans block: own, opm, hra. The blocks exist only in the owner and ops templates.
+- Decision: employee found by token `empId`, else `user_accounts/{uid}.employeeId`; the username-from-address fallback is gone.
+- Gotcha: the loan command still reads `staff_roles` (policy.js) while the dashboard reads the roles build; Approve needs both (open decision, docs/claude/dashboard-scope.md).
+- Gotcha: dash-ext store alert rule now comes from js/gvd-core.js (the Store's own default is 200, not 500).
+- Gotcha: charts are a second script; entry.tsx exports `__shared` (React) for it; screen registered in ui-kit/src/screens/dashboard/register.ts; `npm run build` has the extra vite step.
+- Done in phase A: files ported, switched to roles, unit tests. Next (phase B): emulator runs, screenshots, flag test, then the draft PR.
