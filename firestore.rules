@@ -17,43 +17,47 @@ service cloud.firestore {
         && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
     }
     function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
+    // Roles, not names, step 3: does the login token carry one of these role codes ('own,opm')? Codes: docs/claude/rules-and-credentials.md.
+    function hasRole(c) { return signedIn() && request.auth.token.get('r', []) is list && request.auth.token.get('r', []).hasAny(c.split(',')); }
     function authed() { return request.auth != null; }
     // QA READS EVERYTHING (29 Sept 2026, Afnan's decision). Every read rule
     function isQaRead() { return isQa() && request.method in ['get', 'list']; }
     function userEmail() { return request.auth.token.email; }
     function isOwner() {
-      return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
+      return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own');
     }
     function isManager() {
-      return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];
+      return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'] || hasRole('mgr,opm');
     }
     function isOM() { return isOwner() || isManager(); }
     // Explicit per-person grants (Sept 2026) -- deliberately NOT role-wide.
     function isMustafa() {
-      return signedIn() && userEmail() == 'mustafa@groovy.op';
+      return signedIn() && userEmail() == 'mustafa@groovy.op' || hasRole('opm');
     }
     // Pattern Hub (Sept 2026). Owners + Mustafa, by person -- never
     function isPatternAdmin() { return isOwner() || isMustafa(); }
+    function isPayPrep() { return isOwner() || isMustafa() || hasRole('ppr,pcl'); }
     // The Board (Sept 2026). Mirrors BOARD_USERS / BOARD_OWNERS in
     function isBoardUser() {
       return authed() && userEmail() in
-        ['ammar@groovy.op','afnan@groovy.op','daniyal@groovy.op','mustafa@groovy.op','saim@groovy.op','claude@groovy.op'];
+        ['ammar@groovy.op','afnan@groovy.op','daniyal@groovy.op','mustafa@groovy.op','saim@groovy.op','claude@groovy.op'] || hasRole('own,opm,col,dsg');
     }
     function isBoardOwner() {
-      return signedIn() && userEmail() in ['ammar@groovy.op','afnan@groovy.op'];
+      return signedIn() && userEmail() in ['ammar@groovy.op','afnan@groovy.op'] || hasRole('own');
     }
     function tbQaSame(d, r) { return d.get('qa', false) == r.get('qa', false); }
     // Store Accounts (Sept 2026): Raees enters, owners enter and administer.
     // Mirror in js/store-accounts.js _acctCanEntry().
-    function isStoreAccounts() { return isOwner() || (signedIn() && userEmail() == 'raees@groovy.op'); }
+    function isStoreAccounts() { return isOwner() || (signedIn() && userEmail() == 'raees@groovy.op') || hasRole('str'); }
     // Store Accounts correction tools (23 Sept 2026; Ammar added 25 Sept):
-    function isAcctSuper() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
+    function isAcctSuper() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own'); }
     // Payroll Phase D (Dec 2026): the FULFILMENT account (Umair, the warehouse
-    function isFulfil() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }
+    function isFulfilName() { return signedIn() && request.auth.token.get('email', '') == 'umair@groovy.op'; }   // the old address check alone: only the two own-record reads that shut it OUT use it
+    function isFulfil() { return isFulfilName() || hasRole('ffl'); }
 
     // Production Ops data layer (12 Oct 2026). By username -> email, never by role.
-    function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op']; }
-    function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+    function isProdOps() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','uzaib@groovy.op'] || hasRole('own,opm,ctl'); }
+    function isProdOpsManager() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm'); }
 
     function pofAff() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // Kashif cutting a LEGACY PO (no `flow` key) with the classic "Mark Cutting Done" button. uzaib is the only account with
@@ -74,7 +78,7 @@ service cloud.firestore {
     }
     // Project Denim (Dec 2026): afnan, ammar, mustafa by email, never by role (Arfat shares Mustafa's role).
     // Mirror: js/project-denim.js _PD_USERS; tests/project-denim.test.js fails if they differ.
-    function isProjectDenim() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+    function isProjectDenim() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm'); }
     // A stored "who" is the caller: usernames are <u>@groovy.op.
     function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
     function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
@@ -101,7 +105,7 @@ service cloud.firestore {
                         || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
       allow update: if pofFlowSame()
                     && (pofGeneralOk()
-                        || (pofKashif() && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
+                        || ((pofKashif() || hasRole('ctl')) && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
       allow delete: if isOwner() || isMustafa();
       // Production Ops (12 Oct 2026): the append-only history of one PO. A NEW
       match /history/{row} {
@@ -154,12 +158,12 @@ service cloud.firestore {
           && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
           && request.resource.data.get('cutEntry', null) is map
           && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
-          && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
+          && phBy(request.resource.data.cutEntry.get('updatedBy', ''))
           && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
           && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
               || (resource.data.get('entryStartedAt', null) == null
                   && request.resource.data.get('entryStartedAt', null) is number
-                  && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
+                  && phBy(request.resource.data.get('entryStartedBy', ''))))
           && (!pofAff().hasAny(['poStatus','currentStage'])
               || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
                   && request.resource.data.get('poStatus', '') == 'in_production'
@@ -174,8 +178,8 @@ service cloud.firestore {
           && resource.data.get('currentStage', '') == 'cutting'
           && resource.data.get('entryStartedAt', null) != null
           && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
-          && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
-          && request.resource.data.get('liveBy', '') == 'uzaib'
+          && phBy(request.resource.data.get('cutEntry', {}).get('committedBy', ''))
+          && phBy(request.resource.data.get('liveBy', ''))
           && request.resource.data.get('liveAt', null) is number
           // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
           && request.resource.data.get('currentStage', '') == 'qc'
@@ -427,14 +431,14 @@ service cloud.firestore {
     // Anyone signed in reads it; only afnan, ammar and mustafa write (js/fulfillment.js FULFILL_SETTINGS_USERS).
     match /fulfillment_settings/{doc} {
       allow read: if isQaRead() || signedIn();
-      allow write: if signedIn() && doc == 'rows' && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'];
+      allow write: if signedIn() && doc == 'rows' && (userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm'));
     }
     // PostEx courier sync -- written only by the Netlify function (Admin SDK);
     // clients read-only.
     match /postex_orders/{doc}        { allow read: if isQaRead() || (signedIn()); allow write: if false; }
     match /postex_sync_meta/{doc}     { allow read: if isQaRead() || (signedIn()); allow write: if false; }
     // Bridge courier parcels (netlify/lib/bridge-core.js BRIDGE_USERS): read-only to the five Bridge users; every write is server-side (admin SDK). Published live 2026-12-30 04:44:37 UTC with the isQaRead() arm (test login looks); live md5 1129fa23 (the shortened live text, not this file).
-    match /bridge_parcels/{doc} { allow read: if isQaRead() || (signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op','sami@groovy.op']); allow write: if false; }
+    match /bridge_parcels/{doc} { allow read: if isQaRead() || (signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op','sami@groovy.op']) || hasRole('own,opm,ffl,csl'); allow write: if false; }
     // Support order lookup (Dec 2026): why an order is on hold. Doc id = the order name without the hash ("48213", "EX224118").
     // Read by everyone signed in (support sees it read-only); written by owners, Mustafa and Umair only. No delete.
     match /order_holds/{doc}          { allow read: if isQaRead() || (signedIn()); allow create, update: if isOwner() || isMustafa() || isFulfil(); }
@@ -445,7 +449,7 @@ service cloud.firestore {
     match /stock_transfers/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
 
     // -- Store --
-    function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op'); }
+    function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op') || hasRole('str'); }
     match /store_items/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create, update, delete: if isStoreOps();
@@ -600,7 +604,7 @@ service cloud.firestore {
                   && request.resource.data.get('collectedDate', null) == null)));
       allow delete: if isAcctSuper();
       // Warehouse sales ("accounts level 2", Sept 2026): Umair records the
-      function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op'); }
+      function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op') || hasRole('ffl'); }
 
     }
     // Legacy Store Cash Ledger -- read-only history. Kept so the owner-only
@@ -616,7 +620,7 @@ service cloud.firestore {
     match /article_recipes/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // QC reports and printing billing (17 Dec 2026). Written by owners, managers and Haris (the QC worker) --
-    function isQcWorker() { return signedIn() && userEmail() in ['haris@groovy.op', 'shahmeer@groovy.op']; }
+    function isQcWorker() { return signedIn() && userEmail() in ['haris@groovy.op', 'shahmeer@groovy.op'] || hasRole('qcm,qcc'); }
     match /qc_reports/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create, update: if isOM() || isQcWorker();
@@ -679,7 +683,7 @@ service cloud.firestore {
     // Leave rules v2 (Dec 2026): a reversed auto-deducted absence. Create-only (never edited or deleted), id = employeeId_date, the three HRM approvers write it,
     // staff and the worker's own login read it. Who counts as an approver is a UI setting; these rules only ever let afnan, ammar and mustafa write.
     match /leave_adjustments/{id} {
-      allow read:   if isQaRead() || isOM()
+      allow read:   if isQaRead() || isOM() || hasRole('hra')
                     || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
       allow create: if isHrmExcuser() && hladjOk(request.resource.data, id);
       function hladjOk(d, id) {
@@ -765,7 +769,7 @@ service cloud.firestore {
 
       // READ (17 Dec 2026, Ammar approved): an employee record carries salary, CNIC, phone and bank details, and employee
       function empReadOwn(id) {
-        return signedIn() && !isFulfil()
+        return signedIn() && !isFulfilName()
           && ( empIsMine(resource.data) || request.auth.token.get('empId', '') == id );
       }
 
@@ -779,21 +783,21 @@ service cloud.firestore {
     // READ (17 Dec 2026, Ammar approved): a payslip is salary data, so the old "any signed-in user" read is closed. Who
     function psReadOwn() {
       let e = resource.data.get('employeeId', '');
-      return signedIn() && !isFulfil() && e is string && e.size() > 0
+      return signedIn() && !isFulfilName() && e is string && e.size() > 0
         && ( request.auth.token.get('empId', '') == e
              || empIsMine(get(/databases/$(database)/documents/employees/$(e)).data) );
     }
     match /payslips/{doc} {
-      allow read:   if isQaRead() || isOM() || psReadOwn();
-      allow create: if (isOwner() || isMustafa())
+      allow read:   if isQaRead() || isOM() || hasRole('ppr,pck,pcl') || psReadOwn();
+      allow create: if isPayPrep()
         && (!psExt(request.resource.data) || (isOwner() && psExtOk(doc)))
         && (isOwner() || request.resource.data.get('pieceAdjustment', null) == null);
       // Phase B (Dec 2026): a PAID ordinary slip is never updated again (the
-      allow update: if (isOwner() || isMustafa())
+      allow update: if isPayPrep()
         && !psExt(resource.data) && !psExt(request.resource.data)
         && resource.data.get('status','draft') != 'paid'
         && pieceAdjOk(request.resource.data, resource.data);
-      allow delete: if (isOwner() || isMustafa())
+      allow delete: if isPayPrep()
         && (!psExt(resource.data) || isOwner())
         && resource.data.get('status','draft') != 'paid';
       //
@@ -924,7 +928,7 @@ service cloud.firestore {
       function pbuyBillOk() {
         let r = resource.data; let n = request.resource.data;
         let s = getAfter(/databases/$(database)/documents/payslips/$(n.billedOnPayslip)).data;
-        return (isOwner() || isMustafa())
+        return isPayPrep()
           && r.status == 'recorded' && n.status == 'billed'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','billedOnPayslip','billedAt'])
           && n.billedOnPayslip is string && n.billedOnPayslip.size() >= 1 && n.billedOnPayslip.size() <= 120
@@ -938,7 +942,7 @@ service cloud.firestore {
       function pbuyCreditOk() {
         let r = resource.data; let n = request.resource.data;
         let s = getAfter(/databases/$(database)/documents/payslips/$(n.creditSlipId)).data;
-        return (isOwner() || isMustafa())
+        return isPayPrep()
           && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditOpen','creditSlipId','creditAppliedAt'])
           && n.creditSlipId is string && n.creditSlipId.size() >= 1 && n.creditSlipId.size() <= 120
@@ -971,7 +975,7 @@ service cloud.firestore {
     // -- Piece pay (Payroll Phase E, Dec 2026) ----
     function prateUser() { return userEmail().split('@')[0]; }
     match /pay_rates/{id} {
-      allow read:   if isQaRead() || isOwner() || isMustafa();
+      allow read:   if isQaRead() || isPayPrep();
       allow create: if isOwner() && prateCreateOk();
       allow update: if prateVoidOk();
       allow delete: if false;
@@ -1003,8 +1007,8 @@ service cloud.firestore {
 
     }
     match /piece_paid/{gpId} {
-      allow read:   if isQaRead() || isOwner() || isMustafa();
-      allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
+      allow read:   if isQaRead() || isPayPrep();
+      allow create: if isPayPrep() && pieceLockOk(gpId);
       allow update, delete: if false;
       // piece_paid/{gpId} -- one LOCK per gate pass that has been paid, the
       function pieceLockOk(gpIdArg) {
@@ -1088,7 +1092,7 @@ service cloud.firestore {
       allow write: if isOwner();   // only owners log changes
     }
     // Shift timings Phase 2 (Dec 2026): a day excused from the early-leave / missing-punch-out count. One document per (person, day, kind),
-    function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+    function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm,hra'); }
     function hrmExcuseOk(d, id) {
       return d.keys().hasOnly(['employeeId','employeeName','date','kind','reason','by','byName','at'])
         && d.keys().hasAll(['employeeId','employeeName','date','kind','reason','by','byName','at'])
@@ -1103,7 +1107,7 @@ service cloud.firestore {
         && d.at is number && math.abs(d.at - request.time.toMillis()) <= 300000;
     }
     match /attendance_excuses/{id} {
-      allow read:   if isQaRead() || isOM();
+      allow read:   if isQaRead() || isOM() || hasRole('hra');
       allow create: if isHrmExcuser() && hrmExcuseOk(request.resource.data, id);
       allow update: if false;
       allow delete: if isOwner();
@@ -1146,7 +1150,7 @@ service cloud.firestore {
         && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
     }
     match /overtime_approvals/{id} {
-      allow read:   if isQaRead() || isOM();
+      allow read:   if isQaRead() || isOM() || hasRole('hra');
       allow create: if isHrmExcuser() && hrmOtCreateOk(request.resource.data, id);
       allow update: if isHrmExcuser() && hrmOtUpdateOk(request.resource.data, resource.data, id);
       allow delete: if isOwner();
@@ -1207,7 +1211,7 @@ service cloud.firestore {
         && d.edits[n].by == r.by && d.edits[n].byName == r.byName && d.edits[n].at == r.at;
     }
     match /attendance_corrections/{id} {
-      allow read:   if isQaRead() || isOM();
+      allow read:   if isQaRead() || isOM() || hasRole('hra');
       allow create: if isHrmExcuser() && hcorrCreateOk(request.resource.data, id);
       allow update: if isHrmExcuser() && hcorrUpdateOk(request.resource.data, resource.data, id);
       allow delete: if isOwner();
@@ -1236,7 +1240,7 @@ service cloud.firestore {
         && d.rev is number && d.edits is list;
     }
     match /leave_requests/{id} {
-      allow read:   if isQaRead() || isOM()
+      allow read:   if isQaRead() || isOM() || hasRole('hra')
                     || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
       // A worker sends their OWN request (hleaveSelfOk): the same full shape with every decision field blank, because HR's decision (hleaveUpdateOk) needs those keys. No update or delete for them.
       allow create: if (isHrmExcuser() && hleaveCreateOk(request.resource.data)) || hleaveSelfOk(request.resource.data);
@@ -1280,7 +1284,7 @@ service cloud.firestore {
     }
 
     match /employee_exits/{id} {
-      allow read:   if isQaRead() || isOM();
+      allow read:   if isQaRead() || isOM() || hasRole('hra');
       allow create: if isHrmExcuser() && hexitCreateOk(request.resource.data, id);
       allow update: if isHrmExcuser() && hexitUpdateOk(request.resource.data, resource.data, id);
       allow delete: if isOwner();
@@ -1454,8 +1458,7 @@ service cloud.firestore {
                       || (
                         (isOwner() || isMustafa())
                         && request.resource.data.username == resource.data.get('username','')
-                        && !(isMustafa()
-                             && resource.data.get('username','') in ['afnan','ammar'])
+                        && (isOwner() || !(resource.data.get('username','') in ['afnan','ammar']))
                       )
                     );
       allow delete: if isOwner();
@@ -1683,7 +1686,7 @@ service cloud.firestore {
 
     match /courier_returns/{trackingNumber} {
       // courier_returns/{trackingNumber} (Warehouse returns, Dec 2026): the warehouse receipt of ANY returned courier parcel (Project Denim or not). The id IS the courier CN (PostEx
-      function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op']; }
+      function isWhReturns() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op'] || hasRole('own,opm,ffl'); }
 
       function wrtBaseOk(d, id) {
         return id.matches('^[A-Z0-9-]{6,40}$')
@@ -1768,7 +1771,7 @@ service cloud.firestore {
     // END project_denim_settings
 
     // -- Project Denim v2 phase 5 (Dec 2026): payments ledger, cost proposals, units-supplied read --
-    function isDenimOwner() { return isProjectDenim() && userEmail() in ['afnan@groovy.op','ammar@groovy.op']; }
+    function isDenimOwner() { return isProjectDenim() && (userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own')); }
     function isDenimPartner() { return isDenimExternal() && userEmail() in ['baberb26@gmail.com','takhlique@baberenterprises.biz']; }
     function isDenimAccounts() { return isDenimExternal() && userEmail() == 'accounts@baberenterprises.biz'; }
     function isDenimRestock() { return isDenimExternal() && userEmail() == 'ahmed@baberenterprises.biz'; }
@@ -1987,12 +1990,12 @@ service cloud.firestore {
 
     // -- The Sales Team > Marketing (Sept 2026) --
     function isContentOpsLead() {
-      return signedIn() && userEmail() in ['daniyal@groovy.op'];
+      return signedIn() && userEmail() in ['daniyal@groovy.op'] || hasRole('col');
     }
     function isMarketing() { return isOwner() || isContentOpsLead(); }
     // Paid PR approval -- the accounts whose USER_DEFS entry carries
     function isPaidPRApprover() {
-      return signedIn() && userEmail() in ['ammar@groovy.op'];
+      return signedIn() && userEmail() in ['ammar@groovy.op'] || hasRole('xpr');
     }
     // A creator can only be written if the handle lock for its ig_handle
     match /creators/{id} {
@@ -2114,7 +2117,7 @@ service cloud.firestore {
       allow write: if isScoringAdmin();
       // Scoring settings -- the accounts whose USER_DEFS entry carries
       function isScoringAdmin() {
-        return signedIn() && userEmail() in ['ammar@groovy.op'];
+        return signedIn() && userEmail() in ['ammar@groovy.op'] || hasRole('xsc');
       }
 
     }
@@ -2205,7 +2208,7 @@ service cloud.firestore {
         && request.resource.data.status == 'acknowledged';
       allow delete: if false;
       // Cutting (Uzaib) reads the Pattern Hub and acknowledges a revision
-      function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op'; }
+      function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op' || hasRole('ctl'); }
 
     }
     // pattern_slots/{H-S}: the lock that makes a rack slot exclusive --
@@ -2564,7 +2567,7 @@ service cloud.firestore {
     //   reopened -> reopened : owner (relock)
     //   reopened -> closed : ops (close)
     //   reopened -> closed : manager (close_short)
-    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']; }
+    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op'] || hasRole('qcm,qcc,pkg'); }
     function isQcOps() { return isQcFloor() || isProdOpsManager(); }
     // A stored time: a whole number of ms within two days of the server clock (the history-row precedent).
     function phqcAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }
@@ -2984,7 +2987,7 @@ service cloud.firestore {
 
     // ====
     function isMasterAccounts() {
-      return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
+      return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own,acl');
     }
     function maUser() { return request.auth.token.email.split('@')[0]; }
     // A real month (01-12) and day (01-31) -- security F4: '2026-00-01'
@@ -3433,7 +3436,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     // ====
-    function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op']; }
+    function isGpManager() { return signedIn() && userEmail() in ['abbas@groovy.op','mustafa@groovy.op','afnan@groovy.op','ammar@groovy.op'] || hasRole('own,opm'); }
     function gpNear(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 300000; }
     match /gp_parties/{key} {
       function gpPartyShapeOk(d, id) {
@@ -3509,7 +3512,7 @@ service cloud.firestore {
     // END Gate Pass Phase 9
 
     match /attendance_requests/{id} {
-      allow read: if isQaRead() || isOM() || psReadOwn();
+      allow read: if isQaRead() || isOM() || hasRole('hra') || psReadOwn();
       allow create: if signedIn() && request.resource.data.keys().hasOnly(atrKeys()) && request.resource.data.keys().hasAll(atrKeys())
         && phBy(request.resource.data.employeeUsername)
         && (request.auth.token.get('empId', '') == request.resource.data.employeeId

@@ -17,12 +17,14 @@ return request.auth != null
 && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
 }
 function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
+function hasRole(c) { return signedIn() && rtk().get('r', []) is list && rtk().get('r', []).hasAny(c.split(',')); }
 function strM(v, hi) { return v is string && v.size() <= hi; }
 function intB(v, lo, hi) { return v is int && v >= lo && v <= hi; }
 function kEq(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }
 function dko(l) { return dk(rqd(), rsd()).hasOnly(l); }
 function qin() { return isQaRead() || signedIn(); }
 function qom() { return isQaRead() || isOM(); }
+function qhr() { return qom() || hasRole('hra'); }
 function ruid() { return request.auth.uid; }
 function dp(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
 function isQaRead() { return isQa() && request.method in ['get', 'list']; }
@@ -38,17 +40,18 @@ function rsg(k, dflt) { return rsd().get(k, dflt); }
 function nearMs(v, n) { return math.abs(v - request.time.toMillis()) <= n; }
 function userEmail() { return rtk().email; }
 function isOwner() {
-return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];
+return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own');
 }
 function isManager() {
-return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];
+return signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'] || hasRole('mgr,opm');
 }
 function isOM() { return isOwner() || isManager(); }
 function isMustafa() {
-return signedIn() && userEmail() == 'mustafa@groovy.op';
+return signedIn() && userEmail() == 'mustafa@groovy.op' || hasRole('opm');
 }
 function isPatternAdmin() { return isOwner() || isMustafa(); }
-function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }
+function isPayPrep() { return isOwner() || isMustafa() || hasRole('ppr,pcl'); }
+function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op' || hasRole('ffl'); }
 function phBy(u) { return u is string && (u + '@groovy.op') == userEmail(); }
 function phIsDayStr(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
 function dsLadderShape(l) {
@@ -196,7 +199,7 @@ return isOwner()
 function pbuyBillOk() {
 let r = rsd(); let n = rqd();
 let s = getAfter(dp('payslips', n.billedOnPayslip)).data;
-return (isOwner() || isMustafa())
+return isPayPrep()
 && r.status == 'recorded' && n.status == 'billed'
 && dko(['status','billedOnPayslip','billedAt'])
 && strB(n.billedOnPayslip, 1, 120)
@@ -208,7 +211,7 @@ return (isOwner() || isMustafa())
 function pbuyCreditOk() {
 let r = rsd(); let n = rqd();
 let s = getAfter(dp('payslips', n.creditSlipId)).data;
-return (isOwner() || isMustafa())
+return isPayPrep()
 && r.status == 'void' && r.creditOpen == true && r.creditAmount is int && r.creditAmount > 0 && n.creditOpen == false
 && dko(['creditOpen','creditSlipId','creditAppliedAt'])
 && strB(n.creditSlipId, 1, 120)
@@ -313,7 +316,7 @@ return isMustafa()
 && (k.hasOnly(['reason','notes','requestNote','editedAt','editedBy','editedByName']) && d.status in ['pending','active','paused']
 || d.status == 'pending' && lnCalcCore(n) && k.hasOnly(['reason','requestNote','eligibility','calcInstallment','calcMonths','gradeAtApproval','principal','interestAmount','totalAmount','monthlyDeduction','totalMonths','basisAmount','basisKind','remainingBalance','editedAt','editedBy','editedByName']))))));
 }
-function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }
+function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm,hra'); }
 function hrmExcuseOk(d, id) {
 return kEq(d, ['employeeId','employeeName','date','kind','reason','by','byName','at'])
 && strB(d.employeeId, 1, 64)
@@ -681,7 +684,7 @@ return kOnly(d,joKeys())&&d.get('channels',[]) == []
 &&d.createdAt is int&&d.updatedAt is int&&d.rev is int
 &&(d.status == 'Draft'||(d.dept.size() >= 1&&d.posted != ''));
 }
-function joOM() { return userEmail() in ['afnan@groovy.op', 'ammar@groovy.op', 'mustafa@groovy.op', 'arfat@groovy.op']; }
+function joOM() { return userEmail() in ['afnan@groovy.op', 'ammar@groovy.op', 'mustafa@groovy.op', 'arfat@groovy.op'] || hasRole('own,opm,mgr'); }
 function joCreateOk(d) {
 let u = pbuyUser();
 return joShapeOk(d)&&d.rev == 1&&d.status == 'Draft'&&d.apprState == 'pending'&&d.createdBy == u&&(d.appr == {}||u in ['ammar','afnan']&&kOnly(d.appr,[u])&&d.appr[u].v == 'yes');
@@ -695,13 +698,13 @@ let y = a.size() == 2&&a.ammar.v == 'yes'&&a.afnan.v == 'yes';
 return k.hasOnly(['appr', 'apprState', 'status', 'apprHist', 'updatedAt', 'rev'])&&(y ? n.status == 'Open'&&n.apprState == 'approved' : n.status == 'Draft'&&n.apprState != 'approved')&&(
 u in ['ammar','afnan']&&dk(a,o.appr).hasOnly([u])&&(a[u].v == 'yes'||a[u].get('reason','') != '')
 ||o.createdBy == u&&a == o.appr&&n.apprState == 'declined')
-||(o.createdBy == u||u in ['ammar','afnan'])&&joShapeOk(n)&&n.apprState == 'pending'&&n.status == 'Draft'&&a == (k.hasAny(['title', 'dept', 'vacancies', 'grade', 'salaryMin', 'salaryMax', 'neededBy']) ? {} : o.appr);
+||(o.createdBy == u||u in ['ammar','afnan']||hasRole('own'))&&joShapeOk(n)&&n.apprState == 'pending'&&n.status == 'Draft'&&a == (k.hasAny(['title', 'dept', 'vacancies', 'grade', 'salaryMin', 'salaryMax', 'neededBy']) ? {} : o.appr);
 }
 function joUpdateOk(o,n) {
 let t = o.get('apprState','approved');let u = pbuyUser();
 return n.rev == o.rev + 1
 &&!dk(n,o).hasAny(['ref', 'createdBy', 'createdByName', 'createdAt'])
-&&(t == 'pending' ? joPend(o,n,u) : t == 'approved'&&u in ['ammar','afnan']&&joMoveOk(o,n)&&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status', 'posted', 'updatedAt', 'rev', 'channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[]))));
+&&(t == 'pending' ? joPend(o,n,u) : t == 'approved'&&(u in ['ammar','afnan']||hasRole('own'))&&joMoveOk(o,n)&&(o.status == 'Draft' ? joShapeOk(n) : dk(n,o).hasOnly(['status', 'posted', 'updatedAt', 'rev', 'channels'])&&n.posted.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')&&n.updatedAt is int&&joChsOk(n.get('channels',[]))));
 }
 function jaKeys() {
 return ['ref','fullName','opening','stage','stageAt','source','phone','cnicLast6','expectedSalary','applied','docs','notes','createdBy','createdAt','updatedAt','rev'];
@@ -871,15 +874,15 @@ allow read:  if isQaRead() || (isOM());
 allow write: if isOwner();
 }
 match /payslips/{doc} {
-allow read:   if qom() || psReadOwn();
-allow create: if (isOwner() || isMustafa())
+allow read:   if qom() || hasRole('ppr,pck,pcl') || psReadOwn();
+allow create: if isPayPrep()
 && (!psExt(rqd()) || (isOwner() && psExtOk(doc)))
 && (isOwner() || rqg('pieceAdjustment', null) == null);
-allow update: if (isOwner() || isMustafa())
+allow update: if isPayPrep()
 && !psExt(rsd()) && !psExt(rqd())
 && rsg('status','draft') != 'paid'
 && pieceAdjOk(rqd(), rsd());
-allow delete: if (isOwner() || isMustafa())
+allow delete: if isPayPrep()
 && (!psExt(rsd()) || isOwner())
 && rsg('status','draft') != 'paid';
 }
@@ -898,13 +901,13 @@ allow create: if (isOwner() || isMustafa() || isFulfil()) && pbuyCreateOk(id);
 allow update: if pbuyErpOk() || pbuyVoidOk() || pbuyBillOk() || pbuyCreditOk() || pbuyReturnOk();
 }
 match /pay_rates/{id} {
-allow read:   if isQaRead() || isOwner() || isMustafa();
+allow read:   if isQaRead() || isPayPrep();
 allow create: if isOwner() && prateCreateOk();
 allow update: if prateVoidOk();
 }
 match /piece_paid/{gpId} {
-allow read:   if isQaRead() || isOwner() || isMustafa();
-allow create: if (isOwner() || isMustafa()) && pieceLockOk(gpId);
+allow read:   if isQaRead() || isPayPrep();
+allow create: if isPayPrep() && pieceLockOk(gpId);
 }
 match /hrm_public/{doc} {
 allow read: if qin();
@@ -926,24 +929,24 @@ allow write: if isOwner();   // only owners log changes
 }
 // CHANGED vs live: read = qom() || psReadOwn() (hrm-portal/rules/worker_excuses.rules.txt, queued, unpublished).
 match /attendance_excuses/{id} {
-allow read:   if qom() || psReadOwn();
+allow read:   if qhr() || psReadOwn();
 allow create: if isHrmExcuser() && hrmExcuseOk(rqd(), id);
 allow delete: if isOwner();
 }
 match /overtime_approvals/{id} {
-allow read:   if qom();
+allow read:   if qhr();
 allow create: if isHrmExcuser() && hrmOtCreateOk(rqd(), id);
 allow update: if isHrmExcuser() && hrmOtUpdateOk(rqd(), rsd(), id);
 allow delete: if isOwner();
 }
 match /attendance_corrections/{id} {
-allow read:   if qom() || psReadOwn();
+allow read:   if qhr() || psReadOwn();
 allow create: if isHrmExcuser() && hcorrCreateOk(rqd(), id);
 allow update: if isHrmExcuser() && hcorrUpdateOk(rqd(), rsd(), id);
 allow delete: if isOwner();
 }
 match /leave_adjustments/{id} {
-allow read: if qom()
+allow read: if qhr()
 || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
 allow create: if isHrmExcuser() && hladjOk(rqd(), id);
 function hladjOk(d, id) {
@@ -956,7 +959,7 @@ return kEq(d, ['employeeId','employeeName','employeeUsername','date','type','day
 }
 }
 match /leave_requests/{id} {
-allow read:   if qom()
+allow read:   if qhr()
 || (signedIn() && rsg('employeeUsername', '') != '' && (rsd().employeeUsername + '@groovy.op') == userEmail());
 allow create: if (isHrmExcuser() && hleaveCreateOk(rqd())) || hleaveSelfOk(rqd());
 function hleaveSelfOk(d) {
@@ -967,7 +970,7 @@ allow update: if isHrmExcuser() && hleaveUpdateOk(rqd(), rsd());
 allow delete: if isOwner();
 }
 match /employee_exits/{id} {
-allow read:   if qom();
+allow read:   if qhr();
 allow create: if isHrmExcuser() && hexitCreateOk(rqd(), id);
 allow update: if isHrmExcuser() && hexitUpdateOk(rqd(), rsd(), id);
 allow delete: if isOwner();
@@ -1019,13 +1022,13 @@ allow update: if (id == 'template' && isOwner() && obTemplateOk(rqd()) && rqd().
 }
 // CHANGED vs live: a dateless request must be scope department (srqCreateOk; hrm-portal/rules/shift_requests.rules.txt).
 match /shift_requests/{id} {
-allow read: if qom()
+allow read: if qhr()
 || (signedIn() && rtk().get('empId', '') != '' && rtk().get('empId', '') == rsd().employeeId);
 allow create: if isHrmExcuser() && srqCreateOk(rqd());
 allow update: if isHrmExcuser() && srqMoveOk(rsd(), rqd());
 }
 match /attendance_requests/{id} {
-allow read: if qom() || psReadOwn();
+allow read: if qhr() || psReadOwn();
 allow create: if signedIn() && kOnly(rqd(), atrKeys().concat(['outTime'])) && kAll(rqd(), atrKeys())
 && phBy(rqd().employeeUsername) && (rtk().get('empId', '') == rqd().employeeId || empIsMine(get(dp('employees', rqd().employeeId)).data))
 && phIsDayStr(rqd().day) && rqd().reason in ['Machine fault','Forgot to punch','On duty outside'] && rqd().fix in ['IN','OUT','Whole day']
