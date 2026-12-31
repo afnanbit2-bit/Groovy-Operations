@@ -73,7 +73,7 @@ module.exports = async function () {
   sc = D.decideScope({ codes: ['opm'], tier: 'staff', department: 'Cutting', empId: 'M' });
   s.ok('the role decides, not the title: opm on a staff title is ops', sc.kind === 'ops' && sc.canSeeLoans);
   sc = D.decideScope({ codes: ['opm'], tier: 'om', department: 'Cutting' });
-  s.ok('opm with no employee record: self, no money', sc.kind === 'self' && !sc.canSeeLoans && !sc.canSeePayroll);
+  s.ok('opm with no employee record: self scope; the loans block is the role\'s, not the template\'s', sc.kind === 'self' && sc.canSeeLoans && !sc.canSeePayroll);
   sc = D.decideScope({ codes: [], tier: 'om', department: 'Cutting', empId: 'M' });
   s.ok('an OM title with no role is lowered to a department head, no pay, no loans', sc.kind === 'dept' && !sc.canSeePayroll && !sc.canSeeLoans && sc.template === 'head');
   sc = D.decideScope({ codes: [], tier: 'cofounder', department: 'Cutting', empId: 'M' });
@@ -110,11 +110,26 @@ module.exports = async function () {
     const ISALL = c === 'own', ISOPS = c === 'opm';
     const kind = ISALL ? 'all' : ISOPS ? 'ops' : 'self';
     s.eq(c + ': scope ' + kind, r.kind, kind);
-    s.eq(c + ': payroll block ' + (D.ROLE_ROWS.payroll.includes(c)), r.canSeePayroll, D.ROLE_ROWS.payroll.includes(c) && (ISALL || ISOPS));
-    s.eq(c + ': loans block ' + (D.ROLE_ROWS.loans.includes(c)), r.canSeeLoans, D.ROLE_ROWS.loans.includes(c) && (ISALL || ISOPS));
+    s.eq(c + ': payroll block ' + D.ROLE_ROWS.payroll.includes(c) + ' (by role, whatever the scope)', r.canSeePayroll, D.ROLE_ROWS.payroll.includes(c));
+    s.eq(c + ': loans block ' + D.ROLE_ROWS.loans.includes(c) + ' (by role, whatever the scope)', r.canSeeLoans, D.ROLE_ROWS.loans.includes(c));
   });
   s.ok('without any role: the tier\'s own scope, no money, whatever the tier', ['cofounder', 'om', 'head', 'lead', 'senior', 'staff', 'helper'].every((t) => { const r = asked([], t); return r.kind !== 'all' && r.kind !== 'ops' && !r.canSeePayroll && !r.canSeeLoans; }));
-  s.ok('a head or lead with a payroll or HR role keeps the department scope and gets no money block (those blocks are in the owner and ops templates only)', ['ppr', 'pck', 'pcl', 'hra'].every((c) => ['head', 'lead'].every((t) => { const r = asked([c], t); return r.kind === 'dept' && !r.canSeePayroll && !r.canSeeLoans; })));
+  // every role combination x every tier: the scope never moves (only own and opm widen it), the money caps follow the roles alone
+  const SETS = [[], ['hra'], ['ppr'], ['pck'], ['pcl'], ['hra', 'ppr'], ['ppr', 'pck', 'pcl'], ['hra', 'pck'], ['opm'], ['own'], ['own', 'hra'], ['bnd', 'hra'], ['zzz', 'ppr']];
+  const TIERS_ = ['cofounder', 'om', 'head', 'lead', 'senior', 'staff', 'helper'];
+  SETS.forEach((codes) => TIERS_.forEach((t) => {
+    const r = asked(codes, t);
+    const wantPay = codes.some((c) => D.ROLE_ROWS.payroll.includes(c)), wantLoans = codes.some((c) => D.ROLE_ROWS.loans.includes(c));
+    const kind = codes.includes('own') ? 'all' : codes.includes('opm') ? 'ops' : r.kind;
+    s.ok('roles [' + codes.join() + '] on a ' + t + ' title: payroll ' + wantPay + ', loans ' + wantLoans + ', scope ' + kind, r.canSeePayroll === wantPay && r.canSeeLoans === wantLoans && r.kind === kind && (kind === 'all' || kind === 'ops' || r.kind !== 'ops'));
+  }));
+  s.ok('a head or lead with a payroll or HR role keeps the department scope AND gets the block', ['ppr', 'pck', 'pcl', 'hra'].every((c) => ['head', 'lead'].every((t) => { const r = asked([c], t); return r.kind === 'dept' && r.canSeePayroll === D.ROLE_ROWS.payroll.includes(c) && r.canSeeLoans === D.ROLE_ROWS.loans.includes(c); })));
+  s.ok('a staff, helper or no-record caller keeps self scope with the block', ['staff', 'helper'].every((t) => { const r = asked(['hra', 'ppr'], t); return r.kind === 'self' && r.canSeeLoans && r.canSeePayroll; }) && (() => { const r = D.decideScope({ codes: ['hra'], tier: 'x', empId: '' }); return r.kind === 'self' && r.canSeeLoans && !r.canSeePayroll; })());
+  s.ok('moneyCodes (the live records\' answer) decides the caps, the token\'s codes still decide the scope', (() => {
+    const a = asked(['own', 'hra'], 'staff', { moneyCodes: [] }), b = asked(['opm'], 'staff', { moneyCodes: ['opm'] }), c = asked(['hra', 'ppr'], 'head', { moneyCodes: ['ppr'] });
+    return a.kind === 'all' && !a.canSeeLoans && !a.canSeePayroll && b.kind === 'ops' && b.canSeeLoans && c.kind === 'dept' && c.canSeePayroll && !c.canSeeLoans;
+  })());
+  s.ok('moneyCodes that is not a list falls back to the token codes; the owner list ignores it', asked(['hra'], 'staff', { moneyCodes: 'hra' }).canSeeLoans === true && asked([], 'staff', { ownerList: true, moneyCodes: [] }).canSeeLoans === true);
   s.ok('a label, a made-up code and a non-list open nothing', [['bnd'], ['fac'], ['zzz'], ['bnd', 'fac', 'zzz'], 'own', { 0: 'own' }, null, undefined].every((c) => { const r = asked(c); return r.kind === 'self' && !r.canSeeLoans && !r.canSeePayroll; }));
   s.ok('the owner list alone opens everything, with no code', (() => { const r = asked([], 'staff', { ownerList: true }); return r.kind === 'all' && r.canSeePayroll && r.canSeeLoans; })());
   s.ok('rowHas: a label never counts, even named in a row', !D.rowHas(['bnd'], 'nothing') && D.rowHas(['pck'], 'payroll') && !D.rowHas(['hra'], 'payroll') && !D.rowHas('own', 'all'));
@@ -135,13 +150,15 @@ module.exports = async function () {
       const ks = keysOf(out);
       const bad = ['secret', 'basicSalary', 'cnic', 'phone', 'salary', 'bankAccount', 'author', 'extra', 'deep', '__proto__x'].filter((k) => ks.includes(k));
       s.ok('template ' + tpl + ' caps#' + ci + ': no unlisted field survives', bad.length === 0, bad.join());
-      const wantPay = (tpl === 'owner' || tpl === 'ops') && caps && caps.canSeePayroll === true;
-      const wantLoan = (tpl === 'owner' || tpl === 'ops') && caps && caps.canSeeLoans === true;
-      s.ok('template ' + tpl + ' caps#' + ci + ': payroll/loans only for owner/ops with the cap', ('payroll' in out) === !!wantPay && ('loans' in out) === !!wantLoan);
+      const wantPay = !!(caps && caps.canSeePayroll === true);
+      const wantLoan = !!(caps && caps.canSeeLoans === true);
+      s.ok('template ' + tpl + ' caps#' + ci + ': payroll/loans exactly when the cap is true, on any template', ('payroll' in out) === wantPay && ('loans' in out) === wantLoan);
     });
   });
   s.ok('staff shape has no colleague people list or hiring', !('people' in (D.shape('staff', raw, {}).attendance || {})) && !('hiring' in D.shape('staff', raw, {})) && !('tiles' in D.shape('staff', raw, {})));
-  s.ok('head shape has no hiring, tiles, loans, payroll even with caps', !['hiring', 'tiles', 'loans', 'payroll'].some((k) => k in D.shape('head', raw, { canSeePayroll: true, canSeeLoans: true })));
+  s.ok('head shape has no hiring or tiles even with caps; the caps add only the two money blocks', !['hiring', 'tiles'].some((k) => k in D.shape('head', raw, { canSeePayroll: true, canSeeLoans: true })) && ['loans', 'payroll'].every((k) => k in D.shape('head', raw, { canSeePayroll: true, canSeeLoans: true })));
+  s.ok('a cap that is not exactly true adds nothing (fail closed)', ['true', 1, {}, [], null, undefined].every((v) => { const o = D.shape('staff', raw, { canSeePayroll: v, canSeeLoans: v }); return !('loans' in o) && !('payroll' in o); }));
+  s.ok('with the money caps the block\'s own fields are still allow-listed (no extra key)', (() => { const o = D.shape('staff', Object.assign({}, raw, { loans: { advances: { count: 1, secret: 2 }, bank: 'x' }, payroll: { unavailable: true, total: 5 } }), { canSeePayroll: true, canSeeLoans: true }); return JSON.stringify(o.loans) === JSON.stringify({ advances: { count: 1 } }) && JSON.stringify(o.payroll) === JSON.stringify({ unavailable: true }); })());
   s.ok('nested objects where a leaf is expected are dropped', D.shape('head', { scope: { kind: { a: 1 }, tier: 'head' } }).scope.kind === undefined);
   s.ok('shape of junk is {}', JSON.stringify(D.shape('head', null)) === '{}' && JSON.stringify(D.shape('head', 'x')) === '{}');
 
@@ -177,14 +194,14 @@ module.exports = async function () {
   s.ok('approve passes for owner and ops callers who may see loans and may approve, with only loanId, amount, version', ['owner', 'ops'].every((t) => JSON.stringify(apOf(t, { canSeeLoans: true, canApproveLoans: true })) === JSON.stringify({ loanId: 'ln_1', amount: 90000, version: 'v' })));
   s.ok('approve is dropped when canApproveLoans is missing or not exactly true (preview, act-as, no flag)', [undefined, false, 'true', 1, null].every((f) => apOf('owner', { canSeeLoans: true, canApproveLoans: f }) === undefined) && apOf('owner', { canSeeLoans: true }) === undefined && apOf('owner', undefined) === undefined);
   s.ok('approve is dropped without canSeeLoans even if canApproveLoans is set', apOf('owner', { canApproveLoans: true }) === undefined && apOf('ops', { canSeeLoans: false, canApproveLoans: true }) === undefined);
-  s.ok('approve is dropped for every template below the wide ones, flags or not', ['head', 'lead', 'staff', 'helper', 'self', 'nonsense'].every((t) => apOf(t, { canSeeLoans: true, canApproveLoans: true }) === undefined));
+  s.ok('approve also passes on any template whose caller holds the loans role (the HR Approver alone) and is dropped when either cap is missing', ['head', 'lead', 'staff', 'helper', 'self'].every((t) => JSON.stringify(apOf(t, { canSeeLoans: true, canApproveLoans: true })) === JSON.stringify({ loanId: 'ln_1', amount: 90000, version: 'v' }) && apOf(t, { canApproveLoans: true }) === undefined && apOf(t, { canSeeLoans: true }) === undefined));
   // two loan queues: a count for each, and the request row type passes; only the server decides who gets `approve`
   const lqRaw = { loans: { advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 3, truncated: true }, extra: { count: 9 } }, ext: { requestItems: [{ id: 'loanRequest:h1', type: 'loanRequest', who: 'A', dept: 'B', text: 'C', when: 'D', approver: 'E' }] } };
   ['owner', 'ops'].forEach((t) => {
     const o = D.shape(t, lqRaw, { canSeeLoans: true });
     s.ok(t + ': loans carries three separate counts (advances, loans, loanRequests), nothing else; the request row type is kept', JSON.stringify(o.loans) === JSON.stringify({ advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 3, truncated: true } }) && o.ext.requestItems[0].type === 'loanRequest', JSON.stringify(o.loans));
   });
-  s.ok('no loan counts at all without canSeeLoans, for any template', ['owner', 'ops', 'head', 'lead', 'staff', 'helper', 'self'].every((t) => !('loans' in D.shape(t, lqRaw, { canSeeLoans: false }))) && ['head', 'lead', 'staff', 'helper', 'self'].every((t) => !('loans' in D.shape(t, lqRaw, { canSeeLoans: true }))));
+  s.ok('no loan counts without canSeeLoans, for any template; with it every template carries the same three counts', ['owner', 'ops', 'head', 'lead', 'staff', 'helper', 'self'].every((t) => !('loans' in D.shape(t, lqRaw, { canSeeLoans: false }))) && ['head', 'lead', 'staff', 'helper', 'self'].every((t) => JSON.stringify(D.shape(t, lqRaw, { canSeeLoans: true }).loans) === JSON.stringify({ advances: { count: 1 }, loans: { count: 2 }, loanRequests: { count: 3, truncated: true } })));
   s.ok('the other item fields are kept and unknown ones dropped', (() => { const it = D.shape('owner', apRaw, { canSeeLoans: true, canApproveLoans: true }).ext.requestItems[0]; return Object.keys(it).sort().join() === 'approve,approver,dept,id,text,type,when,who'; })());
   return s;
 };

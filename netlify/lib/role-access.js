@@ -33,16 +33,29 @@ async function byToken(admin, t, ...codes) {
   return staffAddress(admin, t);
 }
 
+// The codes this login holds RIGHT NOW, from the live assignment records (one query). null = the records could not be read: the caller refuses.
+async function liveCodes(admin, t) {
+  try {
+    const held = store.rows(await store.openQuery(admin.firestore()).where('uid', '==', t.uid || t.sub).get());
+    return activeCodes(held, Date.now());
+  } catch (e) {
+    console.error('role records unreadable', e && e.code ? e.code : 'error');
+    return null;
+  }
+}
+
 async function byRecords(admin, t, ...codes) {
   const email = await byToken(admin, t, ...codes);
   if (!email) return '';
-  try {
-    const held = store.rows(await store.openQuery(admin.firestore()).where('uid', '==', t.uid || t.sub).get());
-    return ROL.rolHas(activeCodes(held, Date.now()), ...codes) ? email : '';
-  } catch (e) {
-    console.error('role records unreadable', e && e.code ? e.code : 'error');
-    return '';
-  }
+  const live = await liveCodes(admin, t);
+  return live && ROL.rolHas(live, ...codes) ? email : '';
+}
+
+// Is this verified token the look-only test login? The pinned identity (address AND uid, as the HRM gate pins it); the same pin the gates above refuse.
+// For a function that gives it a full READ view and never a write. Not a role and not a name list.
+function isLookOnly(t, email) {
+  const { QA_EMAIL, QA_UID } = require('./bridge-core.js');     // here, not at the top: bridge-core asks this file
+  return !!t && (t.uid || t.sub) === QA_UID && lower(email) === QA_EMAIL && !actas.isActing(t);
 }
 
 // The caller's role codes from a VERIFIED token, for a function that is open to every signed-in employee and only WIDENS what it shows by role
@@ -63,4 +76,4 @@ function accountHas(user, code) {
   return ROL.rolHas(ROL.rolCodes(user && user.customClaims), code);
 }
 
-module.exports = { byToken, byRecords, accountHas, tokenCodes };
+module.exports = { byToken, byRecords, liveCodes, isLookOnly, accountHas, tokenCodes };

@@ -15,7 +15,9 @@ const { OWNER_EMAILS } = require('./signup-core.js');   // the repo's one owner 
 //   ops      all operations (every department but Management) and, with `loans`, the loans block
 //   payroll  the payroll block
 //   loans    the loans block (advances, loans, loan requests)
-// Anyone else: department or branch scope from the designation tier (TIER_PHRASES) and the reportsTo chain, no money blocks.
+// The money rows are independent of the scope: a caller who holds one of their codes gets the block on top of whatever template the tier gives them
+// (shape() adds it through caps, and the function counts it company-wide). Anyone else: department or branch scope from the designation tier
+// (TIER_PHRASES) and the reportsTo chain, no money blocks.
 const ROLE_ROWS = {
   all: ['own'],
   ops: ['opm'],
@@ -149,31 +151,33 @@ function branchInfo(empId, employees) {
 const branchOf = (empId, employees) => branchInfo(empId, employees).ids;
 
 // ── scope ────────────────────────────────────────────────────────────────
-const SELF = (empId, why) => ({
+const SELF = (empId, why, money) => ({
   kind: 'self', departments: [], excludeDepartments: [], empIds: empId ? [String(empId)] : [],
-  canSeePayroll: false, canSeeLoans: false, template: 'self', tier: 'staff', basis: why || 'self'
+  canSeePayroll: !!(money && money.pay), canSeeLoans: !!(money && money.loans), template: 'self', tier: 'staff', basis: why || 'self'
 });
 const deptKey = (d) => lc(d).replace(/\s+/g, ' ');
 const MANAGEMENT_DEPT = 'management';
 
-// {codes, ownerList, tier, department, empId, employees}: `codes` are the caller's role codes from the verified token (already without act-as,
+// {codes, moneyCodes, ownerList, tier, department, empId, employees}: `codes` are the caller's role codes from the verified token (already without act-as,
 // the look-only login, an outside address and labels); `ownerList` is true only for a verified address on the owner list who is not acting.
+// `moneyCodes` (optional) are the codes that may open the money blocks: the function passes the token's codes that the live assignment records
+// confirm (a role that just ended, or records that cannot be read, leave them out). Absent = the token's codes. The owner list needs no record.
 // The tier comes from the employee record. An Operations Manager or Co-founder TITLE without the role lowers the person to a department head,
-// never raises them. The money blocks are decided by the roles alone (ROLE_ROWS) and exist only in the two wide templates (owner, ops): a head, lead
-// or staff scope never carries them, whatever role the person holds. No codes and not on the owner list: the scope the tier gives
-// and no money block (fail closed).
+// never raises them. The money blocks are decided by the roles alone (ROLE_ROWS), whatever the template: every scope can carry them (shape() adds
+// them through the caps). No codes and not on the owner list: the scope the tier gives and no money block (fail closed).
 function decideScope(input) {
   const i = input && typeof input === 'object' ? input : {};
   const empId = typeof i.empId === 'string' && i.empId ? i.empId : '';
   const codes = Array.isArray(i.codes) ? i.codes : [];
   const listed = i.ownerList === true;
-  const canSeePayroll = listed || rowHas(codes, 'payroll');
-  const canSeeLoans = listed || rowHas(codes, 'loans');
+  const money = Array.isArray(i.moneyCodes) ? i.moneyCodes : codes;
+  const canSeePayroll = listed || rowHas(money, 'payroll');
+  const canSeeLoans = listed || rowHas(money, 'loans');
   try {
     if (listed || rowHas(codes, 'all')) {
       return { kind: 'all', departments: [], excludeDepartments: [], empIds: [], canSeePayroll, canSeeLoans, template: 'owner', tier: 'cofounder', basis: 'owner' };
     }
-    if (!empId || !TIERS.includes(i.tier)) return SELF(empId, 'no-record');
+    if (!empId || !TIERS.includes(i.tier)) return SELF(empId, 'no-record', { pay: canSeePayroll, loans: canSeeLoans });
     let tier = i.tier;
     if (tier === 'cofounder') tier = 'head';
     if (rowHas(codes, 'ops')) tier = 'om';
@@ -188,17 +192,17 @@ function decideScope(input) {
       // Fail closed: a caller whose own chain is broken (in or below a reportsTo loop, or deeper than MAX_DEPTH) gets no branch, only the department/self below.
       const branch = info.chain === 'ok' ? info.ids : [];
       if (branch.length > 1) {   // someone reports to them: the branch, nothing wider
-        return { kind: 'dept', departments: [], excludeDepartments: [], empIds: branch, canSeePayroll: false, canSeeLoans: false, template, tier, basis: 'branch' };
+        return { kind: 'dept', departments: [], excludeDepartments: [], empIds: branch, canSeePayroll, canSeeLoans, template, tier, basis: 'branch' };
       }
-      if (!department) return SELF(empId, 'no-department');
-      return { kind: 'dept', departments: [department], excludeDepartments: [], empIds: [empId], canSeePayroll: false, canSeeLoans: false, template, tier, basis: 'department' };
+      if (!department) return SELF(empId, 'no-department', { pay: canSeePayroll, loans: canSeeLoans });
+      return { kind: 'dept', departments: [department], excludeDepartments: [], empIds: [empId], canSeePayroll, canSeeLoans, template, tier, basis: 'department' };
     }
-    const s = SELF(empId, 'self');
+    const s = SELF(empId, 'self', { pay: canSeePayroll, loans: canSeeLoans });
     s.template = tier === 'helper' ? 'helper' : 'staff';
     s.tier = tier;
     return s;
   } catch (_) {
-    return SELF(empId, 'error');
+    return SELF(empId, 'error');   // fail closed: nothing, money blocks included
   }
 }
 
@@ -216,7 +220,7 @@ function inScope(scope, emp) {
 // ── allow-lists: only these keys can ever be returned ─────────────────────
 // A spec is `true` (a primitive or null), an object {key: spec}, or [spec] (an array of that shape). Everything else is dropped.
 const P = true;
-const SCOPE = { kind: P, template: P, department: P, tier: P };
+const SCOPE = { kind: P, template: P, department: P, tier: P, lookOnly: P };
 const ME = { id: P, name: P, department: P, designation: P };
 const ANN = [{ id: P, title: P, body: P, important: P, pinned: P, createdAt: P, expiresOn: P }];
 const PERSON = { id: P, name: P, department: P, designation: P, state: P, firstIn: P, lastPunch: P, late: P };
@@ -237,8 +241,8 @@ const PAYROLL = UNAVAIL;
 // `ext`: the extra cards of the screen (docs/claude/dashboard-scope.md, "Phase 2b"). EXT_SPEC says what each key looks like; EXT_KEYS says which
 // keys a template may carry at all. A key '*' in a spec is a map with any (short) text keys and plain values. A department decides one more key.
 const REQ_ITEM = { id: P, type: P, who: P, dept: P, text: P, when: P, approver: P };
-// `approve` (loan rows only): what the command `loan.approve` needs. It passes ONLY for a caller who may see loans AND is not previewing or acting as
-// someone (caps.canApproveLoans); every other caller gets REQ_ITEM, so the key is dropped (fail closed).
+// `approve` (loan rows only): what the command `loan.approve` needs. It passes ONLY for a caller who may see loans AND is not previewing, acting as
+// someone or the look-only login (caps.canApproveLoans); every other caller gets REQ_ITEM, so the key is dropped (fail closed).
 const REQ_ITEM_APPROVE = Object.assign({}, REQ_ITEM, { approve: { loanId: P, amount: P, version: P } });
 const EXT_SPEC = {
   attendance14: [{ d: P, in: P, exp: P }],
@@ -265,7 +269,8 @@ function extKeys(template, department) {
 }
 const SELF_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: MY_ATT, requests: MY_REQ, announcements: ANN };
 const TEAM_SHAPE = { scope: SCOPE, generatedAt: P, me: ME, attendance: TEAM_ATT, requests: TEAM_REQ, announcements: ANN };
-const WIDE_SHAPE = Object.assign({}, TEAM_SHAPE, { hiring: HIRING, tiles: TILES, loans: LOANS, payroll: PAYROLL });
+const WIDE_SHAPE = Object.assign({}, TEAM_SHAPE, { hiring: HIRING, tiles: TILES });
+const MONEY_SHAPE = { loans: LOANS, payroll: PAYROLL };   // added to ANY template by its cap (below), never by the template
 
 const ALLOW = {
   owner: WIDE_SHAPE,
@@ -300,14 +305,15 @@ function pick(spec, v) {
 }
 
 // shape(template, raw, caps): the response, built key by key from the template's allow-list. An unknown template is the self shape.
-// payroll and loans additionally need caps.canSeePayroll / caps.canSeeLoans, so a wrong template alone can never show them.
+// payroll and loans are granted by role, not by template: each is added to ANY template exactly when caps.canSeePayroll / caps.canSeeLoans is
+// the boolean true (a template alone can never show them, and a cap alone never shows more than the two blocks).
 function shape(template, raw, caps) {
   const spec = Object.assign({}, ALLOW[template] || ALLOW.self);
   const c = caps && typeof caps === 'object' ? caps : {};
-  for (const k of Object.keys(GATED)) if (c[GATED[k]] !== true) delete spec[k];
+  for (const k of Object.keys(GATED)) if (c[GATED[k]] === true) spec[k] = MONEY_SHAPE[k];
   const ext = {};
   extKeys(ALLOW[template] ? template : 'self', c.department).forEach((k) => { ext[k] = EXT_SPEC[k]; });
-  if (ext.requestItems && (template === 'owner' || template === 'ops') && c.canApproveLoans === true && c.canSeeLoans === true) ext.requestItems = [REQ_ITEM_APPROVE];
+  if (ext.requestItems && c.canApproveLoans === true && c.canSeeLoans === true) ext.requestItems = [REQ_ITEM_APPROVE];
   spec.ext = ext;
   return pick(spec, raw) || {};
 }

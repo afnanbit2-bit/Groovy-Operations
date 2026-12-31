@@ -81,6 +81,11 @@ async function body(env, logs) {
   T.actingOwnerCodes = { uid: 'U-HA', empId: 'E-HA', r: ['own', 'opm'], actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };   // an acting token never opens anything by role
   T.actingStaff = { uid: 'U-HA', empId: 'E-HA', actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };
   T.actingExpired = { uid: 'U-HA', empId: 'E-HA', actAs: 'U-AM', actAsExp: Date.now() - 1000, actId: 'LOG' };
+  // Money blocks come from a ROLE and are confirmed against the live assignment records (role_assignments, one open record per role held):
+  // a token code without an open record opens no money block. The people are made up.
+  let grantN = 0;
+  const grant = (uid, code, extra) => env.seed('role_assignments', 'g' + (++grantN), Object.assign({ role: code, code, uid, employeeId: '', from: Date.now() - 1e6, to: null, closing: null, endedAt: null }, extra || {}));
+  grant('U-MU', 'opm');
   T.forged = { uid: 'U-HA', email: 'haris@groovy.op', role: 'owner', owner: true, isOwner: true, empId: 'E-HA' };
 
   const rq = (id, emp, status, extra) => env.seed(id[0], id[1], Object.assign({ employeeId: emp, status }, extra || {}));
@@ -415,6 +420,8 @@ async function body(env, logs) {
   T.omTitleNoRole = { uid: 'U-OM2', email: 'om2@groovy.op', empId: 'E-OM2' };                  // an Operations Manager TITLE, no role
   T.omTitleWithRole = { uid: 'U-OM2', email: 'om2@groovy.op', empId: 'E-OM2', r: ['opm'] };
   T.labelsOnly = ROLE_ONLY(['bnd', 'fac', 'zzz']);
+  grant('U-RO', 'own'); grant('U-PKR', 'own'); grant('U-OM2', 'opm');
+  grant('U-HA', 'hra'); grant('U-HA', 'ppr'); grant('U-HA', 'pck'); grant('U-HA', 'pcl'); grant('U-SH', 'ppr'); grant('U-SH', 'hra');
   T.hraStaff = ROLE_ONLY(['hra']);
   T.pprStaff = ROLE_ONLY(['ppr', 'pck', 'pcl']);
   T.qcHead = ROLE_ONLY(['ppr', 'hra'], { uid: 'U-SH', email: 'shahmeer@groovy.op', empId: 'E-SH' });
@@ -426,9 +433,9 @@ async function body(env, logs) {
   s.ok('the Owner role may preview, and it is logged', r.body.scope.template === 'staff' && logs.some((l) => /dash-summary preview uid=U-RO role=staff/.test(l)));
   r = await call('roleOwnerPasskey');
   s.ok('a passkey token (no address) with the Owner role: all scope', r.code === 200 && r.body.scope.kind === 'all');
-  for (const tok of ['qaOwner', 'outsiderOwner']) {
+  for (const tok of ['outsiderOwner']) {
     r = await call(tok);
-    s.ok(tok + ': own and opm in the token open nothing (QA login, outside address): never wider than the person\'s own scope', r.code === 200 ? (r.body.scope.kind === 'self' && !('loans' in r.body) && !('payroll' in r.body)) : r.code === 403, String(r.code));
+    s.ok(tok + ': own and opm in the token open nothing (outside address): never wider than the person\'s own scope', r.code === 200 ? (r.body.scope.kind === 'self' && !('loans' in r.body) && !('payroll' in r.body)) : r.code === 403, String(r.code));
     r = await call(tok, { previewRole: 'owner' });
     s.ok(tok + ': previewRole is not honoured', r.code === 403 || r.body.scope.template !== 'owner');
   }
@@ -442,20 +449,127 @@ async function body(env, logs) {
     r = await call(tok);
     s.ok(tok + ': labels, made-up codes, a non-list and no codes: the tier scope, no money blocks, no approve', r.code === 200 && r.body.scope.kind === 'self' && !('loans' in r.body) && !('payroll' in r.body) && !/"approve"/.test(r.raw));
   }
-  for (const tok of ['hraStaff', 'pprStaff', 'qcHead']) {
-    r = await call(tok);
-    s.ok(tok + ': a payroll or HR role on a staff or head scope keeps that scope and adds no money block', r.code === 200 && r.body.scope.kind !== 'all' && r.body.scope.kind !== 'ops' && !('loans' in r.body) && !('payroll' in r.body));
-  }
+  // Money blocks are granted by role, whatever the template (HR Approver alone sees the loans block; the payroll roles see the payroll block); the scope is untouched.
+  r = await call('hraStaff');
+  s.ok('HR Approver alone (staff scope): the loans block is there, payroll is not, the scope stays self', r.code === 200 && r.body.scope.kind === 'self' && r.body.scope.template === 'staff' && !!r.body.loans && !('payroll' in r.body) && !('people' in r.body.attendance));
+  s.ok('… the loans block holds the company\'s three counts', J(r.body.loans) === J((await call('ammar')).body.loans), J(r.body.loans));
+  s.ok('… and the request list carries the loan rows (placed by person, company-wide) but no Approve (no staff_roles document)', items(r).some((x) => x.type === 'loan') && items(r).some((x) => x.type === 'advance') && !/"approve"/.test(r.raw));
+  s.ok('… and still only its own attendance / leave / shift rows', items(r).filter((x) => ['attendance', 'leave', 'shift'].includes(x.type)).every((x) => x.who === 'Haris Basheer'), J(items(r).filter((x) => ['attendance', 'leave', 'shift'].includes(x.type)).map((x) => x.who)));
+  r = await call('pprStaff');
+  s.ok('Payroll roles alone (staff scope): the payroll block, no loans block, no loan rows', r.code === 200 && r.body.scope.kind === 'self' && !!r.body.payroll && !('loans' in r.body) && !items(r).some((x) => ['loan', 'advance', 'loanRequest'].includes(x.type)));
   r = await call('qcHead');
-  s.ok('… and a head keeps the department scope', r.body.scope.template === 'head' && names(r).join() === 'Haris Basheer,Shahmeer Butt');
+  s.ok('a head with a payroll and an HR role: the department scope stays, both money blocks are added', r.body.scope.template === 'head' && names(r).join() === 'Haris Basheer,Shahmeer Butt' && !!r.body.loans && !!r.body.payroll && !('hiring' in r.body) && !('tiles' in r.body));
+  s.ok('… and no colleague outside the department leaks through the loan rows\' names beyond the loan owners', !/Umair|Mustafa|Afnan/.test(noApprover(J(items(r).filter((x) => !['loan', 'advance', 'loanRequest'].includes(x.type))))));
   const readC = []; const colSave = env.db.collection;
   env.db.collection = (c) => { readC.push(c); return colSave(c); };
-  await call('mustafa'); await call('roleOwner');
+  await call('staff'); await call('head'); await call('ammar');
+  s.ok('a caller with no money code (and an owner-list caller) causes no read of role records', !readC.some((c) => /^role_/.test(c)), readC.join());
+  readC.length = 0;
+  await call('mustafa');
+  s.eq('a caller who holds a money block by a role: exactly one read of role_assignments (the live check), never role_log', readC.filter((c) => /^role_/.test(c)).join(), 'role_assignments');
   env.db.collection = colSave;
-  s.ok('no collection named role_assignments or role_log is read', !readC.some((c) => /^role_/.test(c)), readC.join());
   const srcText = require('fs').readFileSync(path.join(__dirname, '..', 'netlify', 'functions', 'dash-summary.js'), 'utf8');
   const srcCode = srcText.replace(/\/\/[^\n]*/g, '');
   s.ok('the function holds no login, no OM or pay list, and the one address pattern is the record lookup in loadOwnRecord', !/OM_EMAILS|PAY_EMAILS|isOmEmail|isPayEmail/.test(srcCode) && (srcCode.match(/@groovy/g) || []).length === 1 && /loadOwnRecord[\s\S]*@groovy[\s\S]*async function loadAllEmployees/.test(srcCode));
+
+  s.section('a role that ended: the token still carries it, the records say no (money blocks only, one read, cache re-checked)');
+  const { tokenCodes } = require('../netlify/lib/role-access.js');
+  user('U-ST', 'stale.hr@groovy.op'); user('U-ST2', 'stale.two@groovy.op'); user('U-ST3', 'stale.three@groovy.op'); user('U-ST4', 'stale.four@groovy.op');
+  const ST = (uid, codes) => ({ uid, email: ({ 'U-ST': 'stale.hr', 'U-ST2': 'stale.two', 'U-ST3': 'stale.three', 'U-ST4': 'stale.four' })[uid] + '@groovy.op', empId: 'E-HA', r: codes });
+  T.stale = ST('U-ST', ['hra', 'ppr']);                 // a login whose token was issued while both roles were held
+  T.stale2 = ST('U-ST2', ['hra']);
+  T.stale3 = ST('U-ST3', ['opm']);
+  T.stale4 = ST('U-ST4', ['own']);
+  s.ok('the token path alone keeps the role after the record ended (the gap this closes): tokenCodes still says hra', J(tokenCodes(T.stale, 'stale.hr@groovy.op')) === J(['hra', 'ppr']));
+  const gId = (uid, code) => { grant(uid, code); return 'g' + grantN; };
+  const gA = gId('U-ST', 'hra'), gB = gId('U-ST', 'ppr');
+  const callKeep = async (tok, query) => { const r2 = await H({ httpMethod: 'GET', headers: { Authorization: 'Bearer ' + tok }, queryStringParameters: query || {}, body: '' }); return { code: r2.statusCode, body: JSON.parse(r2.body), raw: r2.body }; };
+  const endIt = (id, how) => { const cur = Object.assign({}, env.cols.role_assignments[id]); env.seed('role_assignments', id, Object.assign(cur, how)); };
+  r = await call('stale');
+  s.ok('both records open: loans and payroll blocks', r.code === 200 && !!r.body.loans && !!r.body.payroll);
+  endIt(gA, { endedAt: Date.now() - 1000 });
+  r = await call('stale');
+  s.ok('the HR record ended, the token still says hra: NO loans block; the payroll role still holds; the rest of the page renders', r.code === 200 && !('loans' in r.body) && !!r.body.payroll && !!r.body.attendance && r.body.scope.template === 'staff' && !items(r).some((x) => ['loan', 'advance', 'loanRequest'].includes(x.type)));
+  endIt(gB, { closing: { by: 'x', at: Date.now() - 5 } });
+  r = await call('stale');
+  s.ok('a removal under way (closing) counts as not held: no payroll block either', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body) && r.body.scope.kind === 'self');
+  const g2 = gId('U-ST2', 'hra');
+  endIt(g2, { to: Date.now() - 1 });
+  r = await call('stale2');
+  s.ok('a cover whose end date passed: no loans block', r.code === 200 && !('loans' in r.body));
+  r = await call('stale3');
+  s.ok('a role in the token with NO record at all (opm): no loans block, and the rest answers', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body) && !!r.body.requests);
+  const colKeep = env.db.collection;
+  env.db.collection = (c) => { if (c === 'role_assignments') throw new Error('records down'); return colKeep(c); };
+  r = await call('hraStaff');
+  env.db.collection = colKeep;
+  s.ok('records that cannot be read: no money block (refuse), the rest of the dashboard still renders', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body) && r.body.scope.kind === 'self' && !!r.body.attendance && !!r.body.requests, String(r.code));
+  s.ok('… the owner list needs no record: an owner-list caller keeps both blocks while the records are down', await (async () => { env.db.collection = (c) => { if (c === 'role_assignments') throw new Error('records down'); return colKeep(c); }; try { const o = await call('ammar'); return o.code === 200 && !!o.body.loans && !!o.body.payroll; } finally { env.db.collection = colKeep; } })());
+  r = await call('roleOwner', { previewRole: 'ops' });
+  s.ok('control: an owner by role with an open record previews the ops view with its loans block', r.code === 200 && r.body.scope.template === 'ops' && !!r.body.loans);
+  grant('U-ST4', 'own'); const g4 = 'g' + grantN;
+  r = await call('stale4', { previewRole: 'ops' });
+  s.ok('control: the same through a live record', r.code === 200 && !!r.body.loans);
+  endIt(g4, { endedAt: Date.now() - 1 });
+  r = await call('stale4', { previewRole: 'ops' });
+  s.ok('an owner by role whose record ended: the preview carries no money block (the token still says own)', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body));
+  r = await call('stale4');
+  s.ok('… and the plain view has none either', r.code === 200 && !('loans' in r.body) && !('payroll' in r.body));
+  // the cache: no clear between calls
+  mod.cache.clear();
+  const g5 = gId('U-ST2', 'hra');
+  r = await callKeep('stale2');
+  s.ok('cache: the first call (record open) shows loans and is cached', r.code === 200 && !!r.body.loans && mod.cache.size === 1);
+  const rd = []; const colRd = env.db.collection; env.db.collection = (c) => { rd.push(c); return colRd(c); };
+  r = await callKeep('stale2');
+  s.ok('cache: a hit serves the same answer and re-asks the records exactly once (no employee-list read)', r.code === 200 && !!r.body.loans && rd.filter((c) => c === 'role_assignments').length === 1 && !rd.includes('attendance_requests'), rd.join());
+  env.db.collection = colRd;
+  endIt(g5, { endedAt: Date.now() - 1 });
+  r = await callKeep('stale2');
+  s.ok('cache: the record ends inside the 2 minutes: the entry is dropped and the next answer has NO loans block', r.code === 200 && !('loans' in r.body));
+  r = await callKeep('stale2');
+  s.ok('… and that smaller answer is what is cached now', r.code === 200 && !('loans' in r.body));
+  const g6 = gId('U-ST2', 'hra');
+  r = await callKeep('stale2');
+  s.ok('cache: a role given again shows at once, not after the 2 minutes', r.code === 200 && !!r.body.loans);
+  T.stale2NoCode = { uid: 'U-ST2', email: 'stale.two@groovy.op', empId: 'E-HA' };   // the refreshed token: the code is gone from it
+  r = await callKeep('stale2NoCode');
+  s.ok('cache: a refreshed token without the code never gets the cached money block', r.code === 200 && !('loans' in r.body));
+  mod.cache.clear();
+  r = await callKeep('ammar'); r = await callKeep('ammar');
+  s.ok('cache: an owner-list caller keeps its cached money block with no record read', r.code === 200 && !!r.body.loans);
+
+  s.section('the look-only test login: a full read view, never Approve (the pinned identity, role-access.js isLookOnly)');
+  env.seed('staff_roles', QA_UID, { role: 'owner', status: 'active' });   // even a document the command would accept changes nothing
+  T.qaPlain = { uid: QA_UID, email: QA_EMAIL };                              // no employee record, no code
+  T.qaWrongUid = { uid: 'U-QX', email: QA_EMAIL, r: ['own'] };               // the address alone is not the login
+  T.qaWrongMail = { uid: QA_UID, email: 'someone.else@groovy.op' };          // the uid alone is not the login
+  T.qaActing = { uid: QA_UID, email: QA_EMAIL, actAs: 'U-AM', actAsExp: Date.now() + 600000, actId: 'LOG' };
+  user('U-QX', QA_EMAIL);
+  const ownerNames = names(await call('ammar')).join();
+  for (const tok of ['qaPlain', 'qaOwner']) {
+    r = await call(tok);
+    s.ok(tok + ': 200, the owner view, marked lookOnly, with the loans and payroll blocks', r.code === 200 && r.body.scope.template === 'owner' && r.body.scope.lookOnly === true && !!r.body.loans && !!r.body.payroll && names(r).join() === ownerNames, String(r.code));
+    s.ok(tok + ': the response never contains an approve object, though an approvable loan exists', loanItems(r).length > 0 && !/"approve"/.test(r.raw));
+    for (const role of ['owner', 'ops', 'head', 'lead', 'staff', 'helper']) {
+      r = await call(tok, { previewRole: role, previewDepartment: role === 'head' || role === 'lead' ? 'Cutting' : '' });
+      const hasLoans = role === 'owner' || role === 'ops';
+      s.ok(tok + ' as ' + role + ': template served, lookOnly stays, loans block ' + (hasLoans ? 'present' : 'absent') + ', no approve', r.code === 200 && r.body.scope.template === role && r.body.scope.lookOnly === true && ('loans' in r.body) === hasLoans && !/"approve"/.test(r.raw), String(r.code));
+    }
+    r = await call(tok, { previewRole: 'owner' });
+    s.ok(tok + ': the owner view holds the payroll block too', !!r.body.payroll);
+  }
+  r = await call('qaPlain');
+  s.ok('lookOnly is only ever on the look-only login\'s answers', !JSON.stringify((await call('staff')).body.scope).includes('lookOnly') && !J((await call('ammar')).body.scope).includes('lookOnly'));
+  for (const tok of ['qaWrongUid', 'qaWrongMail']) {
+    r = await call(tok, { previewRole: 'owner' });
+    s.ok(tok + ': half the identity is not the login: no look-only view, no preview', (r.code === 403 || (r.body.scope && r.body.scope.lookOnly !== true && r.body.scope.template !== 'owner')), String(r.code));
+  }
+  r = await call('qaActing');
+  s.ok('an act-as session is never the look-only login', r.code === 403 || (r.body.scope && r.body.scope.lookOnly !== true), String(r.code));
+  mod.cache.clear();
+  const rq1 = await callKeep('qaPlain'); const rq2 = await callKeep('qaPlain');
+  s.ok('cached: the look-only answer stays Approve-free and is served again', rq1.raw === rq2.raw && !/"approve"/.test(rq2.raw));
 
   s.section('finding the caller\'s record: empId, then user_accounts, then the built-in login name (a lookup, never an access decision)');
   user('U-UA', 'someone.else@groovy.op');
