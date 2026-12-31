@@ -1954,3 +1954,10 @@
 - Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
+
+## Name guard (roles, step 1, 31 Dec 2026)
+- tests/name-guard.test.js + tests/name-guard-allow.json: a new hard-coded login or person's name in the rules files, js/, netlify/ or hrm-portal/src/ fails CI. Tests only, no served file, no sw bump.
+- The list is file + name + count, no line numbers. It only shrinks: remove a name from code, then run `node tests/name-guard.test.js --shrink` in the same change. `--list` shows every place.
+- A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
+- Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
+- Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
