@@ -12,12 +12,22 @@ const os=require('os');
 const path=require('path');
 const {suite,ROOT}=require('./harness');
 const {ROLE_CHECKS}=require('./role-checks-table');
-const T=require('../tools/roles/compare');
+const TOOL=require('../tools/roles/compare');
 const R=require('../js/roles-core');
 
 const BASES=['worker','viewer','store','packing','fulfillment'];
 const LABELS=R.ROL_TABLE.filter(x=>x.kind==='label').map(x=>x.code);
-const text=l=>l.diffs.slice(0,6).map(d=>(d.gain?'+':'')+(d.loss?'-':'')+' '+d.side+' '+d.check+' '+d.how).join(' | ')+l.errors.join(' | ');
+/* A page added after the version compared with. The look-only login opens every new page (CLAUDE.md), so it, and nobody else, has the entry more. Exactly these lines, on that
+   login, are taken out of the answer; one more, one less or another login is a difference as before. */
+const NEW_PAGES=['+ app side menu + roles','+ app More sheet + roles'];
+const line=d=>(d.gain?'+':'')+(d.loss?'-':'')+' '+d.side+' '+d.check+' '+d.how;
+const seen=[];
+const T=Object.assign({},TOOL,{compare:async o=>{
+  const r=await TOOL.compare(o);if(o.rolesOnly)return r;
+  r.logins.filter(l=>l.baseRole==='qa').forEach(l=>{const add=l.diffs.filter(d=>NEW_PAGES.includes(line(d)));seen.push(add.map(line).join(' | '));l.diffs=l.diffs.filter(d=>!add.includes(d));r.wrong-=add.length;});
+  return r;
+}});
+const text=l=>l.diffs.slice(0,6).map(line).join(' | ')+l.errors.join(' | ');
 
 module.exports=async function(){
   const s=suite('roles-compare'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'roles-compare-test-'));
@@ -34,6 +44,8 @@ module.exports=async function(){
     s.ok('all '+all.known.length+' logins of js/auth.js are compared',built.length===all.known.length&&built.length>15);
     s.ok('on every side',all.app>150&&all.server>20&&Object.values(all.rules).every(n=>n>50)&&all.checks>all.app+all.server,all.checks+' checks each');
     built.forEach((l,i)=>s.ok('login '+(i+1)+' ('+l.baseRole+')',!l.diffs.length&&!l.errors.length,l.diffs.length||l.errors.length?l.login+': '+text(l):undefined));
+
+    s.eq('the look-only login has the new pages, and only those',seen.join(' || '),NEW_PAGES.join(' | '));
 
     s.section('made-up people');
     for(const b of BASES)s.ok(b+': no code, and both labels, change nothing',['none','lab'].every(k=>{const l=by('test.'+k+'.'+b.slice(0,5));return l&&!l.diffs.length&&!l.errors.length;}));

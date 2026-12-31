@@ -14,7 +14,8 @@ const { suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const src = read('js/kit-mount.js');
-const SHIPPED_LIST = "const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa']};";
+const SHIPPED_LIST = `const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa'],
+  'Roles:people': [], 'Roles:cover': [], 'Roles:leaver': [], 'Roles:log': [], 'Roles:signup': []};`;
 const srcOff = src.replace(SHIPPED_LIST, 'const KIT_PILOT_SCREENS = {};'); /* tests start from an empty list; the shipped list is checked on its own in 3b */
 
 /* kit-mount.js in a vm with a tiny page: a fetch the test controls, a head that records what is appended, a host element. */
@@ -151,7 +152,7 @@ module.exports = async function () {
   s.ok('no em dash', src.indexOf('\u2014') < 0);
 
   s.section('3b one screen at a time, the off-switch, the counters');
-  s.ok('the shipped list is exactly Courier Analytics for afnan, ammar and mustafa, and nothing else (the test login comes from qaCanLook)', src.includes(SHIPPED_LIST) && (src.match(/^const KIT_PILOT_SCREENS = /gm) || []).length === 1 && /^const KIT_PILOT_USERS = \[\];/m.test(src));
+  s.ok('the shipped list is exactly Courier Analytics for afnan, ammar and mustafa, with the five Roles screens on for nobody, and nothing else (the test login comes from qaCanLook)', src.includes(SHIPPED_LIST) && (src.match(/^const KIT_PILOT_SCREENS = /gm) || []).length === 1 && /^const KIT_PILOT_USERS = \[\];/m.test(src));
   { const w = world(); w.api.KIT_PILOT_SCREENS['Courier:analytics'] = ['ammar'];
     s.eq('a call site that passes no key never sees the per-screen list', w.api.kitEnabled(), false);
     s.eq('the listed screen and view: on', w.api.kitEnabled('Courier:analytics'), true);

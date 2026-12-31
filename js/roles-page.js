@@ -47,7 +47,7 @@ function _rpgFresh(u){return{u,tab:'',pid:'',board:null,skew:0,state:'loading',e
 function rpgLook(){return typeof qaCanLook==='function'&&qaCanLook()===true;}
 function rpgFlag(key){return typeof kitEnabled==='function'&&typeof kitMount==='function'&&kitEnabled(key);}
 // May this login give anything at all? The built-in owners before the first record, or a token with a code that grants something. The server decides.
-function rpgMayGive(){return !!(typeof session!=='undefined'&&session)&&(rpgLook()||session.role==='owner'||gvHasRole(...new Set(ROL_TABLE.flatMap(r=>r.grantedBy))));}
+function rpgMayGive(){return !!(typeof session!=='undefined'&&session)&&(rpgLook()||session.role==='owner'||gvHasRole('own','opm','qcm'));}   // the codes in a grantedBy of js/roles-core.js: tests/kit-roles.test.js keeps the two the same
 function rpgTabs(){return rpgMayGive()?RPG_TABS.filter(t=>rpgFlag(t.flag)&&(t.id!=='leaver'||!!_rpgReg[t.id])):[];}
 function rpgCanSee(){return rpgTabs().length>0;}
 /* A tab of another file (loaded after this one): {load(force)?, vm(), actions}. vm() is what its screen gets as vm.body; its screen is drawn in the page's own frame. */
@@ -86,6 +86,7 @@ function rpgLoad(){
   S.loading=rpgCall('board').then(r=>{
     S.loading=null;
     if(S!==_rpg)return;
+    if(r.ok&&r.data.look)r.data.me=Object.assign({},r.data.me,{isOwner:true});   // the test login is shown what an Owner sees; every button that saves stays off, and the server refuses it
     if(r.ok){S.board=r.data;S.skew=(Number(r.data.now)||Date.now())-Date.now();S.state='ready';S.error='';_rpgClock();}
     else if(r.code==='off'||!S.board){S.state=r.code==='off'?'off':r.code==='offline'?'offline':'error';S.error=r.error;if(r.code==='off')S.board=null;}
     else S.error=r.error;   // the last list stays on the screen, with a line that it is old
@@ -155,12 +156,12 @@ function rpgCoverAsk(b,seat,who,days,ext,now){
   return o;
 }
 function rpgLogVm(l){
-  return{rows:(l.rows||[]).map((r,i)=>({key:r.at+'-'+i,when:rpgDay(r.at),what:RPG_LOG_WORDS[r.what]||String(r.what||''),role:rpgLabel(r.role),person:r.name||'-',by:r.byName||'-',why:r.reason||''})),more:!!l.more,loading:!!l.loading,error:l.error||'',first:!l.rows};
+  return{rows:(l.rows||[]).map((r,i)=>({key:r.at+'-'+i,when:rpgDay(r.at),what:RPG_LOG_WORDS[r.what]||String(r.what||''),role:rpgLabel(r.role),person:r.name||'-',by:r.byName||'-',why:[r.reason,r.forName&&'For '+r.forName,r.handToName&&'Open work to '+r.handToName].filter(Boolean).map(x=>x.replace(/\.$/,'')).join('. ')})),more:!!l.more,loading:!!l.loading,error:l.error||'',first:!l.rows};
 }
 /* Everything the screens draw. */
 function rpgVm(S,tabs,now){
   const b=S.board,vm={tab:S.tab,tabs:tabs.map(t=>({id:t.id,label:t.label})),state:S.state,error:S.error,look:rpgLook()||!!(b&&b.look),busy:S.busy,loading:!!S.loading,who:''};
-  if(b){const mine=ROL_TABLE.filter(r=>rpgCodes(b.me).includes(r.code)&&ROL_TABLE.some(x=>x.grantedBy.includes(r.code))).map(r=>r.label);vm.who=mine.join(', ');}
+  if(b&&!vm.look){const mine=ROL_TABLE.filter(r=>rpgCodes(b.me).includes(r.code)&&ROL_TABLE.some(x=>x.grantedBy.includes(r.code))).map(r=>r.label);vm.who=mine.join(', ');}
   if(S.state!=='ready')return vm;
   const reg=_rpgReg[S.tab];
   vm.body=S.tab==='people'?rpgPeopleVm(b,S.pid,now):S.tab==='cover'?rpgCoverVm(b,S.seat,now):S.tab==='log'?rpgLogVm(S.log||{loading:true}):reg?reg.vm():{};
@@ -278,23 +279,24 @@ function rpgPaint(){
 
 /* ── the cover banner: "Covering for B until date", on the pages of the seat, for the person who covers ── */
 /* Asked once per sign-in and again every 10 minutes at a page change, only while this login's own 'Roles:cover' flag is on. Not for the test login: it covers nobody. */
-let _rpgCov={u:'',at:0,rows:[],off:false};
+let _rpgCov={u:'',at:0,rows:[],off:false,skew:0};
 const rpgOnPage=(role,page)=>(RPG_SEAT_PAGES[role]||[]).some(p=>p.endsWith('*')?String(page).startsWith(p.slice(0,-1)):p===page);
-function rpgBannerText(rows,page,now){return(rows||[]).filter(r=>r.to>now&&rpgOnPage(r.role,page)).map(r=>'Covering for '+(r.forName||'the holder')+' until '+rpgLastDay(r.to)+' ('+rpgLabel(r.role)+')').join(' · ');}
+// rows: the caller's own assignments. Only a cover that runs now counts.
+function rpgBannerText(rows,page,now){return(rows||[]).filter(r=>r.cover&&r.state!=='ending'&&r.from<=now&&r.to>now&&rpgOnPage(r.role,page)).map(r=>'Covering for '+(r.cover.forName||'the holder')+' until '+rpgLastDay(r.to)+' ('+rpgLabel(r.role)+')').join(' · ');}
 function _rpgBannerDraw(page){
   let el=document.getElementById('rpg-cover-banner');
-  const text=rpgBannerText(_rpgCov.rows,page,Date.now()),body=text&&!el?document.querySelector('.app-body'):null;
+  const text=rpgBannerText(_rpgCov.rows,page,Date.now()+_rpgCov.skew),body=text&&!el?document.querySelector('.app-body'):null;
   if(body){el=document.createElement('div');el.id='rpg-cover-banner';el.setAttribute('role','status');body.parentNode.insertBefore(el,body);}
   if(el){el.textContent=text;el.style.display=text?'':'none';}
 }
 function rpgBanner(page){
   const u=typeof session!=='undefined'&&session?session.u:'';
-  if(_rpgCov.u!==u)_rpgCov={u,at:0,rows:[],off:false};
+  if(_rpgCov.u!==u)_rpgCov={u,at:0,rows:[],off:false,skew:0};
   if(!u||rpgLook()||!rpgFlag('Roles:cover')){if(_rpgCov.rows.length){_rpgCov.rows=[];_rpgBannerDraw(page);}return;}
   const C=_rpgCov;_rpgBannerDraw(page);
   if(C.off||Date.now()-C.at<600000)return;
   C.at=Date.now();
-  rpgCall('mine').then(r=>{if(C!==_rpgCov)return;if(r.code==='off')C.off=true;if(r.ok){C.rows=r.data.covers||[];_rpgBannerDraw(currentPage);}});
+  rpgCall('mine').then(r=>{if(C!==_rpgCov)return;if(r.code==='off')C.off=true;if(r.ok){C.rows=r.data.assignments||[];C.skew=(Number(r.data.now)||Date.now())-Date.now();_rpgBannerDraw(currentPage);}});
 }
 
 if(typeof module!=='undefined'&&module.exports)module.exports={RPG_TABS,RPG_SEAT_PAGES,RPG_LOG_WORDS,rpgDay,rpgLastDay,rpgIso,rpgFromIso,rpgDates,rpgOnPage,rpgBannerText};

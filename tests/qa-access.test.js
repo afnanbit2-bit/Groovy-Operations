@@ -142,6 +142,10 @@ module.exports=async function(){
     s.eq('REST: a Firestore PATCH is refused (403, no network)',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents/store_items/x",{method:"PATCH"});return r.status})()'),403);
     s.eq('REST: a Firestore :commit is refused',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:commit",{method:"POST"});return r.status})()'),403);
     s.eq('REST: a Netlify function POST is refused',await q.run('(async()=>{const r=await fetch("/.netlify/functions/anything",{method:"POST"});return r.status})()'),403);
+    const roleCall=(look,action,u)=>q.run('(async()=>{const r=await fetch('+J2((u||'/.netlify/functions/role-grant')+(look?'?look='+look:''))+',{method:"POST",body:'+J2(J2({action}))+'});return r.status})()');
+    for(const r of ['board','log','tasks'])s.eq('the Roles page may read: '+r,await roleCall(r,r),200);
+    for(const [l,a] of [['','grant'],['','board'],['grant','grant'],['remove','remove'],['task','task'],['leaver','leaver'],['board','grant'],['log','remove'],['board&x=1','board']])s.eq('role-grant '+(l?'?look='+l+' ':'')+'with the action '+a+' is refused',await roleCall(l,a),403);
+    s.eq('another function gains nothing from ?look=board',await roleCall('board','board','/.netlify/functions/anything'),403);
     s.eq('REST: a :runQuery read (a POST) passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:runQuery",{method:"POST"});return r.status})()'),200);
     s.eq('the SDK\'s own Listen channel (a POST) passes, or every read comes back empty',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8",{method:"POST"});return r.status})()'),200);
     s.eq('REST: a GET passes',await q.run('(async()=>{const r=await fetch("https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents/x/y");return r.status})()'),200);
