@@ -3684,6 +3684,25 @@ input.acct-sel{flex:1 1 160px}
 .acct-chip.ok{background:var(--accent-success-soft);color:var(--accent-success)}
 .acct-chip.warn{background:var(--accent-warning-soft);color:var(--accent-warning)}
 .acct-chip.urgent{background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+/* Store Accounts, js/acct-view.js: totals above and below a list, and what stops a month close */
+.acct-sum{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 12px;background:var(--surface-2);color:var(--text);font-size:13px}
+.acct-sum.top{border-bottom:1px solid var(--border)}
+.acct-sum.end{border-top:1px solid var(--border)}
+.acct-sum-n{flex:0 0 auto}
+.acct-sum dl{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0 0 0 auto}
+.acct-sum dt{font-size:12px;color:var(--muted)}
+.acct-sum dd{margin:0;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.acct-sum-t{flex:1 0 100%;font-size:12.5px;color:var(--muted)}
+.acct-cv{margin-bottom:14px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.acct-cv-n{padding:10px 12px;font-size:14px;font-weight:700;background:var(--surface-2)}
+.acct-cv-say{padding:10px 12px;font-size:14px;background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+.acct-cv ul{list-style:none;margin:0;padding:0}
+.acct-cv li{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:10px 12px;border-top:1px solid var(--border);font-size:14px}
+.acct-cv li.hit{box-shadow:inset 3px 0 var(--accent-urgent)}
+.acct-cv li .acct-chip{justify-self:start}
+.acct-cv li div span{display:block;font-size:13px;color:var(--muted);line-height:1.45}
+.acct-cv li button{min-height:44px}
+@media(max-width:600px){.acct-sum dl{margin:0;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.acct-sum-n{flex-basis:100%}.acct-cv li{grid-template-columns:84px minmax(0,1fr)}.acct-cv li button{grid-column:1/-1;width:100%}}
 .acct-pager{display:flex;justify-content:center;align-items:center;gap:12px;padding:10px;font-size:13px;color:var(--muted)}
 .acct-table.cons input{width:84px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:14px;background:var(--surface);color:var(--text);text-align:right;font-family:inherit}
 .acct-table.cons input.note{width:160px;text-align:left}
