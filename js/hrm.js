@@ -331,7 +331,7 @@ function renderMePage(){
     <button class="btn-outline" onclick="window.showPage('my-work')" style="font-size:13px">← My Work</button>
     <button class="btn-outline" onclick="window.showPage('gatepass')" style="font-size:13px">Gate Pass</button>
     ${(typeof _canSeeCreativeHub==='function'&&_canSeeCreativeHub())?`<button class="btn-outline" onclick="window.showPage('creative-hub')" style="font-size:13px">Milanote</button>`:''}
-    ${(typeof phCanSee==='function'&&phCanSee())?`<button class="btn-outline" onclick="window.showPage('prod-ops')" style="font-size:13px">Production Ops</button>`:''}
+    ${(typeof phCanSee==='function'&&(phCanSee()||phCanStitch()))?`<button class="btn-outline" onclick="window.showPage('prod-ops')" style="font-size:13px">Production Ops</button>`:''}
   </div>`;
   // Leave management: a read-only "My leave" card, filled in after the page is drawn (js/shared.js); nothing is drawn unless leave is switched on
   return widget+(typeof hleaveMeAfterRender==='function'?'<div id="hleave-me"></div>':'')+sublink;

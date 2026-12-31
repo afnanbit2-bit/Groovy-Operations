@@ -113,6 +113,8 @@ function _porDayShort(day){
 function _porMsDay(ms){return ms==null?'':_porDayShort(porDay(ms));}
 function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(ms+5*3600000).toISOString().slice(11,16):'';}   // the clock of Pakistan
 // QC's numbers, in words: what it counted, what is still open there, what never came.
+// What Stitching wrote: "Stitched 90 of 120, 2 short, 3 damaged", and the labels of a garment dye PO.
+function _porStitchText(f){return f.stitch.map(s=>(s.lot==='sew'?s.fin||s.dam?'Stitched ':'Stitching received ':'Labels on ')+_porNum(s.lot==='sew'&&!s.fin&&!s.dam?s.rec:s.fin)+' of '+_porNum(Math.max(s.come.n,s.rec))+(s.short?', '+_porNum(s.short)+' short':'')+(s.dam?', '+_porNum(s.dam)+' damaged':'')+(s.stop?', work stopped: '+phI18nStr(stcWhyText(s.stop.why),'en'):'')).join('. ');}
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):''):'';}
 // "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
 const _porQcOf=f=>'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'');
@@ -138,10 +140,10 @@ function _porSay(f){
   if(m.id==='cut')return'Cut'+(d?' on '+d:'')+'. Nobody has said where it went'+tail([_porQcText(f)]);
   if(m.id==='qc'){
     const Q=f.qc,open=Q.rec>0?_porOpenText(f):'';
-    return'At QC'+(d?' since '+d:'')+told+tail([_porQcText(f)||'Nothing counted yet',Q.closed?'QC closed it'+(Q.closedMs?' '+_porMsDay(Q.closedMs):''):'',open&&'Still open: '+open,Q.closed?_porShortText(f):'']);
+    return'At QC'+(d?' since '+d:'')+told+tail([_porStitchText(f),_porQcText(f)||'Nothing counted yet',Q.closed?'QC closed it'+(Q.closedMs?' '+_porMsDay(Q.closedMs):''):'',open&&'Still open: '+open,Q.closed?_porShortText(f):'']);
   }
   if(m.id==='unknown')return'The record does not say where it is';
-  return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([_porQcText(f)]);
+  return'At '+(f.vendor&&f.vendor.dest||m.label)+(d?' since '+d:'')+told+(f.vendor?', '+_porVendorText(f):'')+tail([_porStitchText(f),_porQcText(f)]);
 }
 // "Next: Printing?" and why. A tick on the PO is a fact, everything else is only worked out.
 function _porNextHTML(f){const n=f.next;return n?'<small class="por-next">Next: <b>'+_porEsc(n.label)+(n.sure||!n.id?'':'?')+'</b> <span>('+_porEsc(n.why)+')</span></small>':'';}
@@ -212,8 +214,13 @@ async function _porReadAgain(){
   const now=new Map();r[0].concat(r[1],r[2]).forEach(d=>{if(!d.exists||d.exists())now.set(d.id,Object.assign({},d.data(),{fbKey:d.id}));});
   allPOs=allPOs.filter(p=>now.has(p.fbKey)||p.flow!==2).map(p=>now.get(p.fbKey)||p);
   const held=new Set(allPOs.map(p=>p.fbKey));allPOs=[...now.values()].filter(p=>!held.has(p.fbKey)).concat(allPOs);
+  return porPassesAgain(porBuild().live.map(f=>f.id));
+}
+/* The gate passes of these POs again. */
+async function porPassesAgain(ids){
+  const get=async q=>{const s=await getDocs(q);if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');return s.docs;};
   if((typeof _posLoadFailed!=='undefined'?_posLoadFailed:[]).indexOf('gatepasses')>=0)return;     // never read: a part of them would look like all of them
-  const ids=porBuild().live.map(f=>f.id),part=[];while(ids.length)part.push(ids.splice(0,30));
+  const part=[];while(ids.length)part.push(ids.splice(0,30));
   const G=(await Promise.all(part.map(l=>get(query(collection(db,'gatepasses'),where('poId','in',l)))))).flat().map(d=>d.data()),asked=new Set(part.flat());
   const got=new Set(G.map(g=>g.id));allPasses=G.concat(allPasses.filter(g=>g&&!asked.has(g.poId)&&!got.has(g.id))).sort((a,b)=>(b.ts||0)-(a.ts||0));
 }
@@ -306,6 +313,7 @@ function _porTrackHTML(f){
       if(x.how==='fabric'&&f.fabric.master)L.push('fabric to '+f.fabric.master);
       if(x.how==='cut'&&f.cut!==null)L.push(_porNum(f.cut)+' pieces'+(po.cutMaster?', '+po.cutMaster:''));
       if(x.out)L.push(x.out.length?porVendor(x.out).dest:'',..._porVendorText({vendor:porVendor(x.out)}).split(', '));
+      if(x.id==='stitching'&&f.stitch.length)L.push(_porStitchText(f));
       if(x.id==='qc'&&now)L.push(...[_porQcText(f)||'Nothing counted yet',f.qc.rec>0?_porOpenText(f):''].filter(Boolean));
       if(x.days!==null&&x.days!==undefined)L.push(now?(x.days?_porCount(x.days,'day')+' here':'Came today'):!x.days?'left the same day':x.id==='cut'?_porCount(x.days,'day')+' with no word':'stayed '+_porCount(x.days,'day'));
     }
@@ -365,11 +373,21 @@ function _porSizesHTML(po){
     if(!r)return'';
     return'<tr><th scope="row">'+_porEsc(label)+'</th>'+t.sizes.map(function(sz){return'<td>'+_porNum(r[sz])+'</td>';}).join('')+'<td class="por-tot">'+_porNum(r.total)+'</td></tr>';
   };
+  const stitched=po.stitch?(s=>Object.assign(Object.fromEntries(t.sizes.map(z=>[z,0])),s.out,{total:s.fin}))(stcState(po,'sew',allPasses)):null;
   const note=B.state==='loading'?'reading bundles…':B.state==='error'?B.text:'';
   return'<div class="por-sizes-wrap"><table class="por-sizes"><thead><tr><th scope="col">Sizes</th>'+t.sizes.map(function(sz){return'<th scope="col">'+_porEsc(sz)+'</th>';}).join('')+'<th scope="col">Total</th></tr></thead><tbody>'
-    +row('Ordered',t.ordered)+row('Cut',t.cut)+row('Bundles',t.bundles)+row('Stitched',t.stitched)+row('QC received',t.received)+row('Sent to warehouse',t.sent)+'</tbody></table></div>'
+    +row('Ordered',t.ordered)+row('Cut',t.cut)+row('Bundles',t.bundles)+row('Stitched',stitched||t.stitched)+row('QC received',t.received)+row('Sent to warehouse',t.sent)+'</tbody></table></div>'
     +(t.ordered.total!==null&&typeof po.qty==='number'&&po.qty!==t.ordered.total?'<div class="por-note por-warn">The PO quantity is '+_porEsc(po.qty)+' but the sizes add to '+t.ordered.total+'.</div>':'')
     +(note?'<div class="por-note">'+_porEsc(note)+'</div>':'');
+}
+/* Every entry of Stitching, the newest first. The words are those of js/ph-i18n.js. */
+function _porStitchHTML(po){
+  if(!po.stitch)return'';
+  const l=stcLog(po),stands=new Set(stcStands(po).map(e=>e.id)),two=stcHasDye(po);
+  return'<div class="card por-card"><div class="card-title">Stitching</div><ul class="por-more-l">'+l.slice().reverse().map(e=>{
+    const x=stcSay(e),t=phI18nT(x.key,x.p,'en');
+    return'<li>'+(e.what!=='undo'&&!stands.has(e.id)?'<s>'+_porEsc(t)+'</s> (taken back)':_porEsc(t))+' <small>'+_porEsc([_porMsTime(e.at),e.byName||e.by,two?(e.lot==='sew'?'sewing':'labels'):''].filter(Boolean).join(' · '))+'</small></li>';
+  }).join('')+'</ul></div>';
 }
 function _porMoreHTML(po,f){
   const parts=[];
@@ -406,7 +424,7 @@ function _porDetailInner(po){
     +(fab?'<p class="wb-mute">'+_porEsc(fab)+'</p>':'')+(meta?'<p class="wb-mute">'+_porEsc(meta)+'</p>':'')
     +'<div class="por-tags">'+_porBadges(f)+needs.map(n=>'<span class="por-tag amb">'+_porEsc(porNeedLabel(n))+'</span>').join('')+'</div>'
     +_porTrackHTML(f)+'</div>'
-    +'<div class="card por-card"><div class="card-title">Sizes</div>'+_porSizesHTML(po)+'</div>'
+    +'<div class="card por-card"><div class="card-title">Sizes</div>'+_porSizesHTML(po)+'</div>'+_porStitchHTML(po)
     +(f.flow?'':f.visits.some(v=>v.how==='move'||v.how==='pass')?'<details class="card por-card"><summary class="card-title">Old records, from before somebody said where it is</summary>'+_porTimelineHTML(po,f)+'</details>':'<div class="card por-card"><div class="card-title">Old stage list</div>'+_porTimelineHTML(po,f)+'</div>')
     +'<div class="card por-card"><div class="card-title">More</div>'+_porMoreHTML(po,f)+_porPhotosHTML(po)+'</div>';
 }

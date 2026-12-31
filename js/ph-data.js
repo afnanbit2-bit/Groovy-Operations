@@ -72,6 +72,12 @@ const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris 
 function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 
+/* Stitching (js/ph-mod-stitching.js, js/stitch-save.js): who writes what came to the machines and what was finished. By username: the stitching login and the managers.
+   To change who enters, change this one list. The QC logins and QA look only; nobody else has the tab. The live rules let any of these logins update a live PO. */
+const _PH_STITCH_USERS=Object.freeze(['waqas'].concat(_PH_MANAGE_USERS));
+function phCanStitch(u){return _PH_STITCH_USERS.indexOf(_phWho(u))>-1;}
+function phSeesStitch(u){return phCanStitch(u)||phCanQc(u)||_phQaSelf(u);}
+
 /* ── The collections and their bounds ─────────────────────────────────── */
 const PH_COLLECTIONS=Object.freeze({
   jobs:     Object.freeze({col:'po_cut_jobs',    label:'Cutting jobs',           order:'createdAt',limit:500}),

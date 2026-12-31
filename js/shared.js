@@ -1218,9 +1218,9 @@ function buildNav(){
   // No icon — deliberate, per Afnan's ask. Audience: _CREATIVE_HUB_USERS.
   if(_canSeeCreativeHub())mainItems.push({id:'creative-hub',label:'Milanote'});
   if(typeof plibCanSee==='function'&&plibCanSee())mainItems.push({id:'library',label:'Product Library'});   // js/product-library.js loads after this file: typeof, fails closed
-  // Production Ops (Oct 2026): afnan, ammar, mustafa, uzaib by username (phCanSee, js/ph-data.js, which loads AFTER this
+  // Production Ops (Oct 2026): afnan, ammar, mustafa, uzaib by username, and the stitching login for its one tab (phCanSee, phCanStitch, js/ph-data.js, which loads AFTER this
   // file -- hence typeof, which fails CLOSED). Uzaib is a viewer with no More sheet, so the sidebar and his Me page are his routes.
-  if(typeof phCanSee==='function'&&phCanSee())mainItems.push({id:'prod-ops',label:'Production Ops'});
+  if(typeof phCanSee==='function'&&(phCanSee()||phCanStitch()))mainItems.push({id:'prod-ops',label:'Production Ops'});
   // Project Denim (Dec 2026): afnan, ammar, mustafa by username (pdCanSee, js/project-denim.js, loaded LAST -- typeof fails CLOSED).
   if(typeof pdCanSee==='function'&&pdCanSee())mainItems.push({id:'project-denim',label:'Project Denim'});
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
@@ -1438,8 +1438,10 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
+    const stcNav=typeof phCanStitch==='function'&&phCanStitch();if(stcNav)cols=5;   // the stitching login: Stitching, first
     const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer');   // QC Department (phase 2): a fourth button for Haris
-    html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
+    html=(stcNav?_mobNavBtn('prod-ops','list','Stitching',"window.showPage('prod-ops')"):'')
+        +_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
           :session&&(session.u==='haris'||session.u==='shahmeer')
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")

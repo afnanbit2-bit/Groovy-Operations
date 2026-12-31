@@ -1,8 +1,8 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-29
+updated: 2026-12-30
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
-next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
+next: Stitching goes live after both have looked at its test copy; Studio colours on those screens; Vendors, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
 ---
 
@@ -17,11 +17,12 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
+- **Stitching tab in Production Ops (Built on a branch, not live, 30 Dec).** What came from cutting or from an outside job, what is being sewn, finished batches to QC, damaged pieces, stops with a reason, and a second round for labels after the garment dye. It uses the Studio stylesheet. No rules change is needed.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
-- Vendors tab and a Stitching screen.
+- Vendors tab.
 - QC, garment dye, B-stock and warehouse logic.
 
 ## Decided
@@ -66,7 +67,7 @@ None at the moment.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
 - How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
 - Who publishes database rules: not settled between the owners.
-- Who enters stitching's counts.
+- Who enters stitching's counts. Built so that the stitching login and the managers can (one list in the code), until Afnan says otherwise.
 - Who decides how the four PO and product screens work, and who decides how they look: Ammar's plan and Afnan's side read this differently. Asked, no answer yet.
 - When those screens move to React. Decided on 26 Dec is logic first; the exact moment is asked, no answer yet.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.
@@ -74,7 +75,7 @@ None at the moment.
 
 ## Claims (29 Dec 2026)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
-- No open claim now. `index.html` and `sw.js` are claimed only at the moment of a merge.
+- Stitching (branch) changes `index.html`, `sw.js`, `js/shared.js`, `js/hrm.js`, `js/ph-ui.js`, `js/ph-data.js`, `js/ph-i18n.js`, `js/por-core.js`, `js/por-screens.js`, `js/po-registry.js`, `js/qc-dept.js` and `js/scan-box.js`, a few lines each. `index.html` and `sw.js` are claimed only at the moment of a merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers
@@ -88,6 +89,8 @@ Answers to Ammar's asks:
 - **Clean up old .md files on Afnan's side:** waiting for Afnan's yes, not started.
 
 For Ammar:
+- Please look at the Stitching test copy as the mockup before it goes live. Afnan passes it on.
+- Stitching is the first screen that links `css/grvy-studio.css`. Please take out the line in `plans/design.md` that says it is not linked from any page yet, once Stitching is live.
 - `main` is at cache version v585. Every open branch needs a number above that when it merges, and should take in `main` before editing `index.html`, `sw.js`, `css/main.css`, `css/workbench.css` or the files named above.
 - The new-look Overview and Calendar in `js/ph-mod-classic.js` went away together with the tabs Afnan removed (Decided, 28 Dec). `ui-kit/src/screens/ProdOps.tsx` still holds the old views, and `dev/emulator/prodops-screen.js` still tests them, so both need trimming on your side.
 - Pull request 224 repairs Today's Cutting, a tab that is gone now. Please check whether it can be closed.

@@ -21,10 +21,10 @@ const J=JSON.stringify;
 // QC4 (15 Oct 2026): ph-qc-write.js (the QC reconciliation writers that touch pos) sits right after ph-issue.js, the other writer
 // merge 15 Oct 2026: main's WP-15 ph-mod-classic.js joins the end
 // 26 Dec 2026: the Afloat POs tab (ph-mod-afloat.js) is gone; ph-mod-classic.js is the last module
-const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-cutting','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic'];
+const ORDER=['ph-core','ph-data','ph-write','ph-issue','ph-qc-write','ph-ui','ph-mod-health','ph-mod-cutting','ph-mod-stitching','ph-mod-monitor','ph-mod-reports','ph-mod-admin','ph-mod-instructions','ph-mod-marks','ph-mod-classic'];
 const MODS=ORDER.slice(6);
-const TABS=['cutting','monitor','reports','masters','standards','settings','instructions'];
-const CSS_MODS=MODS.filter(n=>n!=='ph-mod-cutting');   // Cutting is drawn with css/workbench.css
+const TABS=['cutting','stitching','monitor','reports','masters','standards','settings','instructions'];
+const CSS_MODS=MODS.filter(n=>n!=='ph-mod-cutting'&&n!=='ph-mod-stitching');   // Cutting is drawn with css/workbench.css, Stitching with css/stitching.css
 const FLOOR_ONLY=['registry','fabric'];   // WP-15: hosted classic pages, the cutting floor's tabs only
 const ALL_TABS=TABS.concat(FLOOR_ONLY);
 const USERS={
@@ -84,12 +84,12 @@ module.exports=async function(){
   s.section('the shell with ALL the modules loaded');
   const M=mk('afnan');
   const ids=M.a.run('JSON.stringify(PH_TABS.map(t=>t.id))');
-  s.eq('PH_TABS is the seven plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
+  s.eq('PH_TABS is the eight plus the two floor-only tabs, in the rail order',ids,J(ALL_TABS));
   s.ok('every tab has a render from its module',M.a.run('PH_TABS.every(t=>typeof t.render==="function")')===true&&M.renders0.every(r=>r===undefined));
-  s.ok('the modules added no tab beyond the nine',M.a.run('PH_TABS.length')===9);
+  s.ok('the modules added no tab beyond the ten',M.a.run('PH_TABS.length')===10);
   for(const u of ['afnan','ammar','mustafa']){
     const T=mk(u);
-    s.eq(u+': all seven tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
+    s.eq(u+': all eight tabs',T.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(TABS));
   }
   const U=mk('uzaib');
   s.eq("uzaib (Kashif): EXACTLY Cutting, PO Registry, Fabric Inventory",U.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['cutting','registry','fabric']));
@@ -97,7 +97,7 @@ module.exports=async function(){
   s.ok('the removed tabs are gone and their old links land on Cutting',['overview','queue','calendar'].every(t=>U.a.run('phGoTab('+J(t)+')')===false&&U.a.run('phResolveTab('+J(t)+').id')==='cutting'&&M.a.run('phResolveTab('+J(t)+').id')==='cutting'));
   {
     const F=mk('faizan');
-    s.eq('faizan (QC floor): no Production Ops tab at all (the QC Department is his page)',F.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J([]));
+    s.eq('faizan (QC floor): Stitching only, to look (the QC Department is his page)',F.a.run('JSON.stringify(phTabsFor().map(t=>t.id))'),J(['stitching']));
     s.ok('… and the afloat tab id is not registered for anyone',U.a.run('PH_TABS.map(t=>t.id).indexOf("afloat")')===-1);
   }
   for(const u of ['raees','arfat']){

@@ -1912,3 +1912,24 @@
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
+
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, sw v598; not pushed, not live)
+### Goal
+- The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
+### Decisions
+- Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. No rules change (repo and live `pofGeneralOk` checked).
+- Writes: the stitching login + afnan, ammar, mustafa (`_PH_STITCH_USERS`, js/ph-data.js). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
+- QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
+- No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
+- Repairs are look only: QC writes both ends in `qcDispositions`.
+- Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
+### Files touched
+- New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
+- Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
+### Gotchas
+- Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
+- A vendor return has a total, no sizes: the boxes stay empty then.
+- Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
+- The old My Work page of the stitching login stays for old-style POs.
+### Next
+- Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.

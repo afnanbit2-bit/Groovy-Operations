@@ -38,16 +38,16 @@ module.exports=async function(){
   const seed=K.fixture();
 
   /* ── 0. the audience: the QC floor is not in Production Ops any more ─── */
-  s.section('audience: Faizan and Haris have no Production Ops tab and land in the QC Department; the managers and Kashif keep theirs');
+  s.section('audience: Faizan and Haris have only Stitching there, to look; the managers and Kashif keep theirs');
   {
     const tabs=(u)=>JSON.parse(K.load({session:K.USERS[u]}).R('JSON.stringify(phTabsFor().map(t=>t.id))'));
     for(const u of ['afnan','ammar','mustafa']){const t=tabs(u);s.ok(u+': no afloat tab, Cutting first',t.indexOf('afloat')<0&&t[0]==='cutting');}
     s.eq('uzaib (Kashif): Cutting (PO Registry and Fabric Inventory come from js/ph-mod-classic.js)',J(tabs('uzaib')),J(['cutting']));
     for(const u of ['faizan','haris']){
       const F=K.load({session:Object.assign({},K.USERS.faizan,{u:u})});
-      s.ok(u+' (QC floor): no tab, no default tab, off the Production Ops list (phCanSee false, phCanQc still true)',F.R('phTabsFor().length')===0&&F.R('phDefaultTab()')===null&&F.R('phCanSee()')===false&&F.R('phCanQc()')===true);
+      s.ok(u+' (QC floor): Stitching only, off the Production Ops list (phCanSee false, phCanQc still true)',F.R('phTabsFor().map(t=>t.id).join()')==='stitching'&&F.R('phDefaultTab().id')==='stitching'&&F.R('phCanStitch()')===false&&F.R('phCanSee()')===false&&F.R('phCanQc()')===true);
       s.eq(u+': the chip is the plain "View only" one (the "QC receiving" chip went with the tab)',F.R('phChipFor().text'),'View only');
-      s.ok(u+': phGoTab refuses every tab',['cutting','monitor','afloat'].every(t=>F.R('phGoTab('+J(t)+')')===false));
+      s.ok(u+': phGoTab refuses every other tab',['cutting','monitor','afloat'].every(t=>F.R('phGoTab('+J(t)+')')===false));
     }
     s.ok('the tab id `afloat` is not registered, so an old #prodops/afloat link falls to the person\'s default tab',K.load({session:K.USERS.afnan}).R('PH_TABS.some(t=>t.id==="afloat")')===false&&K.load({session:K.USERS.afnan}).R('phResolveTab("afloat").id')==='cutting'&&K.load({session:K.USERS.uzaib}).R('phResolveTab("afloat").id')==='cutting');
     s.ok('the phase-4 "QC Ops" chip strings are gone',K.load({session:K.USERS.afnan}).R('phI18nHas("shell.chip_qc")')===false);
@@ -62,9 +62,7 @@ module.exports=async function(){
       await K.settle(20);
       return calls;
     };
-    s.eq('Faizan opening Production Ops (an old link) is sent to the QC Department',J(await land('faizan',true)),J(['qc-dept']));
-    s.eq('… not when he has no department (fails closed: the restricted note only)',J(await land('faizan',false)),J([]));
-    s.eq('a manager opening Production Ops is not redirected',J(await land('afnan',true)),J([]));
+    s.eq('Faizan or a manager opening Production Ops stays there',J([await land('faizan',true),await land('afnan',true)]),J([[],[]]));
   }
 
   /* ── 1. the model, the 120-piece example at every state ─────────── */
