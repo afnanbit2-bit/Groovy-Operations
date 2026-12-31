@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────
    PO trim issue on a SIZED item (Dec 2026).
 
-   submitPoIssue and submitPoBatchIssue split the quantity they issue with
+   submitPoIssue and the PO request (now trpMove, js/po-trims-save.js) split the quantity they issue with
    Math.floor(qty/sizeCount) per size, clamped at 0: NL4 x 400 (4 sizes, only
    S holding stock) dropped stock by 100, not 400. The manual issue screen
    takes exactly what is entered per size. These drive the REAL handlers and
@@ -19,10 +19,10 @@ const BASE={
 };
 function app(items,pos){
   const writes=[];
-  const a=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js'],globals:Object.assign({},BASE,{
+  const a=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js','js/po-trims-core.js','js/po-trims-save.js'],globals:Object.assign({},BASE,{
     doc:(d,n,id)=>({n,id}),
     runTransaction:storeTx(()=>a.ctx,(r,v)=>writes.push({url:'/'+r.n+'/'+encodeURIComponent(r.id),body:{fields:a.ctx.toFsFields(v)}})),
-    allItems:items,allActivePOs:pos||[],allPoIssueRequests:[],allTransactions:[],allPoShortfalls:[],allPoEditRequests:[],
+    allItems:items,allPOs:[],allActivePOs:pos||[],allPoIssueRequests:[],allTransactions:[],allPoShortfalls:[],allPoEditRequests:[],
     fetch:async(url,init)=>{
       if(init&&init.method==='PATCH')writes.push({url:String(url),body:JSON.parse(init.body)});
       return{ok:true,status:200,statusText:'OK',json:async()=>({documents:[]})};
@@ -47,12 +47,13 @@ async function poIssue(a,item,qtyPerPiece,po){
   a.el('iss-chk-'+item.code.replace(/[^a-zA-Z0-9]/g,'_')).checked=true;
   await a.run('submitPoIssue()');
 }
-// Run the PO issue REQUEST screen's "Issue All Available Stock" for one line.
+// Set aside the one line of a PO's request.
 async function batchIssue(a,item,required,po){
   a.ctx.allItems.splice(0,a.ctx.allItems.length,item);
   if(po)a.ctx.allActivePOs.push(po);
   a.ctx.allPoIssueRequests.push({id:'R1',poId:po?po.id:'PO-9',status:'pending',snapshot:[{lineId:'L1',itemCode:item.code,itemName:item.name,required,issued:0}]});
-  await a.run("window.submitPoBatchIssue('R1')");
+  if(po)a.ctx.allPOs.push(po);
+  const r=await a.run(`trpMove(${JSON.stringify(po?po.id:'PO-9')})`);if(!r.ok)throw new Error(r.error);
 }
 
 module.exports=async function(){
@@ -71,7 +72,7 @@ module.exports=async function(){
     s.eq('one movement recorded for 400',tx.length+':'+tx[0].qty,'1:400');
   }
 
-  s.section('NL4 issue of 400 takes 400 off stock (Issue All Available Stock)');
+  s.section('NL4 issue of 400 takes 400 off stock (Set aside all in stock)');
   {
     const a=app([]);
     await batchIssue(a,NL4(),400,null);

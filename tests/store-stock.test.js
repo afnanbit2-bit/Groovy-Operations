@@ -9,7 +9,7 @@ const J=JSON.stringify;
 // One page: its own copy of the lists, taken from the database when it "opens".
 function page(fs,user){
   const all=c=>fs.keys(c+'/').map(k=>Object.assign(clone(fs.store.get(k)),{_id:k.split('/')[1]}));
-  const A=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js'],session:{u:user||'raees',name:user||'raees',role:'store'},globals:Object.assign({},fs.api,{
+  const A=loadApp({files:['js/store-stock-core.js','js/trims.js','js/store.js','js/po-trims-core.js','js/po-trims-save.js'],session:{u:user||'raees',name:user||'raees',role:'store'},globals:Object.assign({},fs.api,{
     allItems:all('store_items'),allTransactions:[],allTemplates:[],allRequests:[],allActivePOs:[],allPOs:all('pos').map(p=>Object.assign(p,{fbKey:p._id})),allStoreCategories:[],
     allPoIssueRequests:all('po_issue_requests'),allPoEditRequests:all('po_edit_requests'),allPoShortfalls:[],_rcvNewMode:false,
     auth:{currentUser:{getIdToken:async()=>'tok'}},currentPage:'store',
@@ -65,10 +65,10 @@ module.exports=async function(){
 
   s.section("A PO's issue request");
   const W=(x,po)=>world(Object.assign({'store_items/HT01':HT(100),'store_items/NL3':NL({S:40,M:40,L:200}),'pos/PO-1':PO(po),'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20),line('b','NL3',20)])},x));
-  const all=A=>A.run("window.submitPoBatchIssue('PIR-PO-1')");
+  const all=async A=>{A.r=await A.run("trpMove('PO-1')");return A.r;};
   F=W();a=page(F);b=page(F);await Promise.all([all(a),all(a)]);await all(b);
   eq([F.stock('HT01'),F.moves().length,F.store.get('po_issue_requests/PIR-PO-1').status],[80,2,'fully_issued'],'a double press, and a second person, issue it once');
-  eq(F.stock('NL3'),{S:35,M:25,L:200},"labels follow the PO's sizes, though the PO list was never loaded");ok(/Nothing to issue/.test(b.last()),'the second person is told',b.last());
+  eq(F.stock('NL3'),{S:35,M:25,L:200},"labels follow the PO's sizes, though the PO list was never loaded");ok(/Nothing was set aside/.test(b.r.error),'the second person is told',b.r.error);
   const against=async A=>{A.ctx.__a=[Object.assign(PO(),{_id:'PO-1'}),{items:[{itemCode:'HT01',itemName:'x',qtyPerPiece:1}]}];A.run('_poIssueData={po:__a[0],tpl:__a[1]}');A.el('iss-chk-HT01').checked=true;await A.run('submitPoIssue()');};
   await against(a);eq([F.stock('HT01'),F.moves().length],[80,2],'"Issue against PO" does not issue what the request already covers');ok(/has an issue request/.test(a.last()),'and it says where to go',a.last());
   a.ctx.fsQueryWhere=async c=>[c==='pos'?Object.assign(PO(),{_id:'PO-1'}):F.store.get('po_issue_requests/PIR-PO-1')];await a.run("onIssPoInput('PO-1')");ok(/already issued/.test(a.el('iss-po-body').innerHTML)&&/Open the request/.test(a.el('iss-po-body').innerHTML)&&!/Confirm issue/.test(a.el('iss-po-body').innerHTML),'the screen leads to the request');
@@ -80,17 +80,17 @@ module.exports=async function(){
   a.run("window.__n=[];allPoIssueRequests.find(r=>r.id==='PIR-PO-1').snapshot[0].issued=20");await a.run("_checkShortfallsOnReceive('HT01')");eq(a.run('window.__n.length'),0,'and not again once it is issued');
 
   s.section('A cancelled PO');
-  F=W();a=page(F);ok(/PO-1/.test(a.run('renderPoIssueList()')),'listed while it runs');F.put('pos/PO-1',PO({poStatus:'cancelled',currentStage:null}));
-  await all(a);eq([F.stock('HT01'),F.moves().length],[100,0],'cancelled after the page opened: nothing is issued');ok(/PO-1 is cancelled/.test(a.last()),'and it says so',a.last());
-  b=page(F);ok(!/PO-1/.test(b.run('renderPoIssueList()'))&&/is cancelled/.test((b.run("_issueViewingId='PIR-PO-1'"),b.run('renderPoIssuePickList()'))),'not listed any more, and its page says so');
+  F=W();a=page(F);eq(a.run('allPoIssueRequests.filter(_pirOpen).length'),1,'open while it runs');F.put('pos/PO-1',PO({poStatus:'cancelled',currentStage:null}));
+  await all(a);eq([F.stock('HT01'),F.moves().length],[100,0],'cancelled after the page opened: nothing is issued');ok(/PO-1 is cancelled/.test(a.r.error),'and it says so',a.r.error);
+  b=page(F);eq(b.run('allPoIssueRequests.filter(_pirOpen).length'),0,'not open any more');
   F=world({'store_items/HT01':HT(100),'pos/PO-1':PO({poStatus:'cancelled'})});a=page(F);await against(a);eq(F.moves().length,0,'also not by "Issue against PO"');
   a.ctx.fsQueryWhere=async c=>[c==='pos'?F.store.get('pos/PO-1'):PIR([line('a','HT01',20)])];await a.run("onIssPoInput('PO-1')");ok(/is cancelled/.test(a.el('iss-po-body').innerHTML)&&!/Open the request/.test(a.el('iss-po-body').innerHTML),'the screen says so and offers no way to issue it, also when it has a request');
 
   s.section('Edits of a request');
   const full=()=>W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20)],{status:'fully_issued'}),'po_edit_requests/E1':{issueRequestId:'PIR-PO-1',poId:'PO-1',type:'add',status:'pending',newItemCode:'NL3',newItemName:'Neck label',newQty:12,requestedBy:'x'}});
   F=full();a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");let q=F.store.get('po_issue_requests/PIR-PO-1');
-  eq([q.status,q.snapshot.length,F.store.get('po_edit_requests/E1').status],['partial',2,'approved'],'a line added after everything was issued opens the request again');ok(/1 item\(s\) pending/.test(a.run('renderPoIssueList()')),'and the Store sees it');
-  F=W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20),line('b','NL3',12)],{status:'fully_issued'})});ok(/PO-1/.test(page(F).run('renderPoIssueList()')),'also a request saved with the wrong status before');
+  eq([q.status,q.snapshot.length,F.store.get('po_edit_requests/E1').status],['partial',2,'approved'],'a line added after everything was issued opens the request again');eq(a.run('allPoIssueRequests.filter(_pirOpen).length'),1,'and the Store sees it');
+  F=W({'po_issue_requests/PIR-PO-1':PIR([line('a','HT01',20,20),line('b','NL3',12)],{status:'fully_issued'})});eq(page(F).run('allPoIssueRequests.filter(_pirOpen).length'),1,'also a request saved with the wrong status before');
   b=page(F=full(),'mustafa');a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");await b.run("window.decideEditRequest('E1')");eq(F.store.get('po_issue_requests/PIR-PO-1').snapshot.length,2,'two approvals of one request add one line');ok(/already approved/.test(b.last()),'the second is told',b.last());
   F=W({'po_edit_requests/E1':{issueRequestId:'PIR-PO-1',poId:'PO-1',type:'qty',lineId:'b',status:'pending',currentItemCode:'NL3',newQty:-5,requestedBy:'x'}});a=page(F,'arfat');await a.run("window.decideEditRequest('E1')");
   eq([F.store.get('po_issue_requests/PIR-PO-1').snapshot[1].required,F.store.get('po_edit_requests/E1').status],[20,'pending'],'an old request for less than 1 is not approved as it is');

@@ -127,7 +127,7 @@ module.exports=async function(){
     const T=JSON.parse(d.a.run('JSON.stringify(Object.keys(PH_I18N_STR).filter(k=>/^stc\\./.test(k)).map(k=>[k,PH_I18N_STR[k].ur]))')),named=T.map(x=>x[0].slice(4));
     const lit=[...src.matchAll(/_phsD\('([a-z_0-9]+)'\s*[,)]/g),...src.matchAll(/_phsBtn\('[^']*','([a-z_0-9]+)'/g),...src.matchAll(/'stc\.([a-z_0-9]+)'\s*[^+\sa-z_0-9]/g)].map(x=>x[1]).filter(k=>!/_$/.test(k));
     s.eq('every word the files name is in js/ph-i18n.js',J(lit.filter(k=>!has('stc.'+k))),'[]');
-    s.eq('and every word there is used',J(named.filter(k=>!new RegExp("'(stc\\.)?"+k+"'").test(src)&&!/^(tab|lot|k|why|p|none)_/.test(k))),'[]');
+    s.eq('and every word there is used',J(named.filter(k=>!new RegExp("'(stc\\.)?"+k+"'").test(src)&&!/^(tab|lot|k|why|p|none|trims)_/.test(k))),'[]');
     s.ok('each has its Urdu',T.length>80&&T.every(x=>/[\u0600-\u06FF]/.test(x[1])||x[0]==='stc.p_week'));
     const IX=read('index.html'),SW=read('sw.js'),at=f=>IX.indexOf('/js/'+f+'.js?v=');
     s.ok('the files are loaded in order and precached, the stylesheets too',at('vendor-pass')<at('stitch-core')&&at('por-core')<at('stitch-core')&&at('stitch-core')<at('stitch-save')&&at('ph-ui')<at('ph-mod-stitching')&&['/js/stitch-core.js','/js/stitch-save.js','/js/ph-mod-stitching.js','/css/stitching.css','/css/grvy-studio.css'].every(f=>SW.split("'"+f+"'").length===2&&IX.split(f+'?v=').length===2));

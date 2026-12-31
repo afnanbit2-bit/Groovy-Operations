@@ -141,7 +141,7 @@ module.exports = async function () {
     s.eq('low count', +/Low \/ Out of Stock \((\d+)\)/.exec(o)[1], low.length);
     s.eq('low list: the first 10, same codes, same order', low.slice(0, 10).map(i => i.code).join(), rx(/<div class="info-row">\s*<span><strong>([^<]*)<\/strong>/g, o).join());
     s.eq('"+N more" equals the old line', +/\+(\d+) more items below threshold/.exec(o)[1], low.length - 10);
-    s.eq('pending PO issue requests: count (cancelled PO and fully issued ones are not open)', +/Pending PO Issue Requests \((\d+)\)/.exec(o)[1], m.pirs.length);
+    s.eq('pending PO issue requests: count (cancelled PO and fully issued ones are not open)', +/Trims for POs \((\d+)\)/.exec(o)[1], m.pirs.length);
     s.eq('...same first 5 in the same order, same remaining counts', m.pirs.slice(0, 5).map(r => r.poId + ':' + r.remaining).join(), [...o.matchAll(/font-size:14px">([^<]*)<\/div>\s*<div style="font-size:12px;color:var\(--muted\)">[^<]*<\/div><\/div>\s*<button[\s\S]*?<div style="font-size:12px;color:var\(--muted\)">(\d+) item\(s\) remaining/g)].map(x => x[1] + ':' + x[2]).join());
     s.ok('"View all N requests" appears on the old page exactly when the kit has more than 5', /View all (\d+) requests/.test(o) && m.pirs.length > 5);
     s.eq('recent activity: last 10, same item codes in the same order', m.txs.map(t => t.itemCode).join(), rx(/<span style="font-size:12px;font-weight:700">([^<]*)<\/span>\s*<\/div>\s*<div style="font-size:14px;margin-top:1px">/g, o).join());
@@ -212,7 +212,8 @@ module.exports = async function () {
         return out;
       };
       const a = render(base), b = render(read('js/store.js'));
-      s.ok('Store Dashboard: identical HTML', a.dash === b.dash && a.dash.length > 800);
+      const dash = a.dash.replace(/(Pending )?PO Issue Requests/g, 'Trims for POs').replace(/Issue \u2192/g, 'Open \u2192');   // renamed 31 Dec 2026
+      s.ok('Store Dashboard: identical HTML, but for the new names and the place of the trims line', dash === b.dash.replace('<div id="trp-dash"></div>\n  ', '') && a.dash.length > 800);
       s.ok('Inventory: identical HTML (default and three filtered / sorted views)', a.inv === b.inv && a['inv-neck_labelsaz'] === b['inv-neck_labelsaz'] && a['inv-allzip' + 'low'] === b['inv-allziplow'] && a['inv-packagingrecent'] === b['inv-packagingrecent'] && a.inv.length > 3000);
       s.ok('Log: identical shell, identical rows and pager, identical page 2', a.log === b.log && a.logBody === b.logBody && a.log2 === b.log2 && a.logBody.length > 1000);
       s.ok('the three old pages carry no kit host when the flag is off', !/store-kit-host/.test(b.dash + b.inv + b.log));
