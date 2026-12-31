@@ -1946,3 +1946,7 @@
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
 ### Next
 - Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.
+
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.

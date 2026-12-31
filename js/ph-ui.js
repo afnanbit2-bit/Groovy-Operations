@@ -349,7 +349,7 @@ function _phTkRevealActive(rail){
 }
 // While the takeover is up, the app's OWN top bar, sidebar and phone nav sit behind it: they must not take Tab or Enter
 // (Sign out is on that bar). We set inert and aria-hidden, remember that WE did, and put them back exactly on leave.
-const PH_INERT_SELECTORS=Object.freeze(['.topbar','#sidebar','#mob-nav']);
+const PH_INERT_SELECTORS=Object.freeze(['.topbar','#sidebar','#mob-nav','#kit-shell']);
 function _phTkInert(on){
   try{
     PH_INERT_SELECTORS.forEach(function(sel){
