@@ -2004,6 +2004,7 @@
 ## CSS order for the roles page (31 Dec 2026, no sw bump beyond v615)
 - The roles banner CSS sits just before the ph-mod-* trailing run of css/main.css (`/* roles-page START/END */`), tokens only. Gotcha: a new CSS block goes before that run, never after it; the ph-* suites fail otherwise.
 ## Roles, not names: step 4, roles at sign-up and at leaving (31 Dec 2026, sw v617)
+## Roles, not names: step 4, roles at sign-up and at leaving (31 Dec 2026, sw v616)
 - Two flags in `KIT_PILOT_SCREENS`, both empty: `Roles:signup` (roles area in the HR portal's sign-up approval) and `Roles:leaver` (closing an exit asks role-grant `leaver`; Leaver tab on the Roles page and in the portal's Exits).
 - All decisions in js/roles-join-leave.js (rjl), drawing in ui-kit/src/screens/roles/RolesSignup.tsx and Leaver.tsx. Same files in the app and the portal.
 - The portal has no React: hrm-portal/src/lib/kit.ts loads /js/kit-mount.js from the same site and, only for a login the flag is on for, the roles files. It puts `session`, `auth`, `getDoc`, `doc`, `db`, `qaCanLook` on window for them. Flag off = one small request, no session for the kit, nothing else.
