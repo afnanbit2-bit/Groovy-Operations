@@ -1,5 +1,5 @@
 /* Shared test double for the sign-up functions (Dec 2026): an in-memory
-   Firestore (collections, where == and >=, orderBy, limit, add, transactions with
+   Firestore (collections, where ==, >= and <, orderBy, limit, add, transactions with
    an optimistic version check so a race is real) and an Auth stub behind a
    stubbed firebase-admin. Not a *.test.js, so run.js does not pick it up.
    NOT run against live Firebase. */
@@ -41,7 +41,7 @@ function make() {
       orderBy: (fld, dir) => query(c, { f: st.f, ord: [fld, dir || 'asc'], lim: st.lim }),
       limit: n => query(c, { f: st.f, ord: st.ord, lim: n }),
       get: async () => {
-        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => (op === '>=' ? typeof cols[c][id][fl] === typeof v && cols[c][id][fl] >= v : cols[c][id][fl] === v)));
+        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => (op === '>=' || op === '<' ? typeof cols[c][id][fl] === typeof v && (op === '<' ? cols[c][id][fl] < v : cols[c][id][fl] >= v) : cols[c][id][fl] === v)));
         if (st.ord) { const [fl, dir] = st.ord; ids.sort((a, b) => (cols[c][a][fl] - cols[c][b][fl]) * (dir === 'desc' ? -1 : 1)); }
         ids = ids.slice(0, st.lim);
         return { docs: ids.map(id => snapOf(c, id)), size: ids.length, empty: !ids.length };

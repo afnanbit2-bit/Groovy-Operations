@@ -156,8 +156,8 @@ function mark(to){
     each('netlify/'+d+'/'+f,/((?:\brequire\([^)]*\)\.|\b)(?:byToken|byRecords|accountHas))\(/g);
   const rc=path.join(to,'js/roles-core.js');
   fs.writeFileSync(rc,'globalThis.__rcAsk=globalThis.__rcAsk||((id,f,...a)=>f(...a));\n'+fs.readFileSync(rc,'utf8'));
-  // portal: rolHas( of the logic and the stores, and has( of the session
-  const portal=(file,code)=>/^auth\/(rolesTable|session)\.ts$/.test(file)?code:code.replace(/\b(rolHas|(?:who\.)?session\.has)\(/g,(all,f,at)=>`globalThis.__rcAsk(${reg('hrm-portal/src/'+file,code,at,codesIn(args(code,at+all.length)))},${f},`);
+  // portal: rolHas( of the logic and the stores, and has( of the session. Not rolesGive: who may GIVE a role opens no page and is asked with every code by tests/roles-give.test.js
+  const portal=(file,code)=>/^auth\/(rolesTable|rolesGive|session)\.ts$/.test(file)?code:code.replace(/\b(rolHas|(?:who\.)?session\.has)\(/g,(all,f,at)=>`globalThis.__rcAsk(${reg('hrm-portal/src/'+file,code,at,codesIn(args(code,at+all.length)))},${f},`);
   return {sites,portal};
 }
 async function coverage(ctx,afterRoot,withPortal){

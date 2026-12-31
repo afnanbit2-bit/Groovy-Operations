@@ -1983,3 +1983,11 @@
 - The files it reads say who holds what: they stay outside every git folder, and so does the output.
 - `tests/roles-compare.test.js` (about 40 s): made-up people for each code and base role, every built-in login without codes, and a wrong role planted in a copy of each side. On the CI's node 20 the portal half is skipped and says so; `hrm-portal/tests/roles.access.test.ts` covers it there by code.
 - Checking a payslip takes the Owner role alone in the app, as in the portal, until the rules let a Payroll Checker write the check.
+
+## Roles, not names: step 4, the server and the shared rules (branch claude/roles-4a-server, 31 Dec 2026, sw v615)
+- js/roles-give.js holds every rule for giving, covering and ending a role; screens and server ask the same rogCheck. Never write one of its rules a second time. After a change: `npm run gen:roles` in hrm-portal/.
+- role-grant has new actions board, log, mine, leaver, tasks, task; grant takes a start, a cover and an employee without a login (pending). Libraries: roles-people.js (who asks, whom, bells), roles-leaver.js. Doc: docs/claude/roles.md.
+- signup-admin approve takes roles, saved with the approval in one transaction; signup-activate writes the claims once, codes merged.
+- role_tasks is a third closed collection (default deny, no rules change). The app never disables a login: the task asks an owner to.
+- Everything still behind ROLES_ENABLED (off). Not run against live Firebase.
+- Gotcha: one-holder seats made ctl useless as "just any role" in tests; use stl or qcc.

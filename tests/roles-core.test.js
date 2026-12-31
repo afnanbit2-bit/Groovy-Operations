@@ -27,7 +27,10 @@ module.exports = function () {
   s.section('the table');
   s.eq('every role, its id and who may grant it', J(R.ROL_TABLE.map(x => [x.code, x.id + '|' + x.grantedBy.join()])), J(Object.keys(WANT).map(c => [c, WANT[c]])));
   s.ok('codes are three lowercase letters, codes and ids are unique', R.ROL_TABLE.every(x => /^[a-z]{3}$/.test(x.code)) && new Set(R.ROL_TABLE.map(x => x.code)).size === R.ROL_TABLE.length && new Set(R.ROL_TABLE.map(x => x.id)).size === R.ROL_TABLE.length);
-  s.ok('each row has exactly the agreed fields', R.ROL_TABLE.every(x => J(Object.keys(x)) === J(['id', 'code', 'label', 'kind', 'grantedBy', 'grantable']) && x.label && ['seat', 'flag', 'partner', 'label'].includes(x.kind)));
+  s.ok('each row has exactly the agreed fields', R.ROL_TABLE.every(x => J(Object.keys(x)) === J(['id', 'code', 'label', 'kind', 'group', 'hint', 'one', 'grantedBy', 'grantable']) && x.label && ['seat', 'flag', 'partner', 'label'].includes(x.kind)));
+  s.ok('each row has a known group, a short hint and a yes or no for one holder', R.ROL_TABLE.every(x => ['Management', 'Factory floor', 'Office', 'Partner'].includes(x.group) && x.hint.length > 5 && x.hint.length <= 60 && typeof x.one === 'boolean' && (x.kind === 'partner') === (x.group === 'Partner')));
+  s.eq('the seats with one holder at a time', J(R.ROL_TABLE.filter(x => x.one).map(x => x.id)), J(['operations_manager', 'qc_manager', 'cutting_lead', 'store_manager', 'printing_vendor']));
+  s.ok('a label says so in its hint', R.ROL_TABLE.every(x => (x.kind === 'label') === /label only/.test(x.hint)));
   s.eq('the roles that cannot be granted yet', J(R.ROL_TABLE.filter(x => !x.grantable).map(x => x.code)), J(CLOSED));
   s.eq('flags', J(R.ROL_TABLE.filter(x => x.kind === 'flag').map(x => x.code)), J(['xpr', 'xsc']));
   s.eq('partners', J(R.ROL_TABLE.filter(x => x.kind === 'partner').map(x => x.code)), J(['ppv', 'dnm', 'dna', 'dnr']));
