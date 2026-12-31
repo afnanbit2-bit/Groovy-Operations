@@ -817,3 +817,27 @@ The Console rejected the 200 KB file with only "unknown error" after the type er
 ### Publishing protocol (both sessions)
 - Both Claude sessions (Afnan's and Ammar's) may publish `firestore.rules`. The binding procedure, pre-publish checks and the LIVE LEDGER are in `docs/claude/rules-publish-protocol.md`.
 - Soft-lock lines (`PUBLISHING: ...`) live in the "LIVE LEDGER / lock" section of `NOTES.md`. Read the protocol before any rules publish; older procedure text above is history.
+
+## Roles beside names (step 3, 31 Dec 2026): NOT published, drafts in `tools/rules/drafts/`
+A login token may carry a claim `r`, a list of short role codes. Both rules files have one helper, `hasRole('own,opm')`: true when the login is
+`signedIn()` (so never the test login and never an outside address) and `r` is a LIST that holds at least one of the codes. Anything else in `r`
+(missing, text, a map, a number, an unknown code) is simply "no role": it never grants and never blocks anybody.
+- Every check that names addresses is now "old list OR hasRole(...)". The lists are untouched. With no `r` in a token the answers are the old ones.
+- The code or codes of each check stand in the helper itself. The table that the emulator test holds them to is `ROLE_TABLE` in
+  `tests/rules-emulator-roles.js`; a new helper with a role needs a row there or the test fails.
+- Written as one string, split inside the helper, because that compiles smallest (list literals and one call per code were measured too).
+- One request may take at most 1000 evaluation steps, and a refused role check costs steps too. So `hasRole()` looks for the claim first and asks
+  `signedIn()` last (keep that order), and in `acct_entries` the cheap key test and the owner's review branch were moved so the longest edit still
+  fits. Same answers. Before adding a role to a long check, run the longest real write against it.
+- The label codes (`bnd`, `fac`) grant nothing and may not stand in any `hasRole()`; the test checks both files and the drafts.
+- Fences stay on the address: `isQa`, `isDenimExternal`, the outside partner helpers, `pofKashif()` (keeps one login off the general PO path) and
+  `isFulfilName()` (keeps one login out of the own-record reads). A role must never take away what any signed-in person has, so a negated check
+  never uses `hasRole()`.
+- Stamps that were pinned to one username on the cutting entry (and, in live, on outside-work bills) are now `phBy(...)`: the caller's own
+  username. For the old address that is the same test; for a role holder the record carries the real person.
+- The profile fence reads "an owner, or the profile is not an owner's". Same answers as before, and a second role cannot take an owner's right away.
+- Left on names on purpose, no role fits: the per-owner approval signatures of a job opening, the holder map of Master Accounts (whose hands
+  money is in), fabric cost entry, and the names of who counted a warehouse receipt.
+- `hra` opens the HR queues (read and decide), `ppr` and `pcl` write draft payslips and piece-paid locks, `pck` reads payslips. The other payroll and
+  employee reads still ask for owner, manager or operations manager, so these seats are not enough alone to run payroll. That is the payroll step's work.
+- Order: rules first, app code after. Tests: `tests/rules-emulator-roles.js` (how to run: its head).
