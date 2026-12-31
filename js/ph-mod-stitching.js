@@ -1,7 +1,7 @@
 /* ph-mod-stitching.js: Stitching, the second tab of Production Ops: what came to the machines, what is being sewn, what went to QC. Prefix: phs.
    phsRender(host) draws the whole screen. The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
    Refresh reads the open POs, their gate passes and the marks again. Who writes: phCanStitch (js/ph-data.js); QC and the test login only look. docs/claude/po-flow.md, "Stitching". */
-const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',period:'today',from:'',to:'',busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,top:0,asked:false,turn:0,auto:true};
+const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',period:'today',from:'',to:'',busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,top:0,asked:false,turn:0,auto:true,trims:new Set()};
 const PHS_TABS=['sew','labels','repairs','output'],PHS_PERIODS=['today','week','month','dates'];
 
 /* ── small parts ── */
@@ -29,8 +29,16 @@ function _phsTags(r){
   if(s.short)t.push(_phsTag('bad',_phsD('short',{n:s.short})));
   if(s.dam)t.push(_phsTag('warn',_phsD('damaged_n',{n:s.dam})));
   if(s.over)t.push(_phsTag('warn',_phsD('over',{n:s.over})));
+  if(r.trims)t.push(_phsTag(r.trims==='not'?'warn':'ok',_phsD('trims_'+r.trims)));
   s.come.wait.forEach(w=>t.push(_phsTag('warn',_phsWait(w))));
   return t;
+}
+/* The trims of this lot (js/po-trims-core.js): '' until they were read, or when the lot is done. The requests of the open POs are read once, and again with Refresh. */
+const _phsTrims=(po,s)=>typeof trpWord!=='function'||s.list==='done'||!trpKnown(po.id)?'':trpWord(po,trpReq(po.id),s.lot);
+function _phsTrimsAsk(){
+  if(typeof trpNeed!=='function')return;
+  const l=allPOs.filter(p=>!stcWhyNot(p)&&!_phs.trims.has(p.id)).map(p=>p.id);l.forEach(i=>_phs.trims.add(i));
+  if(l.length)trpNeed(l,true).then(y=>{if(y)_phsPaint();});
 }
 const _phsMark=id=>{const r=phMarkOf(id);return r&&r.marks;};
 
@@ -83,7 +91,7 @@ async function phsFind(){
 /* The open new-style POs, their gate passes and the marks again, nothing else. */
 async function phsRefresh(){
   if(_phs.busy)return;
-  _phs.busy=true;_phs.msg=null;_phsPaint();
+  _phs.busy=true;_phs.msg=null;_phs.trims.clear();_phsPaint();
   try{
     await _ponPosNow();
     await Promise.all([porPassesAgain(allPOs.filter(p=>!stcWhyNot(p)&&vgpJobs(p).length).map(p=>p.id)),phLoadAll({only:['marks'],force:true})]);
@@ -93,7 +101,7 @@ async function phsRefresh(){
 
 /* ── the lists ── */
 function _phsRow(r){
-  const po=r.po,s=r.s,first=!s.started&&s.come.n>0&&phCanStitch();
+  r.trims=_phsTrims(r.po,r.s);const po=r.po,s=r.s,first=!s.started&&s.come.n>0&&phCanStitch();
   return phEl('li','phs-row'+(r.urgent?' urgent':''),null,[_phsPic(po),phEl('span','phs-id',null,[_phsNo(po),phEl('span','phs-tags',null,_phsTags(r))]),_phsName(po),
     phEl('span','phs-nums',null,[_phsNum('came',s.come.n),_phsNum('received',s.rec),_phsNum('finished',s.fin),_phsNum(_phsStill(s.lot),s.sewing,s.sewing?'on':'')]),
     phEl('span','phs-mute phs-since',_phsSince(s.sinceMs)),_phsBtn(first?'key':'',first?'receive':'open',()=>phsOpen(po.id,s.lot))]);
@@ -208,7 +216,7 @@ function _phsLog(po){
 }
 function _phsOne(box,po){
   const s=stcState(po,_phs.lot,allPasses),m=_phsMark(po.id)||{},sizes=stcSizes(po,s),can=phCanStitch()&&!stcWhyNot(po),Q=porQc(po),dye=stcLots(po).length>1;
-  const r={s,urgent:po.priority==='urgent'||m.priority==='urgent',high:po.priority==='high'||m.priority==='high',hold:m.hold};
+  const r={s,trims:_phsTrims(po,s),urgent:po.priority==='urgent'||m.priority==='urgent',high:po.priority==='high'||m.priority==='high',hold:m.hold};
   const extra=[s.come.lost?_phsTag('bad',_phsD('lost',{n:s.come.lost})):null].concat(s.come.also.map(a=>_phsTag('warn',_phsD('also',{job:_phsJob(a.kind),vendor:a.vendor}))),Q.rec>0?_phsTag('',_phsD('qc_counted',{n:Q.rec})):null);
   box.appendChild(phEl('div','phs-head',null,[_phsPic(po),phEl('div','',null,[phEl('h1','',po.id),_phsName(po),phEl('span','phs-tags',null,_phsTags(r).concat(extra)),s.list==='done'?null:phEl('span','phs-mute',_phsSince(s.sinceMs))]),
     phEl('div','phs-acts',null,[_phsBtn('','back',_phsBack),_phsBtn('','print',()=>window.generatePOPdf(po.fbKey||po.id)),
@@ -252,6 +260,7 @@ function _phsPaint(){
     const a=_phs.ask,p=_phsNote('warn',a.text);p.appendChild(_phsBtn('key','yes_save',()=>_phsSave(Object.assign({},a.x,{extra:true}))));p.appendChild(_phsBtn('quiet','no_check',()=>{_phs.ask=null;_phsPaint();}));
     said.appendChild(p);
   }
+  _phsTrimsAsk();
   const po=_phs.open&&_phsPo();
   if(_posLoadAt===null&&po&&stcBlind(po))said.appendChild(_phsNote('warn',_phsD('passes_wait')));
   if(po)_phsOne(box,po);

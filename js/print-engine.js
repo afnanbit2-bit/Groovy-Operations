@@ -99,6 +99,7 @@ const PRINT_LAYOUT_LANDSCAPE = {
 const _PRINT_DOC_LABELS = {
   'po': 'Production Order',
   'po-draft': 'Cutting Sheet',
+  'trims-slip': 'Trims Slip',
   'embroidery-vendor': 'Embroidery Vendor Sheet',
   'embroidery-job': 'Embroidery Job',
   'printing-job': 'Printing Job',
@@ -136,6 +137,7 @@ const _PRINT_DOC_LABELS = {
    Only 'full' incurs the ~14 MB base64 font payload per PDF. */
 const _PRINT_URDU_DEFAULTS = {
   'generic': 'minimal',
+  'trims-slip': 'none',
   'gate-pass': 'none',   // English only since Dec 2026: no Urdu font fetch for a gate pass
   'payroll-sheet': 'minimal',
   'payslip': 'minimal',
@@ -279,7 +281,7 @@ async function _prPhotos(type, data) {
   const wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms, null); }); };
   const front = async function () {
     const own = _loadImgDataURL(data.productImage);
-    if (!/^po(-draft)?$|-job$/.test(type)) return own;
+    if (!/^po(-draft)?$|-job$|^trims-slip$/.test(type)) return own;
     const soon = await Promise.race([own, wait(3000)]); if (soon) return soon;
     const spare = _prProductPic(data.articleCode || data.code);
     return Promise.race([own.then(function (x) { return x || spare; }), spare.then(function (x) { return x || own; }), wait(data.productImage ? 5000 : 8000)]);
@@ -3410,6 +3412,31 @@ function _pdsHead(doc, d) {
   }
   return y + 74;
 }
+/* The slip that goes into the bag of trims (js/po-trims.js): the head of a PO sheet, the picture, and a line for each trim. A long list goes on to the next page. */
+function _renderTrimsSlip(doc, d) {
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black, end = PRINT_LAYOUT.pageHeight - 60, cols = [L + W * 0.6, L + W * 0.72, L + W * 0.86, R];
+  const line = function (y) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(0.8); doc.line(L, y, R, y); };
+  const top = _pdsHead(doc, d); line(top);
+  const im = d.__productImg && d.__productImg.dataUrl ? d.__productImg : null; let x = L;
+  if (im) try { const s = Math.min(110 / im.w, 130 / im.h); doc.addImage(im.dataUrl, im.fmt || 'JPEG', L, top + 12, im.w * s, im.h * s); x = L + 126; } catch (e) { x = L; }
+  _setFont(doc, PRINT_FONTS.display, 'bold', 24, K); doc.text(_psClipLine(doc, 'TRIMS: ' + d.bag, R - x), x, top + 36);
+  let y = top + 60;
+  [[_pdsText(doc, d.name), 'bold', 15], [[d.code, d.colour].filter(Boolean).join(', '), 'normal', 13], [d.pieces + ' pieces' + (d.sizes ? '. ' + d.sizes : ''), 'normal', 13], [d.due ? 'Due ' + d.due : '', 'normal', 13]].filter(function (l) { return l[0]; })
+    .forEach(function (l) { _setFont(doc, B, l[1], l[2], K); doc.text(_psClipLine(doc, l[0], R - x), x, y); y += 20; });
+  y = Math.max(y, top + (im ? 154 : 0)) + 6;
+  const head = function () { line(y); _setFont(doc, B, 'bold', 12, K); doc.text('Trim', L, y + 17); ['Needed', 'In the bag', 'Checked'].forEach(function (t, i) { doc.text(t, i === 2 ? cols[3] : cols[i + 1], y + 17, { align: 'right' }); }); y += 25; line(y); };
+  head();
+  d.lines.forEach(function (l) {
+    _setFont(doc, B, 'normal', 11, K);
+    const by = l.by ? doc.splitTextToSize(l.by, W * 0.56) : [], h = 38 + by.length * 14;
+    if (y + h > end) { doc.addPage(); y = PRINT_LAYOUT.marginTop; _setFont(doc, B, 'bold', 13, K); doc.text(d.id + ', ' + d.bag, L, y); y += 12; head(); }
+    _setFont(doc, B, 'bold', 14, K); doc.text(_psClipLine(doc, _pdsText(doc, l.name) || l.code, W * 0.56), L, y + 17); doc.text(String(l.need), cols[1], y + 17, { align: 'right' }); doc.text(String(l.set), cols[2], y + 17, { align: 'right' });
+    doc.rect(R - 18, y + 7, 14, 14, 'S'); _setFont(doc, B, 'normal', 11, K); doc.text(_psClipLine(doc, String(l.code), W * 0.56), L, y + 31); by.forEach(function (t, i) { doc.text(t, L, y + 45 + i * 14); });
+    y += h; line(y);
+  });
+  if (y + 40 > end) { doc.addPage(); y = PRINT_LAYOUT.marginTop; }
+  _setFont(doc, B, 'normal', 12, K); doc.text('Given to stitching by', L, y + 34); doc.text('Date', L + W * 0.6, y + 34); doc.line(L + 125, y + 36, L + W * 0.56, y + 36); doc.line(L + W * 0.67, y + 36, R, y + 36);
+}
 function _renderPoDraft(doc, d) {
   const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, R = L + W, B = PRINT_FONTS.bodyRegular, K = PRINT_COLORS.black;
   const line = function (y, w) { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w || 0.8); doc.line(L, y, R, y); };
@@ -4896,10 +4923,11 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'po-draft', 'trims-slip', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
+    'trims-slip': _renderTrimsSlip,
     'embroidery-job': _renderEmbroideryJob,
     'printing-job': _renderPrintingJob,
     'washing-job': _renderWashingJob,

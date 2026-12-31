@@ -132,17 +132,17 @@ async function ponSaveEdit(S,F,o){
 const _ponBell=(po,to,kind,title,message,actionUrl,hot)=>{const id=['pon',po.id,kind].join('-');return setDoc(doc(db,'hrm_notifications',id),{id,type:'po_new',source:'po_new',title,message,forUser:to,forRole:'',relatedTo:po.id,createdAt:Date.now(),readBy:[],priority:hot?'high':'normal',actionRequired:true,actionUrl});};
 const _ponCut=po=>'po-entry:'+po.id;                                          // the bell opens data entry, where the sheet is printed (ponBellOpen)
 function ponTell(po,F,ed){
-  const L=[],url='#library/p/'+encodeURIComponent(po.code)+'/trims',bell=(to,kind,...x)=>_ponBell(po,to,kind+(ed?'-v'+po.sheetVersion:''),...x);
+  const L=[],bell=(to,kind,...x)=>_ponBell(po,to,kind+(ed?'-v'+po.sheetVersion:''),...x);
   const what=`${po.name} (${po.code}), ${po.qty} pieces`,moved=!ed||ed.was.qty!==po.qty||ed.was.code!==po.code||_ponStr(ed.was.sizes)!==_ponStr(po.sizes);
   if(moved)L.push(['Raees','the store',async()=>{
     let tpl=null,r=null;
     if(F.trims!==false){const s=await getDocs(query(collection(db,'trim_templates'),where('productCode','==',po.code))),d=s.docs[0];if(d&&(d.data().items||[]).length)tpl=Object.assign({},d.data(),{_id:d.id});}
     const had=ed&&!tpl&&(await getDoc(doc(db,'po_issue_requests','PIR-'+po.id))).exists();
-    if(tpl||had)r=await _createPoIssueRequest({id:po.id,name:po.name,code:po.code,qty:po.qty,sizes:po.sizes},tpl||{items:[],productName:po.name});
-    const go=tpl?'po-issue-detail:PIR-'+po.id:url,list=ed?ed.list.join(', '):'';
-    if(r&&r.state==='issued')return bell('raees','store',`${po.id} changed after trims were given out`,`${what}. Changed: ${list}. The request was not counted again: check what to give out or take back.`,'po-issue-detail:PIR-'+po.id,true);
-    if(!tpl)return bell('raees','store',`${po.id}: add the trims list`,`${what}. This product has no trims list yet.${ed?' Changed: '+list+'.':''}`,url,true);
-    return bell('raees','store',ed?`${po.id} changed: trims counted again`:`Trim issue needed: ${po.id}`,`${what}. ${ed?'Changed: '+list+'. ':''}${r.items} items to give out.${r.short?` ${r.short} not enough in stock.`:''}${r.note?' '+r.note:''}`,go,true);
+    if(tpl||had)r=await trpMake(po,tpl||{items:[],productName:po.name});
+    const go='po-issue-detail:PIR-'+po.id,list=ed?ed.list.join(', '):'';
+    if(r&&r.state==='issued')return bell('raees','store',`${po.id} changed after trims were set aside`,`${what}. Changed: ${list}. They were counted again: see what is still to set aside and what goes back.`,go,true);
+    if(!tpl)return bell('raees','store',`${po.id}: add the trims list`,`${what}. This product has no trims list yet. Make it there.${ed?' Changed: '+list+'.':''}`,go,true);
+    return bell('raees','store',ed?`${po.id} changed: trims counted again`:`Trim issue needed: ${po.id}`,`${what}. ${ed?'Changed: '+list+'. ':''}${r.items} items to set aside.${r.short?` ${r.short} not enough in stock.`:''}${r.note?' '+r.note:''}`,go,true);
   }]);
   if(ed?!ed.was.oversell&&po.oversell:po.oversell)L.push(['Mustafa','Mustafa',()=>bell('mustafa','tu',`Put ${po.id} up early in TU`,`${what}. It is for overselling: ${PON_SZ.filter(z=>po.sizes[z]).map(z=>z+' '+po.sizes[z]).join(', ')}.`,'po-registry',true)]);
   if(ed&&ed.was.oversell&&(!po.oversell||moved))L.push(['Mustafa','Mustafa',()=>bell('mustafa','tu',po.oversell?`${po.id} changed: check it in TU`:`${po.id} is no longer for overselling`,`${what}. Changed: ${ed.list.join(', ')}.`,'po-registry',true)]);
@@ -153,7 +153,7 @@ function ponTell(po,F,ed){
 /* A PO of this form was cancelled (cancelPO, js/pos.js, after it is saved). Gives what to say about a bell that failed, or ''. Waits 8 seconds at most: the cancel is done already. */
 async function ponTellCancel(po){
   if(!ponOwns(po))return'';
-  const n=_ponNum(po.qty),what=`${po.name} (${po.code}), ${n} pieces. Cancelled by ${session.name}.`,L=[['Raees',()=>_ponBell(po,'raees','off-store',`${po.id} was cancelled`,`${what} If trims were set aside for it, put them back.`,'po-registry',true)]];
+  const n=_ponNum(po.qty),what=`${po.name} (${po.code}), ${n} pieces. Cancelled by ${session.name}.`,L=[['Raees',()=>_ponBell(po,'raees','off-store',`${po.id} was cancelled`,`${what} If trims were set aside for it, put them back.`,'po-issue-detail:PIR-'+po.id,true)]];
   L.push(['Kashif',()=>_ponBell(po,'uzaib','off-cut',`${po.id} was cancelled. Do not cut it.`,what,_ponCut(po),true)]);
   if(po.oversell)L.push(['Mustafa',()=>_ponBell(po,'mustafa','off-tu',`${po.id} was cancelled. Take its ${n} pieces off in TU.`,what,'po-registry',true)]);
   const bad=(await Promise.all(L.map(async j=>{let t;try{if(_ponOff())throw new Error('no connection');await Promise.race([j[1](),new Promise((_,no)=>{t=setTimeout(()=>no(new Error('no answer')),8000);})]);return'';}catch(e){console.warn('[new po] cancel notice:',e&&e.message);return j[0];}finally{clearTimeout(t);}}))).filter(Boolean);

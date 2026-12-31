@@ -818,6 +818,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('poe.m_saved_more','Saved. What you typed while it was saving is not saved yet: press Save again.','محفوظ ہوا۔ محفوظ ہوتے وقت جو لکھا وہ ابھی محفوظ نہیں: دوبارہ محفوظ کریں دبائیں۔');
   A('poe.late_activity','The PO is live. Only its line in the activity list was not written.','پی او لائیو ہے۔ صرف سرگرمی کی فہرست میں اس کی لائن نہیں لکھی گئی۔');
   A('poe.late_embellishment','The PO is live, but the embellishment board was not told. Tell the printing side. ({why})','پی او لائیو ہے، مگر ایمبیلشمنٹ بورڈ کو نہیں بتایا گیا۔ پرنٹنگ والوں کو بتائیں۔ ({why})');
+  A('poe.late_trims','The PO is live, but the Store was not told that it needs its trims. Tell Raees. ({why})','پی او لائیو ہے، مگر سٹور کو ٹرمز کا نہیں بتایا گیا۔ رئیس کو بتائیں۔ ({why})');
   A('poe.late_vendor','The PO is live, but the date the vendor should bring it back was not noted.','پی او لائیو ہے، مگر وینڈر کی واپسی کی تاریخ درج نہیں ہوئی۔');
   A('poe.late_passes','The PO is live. Its gate passes could not be read: press Refresh.','پی او لائیو ہے۔ اس کے گیٹ پاس پڑھے نہیں جا سکے: تازہ کریں دبائیں۔');
   A('poe.job_at','{job} · {vendor}','{job} · {vendor}');
@@ -910,6 +911,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('stc.days_in','{n} days here','{n} دن سے یہاں');
   A('stc.stopped','Stopped: {why}','کام رکا ہے: {why}');
   A('stc.short','{n} short','{n} کم');
+  A('stc.trims_not','Trims not ready','ٹرمز تیار نہیں');A('stc.trims_ready','Trims ready in the Store','ٹرمز سٹور میں تیار ہیں');A('stc.trims_given','Trims given','ٹرمز مل گئے');
   A('stc.damaged_n','{n} damaged','{n} خراب');
   A('stc.over','{n} more than sent here','یہاں بھیجے ہوئے سے {n} زیادہ');
   A('stc.lost','{n} did not come back from outside','باہر سے {n} واپس نہیں آئے');

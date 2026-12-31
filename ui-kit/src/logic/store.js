@@ -78,8 +78,9 @@ export function normPO(s) { return String(s == null ? '' : s).replace(/[\s-]/g, 
 export function txKind(tx) {
   const q = Number(tx.qty) || 0
   const corr = tx.type === 'received' && q < 0
-  const isIn = tx.type === 'received' && !corr
-  return { corr, isIn, word: corr ? 'Correction' : isIn ? 'Inbound' : 'Outbound', sign: isIn ? '+' : '\u2212', qtyText: String(corr ? Math.abs(q) : (tx.qty || 0)) }
+  const back = tx.type === 'issued' && q < 0 // trims of a PO that came back to the shelf
+  const isIn = (tx.type === 'received' && !corr) || back
+  return { corr, isIn, word: corr ? 'Correction' : back ? 'Put back' : isIn ? 'Inbound' : 'Outbound', sign: isIn ? '+' : '\u2212', qtyText: String(corr || back ? Math.abs(q) : (tx.qty || 0)) }
 }
 
 /** Movement filters of today's Log: direction ('' | 'received' | 'issued'), text (item, code, issued to, supplier), PO. @param {Tx[]} txs */

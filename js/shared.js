@@ -1258,7 +1258,7 @@ function buildNav(){
     storeSubItems.push({id:'store-log',label:'Stock Log'});
     storeSubItems.push({id:'store-analytics',label:'Analytics'});
     storeSubItems.push({id:'store-templates',label:'Trim Templates'});
-    storeSubItems.push({id:'po-issue-list',label:'PO Issue Requests'});
+    storeSubItems.push({id:'po-issue-list',label:typeof trpMenu==='function'?trpMenu():'Trims for POs'});
     if(typeof _canApproveEdits==='function'&&_canApproveEdits())storeSubItems.push({id:'po-edit-inbox',label:'Edit Inbox'});
   }
 
@@ -1660,7 +1660,7 @@ window.openStoreSubSheet=function(){
   items.push(
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
     {iconName:'list',label:'Trim Templates',pageId:'store-templates'},
-    {iconName:'tray',label:'PO Issue Requests',pageId:'po-issue-list'}
+    {iconName:'tray',label:typeof trpMenu==='function'?trpMenu():'Trims for POs',pageId:'po-issue-list'}
   );
   if(typeof _canApproveEdits==='function'&&_canApproveEdits())items.push({iconName:'list',label:'Edit Inbox',pageId:'po-edit-inbox'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
@@ -1676,7 +1676,7 @@ window.openStoreMoreSheet=function(){
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
     {iconName:'list',label:'Trim Templates',pageId:'store-templates'},
-    {iconName:'tray',label:'PO Issue Requests',pageId:'po-issue-list'}
+    {iconName:'tray',label:typeof trpMenu==='function'?trpMenu():'Trims for POs',pageId:'po-issue-list'}
   );
   if(typeof _canApproveEdits==='function'&&_canApproveEdits())items.push({iconName:'list',label:'Edit Inbox',pageId:'po-edit-inbox'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
@@ -1876,8 +1876,7 @@ function renderPage(id){
   else if(id==='store-analytics')m.innerHTML=renderStoreAnalytics();
   // Store Accounts — every acct-* page routes through one function (js/store-accounts.js).
   else if(id.startsWith('acct-'))acctRenderPage(id,m);
-  else if(id==='po-issue-list'){if(!allItems.length){m.innerHTML=gvSkeleton(6);loadStoreData().then(()=>{if(currentPage===id)m.innerHTML=renderPoIssueList();});}else m.innerHTML=renderPoIssueList();}
-  else if(id==='po-issue-detail'){if(!allItems.length){m.innerHTML=gvSkeleton(6);loadStoreData().then(()=>{if(currentPage===id)m.innerHTML=renderPoIssuePickList();});}else m.innerHTML=renderPoIssuePickList();}
+  else if(id==='po-issue-list'||id==='po-issue-detail'){if(!allItems.length){m.innerHTML=gvSkeleton(6);loadStoreData().then(()=>{if(currentPage===id)trpRender(id,m);});}else trpRender(id,m);}
   else if(id==='po-edit-inbox'){if(!allItems.length){m.innerHTML=gvSkeleton(6);loadStoreData().then(()=>{if(currentPage===id)m.innerHTML=renderPoEditInbox();});}else m.innerHTML=renderPoEditInbox();}
   // ── Printing module pages ──
   else if(id==='recipe-directory'){if(!printingDataLoaded)loadPrintingData().then(()=>{if(currentPage===id)m.innerHTML=renderRecipeDirectory();});else m.innerHTML=renderRecipeDirectory();}

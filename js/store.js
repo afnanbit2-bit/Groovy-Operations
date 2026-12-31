@@ -937,6 +937,7 @@ async function onIssPoInput(raw){
     if(_storePoCancelled(po)){bodyEl.innerHTML=`<div class="alert-banner alert-amber">${_ilEsc(po.id)} is cancelled. Its trims are not issued.</div>`;return;}
     const req=(await fsQueryWhere('po_issue_requests','poId',po.id,1))[0];
     if(req){renderPoIssueRequest(req);return;}   // counted when the PO was made: a later change of the product's trims does not reach it
+    if(po.flow===2){bodyEl.innerHTML=`<div class="alert-banner alert-amber">The trims of this PO are set aside on its own page.</div><button class="btn-primary" style="margin-top:10px" onclick="window.openPoIssueDetail('PIR-${_ilEsc(po.id)}')">Open its trims</button>`;return;}
     const tpl=allTemplates.find(t=>t.productCode&&po.code&&po.code===t.productCode)||(allTemplates.find(t=>t.productType&&po.name&&po.name.toLowerCase().includes(t.productType.toLowerCase())));
     if(!tpl||!tpl.items?.length){bodyEl.innerHTML=`<div class="alert-banner alert-amber">No trim template found for this product. Use manual issue below or create a template first.</div>`;return;}
     _poIssueData={po,tpl};renderPoIssueBody(po,tpl);
@@ -944,7 +945,7 @@ async function onIssPoInput(raw){
 }
 // A PO that has its own request: what is needed is the request's, and it is issued there, so it is never given out twice.
 function renderPoIssueRequest(req){
-  const L=req.snapshot||[],left=_pirOpen(req),i=allPoIssueRequests.findIndex(r=>r.id===req.id);
+  const L=(req.snapshot||[]).filter(l=>l.required>0),left=_pirOpen(req),i=allPoIssueRequests.findIndex(r=>r.id===req.id);
   if(i>=0)allPoIssueRequests[i]=req;else allPoIssueRequests.unshift(req);
   document.getElementById('iss-po-body').innerHTML=`<div class="alert-banner alert-amber">${left?'This PO has its own trim request, counted when the PO was made. Issue from the request.':'All trims of this PO are already issued. For anything extra use Manual issue below.'}</div>`
     +L.map(l=>`<div class="issue-row"><div><strong>${_ilEsc(l.itemCode)}</strong> — ${_ilEsc(l.itemName)}<div style="font-size:12px;color:var(--muted)">Need: ${l.required}${_trimSizeNote(l.bySize)} · Issued: ${l.issued}</div></div></div>`).join('')
@@ -1417,6 +1418,8 @@ window.ilRetryLoad=async function(){
   const m=document.getElementById('main-content');
   if(m&&currentPage==='store-log'){m.innerHTML=_storeLogOldHtml();refreshIssueLog();}
 };
+// Trims of a PO that came back to the shelf (js/po-trims-save.js): an `issued` row with a NEGATIVE quantity, so it lowers what was used and is no receipt.
+const _storeBack=tx=>tx.type==='issued'&&(Number(tx.qty)||0)<0;
 function refreshIssueLog(){
   const loadErr=_storeLoadFailed('store_transactions');
   if(loadErr){
@@ -1439,20 +1442,20 @@ function refreshIssueLog(){
     // A Store Accounts correction is a `received` row with a NEGATIVE qty
     // (a purchase quantity corrected down) — it reads as going out.
     const corr=tx.type==='received'&&(Number(tx.qty)||0)<0;
-    const isIn=tx.type==='received'&&!corr;
+    const back=_storeBack(tx),isIn=tx.type==='received'&&!corr||back;
     return`<div class="tx-row">
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span style="font-size:11px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${corr?'▼ CORRECTION':isIn?'▲ INBOUND':'▼ OUTBOUND'}</span>
+          <span style="font-size:11px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${corr?'▼ CORRECTION':back?'▲ PUT BACK':isIn?'▲ INBOUND':'▼ OUTBOUND'}</span>
           <span style="font-size:12px;font-weight:700">${tx.itemCode||'—'}</span>
           ${tx.size?`<span style="font-size:11px;font-weight:700;background:var(--accent-warning-soft);color:var(--accent-warning);padding:2px 7px;border-radius:8px">${tx.size}</span>`:''}
           ${tx.poRef||tx.poId?`<span style="font-size:11px;font-weight:700;background:var(--soft);color:var(--text);padding:2px 7px;border-radius:8px">${tx.poRef||tx.poId}</span>`:''}
         </div>
         <div style="font-size:14px;font-weight:500;margin-top:2px">${tx.itemName||'—'}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:1px">${tx.type==='received'?`From: ${tx.supplier||'—'}`:`To: ${tx.issuedTo||'—'}`}${tx.purpose?` · ${tx.purpose}`:''}${tx.notes?` · ${tx.notes}`:''}${tx.noBill?` · No bill: ${_ilEsc(ssNoBillLabel(tx.noBill))}`:''}${tx.twinReason?` · Added anyway: ${_ilEsc(tx.twinReason)}`:''}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:1px">${tx.type==='received'?`From: ${tx.supplier||'—'}`:`${back?'From':'To'}: ${tx.issuedTo||'—'}`}${tx.purpose?` · ${tx.purpose}`:''}${tx.notes?` · ${tx.notes}`:''}${tx.noBill?` · No bill: ${_ilEsc(ssNoBillLabel(tx.noBill))}`:''}${tx.twinReason?` · Added anyway: ${_ilEsc(tx.twinReason)}`:''}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
-        <div style="font-size:17px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':'−'}${corr?Math.abs(Number(tx.qty)):(tx.qty||0)} <span style="font-size:12px;font-weight:400;color:var(--muted)">${tx.unit||'pcs'}</span></div>
+        <div style="font-size:17px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':'−'}${corr||back?Math.abs(Number(tx.qty)):(tx.qty||0)} <span style="font-size:12px;font-weight:400;color:var(--muted)">${tx.unit||'pcs'}</span></div>
         <div style="font-size:11px;color:var(--muted);margin-top:2px">${tx.date||''}</div>
         <div style="font-size:11px;color:var(--muted)">${tx.by||'—'}</div>
       </div>
@@ -1472,18 +1475,19 @@ function _storeDashboardOldHtml(){
   const pendingPirs=allPoIssueRequests.filter(_pirOpen);
   const recent=allTransactions.slice(0,10);
   return`<div class="page-head"><div class="page-title">Store Dashboard</div><div class="page-sub">Welcome, ${session.name}</div></div>
+  <div id="trp-dash">${typeof trpDash==='function'?trpDash():''}</div>
   ${pendingPirs.length?`<div class="card" style="border-left:3px solid var(--red)">
-    <div class="card-title">Pending PO Issue Requests (${pendingPirs.length})</div>
+    <div class="card-title">Trims for POs (${pendingPirs.length})</div>
     ${pendingPirs.slice(0,5).map(r=>`<div class="req-card">
       <div class="req-head">
         <div><div style="font-weight:700;color:var(--red);font-size:14px">${r.poId||'—'}</div>
           <div style="font-size:12px;color:var(--muted)">${r.poName||'—'} · ${r.poQty||0} pcs</div></div>
-        <button class="btn-sm" onclick="window.openPoIssueDetail('${r.id}')">Issue →</button>
+        <button class="btn-sm" onclick="window.openPoIssueDetail('${r.id}')">Open →</button>
       </div>
       <div style="font-size:12px;color:var(--muted)">${(r.snapshot||[]).filter(l=>l.issued<l.required).length} item(s) remaining</div>
     </div>`).join('')}
     ${pendingPirs.length>5?`<div style="text-align:center;margin-top:6px"><button class="btn-sm" onclick="window.showPage('po-issue-list')">View all ${pendingPirs.length} requests</button></div>`:''}
-  </div>`:`<div class="card"><div class="card-title">PO Issue Requests</div><div class="empty" style="padding:1rem">No pending requests ✓</div></div>`}
+  </div>`:`<div class="card"><div class="card-title">Trims for POs</div><div class="empty" style="padding:1rem">No pending requests ✓</div></div>`}
   ${lowStock.length?`<div class="card" style="border-left:3px solid var(--amber)">
     <div class="card-title">⚠ Low / Out of Stock (${lowStock.length})</div>
     ${lowStock.slice(0,10).map(i=>`<div class="info-row">
@@ -1503,16 +1507,16 @@ function _storeDashboardOldHtml(){
   </div>`:''}
   <div class="card">
     <div class="card-title">Recent Activity (last 10)</div>
-    ${recent.length?recent.map(tx=>{const corr=tx.type==='received'&&(Number(tx.qty)||0)<0;const isIn=tx.type==='received'&&!corr;return`<div class="tx-row">
+    ${recent.length?recent.map(tx=>{const corr=tx.type==='received'&&(Number(tx.qty)||0)<0;const back=_storeBack(tx),isIn=tx.type==='received'&&!corr||back;return`<div class="tx-row">
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span style="font-size:11px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${corr?'▼ CORR':isIn?'▲ IN':'▼ OUT'}</span>
+          <span style="font-size:11px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${corr?'▼ CORR':back?'▲ BACK':isIn?'▲ IN':'▼ OUT'}</span>
           <span style="font-size:12px;font-weight:700">${tx.itemCode||'—'}</span>
         </div>
         <div style="font-size:14px;margin-top:1px">${tx.itemName||'—'}</div>
       </div>
       <div style="text-align:right;flex-shrink:0">
-        <div style="font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':'−'}${corr?Math.abs(Number(tx.qty)):(tx.qty||0)} ${tx.unit||'pcs'}</div>
+        <div style="font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':'−'}${corr||back?Math.abs(Number(tx.qty)):(tx.qty||0)} ${tx.unit||'pcs'}</div>
         <div style="font-size:11px;color:var(--muted)">${tx.date||''}</div>
       </div>
     </div>`;}).join(''):'<div class="empty" style="padding:1rem">No transactions yet.</div>'}
@@ -2078,6 +2082,7 @@ async function loadStoreData(){
     showToast('Store initialised ✓');
   }
   _storeReportFailures(failed);
+  if(typeof trpLoad==='function'&&trpCan())trpLoad();   // the count on the menu (js/po-trims-save.js); nobody waits for it
   return failed;
 }
 // NAME the collections. "Missing or insufficient permissions" on its own is
@@ -2118,129 +2123,11 @@ async function _notifyApprovers(payload){
   for(const u of _EDIT_APPROVERS){await _hrmNotify({forUser:u,...payload});}
 }
 
-/* The trims a PO needs, as one request for the Store. Asked again (a second try, or the draft was changed) it is counted again, but only while nothing was given out:
-   the check and the write are one transaction. Gives {id,state,items,short,note}: state 'made', 'recounted', or 'issued' (nothing was touched). Tells nobody: js/po-new.js does. */
-async function _createPoIssueRequest(po,tpl){
-  if(!Array.isArray(allItems)||!allItems.length){try{await loadStoreData();}catch(_){}}
-  // This screen has always read qtyPerPiece only (the Issue Stock screen also reads the older qtyPerUnit)
-  const need=trimNeed(tpl.items||[],po,ti=>ti.qtyPerPiece||1);
-  const snapshot=need.lines.map(l=>{
-    const take=trimTake(_findItem(l.itemCode),l),stock=take?take.qty:_itemStockOf(l.itemCode);
-    return{lineId:_lineId(),itemCode:l.itemCode,itemName:l.itemName||l.itemCode,qtyPerPiece:l.qtyPerPiece,required:l.required,pricePerUnit:l.pricePerUnit||0,issued:0,shortfall:Math.max(0,l.required-stock),...(l.bySize?{bySize:l.bySize}:{})};
-  });
-  const pirId='PIR-'+po.id,ref=doc(db,'po_issue_requests',pirId);
-  let rec=null,state='';
-  await runTransaction(db,async tx=>{
-    const s=await tx.get(ref),old=s.exists()?s.data():null;
-    if(old&&(old.snapshot||[]).some(l=>Number(l.issued)>0)){state='issued';rec=old;return;}
-    rec={id:pirId,poId:po.id,poName:po.name||po.id,productCode:po.code||'',poQty:parseInt(po.qty)||0,templateId:tpl._id||'',templateName:tpl.productName||tpl.productType||po.code,snapshot,status:'pending',createdBy:old&&old.createdBy||session.name,createdAt:old&&old.createdAt||Date.now(),...(old?{recountedBy:session.name,recountedAt:Date.now()}:{}),...(need.note?{note:need.note}:{})};
-    state=old?'recounted':'made';
-    tx.set(ref,_storeClean(rec));
-  });
-  allPoIssueRequests=allPoIssueRequests.filter(r=>r.id!==pirId);
-  allPoIssueRequests.unshift({...rec,id:pirId});
-  return{id:pirId,state,items:(rec.snapshot||[]).length,short:(rec.snapshot||[]).filter(l=>l.shortfall>0).length,note:rec.note||''};
-}
-
-function renderPoIssueList(){
-  const pirs=allPoIssueRequests.filter(_pirOpen).sort((a,b)=>b.createdAt-a.createdAt);
-  return`<div class="page-head"><div class="page-title">PO Issue Requests</div></div>
-  ${!pirs.length?'<div class="card"><div class="empty" style="padding:1rem">No pending PO issue requests.</div></div>':''}
-  ${pirs.map(r=>{
-    const open=r.snapshot?r.snapshot.filter(l=>l.issued<l.required).length:0;
-    const short=r.snapshot?r.snapshot.filter(l=>l.shortfall>0).length:0;
-    const status=r.status==='partial'?'partial':'pending';
-    const statusColor=status==='partial'?'var(--amber)':'var(--red)';
-    const statusBg=status==='partial'?'#FEF3C7':'#FEE2E2';
-    return`<div class="card" style="border-left:3px solid ${statusColor};cursor:pointer" onclick="window.openPoIssueDetail('${r.id}')">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px">
-        <div>
-          <div style="font-weight:700;font-size:15px">${r.poId||'—'}</div>
-          <div style="font-size:13px;color:var(--muted)">${r.poName||'—'} · ${r.poQty||0} pcs</div>
-        </div>
-        <span style="font-size:12px;font-weight:700;color:${statusColor};background:${statusBg};padding:2px 10px;border-radius:10px">${status==='partial'?'Partially Issued':'Pending'}</span>
-      </div>
-      <div style="margin-top:8px;font-size:13px;color:var(--muted)">${open} item(s) pending${short?' · '+short+' shortfall(s)':''}</div>
-    </div>`;
-  }).join('')}
-  <div style="height:80px"></div>`;
-}
-
 window.openPoIssueDetail=function(reqId){_issueViewingId=reqId;window.showPage('po-issue-detail');};
 
-function renderPoIssuePickList(){
-  const req=allPoIssueRequests.find(r=>r.id===_issueViewingId);
-  if(!req)return`<button class="back-btn" onclick="window.showPage('po-issue-list')">← Back</button><div class="empty">Request not found.</div>`;
-  const editReqs=allPoEditRequests.filter(e=>e.issueRequestId===req.id&&e.status==='pending');
-  const cancelled=_storePoCancelled(_storePoOf(req.poId));
-  return`<button class="back-btn" onclick="window.showPage('po-issue-list')">← PO Issue Requests</button>
-  <div class="page-head"><div class="page-title">${req.poId}</div><div class="page-sub">${req.poName||'—'} · ${req.poQty||0} pcs</div></div>
-  ${cancelled?`<div class="alert-banner alert-amber">This PO is cancelled. Its trims are not issued.</div>`:''}${editReqs.length?`<div class="alert-banner alert-amber">⚠ ${editReqs.length} edit request(s) pending approval. Affected lines are frozen.</div>`:''}${req.note?`<div class="alert-banner alert-amber">${_ilEsc(req.note)}</div>`:''}
-  <div class="card">
-    <div class="card-title">Items to Issue</div>
-    ${(req.snapshot||[]).map(l=>{
-      const item=_findItem(l.itemCode);
-      const take=trimTake(item,l);   // by size: only what the right boxes hold
-      const stock=take?take.qty:item?gvdBalance(item):0;
-      const willIssue=Math.min(l.required-l.issued,stock);
-      const short=Math.max(0,(l.required-l.issued)-stock);
-      const frozen=_pirLineHasOpenEdit(req.id,l.lineId);
-      const done=l.issued>=l.required;
-      return`<div style="padding:10px 0;border-bottom:1px solid var(--border);${frozen?'opacity:.6;pointer-events:none':''}">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:4px">
-          <div><div style="font-weight:600;font-size:14px">${l.itemCode} — ${l.itemName}</div>
-            <div style="font-size:12px;color:var(--muted)">Needed: ${l.required}${_trimSizeNote(l.bySize)} · Issued: ${l.issued}${_trimSizeNote(l.issuedBySize)} · Stock: ${take?formatSizes(item):stock}</div>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-            ${frozen?'<span style="font-size:11px;color:var(--amber);font-weight:700">⏸ EDIT PENDING</span>':done?'<span style="font-size:11px;color:var(--green);font-weight:700">✓ DONE</span>':short?`<span style="font-size:11px;color:var(--amber);font-weight:700">Short ${short}</span>`:''}
-            ${!done&&!frozen&&_canApproveEdits()?`<button class="btn-sm" onclick="window.openLineEditModal('${req.id}','${l.lineId}')">Edit</button>`:''}
-          </div>
-        </div>
-        ${!done&&!frozen&&willIssue>0?`<div style="font-size:13px;margin-top:4px">Will issue: <strong>${willIssue}</strong>${take?_trimSizeNote(take.take):''}</div>`:''}
-        ${short&&!done&&!frozen?`<div style="font-size:13px;color:var(--amber);margin-top:2px">Short ${short} pcs — shortfall recorded</div>`:''}
-      </div>`;
-    }).join('')}
-    <div style="display:${cancelled?'none':'flex'};gap:8px;margin-top:12px;flex-wrap:wrap">
-      <button class="btn-primary" onclick="window.submitPoBatchIssue('${req.id}')">Issue All Available Stock</button>
-      ${_canApproveEdits()?`<button class="btn-outline" onclick="window.openAddLineModal('${req.id}')">+ Add Line</button>`:''}
-    </div>
-  </div>
-  <div style="height:80px"></div>`;
-}
-
-window.submitPoBatchIssue=async function(reqId){
-  const page=allPoIssueRequests.find(r=>r.id===reqId);
-  if(!page){showToast('Request not found.',true);return;}
-  return _storeOnce(async()=>{
-    try{
-      const out=await _storeStockTx((page.snapshot||[]).map(l=>l.itemCode).filter(_findItem),{reqId,poId:page.poId},live=>{
-        const req=live.req;if(!req)throw new Error('Request not found.');
-        const lines=(req.snapshot||[]).map(l=>({...l})),toIssue=lines.filter(l=>l.issued<l.required&&!_pirLineHasOpenEdit(reqId,l.lineId));
-        if(!toIssue.length)throw new Error('Nothing to issue (all done or frozen).');
-        const moves=[],short=[],open=(l,n)=>short.push({poId:req.poId,issueRequestId:reqId,lineId:l.lineId,itemCode:l.itemCode,itemName:l.itemName,shortfall:n,createdAt:Date.now(),status:'open'});
-        for(const l of toIssue){
-          const item=live.items[l.itemCode];if(!item)continue;
-          const take=trimTake(item,l),stock=take?take.qty:gvdBalance(item);
-          const qty=Math.min(l.required-l.issued,stock);
-          if(qty<=0){open(l,l.required-l.issued);continue;}
-          if(take)item.sizes=take.sizes;
-          else if(item.sizeSpecific)item.sizes=_trimSizeDeduction(item,qty,live.po).sizes;
-          else item.balance=_storeNum(_storeNum(item.balance)-qty);
-          moves.push({type:'issued',itemCode:item.code,itemName:item.name,issuedTo:'PO: '+req.poId,purpose:'PO trim issue',date:todayStr(),by:session.name,ts:Date.now(),qty,unit:item.unit||'pcs',poRef:req.poId});
-          l.issued=take&&take.full?l.required:_storeNum(l.issued+qty);
-          if(take){l.issuedBySize={...(l.issuedBySize||{})};Object.entries(take.take).forEach(([z,n])=>{l.issuedBySize[z]=(l.issuedBySize[z]||0)+n;});}
-          if(l.issued<l.required)open(l,_storeNum(l.required-l.issued));
-        }
-        return{moves,short,req:{snapshot:lines,status:lines.every(l=>l.issued>=l.required)?'fully_issued':'partial'}};
-      });
-      showToast(out.req.status==='fully_issued'?'All items issued ✓':'Partial issue complete — shortfalls recorded');
-    }catch(e){showToast('Error: '+e.message,true);}
-    window.showPage('po-issue-detail');
-  });
-};
-
 async function _checkShortfallsOnReceive(itemCode){
-  const open=allPoShortfalls.filter(sf=>sf.itemCode===itemCode&&sf.status==='open');
+  // Also what was short when the request was counted: it has no record when there was none of it to set aside.
+  const open=[...allPoShortfalls.filter(sf=>sf.itemCode===itemCode&&sf.status==='open'),...allPoIssueRequests.filter(r=>(r.snapshot||[]).some(l=>l.k)).flatMap(r=>r.snapshot.filter(l=>l.itemCode===itemCode&&l.shortfall>0).map(l=>({poId:r.poId,issueRequestId:r.id,lineId:l.lineId})))];
   if(!open.length)return;
   const item=_findItem(itemCode);if(!item)return;
   const stock=gvdBalance(item);
@@ -2471,9 +2358,17 @@ window.decideEditRequest=async function(editId,isModify){
   if((er.type==='qty'||er.type==='add')&&!(finalQty>=1)){showToast('The quantity must be 1 or more. Change it and press "Modify & Approve", or reject the request.',true);return;}
   const change=was=>{
     const newSnapshot=(was||[]).map(l=>({...l}));
-    if(er.type==='remove'){const idx=newSnapshot.findIndex(l=>l.lineId===er.lineId);if(idx>=0)newSnapshot.splice(idx,1);}
-    else if(er.type==='add'){newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0});}
-    else{const l=newSnapshot.find(x=>x.lineId===er.lineId);if(l){if(er.type==='qty'){if(finalQty!==l.required){delete l.bySize;delete l.issuedBySize;}l.required=finalQty;}if(er.type==='swap'){l.itemCode=finalItemCode;l.itemName=finalItemName;}}}
+    const at=newSnapshot.findIndex(l=>l.lineId===er.lineId),l=newSnapshot[at];
+    // hand: a new count (js/po-trims-core.js) keeps it. What was set aside of an item that is not needed any more stays as a line of 0, to be put back
+    const off=x=>{x.k=(x.k||x.itemCode)+(x.issued>0?'|old':'');x.required=0;x.hand='remove';delete x.bySize;};
+    if(er.type==='add')newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0,hand:'add'});
+    else if(!l){}
+    else if(er.type==='remove')off(l);
+    else if(er.type==='qty'){if(finalQty!==l.required)delete l.bySize;l.required=finalQty;l.hand='qty';}
+    else if(er.type==='swap'){
+      if(l.issued>0){const old={...l};off(old);newSnapshot.splice(at+1,0,old);l.lineId=_lineId();l.issued=0;delete l.issuedBySize;delete l.took;}
+      l.itemCode=finalItemCode;l.itemName=finalItemName;l.hand='swap';
+    }
     return newSnapshot;
   };
   return _storeOnce(async()=>{try{
@@ -2535,8 +2430,6 @@ window.hidePODrop=hidePODrop;
 window.selectPO=selectPO;
 window.submitIssueManual=submitIssueManual;
 window.filterTplProd=filterTplProd;
-window.renderPoIssueList=renderPoIssueList;
-window.renderPoIssuePickList=renderPoIssuePickList;
 window.renderPoEditInbox=renderPoEditInbox;
 window.selectTplProd=selectTplProd;
 window.addTplRow=addTplRow;

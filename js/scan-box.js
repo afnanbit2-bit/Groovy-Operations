@@ -52,7 +52,7 @@ function scbCatch(o){
   };
   document.addEventListener('keydown',function(ev){
     const el=document.activeElement||document.body,k=ev.key||'',t=ev.timeStamp,fast=st.buf!==''&&t-st.last<SCB_FAST_MS&&st.el===el;
-    if(/^(phk|poe|phs)-scan$/.test(el.id)||ev.ctrlKey||ev.metaKey||ev.altKey){st.buf='';clearTimeout(st.timer);return;}
+    if(/^(phk|poe|phs|trp)-scan$/.test(el.id)||ev.ctrlKey||ev.metaKey||ev.altKey){st.buf='';clearTimeout(st.timer);return;}
     if(k==='Enter'||k==='Tab'){if(fast)take(ev);else st.buf='';return;}
     if(k.length!==1)return;
     clearTimeout(st.timer);

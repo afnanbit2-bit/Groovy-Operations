@@ -533,6 +533,7 @@ async function _poeAfterLive(poId,rev,pass,cut,who,vendorPass){
     const r=po?await job():null;
     if(r&&r.ok===false){notes.push({k:'embellishment',why:r.error});break;}
   }
+  if(po&&typeof trpAfterLive==='function'){const why=await trpAfterLive(po.id);if(why)notes.push({k:'trims',why:why});}   // counts the trims from the cut and tells the Store (js/po-trims-save.js); it never throws
   return notes;
 }
 /* May these be the same colour? No only when both name colours we know and none of them is close: "Jet Black" is Black, "Navy" is a Blue, "Raw White" is not "Caramel Brown". */

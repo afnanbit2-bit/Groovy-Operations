@@ -189,6 +189,13 @@ function _prsMovesHTML(f){
 const _prsSaveText=()=>_prsBusy?'Saving':_prs.ask?'Yes, finished':`Save: ${porMileLabel(_prs.pick)}, ${_prsDayOf(_prs.day)}`;
 // Many modules hang something there: when one of them fails, the place and its buttons above stay.
 function _prsMoreHTML(po){try{return poMoreHTML(po);}catch(e){console.warn('[por-screens] More could not be drawn:',e);return'<p class="bad">This part could not be drawn. Reload the app. Nothing is lost.</p>';}}
+/* One line about the trims of a PO of the new form, from the Store's request (js/po-trims-core.js). It is read when the PO is opened. */
+function _prsTrims(po){
+  if(po.flow!==2||typeof trpWord!=='function')return'';
+  if(!trpKnown(po.id)){trpNeed([po.id]).then(y=>{if(y)prsDraw();});return'Reading';}
+  const req=trpReq(po.id),say={not:'not ready',ready:'ready',given:'given to stitching'},l=trpBags(po).map(b=>[b,trpWord(po,req,b)]).filter(x=>x[1]).map(x=>(trpDye(po)?TRP_BAGS[x[0]]+': ':'')+say[x[1]]).join('. ');
+  return trpOff(po)||!l?'':l[0].toUpperCase()+l.slice(1);
+}
 function _prsPoHTML(){
   const S=_prs,E=_porEsc,po=_prsPo();
   if(!po)return`<main><h1>This PO is not on file</h1><div>${_prsBtn('up',null,'prs-btn','Close')}</div></main>`;
@@ -202,7 +209,7 @@ function _prsPoHTML(){
     ${_prsWaitHTML()}
     <div><p class="id"><b>${E(f.id)}</b> <span>${E(f.code)}</span> <b class="bad">${E(tags)}</b></p><h1>${E(f.name||'No name')}</h1>${art.written?`<p class="mute">Written on the PO as: ${E(art.written)}</p>`:''}${f.live&&art.missing?`<p class="amb">${E(f.code)} is not in Shopify. Check the code.</p>`:''}</div>
     <div><p class="big ${f.live?f.stuck==='stuck'?'bad':f.stuck?'amb':'':''}">${f.live?_prsDays(f.days):_prsOldWord(f)}</p><p class="where">${E(_prsWhere(f))}</p>${f.vendor?`<p class="mute">${E(_porVendorText(f))}</p>`:''}</div>
-    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${f.stitch.length?'. '+_porStitchText(f):''}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}</dl>
+    <dl>${fact('Ask',f.held?'Nobody, it is on hold':f.stuck&&A?`${A.ask}: ${_prsQ(A,'it')}`:'Nothing to ask yet')}${fact('Next',_prsNextText(f))}${fact('Pieces',f.cut!==null?`${_porNum(f.cut)} cut of ${_porNum(f.ordered)}${f.stitch.length?'. '+_porStitchText(f):''}${Q.rec>0?'. '+_porQcOf(f):''}`:_porNum(f.ordered)+' ordered, no cut entered')}${(t=>t?fact('Trims',t):'')(_prsTrims(po))}</dl>
     ${_prsMovesHTML(f)}${enter?`<div>${_prsBtn('entry',po.fbKey,'prs-key','Open data entry (PC)')}</div>`:''}
     <div class="end"><p class="mute">${trail?'Before this: '+E(trail):''}</p>${_prsBtn('more',null,'prs-a','More',` aria-expanded="${S.more}"`)}</div>
     ${S.more?`<div class="moreb">${_prsMoreHTML(po)}</div>`:''}</div></main>`;
