@@ -174,7 +174,7 @@ module.exports = async function () {
       w.app.run('_fulfillKitHand=null');
       s.ok(tab + ': a kit failure draws today\'s tab into the host', fell === w.app.run('_fulfillOldBody()') && fell.length > 100);
     }
-    const settings = boot({ kit: true }); settings.app.run('_fulfillTab="settings"'); s.ok('Settings is never the kit', !/fulfill-kit-host/.test(settings.app.run('_fulfillBody()')));
+    const settings = boot({ kit: true, kitKey: 'Courier:analytics' }); settings.app.run('_fulfillTab="settings"'); s.ok('Settings stays today\'s with the other screens on: it has its own key (tests/kit-courier-more.test.js)', !/fulfill-kit-host/.test(settings.app.run('_fulfillBody()')));
     const mgr = boot({ kit: true, session: { uid: 'u9', u: 'x', name: 'X', role: 'worker' } }); mgr.app.run('_fulfillTab="analytics"');
     s.ok('a role that may not see Courier Performance never gets the kit body', !/fulfill-kit-host/.test(mgr.app.run('_fulfillBody()')));
     // hand-off
@@ -239,7 +239,8 @@ module.exports = async function () {
     const c = kw.calls[0];
     s.ok('the kit is asked for Postex with the screen key; nothing read or written', kw.calls.length === 1 && c.n === 'Postex' && c.key === 'Courier:postex' && kw.writes.length === 0);
     c.fb(); s.ok('a kit failure draws today\'s PostEx tab (sync bar, tab bar, body) into the host', c.host.innerHTML === kw.app.run('_postexOldTab()') && /Sync now/.test(c.host.innerHTML));
-    for (const t of ['pipeline', 'cod', 'cpr']) { kw.app.run('_postexTab=' + J(t)); s.ok(t + ' stays today\'s view with the kit on', !/postex-kit-host/.test(kw.app.run('_renderPostexTab()'))); }
+    const only = boot({ kit: true, kitKey: 'Courier:postex' });   // these three have their own keys since task 9 (tests/kit-courier-more.test.js)
+    for (const t of ['pipeline', 'cod', 'cpr']) { only.app.run('_postexTab=' + J(t)); s.ok(t + ' stays today\'s view when only Overview and Return rate are on', !/postex-kit-host/.test(only.app.run('_renderPostexTab()'))); }
     kw.app.run('_postexKitActions.remember({tab:"cohort",period:"monthly"})');
     s.eq('the kit\'s tab and period are remembered in today\'s variables', kw.app.run('_postexTab+","+_postexCohortPeriod'), 'cohort,monthly');
     const er = boot({ kit: true }); er.app.run('_postexError="Missing or insufficient permissions";postexOrders=[]');

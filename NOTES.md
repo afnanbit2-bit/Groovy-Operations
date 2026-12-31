@@ -1960,3 +1960,13 @@
 - The checks and their codes: tests/role-checks-table.js (one row each, tested with every code). Reusable to compare two versions login by login.
 - ui-kit/src/logic/ma-core.js is a generated copy: after a change in js/ma-core.js run `node ui-kit/scripts/sync-ma-core.mjs`.
 - Next, before a role is given to a login with another base role: the menus and page scopes that ask session.role, canPO, canFabric, stages.
+
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
+
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.
