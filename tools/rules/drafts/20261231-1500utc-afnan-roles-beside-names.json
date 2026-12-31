@@ -7,7 +7,7 @@
   "edits": [
    {
     "old_text": "function authed() { return request.auth != null; }",
-    "new_text": "function hasRole(c) { return request.auth != null && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(sp(c)) && signedIn(); }\nfunction authed() { return request.auth != null; }",
+    "new_text": "function hasRole(c) { return authed() && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(sp(c)) && signedIn(); }\nfunction authed() { return request.auth != null; }",
     "label": "hasRole"
    },
    {

@@ -18,7 +18,7 @@ service cloud.firestore {
     }
     function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
     // Roles, not names, step 3: does the login token carry one of these role codes ('own,opm')? Codes: docs/claude/rules-and-credentials.md.
-    function hasRole(c) { return request.auth != null && 'r' in request.auth.token && request.auth.token.r is list && request.auth.token.r.hasAny(c.split(',')) && signedIn(); }
+    function hasRole(c) { return authed() && 'r' in request.auth.token && request.auth.token.r is list && request.auth.token.r.hasAny(c.split(',')) && signedIn(); }
     function authed() { return request.auth != null; }
     // QA READS EVERYTHING (29 Sept 2026, Afnan's decision). Every read rule
     function isQaRead() { return isQa() && request.method in ['get', 'list']; }

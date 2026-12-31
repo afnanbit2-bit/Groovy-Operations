@@ -64,7 +64,7 @@ const BROKEN=[['a string','own'],['a joined string','own,opm'],['a map',Object.f
   console.log('1. helpers');
   const asking=NAMES.filter(n=>n!=='hasRole'&&/hasRole\(/.test(fnText(n))&&!/^(jo|pof)/.test(n)||n==='joOM'&&/hasRole\(/.test(fnText(n)));
   ok('every helper that asks for a role has a row in ROLE_TABLE',asking.every(n=>ROLE_TABLE[n]),asking.filter(n=>!ROLE_TABLE[n]).join(' '));
-  ok('hasRole() stands on signedIn() and accepts a list only',/function hasRole\(c\) \{ return request\.auth != null && 'r' in \S+ && \S+\.r is list && \S+\.r\.hasAny\(\S+\) && signedIn\(\); \}/.test(CODE));
+  ok('hasRole() stands on signedIn() and accepts a list only',/function hasRole\(c\) \{ return (?:authed\(\)|request\.auth != null) && 'r' in \S+ && \S+\.r is list && \S+\.r\.hasAny\(\S+\) && signedIn\(\); \}/.test(CODE));
   const used=[...new Set([...CODE.matchAll(/hasRole\('([^']*)'\)/g)].flatMap(m=>m[1].split(',')))];
   ok('every code in the rules is a known code',used.every(c=>CODES.includes(c)),used.filter(c=>!CODES.includes(c)).join(' '));
   ok('no code that is not grantable yet is used',!used.some(c=>['dnm','dna','dnr','qat'].includes(c)));
