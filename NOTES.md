@@ -1938,3 +1938,10 @@
 ## Production Ops Reports and Health on the kit (task 12, 30 Dec 2026)
 - Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
 - Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).
+
+## Name guard (roles, step 1, 31 Dec 2026)
+- tests/name-guard.test.js + tests/name-guard-allow.json: a new hard-coded login or person's name in the rules files, js/, netlify/ or hrm-portal/src/ fails CI. Tests only, no served file, no sw bump.
+- The list is file + name + count, no line numbers. It only shrinks: remove a name from code, then run `node tests/name-guard.test.js --shrink` in the same change. `--list` shows every place.
+- A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
+- Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
+- Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
