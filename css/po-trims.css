@@ -1,5 +1,5 @@
 /* Trims for POs (js/po-trims.js). Colours only from css/grvy-studio.css; every class starts with trp. The badge on the menu is the only part outside the page. */
-#main-content:has(.trp){padding:0!important}   /* the screen goes to the edges, as Stitching does */
+#main-content:has(.trp){padding:0!important;overflow-x:clip;overflow-y:visible}   /* the screen goes to the edges, as Stitching does; the window scrolls, so the scan box and the messages stay in sight */
 .trp-badge{display:inline-block;min-width:20px;padding:0 6px;margin-inline-start:4px;border-radius:999px;background:var(--text);color:var(--surface);font-size:12px;line-height:20px;text-align:center;box-sizing:border-box}
 .trp-badge[hidden]{display:none}
 .trp-dashbtn{display:block;width:100%;margin-bottom:12px;text-align:start;font:inherit;cursor:pointer}
@@ -10,7 +10,7 @@
 .trp h2{font-size:17px;line-height:1.3;font-weight:700}
 .trp .trp-mute{color:var(--muted-foreground);font-size:14px;font-weight:400}
 .trp :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
-.trp-top{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:14px 20px 12px;background:var(--background);border-bottom:1px solid var(--border)}
+.trp-top{position:sticky;top:52px;z-index:20;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:14px 20px 12px;background:var(--background);border-bottom:1px solid var(--border)}
 .trp .trp-in{width:100%;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--input);border-radius:var(--radius);background:var(--card);color:var(--foreground);font:inherit;font-size:16px;box-sizing:border-box}
 .trp .trp-in::placeholder{color:var(--muted-foreground);opacity:1}
 .trp #trp-scan{min-height:54px;font-size:19px;font-weight:600}
@@ -51,8 +51,8 @@
 .trp-pic{display:block;width:52px;height:60px;overflow:hidden;border-radius:6px;background:var(--muted)}
 .trp-pic img{display:block;width:100%;height:100%;object-fit:cover}
 .trp-id{display:grid;gap:4px;justify-items:start}
-.trp .trp-no{min-height:32px;padding:0;border:0;background:none;color:var(--foreground);font:inherit;font-size:17px;font-weight:750;text-align:start;cursor:pointer}
-.trp .trp-no.small{min-height:28px;margin-inline-end:12px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.trp .trp-no{min-height:40px;padding:0;border:0;background:none;color:var(--foreground);font:inherit;font-size:17px;font-weight:750;text-align:start;cursor:pointer}
+.trp .trp-no.small{min-height:40px;min-width:40px;margin-inline-end:12px;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .trp .trp-no:hover{text-decoration:underline;text-underline-offset:3px}
 .trp-name{display:grid;overflow-wrap:anywhere}
 .trp .trp-name b{font-weight:600}
@@ -87,6 +87,10 @@
 .trp .trp-table thead th{border-top:0;background:var(--muted);font-size:14px;font-weight:700}
 .trp .trp-table .n{text-align:end;font-variant-numeric:tabular-nums}
 .trp-table .n .trp-mute{display:block}
+
+html.aa-on .trp-top{top:82px}   /* below the top bar of the app, and below the banner of html.aa-on (css/main.css) when it shows */
+.trp button,.trp .trp-in{scroll-margin-top:160px}
+@media(max-width:600px){.trp-top{top:48px}}
 
 @media(max-width:1100px){
   .trp-row{grid-template-columns:52px minmax(0,1fr) minmax(0,1fr) 110px}

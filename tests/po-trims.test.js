@@ -5,16 +5,19 @@ const {loadApp,suite}=require('./harness');
 const {makeFs,clone}=require('./gp-fs');
 const J=JSON.stringify,NOW=Date.now();
 
+// The files in the order of the real index.html: a screen that uses another file while it loads must come after it.
+const HTML=require('fs').readFileSync(require('path').join(__dirname,'../index.html'),'utf8'),at=f=>{const i=HTML.indexOf('src="/'+f+'?');if(i<0)throw new Error('not in index.html: '+f);return i;};
+const FILES=['js/ph-core.js','js/por-core.js','js/po-flow.js','js/vendor-pass.js','js/stitch-core.js','js/trims.js','js/store-stock-core.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/po-work-core.js','js/po-new.js','js/scan-box.js','js/po-trims-core.js','js/po-trims-save.js','js/po-trims.js'].sort((a,b)=>at(a)-at(b));
 function page(fs,user){
   const all=c=>fs.keys(c+'/').map(k=>Object.assign(clone(fs.store.get(k)),{_id:k.split('/')[1]})),box={lose:0,ls:{}};
-  const A=loadApp({files:['js/ph-core.js','js/por-core.js','js/po-flow.js','js/vendor-pass.js','js/stitch-core.js','js/trims.js','js/store-stock-core.js','js/store.js','js/product-library.js','js/product-library-edit.js','js/product-library-new.js','js/product-library-trims.js','js/po-work-core.js','js/po-new.js','js/scan-box.js','js/po-trims-core.js','js/po-trims-save.js','js/po-trims.js'],
+  const A=loadApp({files:FILES,
     session:{u:user||'raees',name:user||'raees',role:user==='claude'?'qa':'store'},globals:Object.assign({},fs.api,{
       runTransaction:async(d,fn)=>{await fs.api.runTransaction(d,fn);if(box.lose){box.lose--;throw Object.assign(new Error('the client is offline'),{code:'unavailable'});}},
       allItems:all('store_items'),allTransactions:[],allTemplates:all('trim_templates'),allRequests:[],allActivePOs:[],allPOs:[],allPasses:[],allStoreCategories:[],allPoIssueRequests:all('po_issue_requests').map(r=>{delete r._id;return r;}),
       allPoEditRequests:all('po_edit_requests'),allPoShortfalls:[],_issueViewingId:null,localStorage:{getItem:k=>k in box.ls?box.ls[k]:null,setItem:(k,v)=>{box.ls[k]=v;},removeItem(){}},
       auth:{currentUser:{getIdToken:async()=>'tok'}},currentPage:'po-issue-list',console:{log(){},warn(){},error(){},info(){}},
       fetch:async()=>({ok:true,status:200,statusText:'OK',json:async()=>({documents:[]})})})});
-  A.run('_trpPaint=()=>{}');A.box=box;A.call=(f,...x)=>{A.ctx.__a=x;return A.run(f+'(...__a)');};
+  A.run('var __paint=_trpPaint;_trpPaint=()=>{}');A.ctx.window.scrollY=0;A.ctx.history={state:null,pushState(){}};A.ctx.window.scrollTo=(x,y)=>{A.ctx.window.scrollY=y;};A.box=box;A.call=(f,...x)=>{A.ctx.__a=x;return A.run(f+'(...__a)');};
   A.load=async()=>{await A.run('trpLoad(true)');return A;};
   A.list=()=>{const L=A.call('trpList');return Object.fromEntries(Object.keys(L).map(k=>[k,L[k].map(r=>r.po.id+(L[k].length&&r.bag==='labels'?'/labels':'')+(r.urgent?'!':'')+':'+r.state)]));};
   A.open=async id=>{A.run(`_trp.open=${J(id)}`);await A.call('_trpFresh',id);return A;};   // as the screen does it, without a page
@@ -73,7 +76,7 @@ module.exports=async function(){
   const k=page(F,'uzaib');k.ctx.allPOs=[Object.assign(clone(F.store.get('pos/PO-120')),{fbKey:'PO-120'})];k.ctx.allItems=[];k.ctx.allPoIssueRequests=[];
   eq(await k.call('trpAfterLive','PO-120'),'',"Kashif's save, with no Store list on his page: it is counted and the bell is written");
   eq(F.lines(),[['HT01',98,100],['L1',98,100],['Z1',83,80],['Z2',15,20]],'counted from the cut pieces; what is set aside stays');
-  const bell=F.store.get('hrm_notifications/pon-PO-120-live');eq([bell.forUser,bell.actionUrl,/1 item still to set aside\. 3 items to put back\./.test(bell.message)],['raees','po-issue-detail:PIR-PO-120',true],'the bell says what is left to do');
+  const bell=F.store.get('hrm_notifications/pon-PO-120-live');eq([bell.forUser,bell.actionUrl,/2 items still to set aside\. 3 items to put back\./.test(bell.message)],['raees','po-issue-detail:PIR-PO-120',true],'the bell says what is left to do');
   const once=J(F.req());await k.call('trpAfterLive','PO-120');a=await page(F).load();await a.open('PO-120');eq([J(F.req())===once,F.keys('hrm_notifications/').length],[true,1],'again, and when Raees opens it: the count is taken once, one bell');
   eq(a.list().prepare,['PO-120!:prepare'],'live and not ready is urgent');eq(a.call('trpUrgent'),1,'and counted on the menu');
   await a.call('trpMove','PO-120');r=await a.call('trpMove','PO-120',{back:true});eq([r.ok,r.n,F.lines(),F.stock('L1')],[true,3,[['HT01',98,98],['L1',98,98],['Z1',83,83],['Z2',15,15]],F.stock('L1')],'set aside 3 more, put back what is too many');
@@ -141,8 +144,66 @@ module.exports=async function(){
   F=W({},cut({S:40,M:40,XL:20}));a=await page(F).load();await a.open('PO-120');const now=J(F.dump());
   for(const u of ['claude','uzaib','arfat']){b=await page(F,u).load();const R=[await b.call('trpMove','PO-120'),await b.call('trpMove','PO-120',{back:true,all:true}),await b.call('trpGive','PO-120','sew',true),await b.call('trpToBag','PO-120',id('HT01'),'labels'),await b.call('trpSaveList','PO-120',[T('HT01','Hangtag',1)])];await b.open('PO-120');eq([R.map(x=>x.ok),J(F.dump())===now],[[false,false,false,false,false],true],u+' looks: every save is refused and nothing is written');}
 
+  s.section('Changed by hand: the same item twice');
+  const approve=async x=>{ask('A',x);const m=page(F,'ammar');m.el('_rv-update-tpl').checked=false;await m.run("window.decideEditRequest('A')");};
+  const nth=(c,n)=>F.req().snapshot.filter(l=>l.itemCode===c)[n].lineId,goLive=async c=>{F.edit('pos/PO-120',cut(c||{S:40,M:40,XL:18}));await page(F,'uzaib').call('trpAfterLive','PO-120');};
+  const start=async(x,po)=>{F=W(x,po);a=await page(F).load();await a.open('PO-120');await a.call('trpMove','PO-120');},ht=()=>F.lines().filter(l=>l[0]==='HT01').map(l=>l.slice(1));
+  for(const[how,x,want]of[['removed',{type:'remove'},[[98,100],[0,0]]],['given another amount',{type:'qty',newQty:10},[[98,100],[10,0]]]]){
+    await start();await approve({type:'add',newItemCode:'HT01',newItemName:'Hangtag',newQty:7});await approve({...x,lineId:nth('HT01',1),currentItemCode:'HT01'});await goLive();
+    eq([ht(),F.stock('HT01')],[want,400],'an added line of the same item, then '+how+': what is set aside of the first line is still there after the cut');}
+  await start();await approve({type:'remove',lineId:id('HT01'),currentItemCode:'HT01'});await goLive();eq(ht(),[[0,100]],'a removed trim does not come back when the PO goes live; it only goes back to the shelf');
+  await start();await approve({type:'swap',lineId:id('HT01'),currentItemCode:'HT01',newItemCode:'Z1',newItemName:'Short zip'});{const l=F.req().snapshot.find(l=>l.hand==='swap').lineId;a=await page(F).load();await a.call('trpMove','PO-120',{line:l});await approve({type:'swap',lineId:l,currentItemCode:'Z1',newItemCode:'Z2',newItemName:'Long zip'});}
+  await goLive();eq([F.lines().filter(l=>!l[1]&&l[2]),F.req().snapshot.length],[[['Z1',0,100],['HT01',0,100]],6],'exchanged twice with trims set aside: both old ones wait to go back');
+
+  s.section('An item kept by size, each size for itself');
+  await start({},{qty:120,sizes:{S:40,M:40,XL:40}});eq(F.req().snapshot[1].issuedBySize,{S:40,M:40,XL:40},'size labels: from the boxes of the sizes');
+  await goLive({S:40,M:42,XL:38});a=await page(F).load();eq([a.call('trpGap',F.req().snapshot[1]),a.list().prepare],[{more:2,over:2},['PO-120!:prepare']],'the same total and other sizes: not ready');
+  eq(a.call('_trpStock',F.req().snapshot[1],a.call('trpPo','PO-120')).can,2,'the button says 2');await a.call('trpMove','PO-120');await a.call('trpMove','PO-120',{back:true});eq([F.req().snapshot[1].issuedBySize,F.stock('L1'),a.list().ready],[{S:40,M:42,XL:38},{S:60,M:58,XL:62},['PO-120:ready']],'2 M more and 2 XL back');
+  a.ctx._bscBars=()=>[];a.ctx.window.printDocument=d=>{a.slip=d;};a.call('trpSlip','PO-120','sew');eq(a.slip.data.lines[1].by,'S: 40, M: 42, XL: 38','the bag slip has the amount of each size');
+  F=W({'trim_templates/TT-GP001':{productCode:'GP001',items:[T('L1','Main label',0.333)]}},{sizes:{S:9,M:10,XL:8},qty:27});a=await page(F).load();await a.open('PO-120');await a.call('trpMove','PO-120');await goLive({S:5,M:3,XL:3});a=await page(F).load();
+  await a.call('trpMove','PO-120',{back:true});eq([a.call('trpGap',F.req().snapshot[0]),a.list().ready,F.lines()[0]],[{more:0,over:0},['PO-120:ready'],['L1',4,4]],'parts of a piece: when every size is right, the line is settled, not 0.4 short');
+  {const l={itemCode:'L1',required:37,issued:37.5,bySize:{S:19,M:18},issuedBySize:{S:19,M:18}};eq([a.call('trpGap',l),a.call('trpBackPlan',item('L1','x',{S:1,M:1}),l,PO())],[{more:0,over:0},0],'nor half a piece too many');}
+
+  s.section('A trims list made later');
+  F=W({'trim_templates/TT-GP001':{productCode:'X',items:[]}},cut({S:40,M:40,XL:20}));a=await page(F).load();await page(F,'ammar').call('trpMake',PO(cut({S:40,M:40,XL:20})),{items:[]});eq(F.lines(),[],'the request is empty');
+  a=await page(F).load();eq(a.list().prepare,['PO-120!:list'],'no list: urgent');F.put('trim_templates/TT-GP001',TPL);await a.open('PO-120');eq([F.lines().map(l=>l[1]),a.list().prepare],[[100,100,80,20],['PO-120!:prepare']],'made in the Product Library on another device: opening the PO reads it and counts');
+  F.edit('po_issue_requests/PIR-PO-120',{snapshot:[],trims:[]});F.store.delete('trim_templates/TT-GP001');a=await page(F).load();F.put('trim_templates/TT-GP001',TPL);await a.load();eq(a.list().prepare,['PO-120!:count'],'Refresh sees it too');
+  await start();F.edit('pos/PO-120',{code:'GP777'});await page(F,'ammar').call('trpMake',F.store.get('pos/PO-120'),{items:[]});F.edit('pos/PO-120',cut({S:40,M:40,XL:20}));a=await page(F).load();{const r=a.call('trpList').prepare[0];eq([r.state,r.urgent,r.over,a.call('_trpSays',r)],['list',true,4,'Make the trims list, 4 items to put back'],'live, old trims set aside, and nothing listed: urgent, and it says what goes back');}
+  await a.open('PO-120');ok(/Make the trims list/.test(r=a.call('_trpOne',a.call('trpPo','PO-120')))&&/Put back 100/.test(r),'its page has both',r);
+
+  s.section('What another device did');
+  F=W();a=await page(F).load();await a.open('PO-120');ask('H',{type:'qty',lineId:id('HT01'),currentItemCode:'HT01',newQty:120});await a.open('PO-120');ok(/waits for an approval/.test((await a.call('trpMove','PO-120',{line:id('HT01')})).error),'a new request to change a line: opening the PO reads it');
+  F.edit('po_edit_requests/H',{status:'approved'});await a.open('PO-120');ok((await a.call('trpMove','PO-120',{line:id('HT01')})).ok,'approved there: the line is free again');
+  F=W();a=await page(F).load();await a.open('PO-120');b=await page(F,'mustafa').load();await b.call('trpMove','PO-120');F.edit('pos/PO-120',{poStatus:'cancelled',cancelledAt:new Date().toISOString()});await a.load();eq(a.list().prepare,['PO-120:back'],'set aside and cancelled there: Refresh lists it to put back');
+  F=W({'pos/PO-120':PO({poStatus:'complete'})});a=await page(F).load();F.edit('pos/PO-120',{poStatus:'reserved'});b=await page(F,'mustafa').load();await b.open('PO-120');await b.call('trpMove','PO-120');F.edit('pos/PO-120',{poStatus:'cancelled',cancelledAt:new Date().toISOString()});await a.load();eq(a.list().prepare,['PO-120:back'],'also a PO this page never had');
+  a=page(F);a.run("window.__p=[];window.showPage=p=>window.__p.push(p)");await a.call('ponBellOpen','po-issue-detail','PIR-PO-120');eq([a.run('window.__p'),a.run('_issueViewingId')],[['po-issue-detail'],'PIR-PO-120'],'the cancel bell opens it');await a.open('PO-120');ok(/Put everything back/.test(a.call('_trpOne',a.call('trpPo','PO-120'))),'with its button');
+  {const o={};for(let i=0;i<200;i++)o['pos/PO-'+(500+i)]=PO({id:'PO-'+(500+i),poStatus:'cancelled',cancelledAt:'2026-01-05T00:00:00.000Z'});await start(o);F.edit('pos/PO-120',{poStatus:'cancelled',cancelledAt:'2026-01-06T00:00:00.000Z'});a=page(F);let n=0;const g=a.ctx.getDocs;a.ctx.getDocs=async q=>{const x=await g(q);n+=x.docs.length;return x;};await a.load();eq([a.list().prepare,n],[['PO-120:back'],2],'201 cancelled POs, one still holds pieces: 2 records are read, that PO and its request');}
+  await start();F.store.delete('store_items/HT01');F.edit('pos/PO-120',{poStatus:'cancelled'});a=await page(F).load();r=await a.call('trpMove','PO-120',{back:true,all:true});eq([r.ok,r.n,r.left,F.lines().map(l=>l[2])],[true,3,['HT01'],[100,0,0,0]],'one item is deleted from the Store: the others go back');
+  ok(/3 items put back on the shelf\. HT01 is not in the Store any more/.test(a.call('_trpMoved',1)(r)),'and it is said');ok(!(await a.call('trpMove','PO-120',{back:true,all:true})).ok,'only that one is left: nothing is saved');
+  F=W();a=await page(F).load();await a.open('PO-120');a.box.lose=1;await a.call('trpMove','PO-120',{line:id('HT01'),what:30});await a.open('PO-120');await a.call('trpMove','PO-120',{line:id('HT01'),back:true,what:30});r=await a.call('trpMove','PO-120',{line:id('HT01'),what:30});
+  eq([r.ok,!!r.dup,F.stock('HT01'),ht()],[true,false,470,[[100,30]]],'a lost answer, then the page is read again, put back, and the same amount: it is a new press and takes 30');
+
+  s.section('The screen');
+  const one=x=>x.call('_trpOne',x.call('trpPo','PO-120')),row=x=>x.call('_trpRow',x.call('trpList').prepare[0]),red=h=>(h.match(/trp-tag bad/g)||[]).length;
+  F=W();a=await page(F).load();ok(a.run('!!_trpScan'),'the scan box works with the scripts in the order of index.html');
+  a.run("_trp.q='PO-999';document.getElementById('trp-scan').value='PO-999'");await a.run('trpFind()');eq([a.el('trp-scan').value,a.run('_trp.q'),a.run('_trp.msg.text')],['','','PO-999 was not found.'],'an unknown scan leaves the box empty for the next one, and is said');
+  a.ctx.window.scrollY=700;await a.call('trpOpen','PO-120');eq(a.ctx.window.scrollY,0,'a PO opens at its top');a.run('_trpClose()');eq(a.ctx.window.scrollY,700,'Back goes to where the list was');
+  F.put('pos/PO-121',PO({id:'PO-121'}));await a.load();a.run("_trp.open='PO-120';_trp.q='orbit'");await a.run('trpFind()');eq([a.run('_trp.open'),a.run('_trp.q'),a.run('_trp.msg.text')],[null,'orbit','2 POs fit "orbit". Press one, or type a longer name.'],'a name that several have, typed on the page of a PO: the list shows them');
+  await start();F.edit('pos/PO-120',{poStatus:'cancelled'});a=await page(F).load();await a.call('trpMove','PO-120',{back:true,all:true});r=one(a);ok(/>Cancelled</.test(r)&&!/Draft/.test(r)&&/Cancelled, nothing left to do/.test(r)&&!/data-do="(set|give|add)"/.test(r),'cancelled and all back: it says so and offers nothing',r);
+  F=W({'gatepasses/GP-9':{id:'GP-9',poId:'PO-120',ts:NOW,gpType:'garments',gpReason:'process',purpose:'Garment dye',dest:'Febknit',expectReturn:true,totalUnits:100}},Object.assign(cut({S:40,M:40,XL:20}),dye));a=await page(F).load();await a.open('PO-120');await a.call('trpMove','PO-120',{bag:'sew'});a=await page(F).load();
+  ok(/Urgent: labels, sent to garment dye/.test(one(a).split('<section')[0]),'garment dye, the labels are urgent: said at the top of the page');
+  b=await page(F,'claude').load();await b.open('PO-120');ok(!/data-do="(?!back|print)/.test(one(b)),'the look-only login has no button that changes');ok(/Ask to add a trim/.test(one(a)),'the Store has "Ask to add a trim"');
+  await start({},cut({S:40,M:40,XL:20}));r=one(a);ok(/>Give to stitching</.test(r)&&!/changed by hand stayed/.test(r),'the button is "Give to stitching"');await a.call('trpGive','PO-120','sew',true);ok(/>Given to stitching</.test(one(a)),'and then it says "Given to stitching"');
+  F=W();a=await page(F).load();await a.open('PO-120');await goLive();a=await page(F).load();ok(/Counted from the cut pieces\.</.test(one(a)),'counted again, nothing was changed by hand: that is not said');
+  await start({'store_items/Z2':item('Z2','Long zip',0)},cut({S:40,M:40,XL:20},{priority:'urgent'}));eq(a.call('_trpSays',a.call('trpList').prepare[0]),'Buy 1 item','a line that is only short');eq(red(row(a)),1,'an urgent PO that is urgent for the Store too has one red tag');
+  F=W({'store_items/Z2':item('Z2','Long zip',0)});a=await page(F).load();await a.open('PO-120');eq(a.call('_trpSays',a.call('trpList').prepare[0]),'3 items to set aside, buy 1 item','both');
+  await start({},cut({S:40,M:40,XL:20},{stitch:[{id:'e1',what:'stop',lot:'sew',why:'trims',at:NOW,by:'waqas',day:'2026-12-31'}]}));ok(/Work goes on/.test(row(a))&&/When the trims are there, stitching presses/.test(one(a)),'stitching stopped: it says who ends that, and how');
+  ok(/\.trp-no\{min-height:40px/.test(r=require('fs').readFileSync(require('path').join(__dirname,'../css/po-trims.css'),'utf8'))&&/\.trp-no\.small\{min-height:40px/.test(r),'PO links are 40 px high');
+  F=W({'pos/PO-121':PO({id:'PO-121',code:'NOLIST'}),'pos/PO-122':PO(cut({S:40,M:40,XL:20},{id:'PO-122',code:'NOLIST'})),'pos/PO-90':PO({id:'PO-90',flow:undefined,poStatus:'active'}),'po_issue_requests/PIR-PO-90':Object.assign({},old,{id:'PIR-PO-90',poId:'PO-90'})});a=page(F);
+  eq(a.call('_storePirRows').map(r=>r.poId),['PO-90'],'the dashboard, before the POs are read: the open requests');await a.load();eq(a.call('_storePirRows').map(r=>r.poId+': '+r.say),['PO-122: Urgent. Make the trims list','PO-121: Make the trims list','PO-120: Open it to count the trims','PO-90: 2 item(s) remaining'],'then urgent first, with the POs that have no list, and older POs last');
+
   s.section('What it reads');
-  F=W();a=page(F);F.st.reads=[];await a.load();eq(F.st.reads.filter(x=>!/where/.test(x)),[],'never a whole collection');eq(F.st.reads.length,3,'three small reads: the open POs, the marks, their requests');F.st.reads=[];await a.run('trpLoad()');eq(F.st.reads,[],'and not again within a minute');
+  F=W();a=page(F);F.st.reads=[];await a.load();eq(F.st.reads.filter(x=>!/where/.test(x)),[],'never a whole collection');eq(F.st.reads.length,4,'four small reads: the open POs, those cancelled since the last look, the marks, their requests');F.st.reads=[];await a.run('trpLoad()');eq(F.st.reads,[],'and not again within a minute');
   eq([await a.call('trpNeed',['PO-120']),F.st.reads.length],[false,0],'a request that was read is not read again');
   return s;
 };

@@ -1934,7 +1934,7 @@
 ### Next
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
 
-# Trims for each PO (branch claude/project-thread-hxlykz, 31 Dec 2026, sw v604; test copy only)
+# Trims for each PO (branch claude/project-thread-hxlykz, 31 Dec 2026, sw v605; test copy only)
 ### Goal
 - The Store sets the trims of each PO aside from the draft on, sees what is urgent, short and to buy, and puts trims back. docs/claude/po-trims.md
 ### Decisions
@@ -1951,8 +1951,11 @@
 - Prefix is `trp`; `ptr` is pull-to-refresh.
 - The Store login holds no POs: `trpLoad` reads the open new-style ones itself.
 - Kashif's page has no store items: `trpRecount` works without them.
+- The window scrolls, not `#main-content`. A sticky bar works only when `#main-content` has no `overflow:auto` (css/po-trims.css).
+- A name of a line (`k`) must not repeat in one request: a repeated one loses what is set aside at the next count.
 - `po_shortfalls` are written only when a press set something aside; what the shelf had none of is known from `shortfall` on the line.
 ### Done
 - Built and tested on the branch.
+- Second round: the 16 faults two checks found, each with a test (tests/po-trims.test.js loads the files in the order of the real index.html).
 ### Next
 - Afnan looks at the test copy; Ammar's app shell branch (menu) must show the new menu name and number when it merges.

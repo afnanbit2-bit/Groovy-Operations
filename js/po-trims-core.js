@@ -35,19 +35,31 @@ function trpOldTrims(req,po){
 }
 // The bag somebody chose for a store item on the product's list, or ''.
 const _trpBagIn=(trims,code)=>((trims||[]).find(t=>t.bag&&(t.itemCode===code||Object.values(t.bySize||{}).some(x=>x.itemCode===code)))||{}).bag||'';
+/* What each size needs of a plain line whose store item is kept by size (size labels), or null: a line of this kind is counted size by size, so 3 S are no M. Not when the amount was typed by hand,
+   when some pieces have no size, or when the item has none of these sizes. */
+function _trpEach(l,item,po){
+  if(!trpNew(po)||!item||!item.sizeSpecific||l.hand==='qty'||!(l.qtyPerPiece>0))return null;
+  const n=trimRun(_trpPo(po)).n,box=new Set(Object.keys(item.sizes||{}).map(_trimSize)),zs=Object.keys(n);
+  return!n['']&&zs.some(z=>box.has(z))?Object.fromEntries(zs.map(z=>[z,_trpN(n[z]*l.qtyPerPiece)])):null;
+}
 const trpBagOf=(l,item)=>l.bag||(/label/i.test([item&&item.category,item&&item.name,l.itemName].join(' '))?'labels':'sew');
 /* Count again. req: the request as it is now, or null. trims: the list to count from. find(code): the store item, or undefined when the Store is not in memory. id(): a new line id.
    What is set aside stays on its line, what was changed by hand stays as it was approved. Gives the fields to save: {snapshot,trims,sig,note,status}. */
 function trpCount(req,po,trims,find,id){
   const same=!!req&&(req.productCode||'')===(po.code||''),need=trimNeed(trims,_trpPo(po),t=>t.qtyPerPiece||1),was={},key=_trpKeys(),oldKey=_trpKeys(),done=new Set();
-  (req&&req.snapshot||[]).forEach(l=>{const hand=same?_trpHand(l,req.poQty):'';was[l.k||(hand==='add'?'+'+l.lineId:oldKey(l))]=Object.assign({},l,hand?{hand}:{});});
+  (req&&req.snapshot||[]).forEach(l=>{const hand=same?_trpHand(l,req.poQty):'';was[l.k||(hand==='add'||!l.qtyPerPiece&&!l.bySize?'+'+l.lineId:oldKey(l))]=Object.assign({},l,hand?{hand}:{});});
   const short=(l,o)=>{const i=find(l.itemCode);if(!i)return o?o.shortfall||0:trpGap(l).more;const t=trimTake(i,l);return Math.max(0,_trpN(trpGap(l).more-(t?t.qty:gvdBalance(i))));};
   const lines=need.lines.map(c=>{
     const k=key(c),o=was[k];done.add(k);
     if(o&&(o.hand==='qty'||o.hand==='remove'))return Object.assign({},o,{k});
     const l=Object.assign({lineId:id()},o,{itemCode:o&&o.hand==='swap'?o.itemCode:c.itemCode,itemName:o&&o.hand==='swap'?o.itemName:c.itemName||c.itemCode,qtyPerPiece:c.qtyPerPiece,required:c.required,pricePerUnit:c.pricePerUnit||0,issued:o&&o.issued||0,k});
-    delete l.bySize;if(c.bySize)l.bySize=c.bySize;
-    const item=find(l.itemCode),bag=o&&o.bag||_trpBagIn(trims,c.itemCode)||(item?trpBagOf(l,item):'');if(bag)l.bag=bag;
+    delete l.bySize;
+    // Kashif's page has no store items: a line that was by size stays by size
+    const item=find(l.itemCode),each=c.bySize||l.issued>0&&!l.took&&!l.issuedBySize?null:_trpEach(l,item||o&&o.bySize&&{sizeSpecific:true,sizes:trimRun(_trpPo(po)).n},po);
+    if(c.bySize)l.bySize=c.bySize;
+    else if(each){l.bySize=each;l.required=Math.ceil(_trpSum(each));if(l.took){l.issuedBySize=l.took;delete l.took;}_trpFull(l);}
+    else if(l.issuedBySize){l.took=l.took||l.issuedBySize;delete l.issuedBySize;}
+    const bag=o&&o.bag||_trpBagIn(trims,c.itemCode)||(item?trpBagOf(l,item):'');if(bag)l.bag=bag;
     l.shortfall=short(l,o);return l;
   });
   Object.keys(was).filter(k=>!done.has(k)&&(was[k].hand||was[k].issued>0)).forEach(k=>{const o=Object.assign({},was[k],{k});if(!o.hand){o.required=0;delete o.bySize;}lines.push(o);});   // not needed any more: only what is set aside for it is left, to put back
@@ -55,6 +67,8 @@ function trpCount(req,po,trims,find,id){
 }
 // The list a request is counted from: its own, never the product's of today. One with none (or of another product) takes the product's.
 const trpTrimsOf=(req,po,tpl)=>{const own=req&&(req.productCode||'')===(po.code||'')?req.trims||trpOldTrims(req,po):[];return own.length?own:tpl&&tpl.items||[];};
+// Must this PO be counted: the first time, from other pieces, or because its request is empty and the product has a list by now?
+const trpDue=(req,po,tpl)=>trpNew(po)&&!trpOff(po)&&!trpPast(po,'sew')&&(trpStale(req,po)||!!(tpl&&(tpl.items||[]).length)&&!trpTrimsOf(req,po,null).length);
 // Is this request counted from other pieces than the PO has now? Only new-style POs are counted again, and never one that is sewn already.
 const trpStale=(req,po)=>!!req&&trpNew(po)&&!trpOff(po)&&!trpPast(po,'sew')&&req.sig!==trpSig(po);
 
@@ -63,11 +77,13 @@ const trpStale=(req,po)=>!!req&&trpNew(po)&&!trpOff(po)&&!trpPast(po,'sew')&&req
 function trpGap(l){
   const a=l.bySize,b=l.issuedBySize;
   if(a&&b&&!l.took){
-    const over=_trpSum(_trpObj(b,(z,n)=>_trpN(n-(a[z]||0))));
-    if(over)return{more:_trpSum(_trpObj(a,(z,n)=>_trpN(n-(b[z]||0)))),over};
+    const over=_trpSum(_trpObj(b,(z,n)=>_trpN(n-(a[z]||0)))),more=_trpSum(_trpObj(a,(z,n)=>_trpN(n-(b[z]||0))));
+    return over||!more?{more,over}:{more:Math.max(more,_trpN(l.required-(l.issued||0))),over};
   }
   return{more:Math.max(0,_trpN(l.required-(l.issued||0))),over:Math.max(0,_trpN((l.issued||0)-l.required))};
 }
+// Every size matches: then the line is full, whatever the rounding of its total says.
+function _trpFull(l){if(!l.took&&l.bySize&&l.issuedBySize&&l.issued>0){const g=trpGap(l);if(!g.more&&!g.over)l.issued=l.required;}}
 const trpStatus=L=>L.every(l=>!trpGap(l).more)?'fully_issued':L.some(l=>l.issued>0)?'partial':'pending';
 const _trpTook=l=>l.took||l.issuedBySize||{};
 /* Take trims for a line out of a store item. Changes both. most: a number, or {size:n} for a line by size; nothing = all that is needed. Gives how many were taken. */
@@ -78,8 +94,7 @@ function trpTake(item,l,po,most){
     if(!t.qty)return 0;
     item.sizes=t.sizes;l.issuedBySize=Object.assign({},had);Object.entries(t.take).forEach(([z,n])=>{l.issuedBySize[z]=_trpN((had[z]||0)+n);});
     l.issued=_trpN((l.issued||0)+t.qty);
-    if(Object.keys(l.bySize).every(z=>(l.issuedBySize[z]||0)>=l.bySize[z])&&!_trpSum(_trpObj(l.issuedBySize,(z,n)=>_trpN(n-(l.bySize[z]||0)))))l.issued=l.required;   // each size is full: the rounding up too
-    return t.qty;
+    _trpFull(l);return t.qty;
   }
   const want=byZ?_trpSum(most):most==null?g.more:_trpN(most),qty=Math.min(want,g.more,Math.max(0,gvdBalance(item)));if(!(qty>0))return 0;
   if(item.sizeSpecific){
@@ -117,7 +132,7 @@ function trpPut(item,l,what){
     });
   }
   l.issued=l.took||l.issuedBySize?_trpSum(_trpTook(l))?_trpN(l.issued-qty):0:_trpN(l.issued-qty);
-  return qty;
+  _trpFull(l);return qty;
 }
 
 /* ── one bag ── */
@@ -139,12 +154,16 @@ function trpStopped(po,bag){
 /* One bag of one PO: {po,req,bag,lines,state,urgent,live,more,over,given,stop}. state: 'list' the product has no trims list, 'count' it has one and this PO is not counted, 'prepare', 'ready', 'given',
    'back' (cancelled, and pieces are still set aside), or '' (nothing to do or to show). o: {find, passes, tpl(code)} */
 function trpBag(po,req,bag,o){
-  const lines=_trpLines(req,po,bag,o.find),any=(req&&req.snapshot||[]).length>0,r={po,req,bag,lines,live:trpLive(po),more:lines.filter(l=>trpGap(l).more>0).length,over:lines.filter(l=>trpGap(l).over>0).length,given:req&&req.bags&&req.bags[bag]||null,stop:null,state:'',urgent:false};
+  const lines=_trpLines(req,po,bag,o.find),r={po,req,bag,lines,live:trpLive(po),more:lines.filter(l=>trpGap(l).more>0).length,over:lines.filter(l=>trpGap(l).over>0).length,given:req&&req.bags&&req.bags[bag]||null,stop:null,state:'',urgent:false};
   if(trpOff(po)){r.state=(trpDye(po)?lines:req&&req.snapshot||[]).some(l=>l.issued>0)?'back':'';r.live=false;return r;}
   const past=trpPast(po,bag);
-  if(!any){if(!past&&bag==='sew')r.state=(o.tpl(po.code)||{items:[]}).items.length?'count':'list';r.urgent=r.live&&!!r.state;return r;}
-  if(!lines.length)return r;
   r.stop=past?null:trpStopped(po,bag);
+  // not counted from a trims list yet. Lines can be there: what is set aside of an older list, and goes back
+  if(bag==='sew'&&!past&&trpNew(po)&&!trpTrimsOf(req,po,null).length){
+    const list=((o.tpl(po.code)||{}).items||[]).length>0;
+    if(list||!(req&&req.snapshot||[]).some(l=>l.required>0)){r.state=list?'count':'list';r.urgent=r.live;return r;}
+  }
+  if(!lines.length)return r;
   r.state=!past&&(r.more||r.over||r.stop)?'prepare':r.given?'given':past?'':'ready';
   r.urgent=!!r.stop||r.live&&r.more>0&&r.state==='prepare'&&(bag==='sew'||trpAtDye(po,o.passes));
   return r;

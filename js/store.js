@@ -1470,13 +1470,14 @@ function refreshIssueLog(){
   }
 }
 
-function _storeDashboardOldHtml(){
-  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
-  const pendingPirs=allPoIssueRequests.filter(_pirOpen);
-  const recent=allTransactions.slice(0,10);
-  return`<div class="page-head"><div class="page-title">Store Dashboard</div><div class="page-sub">Welcome, ${session.name}</div></div>
-  <div id="trp-dash">${typeof trpDash==='function'?trpDash():''}</div>
-  ${pendingPirs.length?`<div class="card" style="border-left:3px solid var(--red)">
+// The POs that wait for trims: first the list of js/po-trims.js (urgent on top), then the open requests of older POs. Until that list is read: every open request.
+function _storePirRows(){
+  const t=typeof trpDashRows==='function'?trpDashRows():null,on=t||[],ids=new Set(on.map(r=>r.poId));
+  return on.concat(allPoIssueRequests.filter(r=>_pirOpen(r)&&!ids.has(r.poId)&&!(t&&(r.sig||trpNew(trpPo(r.poId))))).map(r=>{const n=(r.snapshot||[]).filter(l=>l.issued<l.required).length;return{id:r.id,poId:r.poId||'',poName:r.poName||'',poQty:r.poQty||0,remaining:n,say:n+' item(s) remaining'};}));
+}
+function _storePirHtml(){
+  const pendingPirs=_storePirRows();
+  return pendingPirs.length?`<div class="card" style="border-left:3px solid var(--red)">
     <div class="card-title">Trims for POs (${pendingPirs.length})</div>
     ${pendingPirs.slice(0,5).map(r=>`<div class="req-card">
       <div class="req-head">
@@ -1484,10 +1485,17 @@ function _storeDashboardOldHtml(){
           <div style="font-size:12px;color:var(--muted)">${r.poName||'—'} · ${r.poQty||0} pcs</div></div>
         <button class="btn-sm" onclick="window.openPoIssueDetail('${r.id}')">Open →</button>
       </div>
-      <div style="font-size:12px;color:var(--muted)">${(r.snapshot||[]).filter(l=>l.issued<l.required).length} item(s) remaining</div>
+      <div style="font-size:12px;color:var(--muted)">${r.say}</div>
     </div>`).join('')}
     ${pendingPirs.length>5?`<div style="text-align:center;margin-top:6px"><button class="btn-sm" onclick="window.showPage('po-issue-list')">View all ${pendingPirs.length} requests</button></div>`:''}
-  </div>`:`<div class="card"><div class="card-title">Trims for POs</div><div class="empty" style="padding:1rem">No pending requests ✓</div></div>`}
+  </div>`:`<div class="card"><div class="card-title">Trims for POs</div><div class="empty" style="padding:1rem">No pending requests ✓</div></div>`;
+}
+function _storeDashboardOldHtml(){
+  const lowStock=allItems.filter(i=>gvdStockStatus(i)!=='green');
+  const recent=allTransactions.slice(0,10);
+  return`<div class="page-head"><div class="page-title">Store Dashboard</div><div class="page-sub">Welcome, ${session.name}</div></div>
+  <div id="trp-dash">${typeof trpDash==='function'?trpDash():''}</div>
+  <div id="store-pirs">${_storePirHtml()}</div>
   ${lowStock.length?`<div class="card" style="border-left:3px solid var(--amber)">
     <div class="card-title">⚠ Low / Out of Stock (${lowStock.length})</div>
     ${lowStock.slice(0,10).map(i=>`<div class="info-row">
@@ -1910,7 +1918,7 @@ function _storeKitModel(view){
   return{view,userName:(session&&session.name)||'',isSuper:view==='dashboard'&&_storeIsSuper(),
     items:allItems.map(_storeKitItem),itemsError:_storeKitErr('store_items'),
     cats:cats.map(c=>({key:c,label:_catLabel(c)})),catError:(_storeLoadFailed('store_categories')&&(_storeLoadFailed('store_categories').message||'unknown error'))||'',
-    pirs:view==='dashboard'?allPoIssueRequests.filter(_pirOpen).map(r=>({id:r.id,poId:r.poId||'',poName:r.poName||'',poQty:r.poQty||0,remaining:(r.snapshot||[]).filter(l=>l.issued<l.required).length})):[],
+    pirs:view==='dashboard'?_storePirRows():[],
     txs:view==='inventory'?[]:allTransactions.slice(0,view==='dashboard'?10:_STORE_TXN_FULL).map((t,n)=>_storeKitTx(t,n)),
     txError:view==='inventory'?null:_storeKitErr('store_transactions')};
 }
@@ -2360,13 +2368,14 @@ window.decideEditRequest=async function(editId,isModify){
     const newSnapshot=(was||[]).map(l=>({...l}));
     const at=newSnapshot.findIndex(l=>l.lineId===er.lineId),l=newSnapshot[at];
     // hand: a new count (js/po-trims-core.js) keeps it. What was set aside of an item that is not needed any more stays as a line of 0, to be put back
-    const off=x=>{x.k=(x.k||x.itemCode)+(x.issued>0?'|old':'');x.required=0;x.hand='remove';delete x.bySize;};
-    if(er.type==='add')newSnapshot.push({lineId:_lineId(),itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0,hand:'add'});
+    const name=x=>x.k||(x.hand==='add'||!x.qtyPerPiece&&!x.bySize?'+'+x.lineId:x.itemCode+(x.bySize?'|z':'')),off=x=>{x.k=name(x);x.required=0;x.hand='remove';delete x.bySize;};
+    if(er.type==='add'){const lineId=_lineId();newSnapshot.push({lineId,k:'+'+lineId,itemCode:finalItemCode,itemName:finalItemName,required:finalQty,issued:0,shortfall:0,qtyPerPiece:0,pricePerUnit:0,hand:'add'});}
     else if(!l){}
     else if(er.type==='remove')off(l);
     else if(er.type==='qty'){if(finalQty!==l.required)delete l.bySize;l.required=finalQty;l.hand='qty';}
     else if(er.type==='swap'){
-      if(l.issued>0){const old={...l};off(old);newSnapshot.splice(at+1,0,old);l.lineId=_lineId();l.issued=0;delete l.issuedBySize;delete l.took;}
+      l.k=name(l);
+      if(l.issued>0){const old={...l};off(old);old.k='|old|'+old.lineId;newSnapshot.splice(at+1,0,old);l.lineId=_lineId();l.issued=0;delete l.issuedBySize;delete l.took;}
       l.itemCode=finalItemCode;l.itemName=finalItemName;l.hand='swap';
     }
     return newSnapshot;

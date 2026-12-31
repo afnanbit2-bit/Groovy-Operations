@@ -213,7 +213,7 @@ module.exports = async function () {
       };
       const a = render(base), b = render(read('js/store.js'));
       const dash = a.dash.replace(/(Pending )?PO Issue Requests/g, 'Trims for POs').replace(/Issue \u2192/g, 'Open \u2192');   // renamed 31 Dec 2026
-      s.ok('Store Dashboard: identical HTML, but for the new names and the place of the trims line', dash === b.dash.replace('<div id="trp-dash"></div>\n  ', '') && a.dash.length > 800);
+      s.ok('Store Dashboard: identical HTML, but for the new names and the place of the trims line', dash === b.dash.replace('<div id="trp-dash"></div>\n  ', '').replace(/<div id="store-pirs">([\s\S]*?)<\/div>\n(  <div class="card"[^>]*>\s*<div class="card-title">[^<]*Low)/, '$1\n$2') && a.dash.length > 800);
       s.ok('Inventory: identical HTML (default and three filtered / sorted views)', a.inv === b.inv && a['inv-neck_labelsaz'] === b['inv-neck_labelsaz'] && a['inv-allzip' + 'low'] === b['inv-allziplow'] && a['inv-packagingrecent'] === b['inv-packagingrecent'] && a.inv.length > 3000);
       s.ok('Log: identical shell, identical rows and pager, identical page 2', a.log === b.log && a.logBody === b.logBody && a.log2 === b.log2 && a.logBody.length > 1000);
       s.ok('the three old pages carry no kit host when the flag is off', !/store-kit-host/.test(b.dash + b.inv + b.log));

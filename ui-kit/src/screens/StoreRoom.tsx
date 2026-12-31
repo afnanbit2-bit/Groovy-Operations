@@ -29,7 +29,7 @@ export type StoreVm = {
   itemsError: LoadErr
   cats: { key: string; label: string }[]
   catError: string
-  pirs: { id: string; poId: string; poName: string; poQty: number; remaining: number }[]
+  pirs: { id: string; poId: string; poName: string; poQty: number; remaining: number; say: string }[]
   txs: StoreTx[]
   txError: LoadErr
 }
@@ -151,7 +151,7 @@ function Dashboard({ vm, actions }: { vm: StoreVm; actions: Actions }) {
                 <div key={r.id} data-testid="store-pir" data-po={r.poId} className="flex items-center justify-between gap-3 border-b border-border py-2 last:border-b-0">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">{r.poId || '\u2014'}<StatusChip tone="pending" /></div>
-                    <div className="text-xs text-muted-foreground">{r.poName || '\u2014'} {'\u00b7'} {r.poQty || 0} pcs {'\u00b7'} {r.remaining} item(s) remaining</div>
+                    <div className="text-xs text-muted-foreground">{r.poName || '\u2014'} {'\u00b7'} {r.poQty || 0} pcs {'\u00b7'} {r.say}</div>
                   </div>
                   <Button size="sm" className="h-9" onClick={() => actions.issuePo(r.id)}>Issue<ChevronRight aria-hidden /></Button>
                 </div>

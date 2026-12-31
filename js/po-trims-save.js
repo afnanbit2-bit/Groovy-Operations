@@ -3,7 +3,7 @@
    answer finds its own movement and does nothing. Nobody is told "saved" before the server said so. docs/claude/po-trims.md */
 const TRP_USERS=Object.freeze(['raees','afnan','ammar','mustafa']);                  // who changes. The other Store logins and the test login look
 const trpCan=()=>typeof session!=='undefined'&&!!session&&TRP_USERS.includes(session.u);
-const _trpD={at:0,run:null,asked:new Set(),passes:[],high:{},failed:false};
+const _trpD={at:0,run:null,asked:new Set(),done:new Set(),tries:{},passes:[],high:{},failed:false};
 const _trpStop=t=>Object.assign(new Error(t),{say:t});
 const trpUnknown='The server gave no answer, so it is not known if this was saved. Press the same button again: it does not count twice.';
 const _trpSay=e=>e&&(e.say||/ is cancelled\. /.test(e.message)&&e.message)||(e&&(e.code==='permission-denied'||/insufficient permissions/i.test(e.message||''))?'The app did not allow this. Nothing was saved.':trpUnknown);
@@ -11,25 +11,36 @@ const trpPo=id=>allPOs.find(p=>p.id===id||p.fbKey===id)||null;
 const trpReq=id=>allPoIssueRequests.find(r=>r.poId===id)||null;
 const trpTpl=code=>code&&allTemplates.find(t=>t.productCode===code)||null;                // the first by id, as New PO takes it
 const _trpGet=async q=>{const s=await getDocs(q);if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');return s.docs;};
-const _trpIn=async(col,ids)=>{const out=[];for(let i=0;i<ids.length;i+=30)out.push(_trpGet(query(collection(db,col),where('poId','in',ids.slice(i,i+30)))));return(await Promise.all(out)).flat().map(d=>Object.assign({},d.data(),{_id:d.id}));};
+const _trpIn=async(col,ids,field,...more)=>{const out=[];for(let i=0;i<ids.length;i+=30)out.push(_trpGet(query(collection(db,col),where(field||'poId','in',ids.slice(i,i+30)),...more)));return(await Promise.all(out)).flat().map(d=>Object.assign({},d.data(),{_id:d.id}));};
 function _trpHold(r){const i=allPoIssueRequests.findIndex(x=>x.id===r.id);if(i>=0)allPoIssueRequests[i]=r;else allPoIssueRequests.unshift(r);_trpD.asked.add(r.poId);}
+// The trims lists of these products as the server has them now.
+async function _trpTplRead(codes){
+  const l=await _trpIn('trim_templates',codes,'productCode');
+  allTemplates=allTemplates.filter(t=>!codes.includes(t.productCode)).concat(l).sort((a,b)=>a._id<b._id?-1:1);
+}
 const trpOpts=()=>({find:_findItem,passes:_trpD.passes,tpl:trpTpl,high:po=>{const m=_trpD.high[po.id],p=po.priority;return p==='urgent'||m==='urgent'?0:p==='high'||m==='high'?1:2;}});
 const trpList=()=>trpRows(allPOs,trpReq,trpOpts());
 const trpUrgent=()=>_trpD.at?new Set(trpList().prepare.filter(r=>r.urgent).map(r=>r.po.id)).size:0;
 
-/* The open and the cancelled new-style POs, the requests of the open ones, the gate passes of the garment dye POs that are cut, and the POs a manager marked. One read for each. At most once a minute. */
+/* The open new-style POs with their requests, the cancelled ones that still hold pieces, the gate passes of the garment dye POs that are cut, and the POs a manager marked. One read for each. At most once a minute. */
 function trpLoad(force){
   if(_trpD.run)return _trpD.run;
   if(!force&&Date.now()-_trpD.at<60000)return Promise.resolve();
   _trpD.run=(async()=>{
-    const open=['reserved','in_production'],key=p=>p.fbKey||p.id,docs=await _trpGet(query(collection(db,'pos'),where('flow','==',2),where('poStatus','in',open.concat('cancelled')))),on=new Set(docs.map(d=>d.id));
+    const open=['reserved','in_production'],key=p=>p.fbKey||p.id,docs=await _trpGet(query(collection(db,'pos'),where('flow','==',2),where('poStatus','in',open))),on=new Set(docs.map(d=>d.id));
     const gone=allPOs.filter(p=>p.flow===2&&open.includes(p.poStatus)&&!on.has(key(p))).map(key),now=await Promise.all(gone.map(_ponLive));
+    // Never all cancelled POs: only those cancelled since the last look, and those whose request (all are in memory) still holds pieces. A PO that is found to be none of them is finished, and is not asked for again
+    const held=[...new Set(allPoIssueRequests.filter(r=>(r.snapshot||[]).some(l=>l.issued>0)&&!trpPo(r.poId)&&!on.has(r.poId)&&!_trpD.done.has(r.poId)).map(r=>r.poId))].filter(Boolean),since=new Date((_trpD.at||Date.now())-864e5).toISOString();
+    const[old,late]=await Promise.all([_trpIn('pos',held,'id',where('poStatus','==','cancelled')),_trpGet(query(collection(db,'pos'),where('cancelledAt','>=',since)))]);
+    held.forEach(i=>_trpD.done.add(i));
+    const back=old.concat(late.map(d=>Object.assign({},d.data(),{_id:d.id}))).filter(p=>trpNew(p)&&trpOff(p));back.forEach(({_id,...p})=>{_ponHold({...p,fbKey:_id});_trpD.done.delete(p.id);});
     docs.forEach(d=>_ponHold(Object.assign({},d.data(),{fbKey:d.id})));gone.forEach((k,i)=>_ponHold(now[i],k));
-    const run=allPOs.filter(p=>p.flow===2&&open.includes(p.poStatus)),off=allPOs.filter(p=>p.flow===2&&trpOff(p)&&(q=>q&&(q.snapshot||[]).some(l=>l.issued>0))(trpReq(p.id))),ids=run.concat(off).map(p=>p.id);
+    const run=allPOs.filter(p=>p.flow===2&&open.includes(p.poStatus)),off=allPOs.filter(p=>p.flow===2&&trpOff(p)&&(gone.includes(key(p))||back.some(b=>b.id===p.id)||(q=>q&&(q.snapshot||[]).some(l=>l.issued>0))(trpReq(p.id)))),ids=run.concat(off).map(p=>p.id);
     const marks=_trpGet(query(collection(db,'po_marks'),where('marks.priority','in',['urgent','high']))).then(l=>{_trpD.high=Object.fromEntries(l.map(d=>[d.id,(d.data().marks||{}).priority]));}).catch(e=>console.warn('[po-trims] marks:',e&&e.message));
     const[reqs,passes]=await Promise.all([_trpIn('po_issue_requests',ids),_trpIn('gatepasses',run.filter(p=>trpDye(p)&&trpLive(p)).map(p=>p.id)),marks]);
     const got=new Set(reqs.map(r=>r.poId));ids.forEach(i=>_trpD.asked.add(i));
-    allPoIssueRequests=allPoIssueRequests.filter(r=>got.has(r.poId)||!ids.includes(r.poId));reqs.forEach(_trpHold);
+    allPoIssueRequests=allPoIssueRequests.filter(r=>got.has(r.poId)||!ids.includes(r.poId));reqs.forEach(_trpHold);_trpD.tries={};
+    const none=run.filter(p=>p.code&&!((trpTpl(p.code)||{}).items||[]).length&&!trpTrimsOf(trpReq(p.id),p,null).length).map(p=>p.code);if(none.length)await _trpTplRead([...new Set(none)]);   // somebody may have made the list
     Object.assign(_trpD,{passes,at:Date.now(),failed:false});
   })().catch(e=>{console.warn('[po-trims] could not be read:',e);_trpD.failed=true;}).finally(()=>{_trpD.run=null;if(typeof trpLoaded==='function')trpLoaded();});
   return _trpD.run;
@@ -37,7 +48,7 @@ function trpLoad(force){
 /* The requests of these POs, once: for Stitching and the PO Registry. True when something new came. force: again. */
 async function trpNeed(ids,force){
   const l=[...new Set(ids)].filter(i=>i&&(force||!_trpD.asked.has(i)));if(!l.length)return false;
-  try{const r=await _trpIn('po_issue_requests',l);l.forEach(i=>_trpD.asked.add(i));allPoIssueRequests=allPoIssueRequests.filter(x=>!l.includes(x.poId));r.forEach(_trpHold);return true;}
+  try{const r=await _trpIn('po_issue_requests',l);l.forEach(i=>_trpD.asked.add(i));allPoIssueRequests=allPoIssueRequests.filter(x=>!l.includes(x.poId));r.forEach(_trpHold);l.forEach(i=>delete _trpD.tries[i]);return true;}   // the page shows what is true now: a lost answer is settled
   catch(e){console.warn('[po-trims] requests:',e&&e.message);return false;}
 }
 const trpKnown=id=>_trpD.asked.has(id)||!!trpReq(id);
@@ -66,7 +77,7 @@ async function trpRecount(poId){
     const ref=doc(db,'po_issue_requests','PIR-'+(po?po.id:poId)),p=await tx.get(doc(db,'pos',key)),s=await tx.get(ref);
     rec=s.exists()?s.data():null;now=p.exists()?Object.assign({},p.data(),{fbKey:key}):null;state=!rec||!now?'none':'same';
     if(!rec||!now||!trpStale(rec,now))return;
-    const up={...trpCount(rec,now,trpTrimsOf(rec,now,null),_findItem,_lineId),recountedBy:session.name,recountedAt:Date.now()};
+    const up={...trpCount(rec,now,trpTrimsOf(rec,now,trpTpl(now.code)),_findItem,_lineId),recountedBy:session.name,recountedAt:Date.now()};
     tx.update(ref,_storeClean(up));rec={...rec,...up};state='counted';
   });
   if(now)_ponHold(now,key);
@@ -93,13 +104,13 @@ async function trpMove(poId,x){
   if(!trpCan())return{ok:false,error:'This login can look, but cannot change trims.'};
   const page=trpReq(poId),po=trpPo(poId),reqId=page&&page.id;if(!page)return{ok:false,error:'This PO has no trims counted yet.'};
   const pick=(q,p)=>q.snapshot.filter(l=>x.line?l.lineId===x.line:!x.bag||trpBagOf(l,_findItem(l.itemCode))===x.bag||!trpDye(p)),mine=pick(page,po),seen=Object.fromEntries(page.snapshot.map(l=>[l.lineId,l.issued||0]));
-  const intent=[x.back?'trp-back':'trp-set',poId,x.line||'',x.bag||'',x.what==null?null:x.what,!!x.all,mine.map(l=>[l.lineId,l.issued||0,l.required])],opKey=ssOpKey(x.back?'trpb':'trps',ssAttempt(_storeAttempts,intent));
+  const intent=[x.back?'trp-back':'trp-set',poId,x.line||'',x.bag||'',x.what==null?null:x.what,!!x.all,mine.map(l=>[l.lineId,l.issued||0,l.required])],book=_trpD.tries[poId]=_trpD.tries[poId]||{},opKey=ssOpKey(x.back?'trpb':'trps',ssAttempt(book,intent));let left=[];
   const move=(l,it,qty,more)=>({type:'issued',itemCode:it.code,itemName:it.name,issuedTo:'PO: '+poId,purpose:x.back?'PO trims put back':'PO trim issue',date:todayStr(),by:session.name,ts:Date.now(),qty,unit:it.unit||'pcs',poRef:poId,...more});
   const out=await _storeOnce(async()=>{
     try{
       const r=await _storeStockTx(mine.map(l=>l.itemCode).filter(_findItem),x.back?{reqId,opKey}:{reqId,opKey,poId,poKey:po&&po.fbKey},live=>{
         const q=live.req;if(!q)throw _trpStop('The trims of this PO are not there any more. Nothing was saved.');
-        const p=live.po||po,L=q.snapshot.map(l=>({...l})),l=pick({snapshot:L},p),moves=[],short=[],bags={...(q.bags||{})};
+        const p=live.po||po,L=q.snapshot.map(l=>({...l})),l=pick({snapshot:L},p),moves=[],short=[],lost=[],bags={...(q.bags||{})};
         if((x.line||x.back)&&l.some(y=>(y.issued||0)!==(seen[y.lineId]||0)))throw _trpStop('Somebody changed the trims of this PO a moment ago. Look again. Nothing was saved.');
         if(!x.back&&trpStale(q,p))throw _trpStop('The pieces of this PO changed. Open it again to count its trims. Nothing was saved.');
         for(const y of l){
@@ -108,7 +119,7 @@ async function trpMove(poId,x){
           if(x.back){
             const n=x.what!=null?x.what:trpBackPlan(it,y,p,x.all);
             if(n===0)continue;
-            if(!it)throw _trpStop(`${y.itemCode} is not in the Store any more. Nothing was put back.`);
+            if(!it){lost.push(y.itemCode);continue;}                                                  // deleted from the Store: the other trims go back all the same
             if(n===null)throw Object.assign(_trpStop(`${y.itemName||y.itemCode} is kept by size. Type how many of each size go back.`),{code:'sizes'});
             const got=trpPut(it,y,n);moves.push(move(y,it,-got,{putBack:true,...(typeof n==='object'?{bySize:n}:{})}));
           }else{
@@ -117,15 +128,17 @@ async function trpMove(poId,x){
             if(left&&it&&!x.what)short.push({poId,issueRequestId:reqId,lineId:y.lineId,itemCode:y.itemCode,itemName:y.itemName,shortfall:left,createdAt:Date.now(),status:'open'});
           }
         }
+        if(!moves.length&&lost.length)throw _trpStop(`${lost.join(', ')} is not in the Store any more. Nothing was put back.`);
+        left=lost;
         if(!moves.length)throw Object.assign(_trpStop(x.back?'There is nothing to put back.':'Nothing was set aside: all is done already, or the Store has none of it.'),{code:'nothing'});
         const again=new Set(q.snapshot.map(o=>o.lineId));
         return{moves,short:short.filter(s=>again.has(s.lineId)&&!allPoShortfalls.some(o=>o.lineId===s.lineId&&o.status==='open')),req:{snapshot:L.filter(o=>o.required>0||o.issued>0||o.hand),status:trpStatus(L),bags}};
       });
-      ssAttemptDone(_storeAttempts,intent);
+      ssAttemptDone(book,intent);
       if(r.dup)await trpNeed([poId],true);
-      return{ok:true,n:r.moves.length,dup:!!r.dup};
+      return{ok:true,n:r.moves.length,dup:!!r.dup,left};
     }catch(e){
-      if(e&&e.say){ssAttemptDone(_storeAttempts,intent);if(e.code!=='sizes')await trpNeed([poId],true);}         // it was read and refused: nothing is on its way
+      if(e&&e.say){ssAttemptDone(book,intent);if(e.code!=='sizes')await trpNeed([poId],true);}         // it was read and refused: nothing is on its way
       return{ok:false,error:_trpSay(e),code:e&&e.code||''};
     }
   });

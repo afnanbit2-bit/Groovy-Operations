@@ -22,28 +22,28 @@ function _trpStock(l,po){
 /* The request of the PO on the screen. Not counted yet, or counted from other pieces: what it will be, for who only looks (who may change gets it saved: _trpFresh). */
 function _trpReqNow(po){
   const q=trpReq(po.id),tpl=trpTpl(po.code);
-  if(!trpNew(po)||trpOff(po)||trpPast(po,'sew')||(q?!trpStale(q,po):!(tpl&&(tpl.items||[]).length)))return q;
+  if(!trpDue(q,po,tpl))return q;
   let n=0;return Object.assign({id:'PIR-'+po.id,poId:po.id},q,trpCount(q,po,trpTrimsOf(q,po,tpl),_findItem,()=>'new'+n++),{preview:true});
 }
 
 /* ── the lists ── */
 function _trpTags(r){
-  const po=r.po,h=trpOpts().high(po),t=[];
+  const po=r.po,h=trpOpts().high(po),t=[];                                              // one red tag, never two
   if(r.stop)t.push(_trpTag('bad','Stitching stopped: trims missing'));
-  else if(r.urgent)t.push(_trpTag('bad',r.state==='list'?'Urgent: no trims list':r.bag==='labels'?'Urgent: sent to garment dye':'Urgent: live, not ready'));
-  t.push(r.state==='back'?_trpTag('warn','Cancelled'):_trpTag('',r.live?'Live':'Draft'));
-  if(h<2)t.push(_trpTag(h?'warn':'bad',h?'High priority PO':'Urgent PO'));
+  else if(r.urgent)t.push(_trpTag('bad',r.state==='list'?'Urgent: no trims list':r.state==='count'?'Urgent: live, not counted':r.bag==='labels'?'Urgent: labels, sent to garment dye':'Urgent: live, not ready'));
+  t.push(trpOff(po)?_trpTag('warn','Cancelled'):_trpTag('',r.live?'Live':'Draft'));
+  if(h<2&&!(t.length>1&&!h))t.push(_trpTag(h?'warn':'bad',h?'High priority PO':'Urgent PO'));
   if(trpDye(po)&&r.lines.length)t.push(_trpTag('',TRP_BAGS[r.bag]));
   return t.join('');
 }
 function _trpSays(r){
-  if(r.state==='list')return'Make the trims list';
-  if(r.state==='count')return'Open it to count the trims';
+  const back=r.over?_trpItems(r.over)+' to put back':'';
+  if(r.state==='list'||r.state==='count')return[r.state==='list'?'Make the trims list':'Open it to count the trims',back].filter(Boolean).join(', ');
   if(r.state==='back')return'Put its trims back';
   if(r.state==='given')return'Given '+_trpWhen(r.given.at)+' by '+r.given.byName;
   if(r.state==='ready')return r.live?'Give it to stitching':'Bag is ready. Waits for the cut';
-  const l=[r.more?_trpItems(r.more)+' to set aside':'',r.over?_trpItems(r.over)+' to put back':''].filter(Boolean),n=r.lines.filter(x=>_trpStock(x,r.po).short>0).length;
-  return(l.join(', ')||'Ask stitching what is missing')+(n?` (${n} short)`:'');
+  const S=r.lines.map(l=>_trpStock(l,r.po)),n=S.filter(s=>s.can>0).length,b=S.filter(s=>s.short>0).length,t=[n?_trpItems(n)+' to set aside':'',back,b?'buy '+_trpItems(b):''].filter(Boolean).join(', ');
+  return t?t[0].toUpperCase()+t.slice(1):r.given?'All given. Now stitching presses “Work goes on”':'Give the bag to stitching. Then they press “Work goes on”';
 }
 function _trpRow(r){
   const po=r.po,new1=r.live&&_trpSoft(po.id);
@@ -92,7 +92,7 @@ function _trpLineHtml(l,po,req,can){
     else btn=[s.can?_trpBtn('','set','Set aside '+s.can,d):'',g.over?_trpBtn('bad','put','Put back '+g.over,d):'',_trpBtn('quiet',open?'type-off':'type',open?'Close':'More',d)].join('');
   }
   const more=act&&open?_trpTyping(l,po,s.it,off):'',by=l.bySize||l.took||l.issuedBySize;
-  return`<li class="trp-line"><span class="trp-name"><b>${_ilEsc(l.itemName||l.itemCode)}</b><span class="trp-mute">${_ilEsc(l.itemCode)}${l.qtyPerPiece&&!l.bySize?` · ${l.qtyPerPiece} a piece`:''}</span>${by?`<span class="trp-mute">${l.bySize?'Needed '+_ilEsc(trimSizesText(l.bySize)):''}${_trpSum(_trpTook(l))?`${l.bySize?'. ':''}Set aside ${_ilEsc(trimSizesText(_trpObj(_trpTook(l),(z,v)=>v)))}`:''}</span>`:''}<span class="trp-tags">${tags}</span></span><span class="trp-nums">${nums}</span><span class="trp-acts">${btn}</span>${more}</li>`;
+  return`<li class="trp-line"><span class="trp-name"><b>${_ilEsc(l.itemName||l.itemCode)}</b><span class="trp-mute">${_ilEsc(l.itemCode)}${l.qtyPerPiece&&!/\|z/.test(l.k||(l.bySize?'|z':''))?` · ${l.qtyPerPiece} a piece`:''}</span>${by?`<span class="trp-mute">${l.bySize?'Needed '+_ilEsc(trimSizesText(l.bySize)):''}${_trpSum(_trpTook(l))?`${l.bySize?'. ':''}Set aside ${_ilEsc(trimSizesText(_trpObj(_trpTook(l),(z,v)=>v)))}`:''}</span>`:''}<span class="trp-tags">${tags}</span></span><span class="trp-nums">${nums}</span><span class="trp-acts">${btn}</span>${more}</li>`;
 }
 /* A line that is open: other amounts, and what else can be done with it. */
 function _trpTyping(l,po,it,off){
@@ -104,20 +104,21 @@ function _trpTyping(l,po,it,off){
   return`<div class="trp-more">${mode}${show?`<span class="trp-bar trp-boxes">${boxes}${_trpBtn('key',back?'put-n':'set-n',back?'Put back':'Set aside',d)}</span>`:''}${off?'':`<span class="trp-bar">${dye?_trpBtn('','bag','Move to: '+TRP_BAGS[bag==='sew'?'labels':'sew'],{line:l.lineId,bag:bag==='sew'?'labels':'sew'}):''}${_trpBtn('','edit','Ask to change this line',d)}</span>`}</div>`;
 }
 function _trpBagHtml(po,req,r,can){
-  const act=can&&!req.preview,w={prepare:'',ready:_trpTag('ok','Ready'),given:r.given?_trpTag('ok','Given to stitching'):''}[r.state]||'',all=r.lines.reduce((a,l)=>a+(_trpStock(l,po).can>0?1:0),0),had=r.lines.some(l=>l.issued>0),d={bag:r.bag};
-  const btns=!act?'':r.state==='back'?_trpBtn('key','put-all','Put everything back',d):[all?_trpBtn('key','set','Set aside all in stock',d):'',r.over&&!all?_trpBtn('key','put','Put back what is too many',d):'',r.live&&had&&!r.given?_trpBtn(all?'':'key','give','Given to stitching',d):'',r.given?_trpBtn('quiet','ungive','It was not given',d):''].join('');
+  const act=can&&!req.preview,w=r.given?_trpTag('ok','Given to stitching'):r.state==='ready'?_trpTag('ok','Ready'):'',all=r.lines.reduce((a,l)=>a+(_trpStock(l,po).can>0?1:0),0),had=r.lines.some(l=>l.issued>0),d={bag:r.bag};
+  const btns=!act?'':r.state==='back'?_trpBtn('key','put-all','Put everything back',d):[all?_trpBtn('key','set','Set aside all in stock',d):'',r.over&&!all?_trpBtn('key','put','Put back what is too many',d):'',r.live&&had&&!r.given?_trpBtn(all?'':'key','give','Give to stitching',d):'',r.given?_trpBtn('quiet','ungive','It was not given',d):''].join('');
+  const stop=!r.stop?'':`<p class="trp-mute">Stitching stopped because trims are missing. ${r.more?'Set them aside and give them. ':r.given?'':'Give them the bag. '}When the trims are there, stitching presses “Work goes on”.</p>`;
   return`<section class="trp-panel"><div class="trp-phead"><h2>${trpDye(po)?TRP_BAGS[r.bag]:'Trims'}</h2><span class="trp-tags">${r.stop?_trpTag('bad','Stitching stopped: trims missing'):''}${w}</span><span class="trp-acts">${btns}${r.lines.length&&!req.preview?_trpBtn('','print','Print the bag slip',d):''}</span></div>
-    ${r.given?`<p class="trp-mute">Given ${_trpWhen(r.given.at)} by ${_ilEsc(r.given.byName)}</p>`:!r.live&&r.state==='ready'?'<p class="trp-mute">The bag stays in the Store until the PO is live.</p>':''}
+    ${r.given?`<p class="trp-mute">Given ${_trpWhen(r.given.at)} by ${_ilEsc(r.given.byName)}</p>`:!r.live&&r.state==='ready'?'<p class="trp-mute">The bag stays in the Store until the PO is live.</p>':''}${stop}
     ${r.lines.length?`<ul>${r.lines.map(l=>_trpLineHtml(l,po,req,can)).join('')}</ul>`:'<p class="trp-mute">No trims in this bag.</p>'}</section>`;
 }
 function _trpOne(po){
-  const can=trpCan(),req=_trpReqNow(po),o=trpOpts(),bags=trpNew(po)?trpBags(po).map(b=>trpBag(po,req,b,o)):[trpBag(po,req,'sew',o)],first=bags.find(b=>b.state)||bags[0],run=trimRun(_trpPo(po)).n;
+  const can=trpCan(),req=_trpReqNow(po),o=trpOpts(),bags=trpNew(po)?trpBags(po).map(b=>trpBag(po,req,b,o)):[trpBag(po,req,'sew',o)],red=bags.filter(b=>b.urgent),first=red[0]||bags.find(b=>b.state)||bags[0],run=trimRun(_trpPo(po)).n;
   const facts=[[trpCut(po)?'Cut pieces':'Pieces',_trpPcs(po)],['Sizes',trimSizesText(Object.keys(run).some(Boolean)?run:{})],...(trpNew(po)?ponSheetWork(po,po.jobs||[]):[]),['Due',_trpDay(po.dueDate)]].filter(x=>x[1]);
-  const say=req&&req.preview?_trpNote('','This is a preview. It is saved when the Store opens this PO.'):req&&req.recountedAt&&trpLive(po)?_trpNote('','Counted from the cut pieces. What was changed by hand stayed.'):'';
-  const empty=!req||!(req.snapshot||[]).length;
-  return`<div class="trp-head">${_trpPic(po,240)}<div><h1>${_ilEsc(po.id)}</h1><span class="trp-name"><b>${_ilEsc(po.name||'')}</b><span class="trp-mute">${_ilEsc([po.code,po.colour].filter(Boolean).join(' · '))}</span></span><span class="trp-tags">${_trpTags({...first,lines:[]})}</span></div>
+  const say=req&&req.preview?_trpNote('','This is a preview. It is saved when the Store opens this PO.'):req&&req.recountedAt&&trpLive(po)?_trpNote('','Counted from the cut pieces.'+(req.snapshot.some(l=>l.hand)?' What was changed by hand stayed.':'')):'';
+  const empty=!req||!(req.snapshot||[]).length,list=bags[0].state==='list'&&_trpD.asked.has(po.id),panels=l=>l.map(b=>_trpBagHtml(po,req,b,can)).join('');
+  return`<div class="trp-head">${_trpPic(po,240)}<div><h1>${_ilEsc(po.id)}</h1><span class="trp-name"><b>${_ilEsc(po.name||'')}</b><span class="trp-mute">${_ilEsc([po.code,po.colour].filter(Boolean).join(' · '))}</span></span><span class="trp-tags">${_trpTags({...first,lines:[]})}${red.slice(1).map(b=>_trpTag('bad',b.stop?'Stitching stopped: '+TRP_BAGS[b.bag]:'Urgent: labels, sent to garment dye')).join('')}</span></div>
     <span class="trp-acts">${_trpBtn('','back','Back')}</span><dl>${facts.map(([k,v])=>`<div><dt>${_ilEsc(k)}</dt><dd>${_ilEsc(v)}</dd></div>`).join('')}</dl></div>${say}${req&&req.note?_trpNote('warn',_ilEsc(req.note)):''}
-    ${empty?trpOff(po)?_trpNote('','This PO is cancelled. Nothing is set aside for it.'):!_trpD.asked.has(po.id)?_trpNote('','Loading the trims…'):trpPast(po,'sew')?_trpNote('','This PO is sewn already. No trims were listed for it.'):_trpMaker(po,can):bags.map(b=>_trpBagHtml(po,req,b,can)).join('')+((can||_canApproveEdits())&&!req.preview&&!trpOff(po)?`<div class="trp-bar">${_trpBtn('','add','Ask to add a trim')}</div>`:'')}`;
+    ${trpOff(po)?panels(bags.filter(b=>b.state==='back'))||_trpNote('','Cancelled, nothing left to do.'):list?_trpMaker(po,can)+panels(bags.filter(b=>b.lines.length)):empty?!_trpD.asked.has(po.id)?_trpNote('','Loading the trims…'):trpPast(po,'sew')?_trpNote('','This PO is sewn already. No trims were listed for it.'):_trpMaker(po,can):panels(bags)+((can||_canApproveEdits()&&!qaCanLook())&&!req.preview?`<div class="trp-bar">${_trpBtn('','add','Ask to add a trim')}</div>`:'')}`;
 }
 
 /* ── the trims list of a product that has none ── */
@@ -164,29 +165,32 @@ async function _trpFresh(id){
     let po=null;const held=trpPo(id);
     if(held)po=await _ponLive(held.fbKey||held.id);else{const l=await _trpGet(query(collection(db,'pos'),where('id','==',id)));po=l[0]?Object.assign({},l[0].data(),{fbKey:l[0].id}):null;}
     _ponHold(po,held?held.fbKey||held.id:id);
-    await trpNeed([id],true);
+    const[,asks]=await Promise.all([trpNeed([id],true),_trpIn('po_edit_requests',['PIR-'+id],'issueRequestId'),po&&po.code?_trpTplRead([po.code]):null]);   // the list may be made, and a change approved, on another device
+    allPoEditRequests=allPoEditRequests.filter(e=>e.issueRequestId!=='PIR-'+id).concat(asks);
     if(trpDye(po)){const l=await _trpIn('gatepasses',[id]);_trpD.passes=_trpD.passes.filter(g=>g.poId!==id).concat(l);}
     const q=trpReq(id);await Promise.all([...new Set((q&&q.snapshot||[]).map(l=>l.itemCode))].map(async c=>{const s=await getDoc(doc(db,'store_items',c));if(s.exists()&&!(s.metadata&&s.metadata.fromCache))_storeHold(c,s.data());}));
     if(turn===_trp.turn){_trp.gone=!po;_trpPaint();}
-    if(!po||!trpCan()||!_trpD.asked.has(id)||trpOff(po)||!trpNew(po)||trpPast(po,'sew'))return;
+    if(!po||!trpCan()||!_trpD.asked.has(id))return;
     const tpl=trpTpl(po.code),now=trpReq(id);
-    if(now?trpStale(now,po):tpl&&(tpl.items||[]).length){now?await trpRecount(id):await trpMake(po,tpl);_trpCounts();_trpPaint();}
+    if(trpDue(now,po,tpl)){trpStale(now,po)?await trpRecount(id):await trpMake(po,tpl);_trpCounts();_trpPaint();}
   }catch(e){console.warn('[po-trims] open:',e);if(turn===_trp.turn&&_trp.open===id){_trp.msg={kind:'warn',text:'The server gave no answer. This is what this page had before. Press Refresh.'};_trpPaint();}}
 }
 function trpOpen(id){
-  const m=document.getElementById('main-content');if(!_trp.open)_trp.top=m?m.scrollTop:0;
+  if(!_trp.open)_trp.top=window.scrollY||0;
   if(!(history.state&&history.state.trp))history.pushState({trp:1},'');               // the browser's Back comes back to the lists
   Object.assign(_trp,{open:id,q:'',msg:null,line:null,back:false,typed:{},gone:false});_issueViewingId='PIR-'+id;
   const s=document.getElementById('trp-scan');if(s)s.value='';
-  _trpPaint();if(m)m.scrollTop=0;
+  _trpPaint();window.scrollTo(0,0);
   return _trpFresh(id);
 }
-function _trpClose(){Object.assign(_trp,{open:null,msg:null,line:null,typed:{}});_issueViewingId=null;_trp.turn++;_trpPaint();const m=document.getElementById('main-content');if(m)m.scrollTop=_trp.top;}
+function _trpClose(){Object.assign(_trp,{open:null,msg:null,line:null,typed:{}});_issueViewingId=null;_trp.turn++;_trpPaint();window.scrollTo(0,_trp.top);}
 /* What the scanner or a hand put in the box. */
 async function trpFind(){
   const q=scbNormalise(_trp.q),id=phPoKey(q);_trpScan.reset();if(!q)return;
-  const say=text=>{_trp.msg={kind:'warn',text};_trpPaint();};
-  if(!id){const L=trpList(),ids=[...new Set([].concat(L.prepare,L.ready,L.given).filter(r=>_trpFits(q.toLowerCase(),r.po.id,r.po.name,r.po.code)).map(r=>r.po.id))];return ids.length===1?trpOpen(ids[0]):say(ids.length?`${ids.length} POs fit "${q}". Type more, or press one.`:`No PO here fits "${q}".`);}
+  const inp=document.getElementById('trp-scan'),say=(text,keep)=>{if(!keep){_trp.q='';if(inp)inp.value='';}else if(inp&&document.activeElement===inp)inp.select();_trp.msg={kind:'warn',text};_trpPaint();};   // the next scan must not join this one
+  if(!id){const L=trpList(),fit=k=>L[k].filter(r=>_trpFits(q.toLowerCase(),r.po.id,r.po.name,r.po.code)).map(r=>r.po.id),on=['prepare','ready','given'].filter(k=>fit(k).length),ids=[...new Set(on.flatMap(fit))];
+    if(ids.length>1){Object.assign(_trp,{open:null,q,tab:on.includes(_trp.tab)?_trp.tab:on[0]});_issueViewingId=null;}         // the list shows them, also when a PO was open
+    return ids.length===1?trpOpen(ids[0]):ids.length?say(`${ids.length} POs fit "${q}". Press one, or type a longer name.`,true):say(`No PO here fits "${q}".`);}
   let po=trpPo(id);
   if(!po){
     try{po=await _ponLive(id);if(po)_ponHold(po,id);}catch(e){return say('No answer from the server, so '+id+' could not be opened.');}
@@ -229,7 +233,7 @@ function _trpTyped(l,back){
   if(!back&&t>g.more)return{bad:`Only ${g.more} more ${g.more===1?'is':'are'} needed. To set aside more, ask to change this line.`};
   return{what};
 }
-const _trpMoved=back=>r=>r.dup?'It was saved by your first press. Nothing was counted twice.':`${_trpItems(r.n)} ${back?'put back on the shelf':'set aside'}.`;
+const _trpMoved=back=>r=>r.dup?'It was saved by your first press. Nothing was counted twice.':`${_trpItems(r.n)} ${back?'put back on the shelf':'set aside'}.${r.left&&r.left.length?` ${r.left.join(', ')} is not in the Store any more, so it was not put back.`:''}`;
 async function _trpGiveAsk(d){
   const po=trpPo(_trp.open),r=trpBag(po,trpReq(po.id),d.bag,trpOpts());
   if(r.more&&!await poAsk(`${_trpItems(r.more)} of this bag ${r.more===1?'is':'are'} not all set aside. Give the bag without ${r.more===1?'it':'them'}?`,{ok:'Give it',no:'Not yet'}))return;
@@ -267,7 +271,7 @@ function trpSlip(poId,bag){
   const po=trpPo(poId),q=trpReq(poId),r=trpBag(po,q,bag,trpOpts()),m=trpOpts().high(po);
   return window.printDocument({type:'trims-slip',filename:`${poId}-trims${trpDye(po)?'-'+bag:''}.pdf`,data:{id:poId,documentNumber:poId,barcode:_bscBars(poId),priority:m===0?'urgent':m===1?'high':'normal',mono:true,state:r.live?'LIVE':trpOff(po)?'CANCELLED':'DRAFT',printed:_trpDay(todayStr()),by:session.name,
     name:po.name||'',code:po.code||'',colour:po.colour||'',pieces:_trpPcs(po),sizes:trimSizesText(trimRun(_trpPo(po)).n),bag:trpDye(po)?TRP_BAGS[bag]:'All trims',due:_trpDay(po.dueDate),productImage:po.imgFront||'',articleCode:po.code||'',
-    lines:r.lines.filter(l=>l.required>0).map(l=>({name:l.itemName||l.itemCode,code:l.itemCode,by:l.bySize?trimSizesText(l.bySize):'',need:l.required,set:l.issued||0}))}});
+    lines:r.lines.filter(l=>l.required>0).map(l=>({name:l.itemName||l.itemCode,code:l.itemCode,by:trimSizesText(l.bySize||_trpObj(l.took,(z,v)=>v)),need:l.required,set:l.issued||0}))}});
 }
 
 /* ── the count on the menu and the dashboard ── */
@@ -276,13 +280,20 @@ function _trpCounts(){
   const n=trpUrgent();
   document.querySelectorAll('.trp-badge').forEach(b=>{b.textContent=n;b.hidden=!n;b.title=n+(n===1?' PO needs':' POs need')+' trims now';});
   const d=document.getElementById('trp-dash');if(d)d.innerHTML=trpDash();
+  const l=document.getElementById('store-pirs');if(l)l.innerHTML=_storePirHtml();
+}
+/* What the Store dashboard lists: every PO in To prepare once, urgent first, also one with no trims list. null: not read yet, or not for this login. */
+function trpDashRows(){
+  if(!_trpD.at)return null;
+  const by=new Map();trpList().prepare.forEach(r=>{const b=by.get(r.po.id);if(b){b.remaining+=r.more;return;}by.set(r.po.id,{id:'PIR-'+r.po.id,poId:r.po.id,poName:r.po.name||'',poQty:_trpPcs(r.po),remaining:r.more,say:(r.urgent?'Urgent. ':'')+_trpSays(r)});});
+  return[...by.values()];
 }
 /* The line on the Store dashboard. */
 function trpDash(){
   const n=trpUrgent();if(!_trpD.at)return'';
   return n?`<button type="button" class="alert-banner alert-red trp-dashbtn" onclick="window.showPage('po-issue-list')"><b>${n===1?'1 PO needs':n+' POs need'} trims now.</b> Open Trims for POs</button>`:'';
 }
-function trpLoaded(){_trpCounts();_trpPaint();}
+function trpLoaded(){_trpCounts();_trpPaint();if(currentPage==='store-dashboard'&&_storeKitOn())_storeKitMount('dashboard');}
 
 const _trpScan=typeof scbBox==='function'?scbBox({id:'trp-scan',get:()=>_trp.q,set:v=>{_trp.q=v;},on:()=>true,go:()=>trpFind()}):null;
 const _trpTypingNow=()=>/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'');
@@ -300,7 +311,7 @@ function trpRender(page,m){
   root.onkeydown=ev=>{if(ev.key!=='Enter'||ev.target.id==='trp-scan'||ev.target.tagName!=='INPUT')return;const b=ev.target.closest('.trp-boxes');if(b){ev.preventDefault();b.querySelector('.trp-btn').click();}};
   _trp.q='';
   const load=trpLoad();                                                               // at most once a minute
-  if(id)trpOpen(id);else{_trp.open=null;_trpPaint();}
+  if(id){trpOpen(id);_trp.top=0;}else{_trp.open=null;_trpPaint();}
   if(typeof poFlowIsPc==='function'&&poFlowIsPc()&&!_trpTypingNow())inp.focus();
   return load;
 }
