@@ -528,6 +528,57 @@ module.exports=async function(){
   await settle();
   s.ok('a failed write is reported and the loaded list is unchanged',fl.toasts.some(t=>/Save failed/.test(t.msg||t))&&SH.hshiftPolicy(fl.F.hrmPolicies).holidays.length===0);
 
+  // ═══════════════ 9b. EXPECTED DATES (30 Dec 2026) ═══════════════
+  s.section('expected dates: saved before the moon is sighted, counted as a holiday, confirmed or moved later');
+  {
+    const X=(date,name,status)=>status?{date,name,status}:{date,name};
+    const MOON=[X('2026-12-14','Moon Day','expected'),X('2026-12-15','Moon Day','expected')];
+    const list=pol=>SH.hshiftPolicy(pol).holidays;
+    s.eq('a row keeps its mark; a mark this app does not know is dropped; no mark is confirmed',J(list({holidays:[X('2026-12-08','A'),X('2026-12-09','B','expected'),X('2026-12-10','C','odd')]}).map(h=>h.status||'')),J(['','expected','']));
+    s.eq('days next to each other with one name are one holiday',J(SH.hshiftHolidayGroups(list({holidays:MOON}))),J([{name:'Moon Day',date:'2026-12-14',days:2,status:'expected'}]));
+    s.eq('attendance treats an expected day as a holiday and says it is expected',SH.hshiftHolidayOf(SH.hshiftPolicy(Object.assign({},ON,{holidays:MOON})),'2026-12-15'),'Moon Day (expected)');
+    s.eq('the reminder: not 6 days before, from 5 days before, and still there after the day has passed',J(['2026-12-08','2026-12-09','2026-12-15','2027-02-01'].map(d=>SH.hshiftHolidaysDue(MOON,d).length)),'[0,1,1,1]');
+    s.eq('nothing is due once confirmed, or for a row from before the mark',J([MOON.map(h=>X(h.date,h.name,'confirmed')),MOON.map(h=>X(h.date,h.name))].map(l=>SH.hshiftHolidaysDue(l,'2026-12-15').length)),'[0,0]');
+
+    // the form keeps the mark, saves an expected date and tells nobody; the workers' copy is written with it
+    const why=[];
+    const fm=mkApp({policies:Object.assign({},ON,{holidays:MOON}),page:'hrm-policy',globals:{prompt:q=>{why.push(q);return 'Dates for the year';}}});
+    const fh=fm.F.renderPolicyEnginePage();
+    s.ok('the card has the Expected or Confirmed choice, set to what is stored',/id="hs-hol-s-0"[\s\S]{0,200}value="expected" selected/.test(fh),fh.slice(fh.indexOf('hs-hol-s-0')-20,fh.indexOf('hs-hol-s-0')+260));
+    const put=(id,v)=>{fm.app.el(id).value=v;};
+    const fill=rows=>{for(let i=0;i<6;i++){const r=rows[i]||{date:'',name:'',status:''};put('hs-hol-d-'+i,r.date);put('hs-hol-n-'+i,r.name);put('hs-hol-s-'+i,r.status||'');}};
+    const notes=()=>fm.db.log.plain.filter(w=>w.path.indexOf('hrm_notifications/')===0).map(w=>fm.db.get(w.path)).filter(Boolean);
+    const three=MOON.concat([X('2026-12-28','Other Moon Day','expected')]);
+    fill(three);await fm.app.ctx.window.hshiftSaveHolidays();await settle();
+    s.eq('an expected date saves',J(fm.db.get('hrm_policies/main').holidays),J(three));
+    s.eq('...the copy workers read carries the mark too',J((fm.db.get('hrm_public/holidays')||{}).holidays),J(three));
+    s.eq('...and nobody gets a notice for it',notes().length,0);
+    s.eq('...but the change log has it',fm.db.log.plain.filter(w=>w.path.indexOf('policy_change_log/')===0).length,1);
+    fill(MOON.map(h=>X(h.date,h.name,'confirmed')).concat([three[2]]));await fm.app.ctx.window.hshiftSaveHolidays();await settle();
+    s.ok('confirming it tells everyone, in plain words',notes().length>=1&&/Moon Day confirmed, 14 Dec 2026 to 15 Dec 2026/.test(notes()[0].message),J(notes()));
+
+    // a day that moves over the end of a pay period: a payslip on each side
+    const days={};for(let d=1;d<=31;d++){const k='2026-12-'+String(d).padStart(2,'0');if(new Date(k+'T00:00:00Z').getUTCDay()===0)continue;days[k]=dayOf(d===15||d===16?{102:IO('09:00','17:00')}:{101:IO('09:00','17:00'),102:IO('09:00','17:00')});}
+
+    const at=hol=>mkApp({days,employees:[e1,emp2],policies:Object.assign({},ON,{attendanceCountsFrom:'2026-12-01',holidays:hol}),ind:true,now:Date.UTC(2027,0,5,8,0,0)});
+    const slip=async(a,from,opts)=>a.F.pindSaveSlip('e1',from,{},Object.assign({cycle:'fortnightly'},opts||{}));
+    const both=async(a,opts)=>[await slip(a,'2026-12-01',opts),await slip(a,'2026-12-16',opts)];
+    const cut=r=>J(r.map(q=>q.ok?q.slip.absentDeduction:q.code));
+    // Employee A did not come on the 15th or the 16th; Employee B did, so the machine was working
+    s.eq('expected on the 15th: the first half takes nothing, the second half takes the 16th',cut(await both(at([X('2026-12-15','Moon Day','expected')]))),'[0,1000]');
+    s.eq('moved to the 16th: the first half takes the 15th, the second half takes nothing',cut(await both(at([X('2026-12-16','Moon Day','expected')]))),'[1000,0]');
+    const on15=at([X('2026-12-15','Moon Day','expected')]),r15=await both(on15,{approve:true});
+    s.eq('approving: only the payslip of the period that holds the expected day is stopped',J(r15.map(q=>q.ok?'ok':q.code)),J(['holiday-expected','ok']));
+    s.ok('...and it says which holiday and date',/Moon Day/.test(r15[0].error||r15[0].message||'')&&/15 Dec 2026/.test(r15[0].error||r15[0].message||''),J(r15[0]));
+    s.eq('...and nothing was written for it',on15.db.get('payslips/fortnightly_2026-12-01_e1')===undefined||on15.db.get('payslips/fortnightly_2026-12-01_e1')===null,true);
+    s.eq('after the move it is the other payslip that waits',J((await both(at([X('2026-12-16','Moon Day','expected')]),{approve:true})).map(q=>q.ok?'ok':q.code)),J(['ok','holiday-expected']));
+    s.eq('confirmed: both can be approved, with the day off on the right side',cut(await both(at([X('2026-12-16','Moon Day','confirmed')]),{approve:true})),'[1000,0]');
+    s.eq('a holiday saved before the mark existed holds nothing',J((await both(at([X('2026-12-15','Moon Day')]),{approve:true})).map(q=>q.ok)),'[true,true]');
+    // a stored draft approved directly is held as well, and a draft can always be saved
+    const st=at([X('2026-12-15','Moon Day','expected')]),dr=await slip(st,'2026-12-01');
+    s.eq('a draft can be saved while the date is expected; approving the stored draft is held too',J([dr.ok,(await st.F.pindApprove(dr.id||(dr.slip&&dr.slip._id),{})).code]),J([true,'holiday-expected']));
+  }
+
   // ═══════════════ 10. SOURCE RULES ═══════════════
   s.section('source: the wiring and the rules');
   const shsrc=fs.readFileSync(path.join(ROOT,'js/hrm-shifts.js'),'utf8');

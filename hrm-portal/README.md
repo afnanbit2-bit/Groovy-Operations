@@ -169,7 +169,7 @@ is ever taken from frappe/hrms (GPL-3.0), list it in `THIRD_PARTY_GPL.md` (file,
 
 ## Phase 4 notes
 
-- Holidays screen (all roles read; owners edit). The list is `hrm_policies/main.holidays` (`[{date, name}]`, the main app's own field), so the leave and attendance maths already use it. "Suggest holidays for {year}" uses `date-holidays` 4.0.1 (Pakistan), loaded on demand; Eid, Ashura and Mawlid are flagged and HR confirms or shifts them by a day before the save is allowed. Licences: `THIRD_PARTY.md`.
+- Holidays screen (all roles read; owners edit). The list is `hrm_policies/main.holidays` (`[{date, name, status?}]`, the main app's own field; `status` is `expected` or `confirmed`, none means confirmed), so the leave and attendance maths already use it. "Suggest holidays for {year}" uses `date-holidays` 4.0.1 (Pakistan), loaded on demand; Eid, Ashura and Mawlid start as Expected and can be saved like that; an owner confirms them or moves them a day later on the saved list. Payroll for a period with an expected day cannot be approved, and owners and managers are reminded from 5 days before until it is confirmed. See `docs/claude/payroll.md`, "Expected holidays". Licences: `THIRD_PARTY.md`.
 - One more build-time switch, ON by default (`=off` turns it off): `VITE_HOLIDAYS_WRITE` (Save holidays: policy patch, policy log, notification; owners Afnan and Ammar). Reads are always on. A worker's read is refused by today's rules (`hrm_policies` is owner/manager read), so a real worker session shows the "needs rules" state. `?devholidays=1` (localhost simulation) seeds a saved 2026 list. See DECISIONS.md "Phase 4".
 
 ## Phase 6 notes
