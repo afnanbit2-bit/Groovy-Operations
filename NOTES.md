@@ -1917,3 +1917,7 @@
 - View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
 - The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
 - Test: tests/acct-view.test.js.
+
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.

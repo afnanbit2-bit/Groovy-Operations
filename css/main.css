@@ -9030,6 +9030,32 @@ html.aa-on .gpn-drawer{top:30px}
   html.aa-on .tb-drawer{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
 }
 
+/* ── The new menu (js/app-shell.js, kit screen Shell; off for everyone) ──
+   body.kshell = it is on screen: today's top bar, side menu and phone bar are hidden, never removed (every entry of the new menu presses theirs).
+   The top bar stays 52px, so everything that sticks at 52px still does. The full-screen pages keep the whole window, as today. */
+#kit-shell{flex-shrink:0;--shell-left:var(--kshell-w);--shell-z:100}
+body.kshell{--kshell-w:304px;--sidebar:var(--kshell-w)}
+body.kshell.kshell-rail{--kshell-w:56px}
+body.kshell :is(.topbar,#sidebar,#mob-nav){display:none!important}
+body.kshell .app-body{padding-left:var(--kshell-w);transition:padding-left .2s linear}
+html.aa-on #kit-shell{--shell-top:30px}
+#kit-shell>[data-base-ui-portal]{position:relative;z-index:1100}
+body.kshell:not(.si-fullscreen):not(.ph-fullscreen):not(.pd-fullscreen):not(.board-fullscreen) #bug-report-fab{display:none!important}   /* it is a button in the new top bar; a full-screen page has no top bar, so there it stays */
+body.kshell.prs-menu #scr-app:has(#main-content>#prs)~#bug-report-fab{display:none!important}
+body:is(.si-fullscreen,.ph-fullscreen,.pd-fullscreen,.board-fullscreen) #kit-shell{display:none}
+body.kshell:is(.si-fullscreen,.ph-fullscreen,.pd-fullscreen,.board-fullscreen) .app-body,body.kshell:has(#main-content>#prs) .app-body{padding-left:0}
+body.kshell:not(.prs-menu):has(#main-content>#prs) #kit-shell{display:none}
+body.kshell.prs-menu:has(#main-content>#prs) #kit-shell{--shell-z:1002;position:absolute!important;height:0}
+#kshell-note{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:4px 4px 10px;font-size:14px;line-height:1.4}
+#kshell-note button{min-height:40px}
+@media (max-width:639px){
+  body.kshell,body.kshell.kshell-rail{--kshell-w:0px}
+  body.kshell .app-body{transition:none}
+}
+@media (min-width:601px) and (max-width:639px){body.kshell .app-body{padding-bottom:72px}body.kshell .cash-action-bar{bottom:62px}}
+@media (prefers-reduced-motion:reduce){body.kshell .app-body{transition:none}}
+@media print{#kit-shell{display:none!important}body.kshell .app-body{padding:0}}
+
 /* ph-mod-monitor START */
 /* Production Ops ▸ Monitor and Overview (js/ph-mod-monitor.js). Tokens only: no literal colour in this block. Text >= 12px (chrome) / 13px (content). */
 .phm-sec{margin:22px 0 10px;font-size:15px;font-weight:700;color:var(--text)}
