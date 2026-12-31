@@ -1927,9 +1927,15 @@
 ### After the two testers (31 Dec, sw v608; reports in the project files, vendor-accounts/scenarios)
 - Causes confirmed: `vadAuto` cleared its running mark before it was set; a payment checked only the copy in memory; the dye vendor came from the library in memory; a bill's day was the day somebody looked.
 - Done: vadNews and touch; To check list; other vendor, no charge, change date; hand line and PO with one number; price for one bill only (`once`); take-off up to the whole bill; set-up day empties the amount; only what moved is read; gate pass counts and the take-off they offer; left to pay in parts; To pay filter; five Excel sheets.
-- Ours: bill day = PO day in `vacBillDay`, until Afnan says otherwise. Older dyed POs without a vendor count as Febknit's.
+- Bill day = PO day in `vacBillDay` (Decided, Afnan, 31 Dec). Older dyed POs without a vendor count as Febknit's.
 - Changed outside the module: `dyeVendor` on the PO (js/po-work-core.js), `vgpJobs(po,plain)` (js/vendor-pass.js).
 - Not built, by the brief: a fifth vendor, one job split between two vendors, M4 to M8.
+### Afnan's seven changes (31 Dec, sw v610)
+- Decided by Afnan: a bill carries the PO's date; a PO on a paid invoice is locked for Mustafa, only Afnan or Ammar change it; no Cancel buttons, a cross; decisions in one line.
+- New: js/vendor-invoices.js (vin, pure), js/vendor-accounts-views.js (Decisions, invoices), print variant `vendor-invoice` in js/print-engine.js, tests/vendor-invoice-pdf.test.js. Changed: core (lock, `vacSame`, `vacKeep`, `vacAppDid`), data (`vadInvoice`, `vadInvoiceUpdate`, `vadSave` checks `same`), screen, css, rule draft.
+- Rule draft: 252,009 B of 256,000 compiled; with the fabric draft of claude/project-thread-gfiqkz 255,361 B, 639 B free. Both fit, nothing else does.
+- Ours: bills are not paid one by one while on an open invoice, except by the menu; voiding the payment of an invoice cancels the invoice; several at once are saved one by one; the dates of an invoice go by the bill's date.
+- Gotcha: the rule update of a bill must choose `vbTouch` or `vbBill` by `edits` first, else the 1,000 expression limit is hit. `doc.__groovyOut===true` (not truthy): the fake doc of the golden print tests answers every property.
 ### Gotchas
 - 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
