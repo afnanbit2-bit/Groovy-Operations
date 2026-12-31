@@ -1976,3 +1976,9 @@
 - Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
 - Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
 - Gotcha: the portal still picks its screens by the `role` claim, not by the codes.
+
+## Roles, not names: step 3, the comparison (31 Dec 2026)
+- `tools/roles/compare.js` (with `sides.js`, `rules-eval.js`, `portal-load.js`): each login's rights before (the last main without roles) and after, on the app, the functions, the portal and both rules files. A gain or a loss is exit 1; `--roles-only` is the readiness report. How to run it, the two input files and what it cannot see: docs/claude/roles.md, "The comparison".
+- The files it reads say who holds what: they stay outside every git folder, and so does the output.
+- `tests/roles-compare.test.js` (about 40 s): made-up people for each code and base role, every built-in login without codes, and a wrong role planted in a copy of each side. On the CI's node 20 the portal half is skipped and says so; `hrm-portal/tests/roles.access.test.ts` covers it there by code.
+- Checking a payslip takes the Owner role alone in the app, as in the portal, until the rules let a Payroll Checker write the check.
