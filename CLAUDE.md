@@ -102,6 +102,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Print engine / PDFs | docs/claude/print-engine.md | any PDF or print variant, fonts, Urdu |
 | Mood Boards / Creative Hub / Notes | docs/claude/mood-boards.md | js/boards.js, js/notes.js |
 | Store Accounts + warehouse sales | docs/claude/store-accounts.md | js/store-accounts.js, js/warehouse-sales.js |
+| Vendor accounts (outside vendors: bills, payments, proof) | docs/claude/vendor-accounts.md | js/vendor-accounts*.js, vendor-proof.js, vendor_book |
 | Master Accounts (M1, M2) | docs/claude/master-accounts.md | js/ma-core.js, js/master-accounts.js, ma_* rules |
 | Project Denim + PostEx freshness | docs/claude/project-denim.md | js/project-denim.js, PostEx sync/reconcile |
 | Marketing | docs/claude/marketing.md | js/marketing.js, creators, Paid PR, IG |

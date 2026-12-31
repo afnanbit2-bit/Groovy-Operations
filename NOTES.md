@@ -1796,8 +1796,8 @@
 - A PO opened from Production Ops stays inside: `phOpenPO` (js/ph-ui.js), called by `openPODetail`; `_prs.out` is its Close. `poeOpen` without a box opens the Cutting tab there. `_poRedraw` (js/pos.js) after a save.
 - Garment dye with a gate pass: pieces QC counts while Febknit has the lot do not end it (`dyeOut`, js/por-core.js); the pass coming back does. With a word only, the next count ends it.
 ## Gotchas
-- Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
-- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
+- (Replaced 30 Dec: Mustafa records in the vendor accounts, not in Store Accounts; the patch below is not to be approved.) Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
+- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec).
 
 # Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v571)
 - Decision (Afnan): the app never decides or suggests how many pieces go in a bundle. No bundle size, no Split button, no example number. Do not bring one back.
@@ -1912,3 +1912,24 @@
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
+
+# Vendor accounts (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v599)
+### Goal
+- Accounts of the outside vendors for Afnan, Ammar and Mustafa: rule draft, arithmetic, proof server, reader and saver, Store > Accounts without them, and the screen Accounts > Vendors. Reference: docs/claude/vendor-accounts.md.
+### Decisions (Afnan, 30 Dec)
+- Units as the PO states, then the final cut, which the bill follows by itself; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once. Adjustments: plus or minus, always on a bill, with a reason. The four leave Store > Accounts for everyone.
+- 15:12: "no current accounts, just ask for proof of payment; if cash is selected it stays as paid in cash"; "not talking about master accounts yet". So a payment has a method, proof is required unless cash, and the Master Accounts link is parked (patch and README in the project files, vendor-accounts/parked-master-accounts).
+- Ours: one collection `vendor_book`; the vendor's own row holds its start day and opening; one proof per payment, the replaced one stays in the history; the file goes up before the save; proof is private or refused; a bill with live adjustments is voided only after they are cancelled; every login knows a moved vendor by `acct_vendors.moved` (day, time, who; no money).
+### Files
+- New: js/vendor-accounts-core.js, js/vendor-accounts-data.js, netlify/functions/vendor-proof.js, rules-candidates/vendor-book.edits.json, docs/claude/vendor-accounts.md, tests vendor-accounts-core, vendor-accounts-data, vendor-proof, rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), netlify/functions/ma-backup.js (one name). js/ma-core.js, js/master-accounts.js and js/print-engine.js are as on main.
+- The screen: new js/vendor-accounts.js, css/vendor-accounts.css, tests/vendor-accounts-screen.test.js, tests/vendor-accounts-seed.js. Changed: js/shared.js (menu, phone menu, page), js/product-library-edit.js (one line), index.html, sw.js, tests/smoke-layout.js (two pages; its contrast check now reads oklch).
+- js/vendor-accounts-data.js: `vadAuto` reads the POs it acts on again, so an old open tab cannot take a bill back to old pieces.
+### Gotchas
+- css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
+- A payment above what is owed is allowed and shows as "paid ahead".
+- The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
+- Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
+- `propose.js` run by hand says CONFLICT on the shortened live text (it does not pass the readable copy); the workflow does.
+- `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
+### Next
+- Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.

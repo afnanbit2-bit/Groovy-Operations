@@ -2750,15 +2750,6 @@ const FRAGMENTS={
     const c=JSON.parse(app.run("JSON.stringify(window.__cap)"));if(!/wz-outside/.test(c.b))throw new Error('the profile lacks the outside work question');
     return Promise.resolve({widths:[1900,1280],html:list+page+'<div class="acct-modal" style="position:static;max-width:600px"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>'});
   },
-  'store accounts — Mustafa on an outside work vendor: his page, the note without the mark, both forms':()=>{
-    const {app,seed}=_acctFixture();
-    seed(app);
-    app.run("session.u='mustafa';session.role='manager';_gpp.parties=[];for(const [id,name,o] of [['asg','Asghar Printing',true],['aqib','Aqib Sublimation and Heat Transfer Works']])acctVendors.push({_id:id,name,kind:'service',terms:{mode:'credit',creditDays:15},contact:{person:'Asghar Ali',phone:'0300-1234567'},supplies:[],active:true,outside:o});_acctModal=function(t,b,f){window.__cap={t,b,f};}");
-    const page=id=>app.run(`_acctVendorId='${id}';currentPage='acct-vendor';_acctPageHead('acct-vendor')+_acctVendorPage()`).split('<div class="card" style="padding:0')[0];   // the statement table is in the fragments above
-    const form=t=>{app.run(`window.acctForm('${t}',{vendorId:'asg'})`);const c=JSON.parse(app.run('JSON.stringify(window.__cap)'));return '<div class="acct-modal" style="position:static;max-width:720px;margin-top:14px;max-height:none"><div class="acct-modal-head"><span>'+c.t+'</span></div><div class="acct-modal-body">'+c.b+'</div><div class="acct-modal-foot">'+c.f+'</div></div>';};
-    const html=page('asg')+page('aqib')+form('purchase')+form('payment');if(!/Record purchase/.test(html)||!/once Afnan or Ammar/.test(html)||!/Only outside work vendors/.test(html))throw new Error('a part is missing');
-    return Promise.resolve(html);
-  },
   'store accounts — admin tools, edit and reset':()=>{
     const {app,seed}=_acctFixture();
     seed(app);
@@ -5409,6 +5400,8 @@ const FRAGMENTS={
     const wrap=(t,x)=>'<div class="card" style="position:relative;max-width:520px"><div class="card-title">'+t+'</div>'+x+'</div>';
     return Promise.resolve(wrap('owner - the drawer sections',secOwner)+wrap('store - the drawer sections',secStore)+wrap('Out now chip',chip)+wrap('settings tick boxes (with an error)','<div class="gpp-field">'+sett+'</div>'));
   },
+  'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments']),
+  'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','setup']),
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
@@ -5416,6 +5409,21 @@ const FRAGMENTS={
     return Promise.resolve(html);
   }
 };
+
+/* Accounts > Vendors as Ammar sees it: a bill with an adjustment, a part payment, a line that needs a price. */
+async function _vnaFragment(what){
+  const a=require('./vendor-accounts-seed')('ammar'),app=a.app,page=h=>'<div class="vna-page">'+h+'</div>',row="'PO-1404-printing'";
+  await app.run('_vnaOpen()');app.run("_vna.view='vendor';_vna.vendor='V-asg01';_vna.price["+row+"]='52.5'");await app.run('_vnaPrice('+row+')');
+  await app.run("vadSave(vacAdjust({line:_vnaLine("+row+"),amount:-225,note:'5 pieces damaged at the printer',date:vacToday()},vadMeta()))");
+  await app.run("vadPay({vendor:'V-asg01',bill:"+row+",line:_vnaLine("+row+"),amount:'123,456',method:'cash',note:'Given at the gate'},null)").catch(()=>{});await app.run("vadPay({vendor:'V-asg01',amount:'2500',method:'cash',date:vacToday(),note:'Given at the gate'},null)");
+  app.run('_vnaCalc();_vna.price={};_vna.fresh=""');const out=[],dlg=(t,d)=>'<div class="vna-dlg" style="position:static;margin:16px 0">'+app.run('_vna.dlg={type:"'+t+'",id:'+row+',d:Object.assign(_VNA_NEW.'+t+'('+row+'),'+JSON.stringify(d)+'),start:"",err:"Write the amount in rupees.",field:""};_vnaDlgHTML()')+'</div>';
+  for(const w of what){
+    if(w==='setup'){await app.run('_vnaSetOpen()');out.push(page(app.run('_vnaHTML()')));}
+    else if(w==='list'||w==='pos'||w==='payments')out.push(page(app.run(`_vna.view='${w==='list'?'list':'vendor'}';_vna.tab='${w}';_vnaHTML()`)));
+    else out.push(w==='hand'?dlg('add',{mode:'hand',po:'1200',pieces:'50',articleName:'Old bag'}):dlg(w,w==='mark'?{method:'bank'}:{}));
+  }
+  return{widths:[1900,1280,768,420],html:'<link rel="stylesheet" href="/css/grvy-studio.css"><link rel="stylesheet" href="/css/vendor-accounts.css"><div class="grvy-studio vna">'+out.join('')+'</div>'};
+}
 
 const WIDTHS=[1900,1280,420];
 
@@ -5554,6 +5562,11 @@ function lum(c){
 // 12% grey tint behind a segmented control) is NOT the grey itself: reading its RGB and ignoring its alpha reported 1.2:1 for 14px text on a
 // near-white pill.
 function rgbaOf(c){
+  // the Studio colours (css/grvy-studio.css) compute to oklch() or oklab(): the browser itself turns them into red, green, blue
+  if(/^okl/.test(String(c))){
+    const x=rgbaOf.x=rgbaOf.x||document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+    x.clearRect(0,0,1,1);x.fillStyle=c;x.fillRect(0,0,1,1);const d=x.getImageData(0,0,1,1).data;return[d[0],d[1],d[2],d[3]/255];
+  }
   const m=String(c).match(/[\\d.]+/g);
   if(!m||m.length<3)return null;
   // color-mix() computes to color(srgb 0.97 0.72 0.42 / 0.15): channels 0-1, not 0-255

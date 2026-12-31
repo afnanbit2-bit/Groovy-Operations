@@ -1,0 +1,220 @@
+/* Accounts > Vendors (js/vendor-accounts.js). Colours only from css/grvy-studio.css. Every rule starts with .vna, so nothing else changes.
+   Edge to edge. Rows are cards when the page itself is under 880px wide, whatever the window is. */
+#main-content:has(>.vna){padding:0;min-width:0;background:none}
+.vna{container-type:inline-size;min-height:100%;background:var(--background);color:var(--foreground);font-size:15px;line-height:1.5}
+.vna *{min-width:0}
+.vna [hidden]{display:none!important}
+.vna .vna-page{display:flex;flex-direction:column;gap:16px;padding:20px 24px 96px}
+.vna :is(h1,h2){color:var(--foreground);font-weight:600;letter-spacing:normal;text-transform:none}
+.vna h1{font-size:22px;line-height:1.25}
+.vna h1:focus,.vna h2:focus{outline:none}
+.vna h2{font-size:16px;line-height:1.35}
+.vna b{font-weight:600}
+.vna svg{flex:none}
+.vna :is(button,input,select){font:inherit;color:inherit}
+.vna :is(button,a,input,select):focus-visible{outline:3px solid color-mix(in oklab,var(--ring) 55%,transparent);outline-offset:2px}
+.vna :is(input,select):focus-visible{outline-offset:0}
+.vna-mute{color:var(--muted-foreground)}
+.vna-small{font-size:13px;line-height:1.45}
+.vna-grow{flex:1}
+.vna .vna-err{color:var(--destructive-soft-foreground);font-size:13px;line-height:1.4;white-space:normal}
+
+.vna .vna-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--touch);padding:0 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--foreground);font-size:14px;font-weight:500;line-height:1.3;white-space:nowrap;text-decoration:none;cursor:pointer;transition:background-color .15s}
+.vna .vna-btn:hover{background:var(--muted)}
+.vna .vna-main,.vna .vna-tog[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.vna .vna-main:hover{background:color-mix(in oklab,var(--primary) 82%,var(--background))}
+.vna .vna-bad{background:var(--destructive);border-color:var(--destructive);color:var(--destructive-foreground)}
+.vna .vna-bad:hover{background:color-mix(in oklab,var(--destructive) 84%,var(--foreground))}
+.vna button:disabled{opacity:.55;cursor:default}
+.vna .vna-link{display:inline-flex;align-items:center;gap:4px;min-height:var(--touch);padding:0 8px;margin:0 -8px;border:0;border-radius:var(--radius);background:none;color:var(--brand-text);font-size:14px;font-weight:500;text-align:start;cursor:pointer}
+.vna .vna-link:hover{text-decoration:underline;text-underline-offset:3px}
+.vna .vna-tog svg{display:none}
+.vna .vna-tog[aria-pressed=true]{font-weight:600}
+.vna .vna-tog[aria-pressed=true] svg{display:block}
+.vna-togs{display:flex;flex-wrap:wrap;gap:6px}
+.vna :is(label,legend,.vna-label){font-size:14px;font-weight:500}
+.vna-field{display:flex;flex-direction:column;gap:6px}
+.vna :is(input[type=text],input[type=date],select){width:100%;min-height:var(--touch);padding:6px 10px;border:1px solid var(--input);border-radius:var(--radius);background:var(--card);color:var(--foreground);color-scheme:light}
+html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
+.vna input[aria-invalid=true]{border-color:var(--destructive-soft-foreground)}
+.vna input::placeholder{color:var(--muted-foreground);opacity:1}
+
+.vna-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.vna-back{margin:-10px 0 -14px}
+.vna-read{display:inline-flex;align-items:center;gap:14px;white-space:nowrap}
+.vna-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.vna-card{background:var(--card);border-radius:calc(var(--radius) + 4px);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent)}
+.vna-pad{padding:16px}
+.vna-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 16px}
+.vna-count{padding:0 16px 8px}
+.vna-rest{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 16px;padding:12px 16px;border-top:1px solid var(--border)}
+.vna-sum{display:flex;flex-wrap:wrap;gap:4px 28px}
+.vna-sum b{font-size:18px;font-variant-numeric:tabular-nums}
+.vna-stop{display:grid;justify-items:start;gap:10px;max-width:640px}
+.vna-wait{display:grid;gap:12px}
+.vna-wait i{height:18px;border-radius:6px;background:var(--muted);animation:vna-wait 1.2s ease-in-out infinite alternate}
+.vna-wait i:nth-child(2){width:80%}.vna-wait i:nth-child(3){width:60%}
+@keyframes vna-wait{to{opacity:.45}}
+.vna-note{display:flex;align-items:center;gap:10px 12px;padding:10px 16px;border-radius:calc(var(--radius) + 4px);background:var(--warning-soft);color:var(--warning-soft-foreground);font-size:14px}
+.vna-note p{flex:1}
+.vna-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
+.vna-chip.need{background:var(--warning-soft);color:var(--warning-soft-foreground)}
+.vna-chip.paid{background:var(--success-soft);color:var(--success-soft-foreground)}
+.vna-chip.due{background:var(--muted);color:var(--foreground)}
+
+.vna-t{width:100%;border-collapse:collapse;font-size:14px}
+.vna-t th{height:40px;padding:0 10px;border-bottom:1px solid var(--border);color:var(--muted-foreground);font-weight:500;text-align:start;white-space:nowrap}
+.vna-t td{padding:10px;border-bottom:1px solid var(--border);vertical-align:middle;transition:background-color .4s}
+.vna-t :is(th,td).n{text-align:end;font-variant-numeric:tabular-nums}
+.vna-t td.n{white-space:nowrap}
+.vna-t :is(th,td):first-child{padding-inline-start:16px}
+.vna-t :is(th,td):last-child{padding-inline-end:16px}
+.vna-t tbody:last-child tr:last-child td,.vna-t tfoot td{border-bottom:0}
+.vna-t tfoot td{background:color-mix(in oklab,var(--muted) 50%,transparent);font-weight:600}
+.vna-t tfoot td:first-child{border-end-start-radius:14px}
+.vna-t tfoot td:last-child{border-end-end-radius:14px}
+.vna-sub{display:block;color:var(--muted-foreground);font-size:13px;font-weight:400;line-height:1.4;white-space:normal}
+.vna-sub b{color:var(--foreground)}
+.vna-t td.first b{white-space:nowrap}
+.vna-t td.left{font-weight:600}
+.vna-t .hide{display:none}
+.vna-t .off td{color:var(--muted-foreground);font-weight:400}
+.vna-t td.vna-none{padding:28px 16px;color:var(--muted-foreground);text-align:center}
+.vna-t tr.go{cursor:pointer}
+.vna-t tr.go:hover{background:color-mix(in oklab,var(--muted) 60%,transparent)}
+.vna .vna-open{min-height:var(--touch);padding:0;border:0;background:none;font-weight:600;text-align:start;cursor:pointer}
+.vna-t tr.fresh td{background:color-mix(in oklab,var(--brand) 16%,var(--card))}
+.vna-warn{display:flex;align-items:flex-start;gap:5px;margin-top:4px;color:var(--warning-soft-foreground)}
+.vna-warn svg{margin-top:3px}
+.vna-enter{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.vna .vna-enter input{width:84px;text-align:end}
+.vna-paycell .vna-err{text-align:end}
+.vna-rowacts{display:flex;align-items:center;justify-content:flex-end;gap:14px}
+.vna-menubox{position:relative;display:inline-block}
+.vna .vna-more{margin:0;color:var(--muted-foreground)}
+.vna-menu{position:absolute;scroll-margin-block:90px;inset-inline-end:0;top:calc(100% + 4px);z-index:3;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:var(--radius);background:var(--popover);box-shadow:0 6px 20px oklch(0 0 0/.16);animation:vna-in .14s ease-out}
+.vna-menu button{display:block;width:100%;min-height:var(--touch);padding:0 12px;border:0;border-radius:calc(var(--radius) - 3px);background:none;font-size:14px;font-weight:500;text-align:start;white-space:nowrap;cursor:pointer}
+.vna-menu button:is(:hover,:focus){background:var(--muted)}
+.vna .vna-menu button:focus-visible{outline-offset:-3px}
+@keyframes vna-in{from{opacity:0;transform:translateY(6px)}}
+
+.vna-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.vna-dates label{color:var(--muted-foreground)}
+.vna .vna-dates select{width:auto;min-width:150px}
+.vna .vna-dates input{width:150px}
+.vna-pair{display:flex;align-items:center;gap:8px}
+.vna-find{display:flex;align-items:center;gap:8px}
+.vna .vna-find input{width:220px}
+.vna-acts2{display:flex;flex-wrap:wrap;gap:8px}
+.vna-dash{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.9fr);padding:14px 0}
+.vna-dash:has(.four){grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,.85fr)}
+.vna-dash>div{padding:0 16px}
+.vna-dash>div+div{border-inline-start:1px solid var(--border)}
+.vna .vna-dash h2{margin-bottom:8px;color:var(--muted-foreground);font-size:13px;font-weight:500}
+.vna-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px;align-content:space-evenly}
+.vna-nums.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.vna-nums div{display:flex;flex-direction:column;justify-content:flex-end}
+.vna-nums span{display:block;color:var(--muted-foreground);font-size:13px;line-height:1.4}
+.vna-nums b{font-size:19px;line-height:1.35;font-variant-numeric:tabular-nums}
+.vna-nums .lead b{color:var(--brand-text)}
+.vna-mon{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;font-size:13px;line-height:16px}
+.vna-mon+.vna-mon{margin-top:6px}
+.vna-mon p{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vna-mon i{width:calc((100% - 130px)*var(--w));height:10px;border-radius:2px;background:var(--foreground)}
+.vna-mon p+p i{background:var(--brand)}
+.vna-best{list-style:none;font-size:14px}
+.vna-best li{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.vna-best b{flex:none;font-variant-numeric:tabular-nums;white-space:nowrap}
+.vna .showmore{display:none}
+
+.vna-sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start}
+.vna-set{display:grid;gap:12px}
+.vna fieldset{display:grid;gap:8px;border:0}
+.vna legend{padding-bottom:6px}
+.vna-tick{display:flex;align-items:flex-start;gap:10px;padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius);cursor:pointer}
+.vna-tick input{flex:none;width:20px;height:20px;margin-top:1px;accent-color:var(--primary)}
+.vna-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vna-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+
+.vna .vna-dlg{width:min(520px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:0;border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);background:var(--card);color:var(--foreground);font-size:15px;line-height:1.5;overflow:auto}
+.vna-dlg::backdrop{background:oklch(0 0 0/.5)}
+.vna-dlg[open]{animation:vna-in .18s ease-out}
+.vna-in{display:grid;gap:14px;padding:18px}
+.vna-pays{padding:10px 12px;border-radius:var(--radius);background:var(--muted);font-size:14px}
+.vna-pays p+p{margin-top:2px}
+.vna-leave{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:10px 12px;border-radius:var(--radius);background:var(--warning-soft);color:var(--warning-soft-foreground)}
+.vna-leave p{flex:1 1 150px;font-weight:600}
+.vna-had{list-style:none;font-size:14px}
+.vna-had li{display:flex;align-items:center;gap:10px;min-height:var(--touch);padding:4px 0}
+.vna s{color:var(--muted-foreground)}
+.vna-drop{position:relative;display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 12px;border:1px dashed var(--input);border-radius:var(--radius);cursor:pointer}
+.vna .vna-drop{font-weight:400}
+.vna-drop:hover{background:var(--muted)}
+.vna-drop input{position:absolute;width:1px;height:1px;opacity:0}
+.vna-drop:has(input:focus-visible){outline:3px solid color-mix(in oklab,var(--ring) 55%,transparent)}
+.vna-drop b{overflow-wrap:anywhere}
+.vna-photo{display:block;max-width:100%;max-height:60vh;margin:auto;border-radius:var(--radius)}
+.vna-pick{display:grid;gap:6px;max-height:260px;padding:3px;overflow-y:auto}
+.vna .vna-item{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:none;font-size:14px;text-align:start;cursor:pointer}
+.vna-item[aria-pressed=true]{border-color:var(--foreground);box-shadow:0 0 0 1px var(--foreground)}
+.vna-item .vna-mute{flex:none;white-space:nowrap}
+.vna-item svg{visibility:hidden}.vna-item[aria-pressed=true] svg{visibility:visible}
+
+@container (min-width:881px){.vna-t.lines th:nth-child(2){width:22%}.vna-t.lines th:nth-child(4){width:18%}.vna-t.lines th:nth-child(5){width:14%}}
+@container (min-width:1060px){.vna-t.lines td[data-l=Units] .vna-sub{white-space:nowrap}}
+@container (max-width:880px){
+  .vna .vna-page{padding:16px 16px 96px}
+  .vna-t,.vna-t :is(tbody,tfoot){display:block}
+  .vna-t thead{display:none}
+  .vna-t tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 8px;padding:12px 16px;border-top:1px solid var(--border)}
+  .vna-t tfoot tr{border-radius:0 0 14px 14px;background:color-mix(in oklab,var(--muted) 50%,transparent)}
+  .vna-t :is(tbody,tfoot) td:is(td,:first-child,:last-child){display:block;grid-column:span 6;padding:0;border:0;background:none;text-align:start}
+  .vna-t td.n{white-space:normal}
+  .vna-t td[data-l]::before{content:attr(data-l);display:block;color:var(--muted-foreground);font-size:12.5px;font-weight:400;line-height:1.4}
+  .vna-t :is(tbody,tfoot) td.s2:is(td,:first-child,:last-child){grid-column:span 2}
+  .vna-t :is(tbody,tfoot) td.s3:is(td,:first-child,:last-child){grid-column:span 3}
+  .vna-t :is(tbody,tfoot) td.s4:is(td,:first-child,:last-child){grid-column:span 4}
+  .vna-t :is(tbody,tfoot) td.none:is(td,:first-child,:last-child),.vna-t :is(tbody,tfoot) td.hide:is(td,:last-child){display:none}
+  .vna-card>.vna-t:first-child tbody tr:first-child{border-top:0}
+  .vna-t tr.fresh{background:color-mix(in oklab,var(--brand) 16%,var(--card))}
+  .vna-t td.vna-paycell{order:1}
+  .vna-t td.vna-paycell::before{margin-bottom:6px}
+  .vna-t td.first{order:-2}
+  .vna-t tbody td.second:is(td,:first-child){order:-1;text-align:end}
+  .vna-t td.second .vna-warn{text-align:start}
+  .vna-t td.vna-end{align-self:end}
+  .vna-t td.vna-none{text-align:center!important}
+  .vna-enter,.vna-rowacts{justify-content:flex-start}
+  .vna .vna-enter input{flex:1;width:auto;text-align:start}
+  .vna-paycell .vna-err{text-align:start}
+  .vna-menu{inset-inline:0 auto}
+  .vna-dash,.vna-dash:has(.four){grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:14px}
+  .vna-dash>.vna-nums{grid-column:span 2}
+  .vna-dash>.vna-nums+div{border:0}
+  .vna-nums.four{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:560px){
+  .vna .vna-page{gap:12px;padding:12px 12px 96px}
+  .vna-dash,.vna-dash:has(.four){grid-template-columns:minmax(0,1fr);padding:12px 0}
+  .vna-dash>div,.vna-dash>.vna-nums{grid-column:auto;padding:0 12px;border:0!important}
+  .vna-nums{gap:10px 8px}.vna-nums b{font-size:16px}.vna-nums div{display:flex;flex-direction:column;justify-content:flex-end}
+.vna-nums span{font-size:12.5px}
+  .vna .showmore{display:block}
+  .vna-dash:not(.all) .extra{display:none}
+  .vna .vna-dates select{flex:1}
+  .vna-pair{flex:1 1 100%}
+  .vna .vna-pair input{flex:1;width:auto}
+  .vna-find{flex:1 1 100%}
+  .vna .vna-find input{flex:1;width:auto}
+  .vna-acts2{width:100%}
+  .vna-acts2 .vna-btn{flex:1 1 40%}
+  .vna-note{flex-wrap:wrap}
+  .vna-note p{flex:1 1 200px}
+}
+@media (max-width:640px){.vna :is(input[type=text],input[type=date],select){font-size:16px}}
+@media (max-width:480px){.vna-dlg .vna-two{grid-template-columns:minmax(0,1fr)}}
+/* On a phone the Report Bug button sits on the rows: it goes to the top bar here, as on New PO */
+body:has(.vna) #bug-report-fab{top:8px;bottom:auto;left:350px;right:auto;z-index:101;padding:8px 14px;font-size:13px;box-shadow:none}
+@media (prefers-reduced-motion:reduce){.vna *,.vna-dlg[open]{animation:none!important;transition:none!important}}
+@media (max-width:1000px){body:has(.vna) #bug-report-fab{left:256px}}
+@media (max-width:600px){body:has(.vna) #bug-report-fab{left:auto;right:108px;padding:9px}}

@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-29
+updated: 2026-12-30
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -18,6 +18,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
+- **Vendor accounts (Built on a branch, not live, 30 Dec).** Main menu Accounts, Vendors, for Afnan, Ammar and Mustafa: POs come in by themselves, prices are remembered per product, payments with proof (cash needs none), adjustments on a bill, Excel, a ledger and a set-up step for the owners. Store > Accounts leaves out the vendors that are set up. It stands alone; nothing of Master Accounts is touched. The database rule for it is a draft and goes out first.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
@@ -72,9 +73,10 @@ None at the moment.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.
 - Ammar's 11 proposed additions to the PO and product screens. Asked, no answer yet.
 
-## Claims (29 Dec 2026)
+## Claims (30 Dec 2026)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
-- No open claim now. `index.html` and `sw.js` are claimed only at the moment of a merge.
+- Vendor accounts: `js/vendor-accounts-core.js`, `js/vendor-accounts-data.js`, `js/vendor-accounts.js`, `css/vendor-accounts.css`, `js/store-accounts.js`, `netlify/functions/vendor-proof.js`. Nothing of Master Accounts is touched.
+- No other open claim. `index.html` and `sw.js` are claimed only at the moment of a merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers
