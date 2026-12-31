@@ -19,6 +19,14 @@ Inlines every helper call in every `allow` and compares the canonical text per m
 A candidate that uses `sp('a,b')` is first expanded back: `node tools/rules/unsp.js candidate.rules candidate.x.rules`, then check live against `candidate.x.rules`.
 A helper whose body legitimately changed is only accepted if it is parameterless and auth-pure (exhaustive evaluation, `chk/semcheck.js`); anything else is reported as unproven.
 
+## Prove two rule files equal in every respect that matters (deep check)
+    node tools/rules/chk/deepcheck.js before.rules after.rules
+Written for the `squeeze` transform (`publish/squeeze.js`) and shares no code with it or with `check.js`: own parser, own name lookup, own budget count. It writes every condition out in full and compares the SET of conditions per match path and method (get, list, create, update, delete). It keeps an argument or `let` value that can fail in the comparison, so a helper that hides or brings forward an error is refused. It also checks the limits on the new text: worst case of 1,000 evaluated expressions per path and method (or not more than before), call depth 20, 7 arguments, 10 lets. Last line must start with `EQUAL:`.
+Google reads `a in b == c` differently from left to right; the deep check refuses such a line without brackets, and `chk/expr.js` always prints the brackets. To rule out that our parsers misread something, let Google's own parser read both files and compare those trees (how to build: head of `AstJson.java`):
+    java -cp $JAR:/tmp/cs AstJson before.rules > a.json; java -cp $JAR:/tmp/cs AstJson after.rules > b.json; node tools/rules/chk/deepcheck.js a.json b.json
+
+`check.js` goes by names, so it cannot compare a squeezed or short-named text with another text (it reports differences everywhere); use the deep check for those.
+
 ## Scope lint
     node tools/rules/chk/scopelint.js candidate.rules
 Every call to a user function must resolve from the call site's match scope. Must print `0 violations`.
@@ -26,6 +34,10 @@ Every call to a user function must resolve from the call site's match scope. Mus
 ## Call depth
     node tools/rules/depth.js candidate.rules
 Max helper call depth (documented runtime limit is 20; hypothesis, not tested).
+
+## Squeeze (size step 3)
+    node tools/rules/publish/squeeze.js readable.rules out.rules        # OFF=dead,allows,inline,templates,locals leaves passes out, to measure one
+Made for the publisher (transform `squeeze`, `publish/README.md`); this command is only for measuring.
 
 ## Diet transforms (rebuild a candidate from a new live text)
     node tools/rules/tierA.js live.rules A.rules A.log.json          # string lists -> sp('a,b'), adds helper sp

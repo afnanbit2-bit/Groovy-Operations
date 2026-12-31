@@ -193,7 +193,7 @@ function applyEdits(base, edits) {
 
 /* Shape of a patch object: {edits:[{old_text,new_text,label?}], transform:[name]}. Returns the normalised patch. */
 const SIZE_CAP = 256000, SIZE_NEAR = 1000;   // compiled bytes: Google's cap ("must be smaller than"); warn when less than SIZE_NEAR is left
-const TRANSFORMS = ['lists', 'diet', 'shortnames'];
+const TRANSFORMS = ['lists', 'diet', 'squeeze', 'shortnames'];
 function validatePatch(p) {
   const bad = m => { throw new PatchError('BAD_PATCH', m); };
   if (!p || typeof p !== 'object' || Array.isArray(p)) bad('patch must be an object');
@@ -218,6 +218,7 @@ function validatePatch(p) {
   });
   transform.forEach(n => { if (TRANSFORMS.indexOf(n) < 0) bad('unknown transform: ' + String(n).slice(0, 40) + ' (known: ' + TRANSFORMS.join(', ') + ')'); });
   if (new Set(transform).size !== transform.length) bad('a transform is named twice');
+  if (transform.indexOf('squeeze') >= 0 && transform.slice(-2).join() !== 'squeeze,shortnames') bad('"squeeze" must come right before "shortnames", and both last');
   return { edits: out, transform: transform.slice() };
 }
 

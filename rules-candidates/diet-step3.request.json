@@ -1,0 +1,13 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "Rules diet step 3: squeeze (shared helpers, short local names), behaviour identical, compiled 240,606 B to 213,585 B on live 98f43525",
+ "session": "afnan",
+ "patch": {
+  "transform": [
+   "squeeze",
+   "shortnames"
+  ]
+ },
+ "pin_result_md5": "36c43bb046d83e7689ea632b5de133e0"
+}

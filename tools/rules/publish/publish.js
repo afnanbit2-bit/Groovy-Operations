@@ -44,6 +44,7 @@ const P = require('./patch');
 
 const env = process.env;
 const now = () => new Date();
+const squeezeLine = q => q.pairs + ' match path + method pairs / ' + q.conditions + ' conditions identical when written out in full; worst case evaluated expressions ' + L.num(q.worstBefore) + ' -> ' + L.num(q.worstAfter) + ', pairs over 1,000: ' + q.overBefore + ' -> ' + q.overAfter + ', call depth ' + q.depth + ', ' + q.functions + ' functions';
 let req = null;
 if ((env.REQUEST_FILE || '').trim()) { try { req = JSON.parse(fs.readFileSync(env.REQUEST_FILE, 'utf8')); } catch (e) { req = { _bad: e.message }; } }
 const pick = (name, key) => String(env[name] !== undefined && env[name] !== '' ? env[name] : (req && key && req[key]) || '').trim();
@@ -91,7 +92,8 @@ function summary() {
   if (r.expectedLiveMd5) o.push('| expected live | `' + r.expectedLiveMd5 + '` |');
   if (r.patch) {
     if (r.patch.edits.length) o.push('| edits | ' + r.patch.edits.map(e => '#' + e.index + (e.label ? ' ' + L.cell(e.label) : '') + ' at line ' + e.line + ' (-' + e.removedBytes + ' B, +' + e.addedBytes + ' B)').join('; ') + ' |');
-    for (const t of r.patch.transforms) o.push('| transform `' + t.name + '` | ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B · ' + t.lists + ' lists -> sp() · helpers ' + (t.helpers || 'none') + ' |');
+    for (const t of r.patch.transforms) o.push('| transform `' + t.name + '` | ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B · ' + (t.name === 'shortnames' ? t.functions + ' function names' : t.name === 'squeeze' ? t.helpers + ' shared helpers, ' + t.inlined + ' written out' : t.lists + ' lists -> sp() · helpers ' + (t.helpers || 'none')) + (t.sticky ? ' · live is in this form: kept so' : '') + ' |');
+    if (r.patch.squeeze) o.push('| squeeze proof | ' + squeezeLine(r.patch.squeeze) + ' |');
     if (r.patch.equivalence) o.push('| equivalence proof | ' + r.patch.equivalence.paths + ' match paths / ' + r.patch.equivalence.allows + ' allows identical after full inlining, ' + r.patch.equivalence.mismatches + ' mismatches · ' + L.cell(r.patch.equivalence.scopeLint) + ' |');
   }
   if (c) o.push('| ' + (r.released ? 'published text' : r.status === 'previewed' ? '**will publish**' : 'result') + ' | `' + c.md5 + '` · ' + L.num(c.bytes) + ' B' + (c.nodes ? ' · ' + L.num(c.nodes) + ' nodes' + (r.live && r.live.nodes ? ' (' + (c.nodes >= r.live.nodes ? '+' : '') + L.num(c.nodes - r.live.nodes) + ', ' + ((c.nodes - r.live.nodes) / r.live.nodes * 100).toFixed(2) + '%; ceiling ' + L.num(r.maxNodes) + ')' : '') : ' · node count: headroom unknown') + ' |');
@@ -105,7 +107,7 @@ function summary() {
   if (r.blocks && r.blocks.added.length) o.push('', 'Added blocks:', ...r.blocks.added.map(b => '- `' + b + '`'));
   if (r.conflicts) o.push('', 'Conflicts:', ...r.conflicts.map(x => '- ' + L.cell(x.text)));
   if (r.warnings.length) o.push('', 'Warnings:', ...r.warnings.map(w => '- ' + w));
-  if (previewDiff) o.push('', 'Changed lines (`-` live, `+` result; number = line of the live text):', '', '```diff', previewDiff.replace(/```/g, '` ` `').replace(/\n$/, ''), '```');
+  if (previewDiff) o.push('', r.diffOf === 'readable' ? 'Changed lines of the readable text (`-` before, `+` after); what goes live is its squeezed form, proven to say the same:' : 'Changed lines (`-` live, `+` result; number = line of the live text):', '', '```diff', previewDiff.replace(/```/g, '` ` `').replace(/\n$/, ''), '```');
   if (r.ledgerRow) o.push('', 'LIVE LEDGER row (written to LEDGER.md on the log branch by the record job):', '', '```', r.ledgerRow, '```');
   return o.join('\n') + '\n';
 }
@@ -249,7 +251,7 @@ async function main() {
 
   /* live text -> the text to deploy, through every gate that needs no Google call. Stops the run on any failure. */
   function compute(l) {
-    let deploy;
+    let deploy, shrunk = null;
     if (patch) {
       if (expLive && l.md5 !== expLive) finish('stopped', 10, 'LIVE_MD5_MISMATCH', 'Live is ' + l.md5 + ', this request demands ' + expLive + ' (expected_live_md5 on a patch is a pin on the base). Nothing was changed.');
       let r;
@@ -266,11 +268,12 @@ async function main() {
         }
         finish('stopped', e.code === 'BAD_PATCH' ? 11 : 19, e.code, e.message + '. Nothing was changed.');
       }
-      deploy = r.text;
+      deploy = r.text; shrunk = r;
       if (r.readable !== null) { fs.writeFileSync(path.join(OUT, 'readable.rules'), r.readable); result.readableMd5 = L.md5(r.readable); }
-      result.patch = { edits: r.edits, transforms: r.transforms, equivalence: r.equivalence };
+      result.patch = { edits: r.edits, transforms: r.transforms, equivalence: r.equivalence, squeeze: r.squeeze };
       if (r.edits.length) log('edits applied: ' + r.edits.map(e => '#' + e.index + ' at line ' + e.line).join(', '));
-      for (const t of r.transforms) log('transform ' + t.name + ': ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B, ' + (t.name === 'shortnames' ? t.functions + ' function names' + (t.sticky ? ' (live is shortened: kept so)' : '') : t.lists + ' lists, helpers ' + (t.helpers || 'none')));
+      for (const t of r.transforms) log('transform ' + t.name + ': ' + L.num(t.bytesBefore) + ' B -> ' + L.num(t.bytesAfter) + ' B, ' + (t.name === 'shortnames' ? t.functions + ' function names' + (t.sticky ? ' (live is shortened: kept so)' : '') : t.name === 'squeeze' ? t.helpers + ' shared helpers, ' + t.inlined + ' written out' + (t.sticky ? ' (live is squeezed: kept so)' : '') : t.lists + ' lists, helpers ' + (t.helpers || 'none')));
+      if (r.squeeze) log('squeeze proof: ' + squeezeLine(r.squeeze));
       if (r.equivalence) log('equivalence proof: ' + r.equivalence.paths + ' match paths / ' + r.equivalence.allows + ' allows identical, 0 mismatches; ' + r.equivalence.scopeLint);
       if (L.crudeStrip(deploy) !== deploy) finish('error', 11, 'STRIP_MISMATCH', 'The patched text is not its own crude strip. Tool bug: nothing was changed.');
     } else {
@@ -309,7 +312,7 @@ async function main() {
     else {
       const left = CAP - z.bytes, sz = L.num(z.bytes) + ' B compiled against the ' + L.num(CAP) + ' B cap';
       log('compiled size (calculated): live ' + (was === null ? 'unknown' : L.num(was) + ' B') + ', result ' + sz);
-      if (left <= 0) finish('stopped', 14, 'SIZE_CAP', 'Refused before approval: the result is ' + sz + ' (calculated), ' + L.num(-left) + ' B over. Google would refuse it. Make it smaller (transform "lists" frees about 5 KB, "diet" about 12 KB). Nothing was changed.');
+      if (left <= 0) finish('stopped', 14, 'SIZE_CAP', 'Refused before approval: the result is ' + sz + ' (calculated), ' + L.num(-left) + ' B over. Google would refuse it. Make it smaller (transform "lists" frees about 5 KB, "diet" about 12 KB, "squeeze" about 27 KB). Nothing was changed.');
       if (left < L.SIZE_NEAR) warn('NEAR THE CAP: ' + sz + ' (calculated), only ' + L.num(left) + ' B left. Google may refuse it, and the next rule will not fit: consider transform "lists"');
     }
     // AST node count against the ceiling: the second guard, for a text the size calculation cannot read
@@ -319,7 +322,10 @@ async function main() {
     else if (result.warnings.every(w => !/^node count not available/.test(w))) warn('node count not available (' + (n.why || 'live not countable') + '): compiled-size headroom unknown until the release is attempted');
     if (n.nodes && n.nodes > result.maxNodes && !(result.live.nodes && n.nodes <= result.live.nodes)) finish('stopped', 14, 'NODE_CEILING', 'The result has ' + L.num(n.nodes) + ' AST nodes, over the ceiling of ' + L.num(result.maxNodes) + ' (live has ' + L.num(result.live.nodes || 0) + '). Google would very likely refuse it on compiled size. Shrink it (transform "diet") or raise the ceiling on purpose. Nothing was changed.');
 
-    const d = L.lineDiff(L.crudeStrip(l.content), deploy, 0);
+    /* a squeezed text cannot be compared by eye (one new rule can move many helpers): the reviewer sees the READABLE text before and after, which the proof ties to both live and result */
+    const plain = !!(shrunk && shrunk.squeeze);
+    const d = plain ? L.lineDiff(shrunk.base, shrunk.readable, 0) : L.lineDiff(L.crudeStrip(l.content), deploy, 0);
+    result.diffOf = plain ? 'readable' : 'live';
     result.diff = { added: d.added, removed: d.removed };
     return { deploy, candMd5, diffText: d.text };
   }

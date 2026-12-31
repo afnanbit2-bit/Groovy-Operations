@@ -54,6 +54,9 @@ if (!liveFile) {
   if (text === null) die(LDIR + '/LATEST.rules is not on origin/rules-live-log yet: run a fetch request first');
   liveFile = path.join(tmp, 'live.rules'); fs.writeFileSync(liveFile, text);
   meta = { source: 'log-branch', note: 'NOT fetched now: the copy on branch rules-live-log, last seen live at ' + (m.seenAt || 'an unknown time'), rulesetName: m.rulesetName || null, updateTime: m.releasedAt || null };
+  /* shortened live: hand over the readable copy kept for exactly this text, as resolve.js does in the workflow */
+  const md5 = require('./lib').md5(require('./lib').crudeStrip(text)), copy = DBN === '(default)' ? git(['show', 'FETCH_HEAD:live/READABLE-' + md5 + '.rules']) : null;
+  if (copy !== null) { fs.mkdirSync(path.join(tmp, 'readable')); fs.writeFileSync(path.join(tmp, 'readable', 'READABLE-' + md5 + '.rules'), copy); }
   const led = git(['show', 'FETCH_HEAD:' + LEDG]); if (led !== null) fs.writeFileSync(path.join(tmp, 'LEDGER.md'), led);
 }
 fs.writeFileSync(path.join(tmp, 'live.json'), JSON.stringify(meta));
@@ -62,6 +65,7 @@ const notes = git(['fetch', '--no-tags', 'origin', 'main']) !== null ? git(['sho
 if (notes !== null) fs.writeFileSync(path.join(tmp, 'NOTES.md'), notes);
 const out = path.join(tmp, 'out');
 const env = { PATH: process.env.PATH, MODE: mode, PHASE: 'preview', OUT_DIR: out, REQUEST_FILE: path.join(tmp, 'request.json'), LIVE_FILE: liveFile, LIVE_META_FILE: path.join(tmp, 'live.json'), LEDGER_FILE: path.join(tmp, 'LEDGER.md') };
+if (fs.existsSync(path.join(tmp, 'readable'))) env.READABLE_DIR = path.join(tmp, 'readable');
 if (notes !== null) env.LOCK_FILE = path.join(tmp, 'NOTES.md');
 if (process.env.MAX_NODES) env.MAX_NODES = process.env.MAX_NODES;
 const r = cp.spawnSync(process.execPath, [path.join(__dirname, 'publish.js')], { env, encoding: 'utf8' });

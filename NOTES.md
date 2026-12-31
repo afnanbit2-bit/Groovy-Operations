@@ -1912,3 +1912,12 @@
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
+
+# Rules diet step 3, `squeeze` (branch claude/project-thread-rwaz7a, 31 Dec 2026): DRAFT, NOT published
+- Goal: room under the 256,000 B compiled cap without changing who can read or write what. Builds on `shortnames`: the readable text stays the source, patches keep applying to it.
+- On live 98f43525: 240,606 -> 213,585 B compiled. With the two waiting drafts (vendor book + fabric book): 255,361 -> 227,682 B.
+- Files: tools/rules/publish/squeeze.js (the rewrite), tools/rules/chk/deepcheck.js (independent proof), tools/rules/AstJson.java (Google's own parser as input for the proof), publish/test/squeeze.test.js, wiring in patch.js / lib.js / publish.js, propose.js now hands over the readable copy, docs in both READMEs.
+- To use: this branch's tools/rules on main first, then rules-candidates/diet-step3.request.json as a request file (its pin is only right while live is 98f43525). The workflow's self-test step should also run squeeze.test.js.
+- Gotcha: Google does not read `a in b == c` from left to right. chk/expr.js printed such an expression without brackets; the emulator comparison caught it, `print` now always brackets, deepcheck.js refuses the form without them.
+- Gotcha: arguments and `let` values are evaluated before the call; the emulator passes a failure on as a value. squeeze only makes an expression that can fail an argument when the helper fails with it.
+- Gotcha: every helper call costs evaluated expressions (cap 1,000 per request). No helpers in code reachable from a path whose worst case is over 800; so a patch that pushes a path over 800 costs more bytes than its own text.

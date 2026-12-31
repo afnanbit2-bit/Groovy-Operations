@@ -60,11 +60,12 @@ function parseBody(body){ // let x = e; ... return e;
   return {lets,ret}; }
 const PREC={tern:1,'||':2,'&&':3,bin:4,add:5,mul:6,un:7,post:8,atom:9};
 function prec(e){ switch(e.k){ case 'tern':return 1; case '||':return 2; case '&&':return 3; case 'bin': return ('+-'.includes(e.op)?5:'*/%'.includes(e.op)?6:4); case 'un':return 7; default:return 9;} }
+// a comparison inside a comparison always gets brackets: Google's grammar does not read `a in b == c` from left to right
 function print(e){ const P=(x,min)=>{ const s=print(x); return prec(x)<min?'('+s+')':s; };
   switch(e.k){
     case 'tern': return P(e.c,2)+' ? '+P(e.a,1)+' : '+P(e.b,1);
     case '||': case '&&': return e.args.map(a=>P(a,prec(e)+1)).join(' '+e.k+' ');
-    case 'bin': { const p=prec(e); return P(e.l,p)+' '+e.op+' '+P(e.r,p+1); }
+    case 'bin': { const p=prec(e); return P(e.l,p===4?5:p)+' '+e.op+' '+P(e.r,p+1); }
     case 'un': return e.op+P(e.a,7);
     case 'mem': return P(e.o,9)+'.'+e.name;
     case 'mcall': return P(e.o,9)+'.'+e.name+'('+e.args.map(print).join(', ')+')';

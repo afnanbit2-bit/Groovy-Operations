@@ -10,12 +10,15 @@
                 spot: the inlining checker (tools/rules/chk/check.js) must find the text before and after the
                 transform identical on every match path and every allow, and the scope lint must find 0 violations.
                 A transform that cannot be proven is refused (PatchError NOT_EQUIVALENT / TRANSFORM_FAILED).
+                `squeeze` and `shortnames` are the last two and work on every release while live is in that form; the text before
+                them is kept as the readable text, and patches are applied to that one.
 
    The tools are run as child node processes with file arguments this module creates: no shell, no request text in a
    command line. Plain node, no npm dependencies. */
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const L = require('./lib');
 const SN = require('./shortnames');
+const SQ = require('./squeeze');
 
 const SP_DEF = "function sp(s) { return s.split(','); }";
 const DIET_OFF = 'rsActive,lockedByMe,whOrdStr';   // the three helpers that did not pay for themselves (diet AB = 15 helpers)
@@ -78,7 +81,9 @@ function diet(text, toolsDir, tmp) {
 }
 const REGISTRY = { lists, diet };
 /* 'shortnames' is not in the registry: it is the LAST step (see apply) and is applied to every release while live is shortened. */
-const LAST = 'shortnames';
+const LAST = 'shortnames', SQUEEZE = 'squeeze';
+/* the proof for squeeze: own parser, own rules, no code shared with squeeze.js (chk/deepcheck.js) */
+const deep = (toolsDir, a, b) => require(path.join(toolsDir, 'chk', 'deepcheck.js')).compare(a, b);
 
 /* Proof that `after` behaves as `before`. sp('a,b') is expanded back to a list on both sides first (unsp.js): the
    checker compares lists, and tierA only writes items without a comma, which is re-checked here. */
@@ -104,17 +109,22 @@ function proveEquivalent(before, after, toolsDir, tmp) {
 function apply(liveText, patch, opts) {
   const toolsDir = (opts && opts.toolsDir) || path.join(__dirname, '..');
   let base = L.crudeStrip(liveText);
-  const res = { base, text: base, edits: [], transforms: [], equivalence: null, readable: null, names: null };
+  const res = { base, text: base, edits: [], transforms: [], equivalence: null, squeeze: null, readable: null, names: null };
   /* Shortened live: the patch is applied to the READABLE text kept next to it, and the result is shortened again at the end.
      The readable text must give live back exactly (same text, same md5), or nothing is done. */
   const names = patch.transform.indexOf(LAST) >= 0;
   if (names && patch.transform[patch.transform.length - 1] !== LAST) throw new L.PatchError('BAD_PATCH', '"' + LAST + '" must be the last transform');
-  const steps = patch.transform.filter(n => n !== LAST);
+  const steps = patch.transform.filter(n => n !== LAST && n !== SQUEEZE);
   const readable = opts && typeof opts.readable === 'string' ? L.crudeStrip(opts.readable) : null;
-  let sticky = false;
+  let sticky = false, squeezed = false;
   if (readable !== null) {
-    let m; try { m = SN.mangle(readable); } catch (e) { throw new L.PatchError('NAMES_MISMATCH', 'the readable copy of live cannot be shortened: ' + e.message); }
-    if (m.text !== base) throw new L.PatchError('NAMES_MISMATCH', 'the readable copy kept next to live (' + L.md5(readable) + ') does not give live ' + L.md5(base) + ' when shortened. Someone published outside the workflow, or the copy is stale. Nothing was changed');
+    /* Live is either the readable text with short names (byte for byte), or its squeezed form. The squeezed form is not made again but PROVEN
+       to say the same as the readable text, so a later change of squeeze.js can never lock the publisher out. */
+    let m = null, why = ''; try { m = SN.mangle(readable); } catch (e) { why = 'it cannot be shortened: ' + e.message; }
+    if (!m || m.text !== base) {
+      if (SQ.isSqueezed(base)) try { const r = deep(toolsDir, readable, base); if (r.lines.length) why = r.lines.length + ' condition(s) differ'; else squeezed = true; } catch (e) { why = why || String(e.message).slice(0, 200); }
+      if (!squeezed) throw new L.PatchError('NAMES_MISMATCH', 'the readable copy kept next to live (' + L.md5(readable) + ') does not give live ' + L.md5(base) + ' when shortened' + (why ? ' (' + why + ')' : '') + '. Someone published outside the workflow, or the copy is stale. Nothing was changed');
+    }
     base = readable; res.base = readable; res.text = readable; sticky = true;
   }
   if (patch.edits.length) {
@@ -134,13 +144,23 @@ function apply(liveText, patch, opts) {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
   if (names || sticky) {
-    const before = res.text; let m;
-    try { m = SN.mangle(before); if (SN.restore(m.text, m.map) !== before) throw new Error('the shortened text does not give the readable text back'); }
+    const before = res.text; let m, short = before;
+    if (squeezed || patch.transform.indexOf(SQUEEZE) >= 0) {
+      let q; try { q = SQ.squeeze(before); } catch (e) { throw new L.PatchError('TRANSFORM_FAILED', 'squeeze failed: ' + e.message); }
+      short = L.crudeStrip(q.text);
+      res.transforms.push({ name: SQUEEZE, bytesBefore: L.bytes(before), bytesAfter: L.bytes(short), helpers: q.report.templates.helpers, inlined: q.report.inlined, sticky: squeezed });
+    }
+    try { m = SN.mangle(short); if (SN.restore(m.text, m.map) !== short) throw new Error('the shortened text does not give the text before it back'); }
     catch (e) { throw new L.PatchError('TRANSFORM_FAILED', 'shortnames failed: ' + e.message); }
     res.readable = before; res.names = Object.keys(m.map).filter(k => m.map[k] !== k).length;
-    res.transforms.push({ name: LAST, bytesBefore: L.bytes(before), bytesAfter: L.bytes(m.text), functions: res.names, sticky });
+    res.transforms.push({ name: LAST, bytesBefore: L.bytes(short), bytesAfter: L.bytes(m.text), functions: res.names, sticky });
     res.text = L.crudeStrip(m.text);
     if (res.text !== m.text) throw new L.PatchError('TRANSFORM_FAILED', 'shortnames: the shortened text is not its own crude strip');
+    if (short !== before) {                                       // proven on the text that goes live, not on a step before it
+      let r; try { r = deep(toolsDir, before, res.text); } catch (e) { throw new L.PatchError('NOT_EQUIVALENT', 'squeeze could not be proven: ' + String(e.message).slice(0, 300)); }
+      if (!r.equal) throw new L.PatchError('NOT_EQUIVALENT', 'squeeze changed behaviour or broke a limit: ' + r.lines.concat(r.over).slice(0, 4).join(' | ').slice(0, 600));
+      res.squeeze = { pairs: r.pairs, conditions: r.conditions, worstBefore: r.before.worst, worstAfter: r.after.worst, overBefore: r.before.over, overAfter: r.after.over, depth: r.after.depth, functions: r.after.functions };
+    }
   }
   return res;
 }

@@ -9,7 +9,8 @@ const vi = n => { let b = 1; while (n >= 128) { n = Math.floor(n / 128); b++; } 
 const bytes = s => Buffer.byteLength(s);
 const msg = n => 1 + vi(n) + n;                                    // one length-delimited field: tag, length, content
 const sum = l => l.reduce((a, b) => a + b, 0);
-const name = s => msg(msg(bytes(s)));                              // a field that holds an Identifier
+const NAMES = { bytes };                                           // publish/squeeze.js puts its own measure here while it works with placeholder names
+const name = s => msg(msg(NAMES.bytes(s)));                        // a field that holds an Identifier
 const str = s => msg(msg(bytes(s)));                               // Expression{ literal{ string_value } }
 const unesc = s => s.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])/g, (m, c) => /^[ux]./.test(c) ? String.fromCharCode(parseInt(c.slice(1), 16)) : 'x');
 const call = (fn, args, op) => msg((op === undefined ? 0 : msg(op)) + name(fn) + sum(args.map(msg)));
@@ -49,5 +50,5 @@ function sizeOf(file) {
   const svc = n => name('cloud.firestore') + sum(n.kids.map(k => msg(k.t === 'fn' ? fn(m.fns.get(k.name)) : match(k))));
   return msg(msg(bytes('firestore.rules'))) + msg(svc(m.root)) + 2 + EXTRA;
 }
-module.exports = { sizeOf, CAP };
+module.exports = { sizeOf, CAP, ex, NAMES };                             // ex: the bytes of one expression tree (publish/squeeze.js chooses its rewrites by it)
 if (require.main === module) for (const f of process.argv.slice(2)) { const n = sizeOf(f); console.log(f + ' ' + n + ' B compiled (' + (CAP - n) + ' B under the ' + CAP + ' B cap)'); }

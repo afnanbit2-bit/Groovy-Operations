@@ -20,7 +20,7 @@ It previews on `live/LATEST.rules` of `origin/rules-live-log` (no key, no Google
 |---|---|
 | `mode` | `fetch` (read live) · `check` (preview only) · `publish` |
 | `patch.edits` | list of `{old_text, new_text, label}`; every `old_text` exactly once in live, no two edits overlapping. All anchors are found in the live text first, then replaced together |
-| `patch.transform` | list of names; today `lists` and `diet`. Runs after the edits; proven equivalent to the text before it |
+| `patch.transform` | list of names: `lists`, `diet`, `squeeze`, `shortnames` (the last two in this order, at the end). Runs after the edits; proven equivalent to the text before it |
 | `who`, `what_changed` | ledger columns (required to publish) |
 | `session` | `afnan` or `ammar`: whose soft lock is "mine". Default: read from `who` |
 | `pin_result_md5` | publish only if the result is exactly this md5 (stops when live moved) |
@@ -33,6 +33,17 @@ It previews on `live/LATEST.rules` of `origin/rules-live-log` (no key, no Google
 | `candidate_ref`, `candidate_path`, `expected_candidate_md5` | SNAPSHOT (a finished file): rollback only. Stops when live is not `expected_live_md5` |
 
 A request file is acted on once, when it is ADDED. An id that already published is refused. Old files may be deleted any time.
+
+## The transform `squeeze` (size step 3; DRAFT, not used on live yet)
+`"transform": ["squeeze", "shortnames"]` makes the released text about 27 KB smaller (live 98f43525: 240,606 to 213,585 B compiled). `squeeze.js` works like `shortnames`: the READABLE text stays the source of truth, patches keep anchoring on it, the squeezed form is made on every release and is never read or edited by anyone.
+- What it does: writes out helpers that are called once, makes helpers for expressions that occur many times (also with small differences, as arguments), merges `allow` lines with the same condition inside one block, gives parameters, `let` names and wildcards one letter.
+- Proof on every run, on the text that goes live: `chk/deepcheck.js`. Not `EQUAL`, or a limit broken = `NOT_EQUIVALENT`, nothing is released. The run page shows the line "squeeze proof".
+- Sticky: once live is squeezed, every later patch is squeezed again without asking. Live is tied to its readable copy by the proof (not byte for byte), so a later change of `squeeze.js` cannot lock the publisher out. A copy that does not say the same as live = `NAMES_MISMATCH`.
+- The diff on the run page is the diff of the READABLE text: one new rule can move many helpers in the squeezed text.
+- Evaluation budget (1,000 expressions per request): helpers cost evaluations. Where the worst case of a path and method was over 800 already, no helper is added in any code it can reach, so those requests only get cheaper; everywhere else the worst case stays at or under 800.
+- The gain depends on the text: when a new rule pushes a path over 800, the code it reaches gets no helpers and the result grows by more than the rule itself. The preview shows the real figure.
+- A run takes about 20 seconds longer. Default database only (the readable copies are kept for that one only).
+- Way back: a snapshot of the last ROLLBACK file (section Rollback).
 
 ## The run
 | job | key | does |
@@ -123,5 +134,6 @@ Workload Identity Federation: GitHub's OIDC token is exchanged for a Google toke
     node tools/rules/publish/test/patch.unit.test.js    # edits, request files, lock, expiry, diff, the diet + its proof on real texts
     node tools/rules/publish/test/e2e.test.js           # snapshot flow against the mock Rules API: sequence, every stop
     node tools/rules/publish/test/database.e2e.test.js  # named database: release path, FIRST release (POST), patch (PATCH), default untouched, request.js validation
+    node tools/rules/publish/test/squeeze.test.js       # squeeze + its proof: traps, wrong rewrites that must be refused, the flow against the mock, one real text
     node tools/rules/publish/test/patch.e2e.test.js     # patch flow: preview, stale base, conflict, pin, lock, expiry, concurrent publish, resolve.js, record.sh
-All six run in job `preview` before anything else. The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).
+All but `squeeze.test.js` run in job `preview` before anything else (it still has to be added to the workflow's self-test step; the proof itself runs on every release anyway). The two patch suites take real live files as arguments (`live-A.rules live-B.rules`).
