@@ -67,14 +67,14 @@ function Pic({ pic, className }: { pic: Pic; className?: string }) {
   )
 }
 
-const ageCls = (stuck: string) => (stuck === 'stuck' ? 'text-destructive' : stuck ? 'text-warning-soft-foreground' : 'text-muted-foreground')
+const ageCls = (stuck: string) => (stuck === 'stuck' ? 'text-destructive-soft-foreground' : stuck ? 'text-warning-soft-foreground' : 'text-muted-foreground')
 
 function Tile({ r, pic, small, list, a }: { r: Row; pic: Pic; small?: boolean; list: string; a: Actions }) {
   return (
     <button type="button" id={'prs-o-' + r.fb} onClick={() => a.press({ do: 'open', v: r.fb, list })} aria-label={`Open ${r.id}, ${r.name}, ${ageWords(r.days)}`} className="flex min-w-0 flex-col gap-1 rounded-xl text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
       <Pic pic={pic} className="aspect-[4/5] w-full" />
       <span className="flex flex-wrap items-baseline justify-between gap-x-2"><span className="font-semibold">{r.id}</span><span className={cn('text-sm font-medium', ageCls(r.stuck))}>{ageWords(r.days)}</span></span>
-      {small ? null : <><span className="text-sm">{r.name}</span><span className="text-sm text-muted-foreground">{r.cap}</span>{r.priority === 'urgent' ? <span className="text-sm font-semibold text-destructive">Urgent</span> : null}</>}
+      {small ? null : <><span className="text-sm">{r.name}</span><span className="text-sm text-muted-foreground">{r.cap}</span>{r.priority === 'urgent' ? <span className="text-sm font-semibold text-destructive-soft-foreground">Urgent</span> : null}</>}
     </button>
   )
 }
@@ -98,8 +98,8 @@ function Header({ vm, a }: { vm: Vm; a: Actions }) {
               <div className="flex flex-col gap-2"><b>Show POs that were</b><div className="grid grid-cols-3 gap-1.5">{D.bys.map(x => <ToggleButton key={x.k} pressed={x.on} className={TOUCH} onClick={() => a.press({ do: 'by', v: x.k })}>{x.t}</ToggleButton>)}</div></div>
               <div className="flex flex-col gap-2"><b>When</b><div className="grid grid-cols-2 gap-1.5">{D.spans.map(x => <ToggleButton key={x.t} pressed={x.on} className={TOUCH} onClick={() => a.press({ do: 'span', v: x.v })}>{x.t}</ToggleButton>)}</div></div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1 text-sm text-muted-foreground">From<Input type="date" id="prs-k-from" max={D.maxFrom} value={D.from} onChange={e => a.press({ do: 'dfrom', v: e.target.value })} className="h-10 pointer-coarse:h-11" /></label>
-                <label className="flex flex-col gap-1 text-sm text-muted-foreground">To<Input type="date" id="prs-k-to" max={D.max} value={D.to} onChange={e => a.press({ do: 'dto', v: e.target.value })} className="h-10 pointer-coarse:h-11" /></label>
+                <label className="flex flex-col gap-1 text-sm text-muted-foreground">From<Input type="date" id="prs-k-from" max={D.maxFrom} value={D.from} onChange={e => a.press({ do: 'dfrom', v: e.target.value })} className="h-10 min-w-0 px-2 text-sm pointer-coarse:h-11" /></label>
+                <label className="flex flex-col gap-1 text-sm text-muted-foreground">To<Input type="date" id="prs-k-to" max={D.max} value={D.to} onChange={e => a.press({ do: 'dto', v: e.target.value })} className="h-10 min-w-0 px-2 text-sm pointer-coarse:h-11" /></label>
               </div>
               <Button className="h-11" onClick={() => a.press({ do: 'dates' })}>Show {D.n}</Button>
             </Card>
@@ -118,7 +118,7 @@ function Scan({ vm, a, className, short }: { vm: Vm; a: Actions; className?: str
       <ScanBarcode aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input id="prs-q" type="text" value={vm.q} onChange={e => a.find(e.target.value)} placeholder={short ? 'Scan or type a PO' : 'Scan or type a PO number or name'} aria-label="Scan or type a PO number or name" autoComplete="off" enterKeyHint="go" className="h-10 pl-9 pointer-coarse:h-11" />
       {F ? (
-        <Card id="prs-found" className="absolute top-12 right-0 left-0 z-20 flex max-h-[70dvh] flex-col gap-0.5 overflow-auto p-1.5 sm:min-w-80">
+        <Card id="prs-k-found" className="absolute top-12 right-0 left-0 z-20 flex max-h-[70dvh] flex-col gap-0.5 overflow-auto p-1.5 sm:min-w-80">
           {F.live.map(x => <Hit key={x.fb} x={x} a={a} />)}
           {F.live.length ? null : <p className="p-3 text-sm text-muted-foreground">No live PO matches that.</p>}
           {F.old.length ? <p className="px-3 pt-2 text-xs font-medium text-muted-foreground">Not on the screens</p> : null}
@@ -179,7 +179,7 @@ function Floor({ vm, a }: { vm: Vm; a: Actions }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4 py-2 md:py-6">
-        <div><h1 className="text-4xl font-semibold tracking-tight @3xl:text-6xl"><span className={H.n ? 'text-destructive' : ''}>{H.n || 'No'}</span> {H.n === 1 ? 'PO is' : 'POs are'} stuck</h1><p className="mt-2 text-lg text-muted-foreground">{H.sub}</p></div>
+        <div><h1 className="text-4xl font-semibold tracking-tight @3xl:text-6xl"><span className={H.n ? 'text-destructive-soft-foreground' : ''}>{H.n || 'No'}</span> {H.n === 1 ? 'PO is' : 'POs are'} stuck</h1><p className="mt-2 text-lg text-muted-foreground">{H.sub}</p></div>
         {H.n ? <Button className="h-12 px-6 text-base" onClick={() => a.press({ do: 'walk' })}>{W.label}</Button> : null}
       </div>
       {G.length ? (
@@ -229,7 +229,7 @@ function Place({ vm, a }: { vm: Vm; a: Actions }) {
             {P.rows.map((r: Row) => (
               <button key={r.fb} type="button" id={'prs-o-' + r.fb} onClick={() => a.press({ do: 'open', v: r.fb, list: 'tab' })} className="flex min-h-16 min-w-0 items-center gap-3 border-b py-2 text-left hover:bg-muted/50">
                 <Pic pic={vm.pic(r.fb)} className="h-14 w-11 shrink-0 rounded-md" />
-                <span className="min-w-0 flex-1"><span className="flex gap-2"><b>{r.id}</b>{r.priority === 'urgent' ? <b className="text-destructive">Urgent</b> : null}</span><span className="block truncate text-sm text-muted-foreground">{r.name}</span></span>
+                <span className="min-w-0 flex-1"><span className="flex gap-2"><b>{r.id}</b>{r.priority === 'urgent' ? <b className="text-destructive-soft-foreground">Urgent</b> : null}</span><span className="block truncate text-sm text-muted-foreground">{r.name}</span></span>
                 <span className="shrink-0 text-right"><b className={cn('block font-semibold', ageCls(r.stuck))}>{ageWords(r.days)}</b><span className="text-sm text-muted-foreground">{r.cap}</span></span>
               </button>
             ))}
@@ -242,7 +242,7 @@ function Place({ vm, a }: { vm: Vm; a: Actions }) {
         </section>
       ) : P.sections.map((sec: { list: string; title: string; tone: string; rows: Row[] }) => (
         <section key={sec.list} className="flex flex-col gap-3">
-          <h2 className={cn('border-t pt-3 text-xl font-semibold', sec.tone === 'stuck' && 'text-destructive', sec.tone === 'wait' && 'text-warning-soft-foreground')}>{sec.title}</h2>
+          <h2 className={cn('border-t pt-3 text-xl font-semibold', sec.tone === 'stuck' && 'text-destructive-soft-foreground', sec.tone === 'wait' && 'text-warning-soft-foreground')}>{sec.title}</h2>
           <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-6">{sec.rows.map((r: Row) => <Tile key={r.fb} r={byFb.get(r.fb) as Row} pic={vm.pic(r.fb)} list={sec.list} a={a} />)}</div>
         </section>
       ))}
@@ -302,7 +302,7 @@ function OldRowView({ r, a }: { r: OldRow; a: Actions }) {
 // What other modules hang on a PO ("More": holds, notes, the approve buttons, the track, sizes) is today's own HTML, put in once and left alone, so every button there is today's button.
 function MoreBox({ box, a }: { box: { seq: number; html: string }; a: Actions }) {
   useEffect(() => { a.press({ do: 'moreReady', v: String(box.seq) }) }, [box.seq, a])
-  return <div className="prs"><div className="moreb" dangerouslySetInnerHTML={{ __html: box.html }} /></div>
+  return <div className="prs prs-more-old"><div className="moreb" dangerouslySetInnerHTML={{ __html: box.html }} /></div>
 }
 
 function PoView({ vm, a }: { vm: Vm; a: Actions }) {
@@ -328,7 +328,7 @@ function PoView({ vm, a }: { vm: Vm; a: Actions }) {
           {p.notInShopify ? <p className="mt-1"><StatusChip tone="pending" label={`${p.code} is not in Shopify. Check the code.`} /></p> : null}
         </div>
         <div>
-          <div className={cn('text-6xl font-semibold tracking-tight @3xl:text-7xl', p.tone === 'stuck' ? 'text-destructive' : p.tone ? 'text-warning-soft-foreground' : '')}>{p.age}</div>
+          <div className={cn('text-6xl font-semibold tracking-tight @3xl:text-7xl', p.tone === 'stuck' ? 'text-destructive-soft-foreground' : p.tone ? 'text-warning-soft-foreground' : '')}>{p.age}</div>
           <p className="mt-1 text-lg">{p.where}</p>
           {p.vendor ? <p className="text-muted-foreground">{p.vendor}</p> : null}
         </div>
@@ -350,7 +350,7 @@ function Moves({ M, a }: { M: NonNullable<Moves>; a: Actions }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className="text-xl font-semibold">Where is it now?</h2>
-      {M.bad ? <p role="alert" className="text-destructive">{M.bad}</p> : null}
+      {M.bad ? <p role="alert" className="text-destructive-soft-foreground">{M.bad}</p> : null}
       <div className="grid grid-cols-2 gap-2 @xl:grid-cols-3 @3xl:grid-cols-4">
         {M.places.map(x => <ToggleButton key={x.id} id={'prs-to-' + x.id} pressed={x.on} onClick={() => a.press({ do: 'to', v: x.id })} className="h-auto min-h-16 flex-col items-start justify-center gap-0 py-2 whitespace-normal"><b>{x.t}</b>{x.s ? <span className="text-sm font-normal">{x.s}</span> : null}</ToggleButton>)}
       </div>
@@ -361,7 +361,7 @@ function Moves({ M, a }: { M: NonNullable<Moves>; a: Actions }) {
           <Button className="h-12 flex-1 basis-52 px-6 text-base" disabled={M.busy} onClick={() => a.press({ do: 'save' })}>{M.save}</Button>
         </div>
       ) : null}
-      {M.err ? <p role="alert" className="text-destructive">{M.err}</p> : null}
+      {M.err ? <p role="alert" className="text-destructive-soft-foreground">{M.err}</p> : null}
     </div>
   )
 }
