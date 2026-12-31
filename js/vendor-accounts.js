@@ -109,14 +109,16 @@ const _vnaV=()=>vadData&&vacVendors(vadData.book).find(v=>v.no===_vna.vendor);
 const _vnaLine=id=>_vna.lines.find(l=>l.id===id);
 const _vnaWork=v=>_vna.plan.filter(r=>r.vendor&&r.vendor.no===v.no).map(r=>r.jobLabel).join(', ')||'Outside work';
 const _vnaAcc=(vendor,range)=>vacAccount({lines:_vna.lines,book:vadData.book,vendor,range});
-const _vnaHead=(title,sub,right)=>`<div class="vna-head"><div><h1 id="vna-h" tabindex="-1">${title}</h1><p class="vna-mute">${sub}</p></div><span class="vna-grow"></span>${right||''}</div>`;
+const _vnaHead=(title,sub,right)=>`<div class="vna-head"><div><h1 id="vna-h" tabindex="-1">${title}</h1><p class="vna-mute">${sub}</p></div><span class="vna-grow"></span>${right||''}${_vna.view==='list'?_vnaFullB():''}</div>`;
 /* The bar on top: back, where we are, full screen. */
 const _vnaParent=()=>_vna.view==='vendor'||_vna.view==='setup'||_vna.view==='decide'&&!_vna.dv||!_vnaV()?{view:'list'}:{view:'vendor',vendor:_vna.vendor};
 const _vnaName=x=>x.view==='list'?'all vendors':x.view==='decide'?'Decisions':x.view==='setup'?'the set-up':x.view==='invoice'?'invoice '+x.inv:x.view==='make'?'Make invoice':(vacVendors(vadData.book).find(v=>v.no===x.vendor)||{name:'all vendors'}).name;
+const _vnaFullB=()=>{const full=document.body.classList.contains('vna-full');return _vnaB('full','',_vnaI(full?'small':'full',16)+`<span>${full?'Exit full screen':'Full screen'}</span>`,'vna-btn vna-fullbtn',` aria-pressed="${full}"`);};
 function _vnaBar(){
-  const full=document.body.classList.contains('vna-full'),h=_vnaHist(),up=h&&h.up||(vadData?_vnaName(_vnaParent()):''),v=vadData&&_vnaV(),here=_vna.view,in1=v&&(here==='vendor'||here==='make'||here==='invoice'||here==='decide'&&_vna.dv);
-  const path=[here==='list'?'<b aria-current="page">Vendors</b>':_vnaB('home','','Vendors','vna-link')].concat(in1?here==='vendor'?`<b aria-current="page">${_vnaEsc(v.name)}</b>`:_vnaB('vendor',v.no,_vnaEsc(v.name),'vna-link'):[],here==='list'||here==='vendor'?[]:`<b aria-current="page">${{decide:'Decisions',setup:'Set-up',make:'Make invoice',invoice:_vnaEsc(_vna.inv)}[here]}</b>`);
-  return`<div class="vna-bar" data-k="bar">${here==='list'?'':_vnaB('back','',`${_vnaI('back',18)}Back to ${_vnaEsc(up)}`,'vna-btn vna-main vna-backbtn')}<nav class="vna-path" aria-label="Where you are"><span>Accounts</span>${path.map(x=>`<i aria-hidden="true">/</i>${x}`).join('')}</nav><span class="vna-grow"></span>${_vnaB('full','',_vnaI(full?'small':'full',16)+`<span>${full?'Exit full screen':'Full screen'}</span>`,'vna-btn vna-fullbtn',` aria-pressed="${full}"`)}</div>`;
+  const here=_vna.view;if(here==='list')return'';   // the first view: the bar of Accounts says where we are, full screen is beside the title
+  const h=_vnaHist(),up=h&&h.up||(vadData?_vnaName(_vnaParent()):''),v=vadData&&_vnaV(),in1=v&&(here==='vendor'||here==='make'||here==='invoice'||here==='decide'&&_vna.dv);
+  const path=[_vnaB('home','','Vendors','vna-link')].concat(in1?here==='vendor'?`<b aria-current="page">${_vnaEsc(v.name)}</b>`:_vnaB('vendor',v.no,_vnaEsc(v.name),'vna-link'):[],here==='vendor'?[]:`<b aria-current="page">${{decide:'Decisions',setup:'Set-up',make:'Make invoice',invoice:_vnaEsc(_vna.inv)}[here]}</b>`);
+  return`<div class="vna-bar" data-k="bar">${_vnaB('back','',`${_vnaI('back',18)}Back to ${_vnaEsc(up)}`,'vna-btn vna-main vna-backbtn')}<nav class="vna-path" aria-label="Where you are"><span>Accounts</span>${path.map(x=>`<i aria-hidden="true">/</i>${x}`).join('')}</nav><span class="vna-grow"></span>${_vnaFullB()}</div>`;
 }
 const _vnaHTML=()=>_vnaBar()+_vnaMainHTML();
 function _vnaMainHTML(){

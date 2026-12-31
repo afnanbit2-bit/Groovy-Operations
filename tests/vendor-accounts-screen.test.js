@@ -128,7 +128,7 @@ module.exports=async function(){
     a.app.run('_VNA_DO.back()');eq('the same tab and dates, and no new step',[a.app.run('[_vna.view,_vna.vendor,_vna.tab,_vna.range.key]'),a.steps.length],[['vendor','V-asg01','payments','month'],steps-1]);
     a.app.ctx.history.back();eq('Back of the browser: the front page, not another page of the app',a.app.run('[_vna.view,_vna.range.key]'),['list','month']);
     a.app.run("_VNA_DO.vendor('V-asg01')");type(a,'pay','',{amount:'5'});a.app.run("_vnaDlgShut=()=>{SHUT=1;};SHUT=0");a.app.ctx.history.back();eq('Back with a dialog open: the dialog, and the page stays',[a.app.run('SHUT'),a.app.run('_vna.view')],[1,'vendor']);
-    a.app.run('_vna.dlg=null;_VNA_DO.full()');s.ok('full screen, and the way out',/Exit full screen/.test(page(a)));a.app.run('_VNA_DO.full()');s.ok('… and back',!/Exit full screen/.test(page(a)));
+    a.app.run('_vna.dlg=null;_VNA_DO.full()');s.ok('the first view: no bar, full screen beside the title',(a.app.run("_vna.view='list'"),h=>!/vna-bar/.test(h)&&/vna-fullbtn/.test(h))(page(a)));a.app.run("_vna.view='vendor'");s.ok('full screen, and the way out',/Exit full screen/.test(page(a)));a.app.run('_VNA_DO.full()');s.ok('… and back',!/Exit full screen/.test(page(a)));
   }
 
   s.section('invoices');
@@ -265,7 +265,7 @@ module.exports=async function(){
   {
     const R=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),sh=R('js/shared.js');
     for(const f of ['js/vendor-accounts.js','js/vendor-accounts-views.js','js/vendor-invoices.js','css/vendor-accounts.css','css/grvy-studio.css'])s.ok(f+' is loaded and kept for offline',R('index.html').includes(f)&&R('sw.js').includes(f));
-    s.ok('menu, phone menu and page',/nav-vendor-accounts/.test(sh)&&/vnaRenderPage\(/.test(sh)&&/Accounts, Vendors/.test(sh));
+    s.ok('menu, phone menu and page',/'vendor-accounts','Vendors'/.test(R('js/accounts.js'))&&/vnaRenderPage\(/.test(sh)&&/Accounts, Vendors/.test(sh));
     const css=R('css/vendor-accounts.css').replace(/\/\*[^]*?\*\//g,'');s.ok('the styles name no colour of their own',!/#[0-9a-f]{3,8}\b(?![^{]*\{)|rgba?\(/i.test(css));
   }
   return s;

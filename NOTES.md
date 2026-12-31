@@ -1956,3 +1956,18 @@
 ## New menu (task 07, 30 Dec 2026)
 - Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
 - Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
+
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v614)
+### Goal
+- One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
+### Decisions
+- "Today" (`ma-overview`) is a tab beside Overview: it is a whole page that repaints itself. No total of all parts. Overview saves nothing. Nobody gains or loses a page.
+### Files
+- New: js/accounts.js, css/accounts.css, docs/claude/accounts.md, tests/accounts.test.js.
+- Changed: js/shared.js (old menu code deleted), js/master-accounts.js (`maGate`, `_maLockedPage`; `maNavItems`, `_MA_PARENT` deleted), js/vendor-accounts.js (full screen in the title row, `_vnaFullB`), js/store-accounts.js ("Store vendors"), index.html (`#acn-bar`), sw.js, ui-kit shell (`accounts` under Work), tests and the menu golden of arfat and raees.
+### Gotchas
+- On a wide screen `.app-body` is a grid while the bar is shown, and the menu is sticky with its own scroll: never `scrollIntoView` in it, that moves the page.
+- `acnShow` runs inside `showPage` for every page: it must not throw.
+- Until the rule of `vendor_book` is published Vendors and its block on Overview say "The database did not let this login read the vendor accounts"; everything else works (walked).
+### Next
+- The rule of `vendor_book` first, then main comes in through claude/project-thread-wqzrp7, sw past both sides.

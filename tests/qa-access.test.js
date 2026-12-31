@@ -69,7 +69,7 @@ module.exports=async function(){
   s.section('QA sees every page; its writes are refused');
   {
     const J2=v=>JSON.stringify(v);
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/master-accounts.js'];
+    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/marketing.js','js/theboard.js','js/hrm-leave.js','js/hrm-exit.js','js/vendor-accounts-core.js','js/vendor-accounts-data.js','js/vendor-accounts.js','js/master-accounts.js','js/accounts.js'];
     const a=harness.loadApp({files:NAV,currentPage:'tb-dash'});
     const def=a.run("USER_DEFS.find(x=>x.u==='claude')");
     s.eq('USER_DEFS keeps role qa (the rules and the Board key off it)',def.role,'qa');
@@ -91,7 +91,7 @@ module.exports=async function(){
       s.ok('the sidebar offers '+id,ids.indexOf(id)>-1);
     s.ok('QA sees the single HRM link to the portal (18 Dec 2026: the HRM sub-links are gone from the nav)',/id="nav-hrm-link" onclick="window\.openHRMPortal\(\)"/.test(sb)&&!ids.some(i=>i==='attendance'||i.startsWith('hrm-')));
     s.ok('the Bug Tracker is in the sidebar (28 Dec 2026: bug_reports has isQaRead; its Report Bug button stays hidden)',ids.indexOf('bug-tracker')>-1);
-    s.ok('Master Accounts shows in the sidebar for the test login, to look (28 Dec 2026)',/Master Accounts/.test(sb)||ids.some(i=>i.startsWith('ma-')));
+    s.ok('Accounts shows in the sidebar for the test login, with every part, to look (28 Dec 2026)',/id="nav-accounts"/.test(sb)&&a.run('acnParts().length')===5,a.run('acnParts().map(p=>p.k).join()'));
     a.run('renderPage=function(id){globalThis.__got=id;}');
     const go=id=>{a.run('globalThis.__got=null');a.run('window.showPage('+J2(id)+')');return a.run('__got');};
     for(const id of ['dashboard','attendance','hrm-payroll','hrm-policy','po-registry','bug-tracker','notes','note-detail'])s.eq('showPage('+id+') is allowed',go(id),id);

@@ -283,7 +283,7 @@ body.vna-full:has(#vna) .app-body{padding:0!important}
   .vna-paysw{padding:0;border:0}
   .vna-t.inv thead+tbody td.n .vna-warn{justify-content:flex-start}
   .vna .vna-paysw .vna-btn{padding:0 10px}
-  .vna-bar .vna-fullbtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .vna .vna-fullbtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .vna-backbtn~.vna-path{order:3;flex:1 1 100%}
   .vna-dec{flex-wrap:wrap}
   .vna-dec>div{flex:1 1 220px}

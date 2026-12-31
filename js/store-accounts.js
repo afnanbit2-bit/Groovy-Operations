@@ -732,7 +732,7 @@ window.acctReload=function(){_acctLoaded=false;_acctMeterCache={};_acctRerender(
 window.acctGo=function(id){_acctPage=0;window.showPage(id);};
 
 function _acctPageHead(id){
-  const tabs=[['acct-ledger','Ledger'],['acct-vendors','Vendors'],['acct-consumables','Consumables']];
+  const tabs=[['acct-ledger','Ledger'],['acct-vendors','Store vendors'],['acct-consumables','Consumables']];
   if(_acctCanAdmin())tabs.push(['acct-review','Review & close']);
   const active=(id==='acct-vendor'||id==='acct-category'||id==='acct-runner')?'acct-vendors':id;
   const b=_acctBalances();
