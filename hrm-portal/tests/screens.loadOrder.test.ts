@@ -1,6 +1,7 @@
 // Load order on Overtime and Reports: independent reads are started together instead of one after the other (the 4 to 6 second screens).
 // Result checks live in the existing suites; here a gated attendance feed proves the other reads do not wait for the day reads.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { createPinia, setActivePinia } from 'pinia'
 import { __setSessionForTest } from '@/auth/session'
 import { __setAdapterForTest, __setAttendanceSourceForTest } from '@/data/provider'
@@ -9,6 +10,8 @@ import { devAttendanceSource } from '@/data/devAttendance'
 import type { FakeAdapter } from '@/data/fakeAdapter'
 import type { AttendanceSource } from '@/data/attendanceSource'
 import { useOvertimeStore } from '@/stores/overtime'
+
+pinMidMonthDay()
 
 function gated() {
   const inner = devAttendanceSource()

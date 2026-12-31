@@ -1,5 +1,6 @@
 // Sweep of 20 Dec 2026 over the attendance, request and kiosk stores: each fix below has a test that fails on the code before it. Fake people only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { createPinia, setActivePinia } from 'pinia'
 import { __setSessionForTest } from '@/auth/session'
 import { __setAdapterForTest, __setAttendanceSourceForTest } from '@/data/provider'
@@ -19,6 +20,8 @@ import * as S from '@/logic/shifts'
 import { DEPT_DOC_ID } from '@/logic/departments'
 import { countsOn } from '@/logic/policyStart'
 import { boot, flushPromises } from './helpers'
+
+pinMidMonthDay()
 
 const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
 const W = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' || c.op === 'add' || c.op === 'update')
