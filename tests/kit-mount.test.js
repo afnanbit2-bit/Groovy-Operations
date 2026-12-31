@@ -13,7 +13,7 @@ const vm = require('vm');
 const { suite } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const src = read('js/kit-mount.js');
+const src = read('js/kit-mount.js').replace(/\r\n/g, '\n');
 const SHIPPED_LIST = `const KIT_PILOT_SCREENS = {'Courier:analytics': ['afnan', 'ammar', 'mustafa'],
   'Roles:people': [], 'Roles:cover': [], 'Roles:leaver': [], 'Roles:log': [], 'Roles:signup': []};`;
 const srcOff = src.replace(SHIPPED_LIST, 'const KIT_PILOT_SCREENS = {};'); /* tests start from an empty list; the shipped list is checked on its own in 3b */
