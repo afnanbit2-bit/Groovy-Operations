@@ -156,7 +156,7 @@ module.exports = async function () {
   s.ok('no blue or green info banner classes', !/info-banner|alert-info|alert-success/.test(src));
   s.ok('every visibility gate uses brgCanLook; booking paths keep brgCanBook', /const brgCanSee = \(\) => brgCanLook\(\)/.test(src) && /function brgPanelHtml\(r, a\) \{\n  if \(!brgCanLook\(\)/.test(src) && /function brgMountHtml\(\) \{ return brgCanLook\(\)/.test(src) && /if \(!containerEl \|\| !brgCanLook\(\)\) return;/.test(src));
   s.ok('_brgCall refuses before any fetch unless brgCanBook (look only makes zero function calls)', /async function _brgCall\(fn, body\) \{\n  if \(!brgCanBook\(\)\) return/.test(src) && /async function _brgLoadInfo\(force\) \{\n  if \(!brgCanBook\(\)\) return null;/.test(src));
-  s.ok('the rule lets QA read bridge_parcels and nothing writes', /match \/bridge_parcels\/\{doc\} \{ allow read: if isQaRead\(\) \|\| \(signedIn\(\) && userEmail\(\) in \[[^\]]+\]\); allow write: if false; \}/.test(read('firestore.rules')));
+  s.ok('the rule lets QA read bridge_parcels and nothing writes', /match \/bridge_parcels\/\{doc\} \{ allow read: if isQaRead\(\) \|\| \(signedIn\(\) && userEmail\(\) in \[[^\]]+\]\) \|\| hasRole\('own,opm,ffl,csl'\); allow write: if false; \}/.test(read('firestore.rules')));
   const ver = Number(/const CACHE_VERSION = 'v(\d+)'/.exec(sw)[1]);
   s.ok('CACHE_VERSION bumped past origin/main (v585)', ver >= 586, 'v' + ver);
   return s;
