@@ -45,7 +45,7 @@
     "js/kit-mount.js": {"afnan": 1, "ammar": 1, "mustafa": 1},
     "js/ma-core.js": {"afnan": 8, "ammar": 10, "raees": 1, "umair": 1},
     "js/master-accounts.js": {"afnan": 1, "ammar": 1},
-    "js/order-lookup.js": {"afnan": 1, "ammar": 1, "claude": 1, "mustafa": 1, "umair": 1},
+    "js/order-lookup.js": {"mustafa": 1},
     "js/payroll-history.js": {"afnan": 1, "ammar": 1},
     "js/pdv2-chat.js": {"babar": 2},
     "js/pdv2-costs.js": {"babar": 1},
