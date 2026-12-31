@@ -105,7 +105,7 @@ module.exports=function(){
   fs.readdirSync(path.join(ROOT,'assets','vendor'))
     .filter(f=>f.endsWith('.js')).forEach(f=>{
       s.ok('vendored '+f+' is loaded by index.html or by gvLib (js/shared.js)',
-        (indexHtml+read('js/shared.js')).indexOf('/assets/vendor/'+f)!==-1);
+        (indexHtml+read('js/shared.js')+read('js/hub-push.js')).indexOf('/assets/vendor/'+f)!==-1);   // firebase-messaging: import() in js/hub-push.js, only after the person taps Turn on
       s.ok('vendored '+f+' carries its version in the filename',
         /-\d+\.\d+\.\d+[.-]/.test(f));
       const lic='assets/vendor/'+f.replace(/^firebase-[a-z]+-/,'firebase-').replace(/(\.(umd|full|all))?(\.min)?\.js$/,'.LICENSE');
@@ -118,12 +118,13 @@ module.exports=function(){
   {
     const fb=fs.readdirSync(path.join(ROOT,'assets','vendor')).filter(f=>/^firebase-.*\.js$/.test(f));
     const app=fb.filter(f=>/^firebase-app-/.test(f));
-    s.eq('four modules, one of them the app',[fb.length,app.length].join('/'),'4/1');
+    s.eq('five modules, one of them the app',[fb.length,app.length].join('/'),'5/1');
     fb.forEach(f=>{
       const src=read('assets/vendor/'+f);
       s.eq(f+' imports only the app file next to it',[...src.matchAll(/\bfrom\s*"([^"]+)"/g)].map(m=>m[1]).join(),f===app[0]?'':'./'+app[0]);
       s.ok(f+' names no other host for a module and no source map',!/from\s*"https?:|import\(\s*["'`]https?:|\n\/\/# sourceMappingURL/.test(src));
-      s.ok(f+' is imported by index.html',indexHtml.indexOf("from'/assets/vendor/"+f+"'")>-1);
+      if(/^firebase-messaging-/.test(f))s.ok(f+' is imported on demand by js/hub-push.js (dynamic import), never statically by index.html',read('js/hub-push.js').indexOf("import('/assets/vendor/"+f+"')")>-1&&indexHtml.indexOf("from'/assets/vendor/"+f+"'")<0);
+      else s.ok(f+' is imported by index.html',indexHtml.indexOf("from'/assets/vendor/"+f+"'")>-1);
     });
   }
 

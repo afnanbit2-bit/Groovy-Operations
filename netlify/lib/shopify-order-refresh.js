@@ -26,6 +26,7 @@
 const admin = require("firebase-admin");
 const status = require("./shopify-order-status.js");
 const fulfil = require("./shopify-fulfil.js");
+const hubSummary = require("./hub-summary.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
 const PAGE_SIZE = 100;
@@ -147,7 +148,7 @@ async function refreshOrders(opts) {
           // Support order lookup (Dec 2026): name, tags, exchange_of and the courier fulfilments, additive and diffed with the
           // empty-is-missing rule so an order with nothing to say is never rewritten.
           const prevData = oSnapById.get(String(o.id)).data();
-          const fd = fulfil.diffFulfil(prevData, fulfil.orderFulfilFields(o, prevData && prevData.fulfillments));
+          const fd = fulfil.diffFulfil(prevData, fulfil.orderFulfilFields(o, prevData && prevData.fulfillments, { itemOf: (li) => { const ls = lSnapById.get(`${o.id}_${li.id}`); const ld = ls && ls.exists ? ls.data() : null; return ld ? { title: ld.product_title, product_type: ld.product_type } : null; } }));   // main_item: from the stored line doc when there is one
           if (Object.keys(fd).length) {
             writer.update(db.collection("shopify_orders").doc(String(o.id)), Object.assign(fd, { fulfil_synced_at: TS }));
             c.fulfil_changed = (c.fulfil_changed || 0) + 1;
@@ -186,6 +187,8 @@ async function refreshOrders(opts) {
         status: "complete", last_status: "success", last_error: null, stopped_because: null,
         last_complete_at: runStarted, last_success_at: TS,
       }, c));
+      // Hub Today (Dec 2026): refresh the small summary document after the run's own result is saved. Never throws, never changes this run's result.
+      if (opts.todaySummary !== false && left() > 60000) c.today_summary = await hubSummary.safeWriteTodaySummary({ db, now: opts.summaryNow ? opts.summaryNow() : Date.now() });
     }
     return Object.assign({ status: url ? "partial" : "complete", stopped_because: stoppedBecause, window_start: windowStart }, c);
   } catch (err) {

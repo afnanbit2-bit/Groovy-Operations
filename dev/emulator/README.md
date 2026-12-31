@@ -16,6 +16,11 @@ node dev/emulator/isolation-proof.js --inject-live   # MUST FAIL: deliberately c
 node dev/emulator/first-screens.js [--only 360-light] [--shots DIR] [--results FILE]   # wipes + reseeds the EMULATOR only; screenshots + a pass/fail table
 node dev/emulator/users-screen.js      # the Users screen (owners only), same options
 node dev/emulator/monitor-screen.js    # the Monitor screen (owners only); also writes extra made-up activity rows to the EMULATOR
+node dev/emulator/hub-screen.js [--only 360x740-light] [--shots DIR]   # Hub phase 0 (full-height chat): 1280x800, 1280x720, 360x740 touch, light + dark; screenshots go to /mnt/project-files/hub-build/proof by default
+node dev/emulator/hub-live.js [--only 1280x800-light] [--shots DIR]   # (rules enforced; needs the emulators running, or use hub-browser-suites.js) Hub phase 1 (live groups/messages in hub-db): TWO browsers, Sami and Umair; proofs to /mnt/project-files/hub-build/proof-data
+node dev/emulator/hub-rules.js          # loads the hub-db rules CANDIDATE into project demo-hubdb (used by tests/hub-data-emulator.js; the emulator enforces rules on the default database only)
+node dev/emulator/hub-browser-suites.js [--only 1280x800-light,360x740-dark]   # hub-live.js + hub-screen.js with the hub RULES ENFORCED (hub-enforce.js loads the candidate, page uses the default db via the emulator-only seam); each on a fresh emulator
+node dev/emulator/hub-suites.js          # ALL hub emulator suites (rules + data layer), one fresh emulator and own project id each; needs /tmp/emu (see its header)
 node dev/emulator/store-screen.js      # the Store Room reads (Dashboard, Inventory, Log) as a fake store user, owner and worker; writes made-up store items, movements and PO issue requests to the EMULATOR only
 node dev/emulator/bugs-screen.js       # the Bug Tracker (Bugs tab) as fake owner and worker; every button is today's bug function; made-up bugs, EMULATOR only
 node dev/emulator/courier-screen.js    # Courier Performance reads (Analytics, Record Day view, Log) as fake owner, manager, worker; fingerprints that nothing is written

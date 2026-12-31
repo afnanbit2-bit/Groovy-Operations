@@ -35,7 +35,9 @@ npm run typecheck && npm run lint
   action and every write (Profile's save, photo upload and sign-out are the same `window.profile*` functions the old buttons call; Activity is
   read-only). The plain logic (filter, sort, per-day counts, form rules) is `src/logic/*.js`, tested by `tests/kit-profile.test.js` and
   `tests/kit-activity.test.js`. A page that is replaced by the old app's `innerHTML` is unmounted by `kit-mount.js` on the next mount (sweep).
-- **Popups.** Select and menu popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar.
+- **Popups.** Select, menu, popover and tooltip popups are drawn inside the host (`src/lib/container.tsx`) and kept 64px clear of the old fixed top bar. Dialog and sheet are also portalled into the host and positioned `absolute` (not `fixed`), so they cover only the kit screen, never the old top bar or side menu.
+- **Full-height screens (Hub).** `js/hub.js` mounts into `#hub-host`; the `hub-shell` block at the end of `css/main.css` (keyed on `#main-content:has(>#hub-host)`) pins `#main-content` under the top bar and makes the shell exactly window-tall, so only the screen's own message area scrolls. The top bar height is measured by `hubFit()` (`--hub-top`, `--hub-bottom`). The screen sets `data-thread="open"` on its host on a phone thread, which hides the old bottom bar. Pane layout follows the screen's own width (ResizeObserver), not the window's. Test: `node dev/emulator/hub-screen.js`.
+- **Pinned dependency.** `@shadcn/react` is pinned to exactly `0.3.1` (no caret). Provenance (checked by the lead): npm shows 0.3.1, MIT, maintainer shadcn, repo github.com/shadcn-ui/ui, docs https://ui.shadcn.com/docs/react/message-scroller.
 - **Browser test.** `node dev/emulator/first-screens.js` (emulator, fake data, every outside request blocked; see `dev/emulator/README.md`).
 - **Adding a screen:** see `ui-kit/SCREENS.md` (a new file in `src/screens/<group>/` plus one name in that group's `register.ts`; `entry.tsx` is not edited). Rules and calculations stay in
   plain `.js` modules the node test runner can run; React files hold only the view.
@@ -79,3 +81,9 @@ command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit 
   Round 2 (early boot + dry run, see "Early boot" above; interleaved n = 7 medians): a repeat visit about 10 s after load is 0.04 s (Fast 3G) and 0.05 s (Slow 4G) slower
   than today's screen (was 0.14 s and 0.21 s); opened within seconds of load 0.18 s / 0.19 s; nothing cached 4.1 s and 2.9 s (unchanged). The per-screen split, a deferred
   below-the-fold render and scoping Tailwind's `@property` rules were measured and bought nothing; the kit's own JavaScript is about 40 ms of the open at 4x CPU.
+
+## Hub accent token
+The Hub's accent (rust/orange) lives in ONE place: `--hub-accent` (solid fills), `--hub-accent-soft` (gentle tint, own bubbles) and `--hub-accent-text` (accent text), defined once for light and once for dark in `src/hubui/hub.css`, as literals under `.grvy-kit`. Hub files use it only through the `.hub-a-*` classes (or `var(--hub-accent)`); never the kit's `brand` classes. To change the colour, edit those six lines. `tests/kit-hub-today.test.js` enforces this and also that Hub uses no red or destructive colour.
+
+## Hub data (phase 1, emulator only)
+Groups run on one store (`src/logic/hub-data.js`, plain JS, tested by `tests/kit-hub-data.test.js`); `Hub.tsx` owns it and keeps Groups mounted (hidden) on the Today tab. The Firebase calls live in `js/hub-data.js` (named database `hub-db`, refuses anything but the local emulator). Without a backend the screen shows the made-up sample conversation through the same store (`screens/hub/demo.ts`). Tests: `tests/hub-data-emulator.js` (two people, real rules), `dev/emulator/hub-live.js` (two browsers). See NOTES.md "Hub phase 1". Phase 2 (NOTES.md "Hub phase 2"): photos are private references (`hubmedia:...`) shown through `resolveMedia` (`screens/hub/Media.tsx`), and the quiet phone-alerts line (`screens/hub/Alerts.tsx`, props `alerts`) is fed by `js/hub-push.js`; both are handed in, the kit holds no Firebase.

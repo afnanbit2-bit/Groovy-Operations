@@ -58,7 +58,7 @@ function seed(){
   d['shopify_orders/1002']=o('paid');d['shopify_line_items/1002_21']=l(1002,21,2,'paid');
   d['shopify_orders/1003']=o('paid');d['shopify_line_items/1003_31']=l(1003,31,1,'paid');
   // 1004 is ALREADY what Shopify will say → must not be written
-  d['shopify_orders/1004']=Object.assign(o('voided','2026-09-10T00:00:00Z'),{refunded_at:null});
+  d['shopify_orders/1004']=Object.assign(o('voided','2026-09-10T00:00:00Z'),{refunded_at:null,main_item:{title:'T',product_type:'',qty:1}});
   d['shopify_line_items/1004_41']=Object.assign(l(1004,41,1,'voided'),{cancelled_at:'2026-09-10T00:00:00Z',refunded_quantity:0,refunded_at:null});
   return d;
 }
@@ -89,6 +89,8 @@ function withEnv(fn){const sv={};ENV.forEach(k=>{sv[k]=process.env[k];process.en
 
 module.exports=async function(){
   const s=suite('order-refresh');
+  // Hub Today (Dec 2026): the refresh now ends with a call to the summary writer; this in-memory Firestore has no where(), so that call FAILS here on purpose and the refresh must not care.
+  const ce=console.error;console.error=(...a)=>{if(/^\[hub-summary\]/.test(String(a[0])))return;ce(...a);};
   const NOW=Date.parse('2026-09-30T00:00:00Z');
   const base=st=>({db:st.fresh.db,token:'t',store:'shop',metaDoc:'order_refresh',mode:'scheduled',now:()=>NOW,clock:()=>st.T,budgetMs:10000,sleep:async ms=>{st.sleeps.push(ms);}});
   const mk=(docs)=>{const st={docs:docs||seed(),writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};st.fresh=loadFresh(st,[]);return st;};
@@ -99,6 +101,12 @@ module.exports=async function(){
   let r=await st.fresh.lib.refreshOrders(base(st));
   const D=st.docs;
   s.eq('complete',r.status,'complete');
+  { const st2=mk();global.fetch=scripted(st2,[page1()]);
+    const r2=await st2.fresh.lib.refreshOrders(Object.assign(base(st2),{budgetMs:300000}));
+    s.ok('Today summary: it failed in this fake (no where()), was reported, and the refresh still completed with its own counts',r2.status==='complete'&&r2.today_summary&&r2.today_summary.ok===false&&r2.orders_changed===3);
+    const r3=await (async()=>{const st3=mk();global.fetch=scripted(st3,[page1()]);return st3.fresh.lib.refreshOrders(Object.assign(base(st3),{budgetMs:300000,todaySummary:false}));})();
+    s.ok('todaySummary:false skips it (the on-demand tools and tests can opt out)',r3.status==='complete'&&r3.today_summary===undefined);
+    global.fetch=scripted(st,[page1()]); }
   s.eq('5 seen, 1 not held (9999), 3 orders changed (1004 already right)',J([r.orders_seen,r.orders_missing,r.orders_changed]),J([5,1,3]));
   s.eq('4 line docs changed (11,12,21,31), 1 line with no doc (13)',J([r.line_items_changed,r.line_items_missing]),J([4,1]));
   s.eq('line 11: 1+1 refunded of 3, latest refund date',J([D['shopify_line_items/1001_11'].refunded_quantity,D['shopify_line_items/1001_11'].refunded_at]),J([2,'2026-09-22T10:00:00Z']));
@@ -199,7 +207,7 @@ module.exports=async function(){
     st={docs:{},writes:[],urls:[],pageNo:0,tokens:{}};
     const f=loadFresh(st,['functions/shopify-order-sync.js']);
     global.fetch=scripted(st,[[{id:5001,order_number:5,created_at:'2026-09-29T00:00:00Z',currency:'PKR',total_price:'200',financial_status:'partially_refunded',cancelled_at:null,
-      line_items:[L(51,2),L(52,1)],refunds:[R('2026-09-29T05:00:00Z',51,1)]}]]);
+      payment_gateway_names:['Bank Deposit'],line_items:[L(51,2),L(52,1)],refunds:[R('2026-09-29T05:00:00Z',51,1)]}]]);
     const res=await f['functions/shopify-order-sync.js'].handler({});
     s.eq('200',res.statusCode,200);
     const a=st.docs['shopify_line_items/5001_51'],b=st.docs['shopify_line_items/5001_52'];
@@ -207,6 +215,52 @@ module.exports=async function(){
     s.eq('untouched line: 0 / null, cancelled_at null',J([b.refunded_quantity,b.refunded_at,b.cancelled_at]),J([0,null,null]));
     s.eq('order doc has refunded_at and cancelled_at',J([st.docs['shopify_orders/5001'].refunded_at,st.docs['shopify_orders/5001'].cancelled_at]),J(['2026-09-29T05:00:00Z',null]));
     s.eq('existing fields unchanged (quantity, price, financial_status)',J([a.quantity,a.price,a.financial_status]),J([2,100,'partially_refunded']));
+    s.eq('the new order doc carries the payment gateway names (names only)',J(st.docs['shopify_orders/5001'].payment_gateway_names),J(['Bank Deposit']));
   });
+
+  s.section('Hub Today: payment_gateway_names, backfilled by the refresh, idempotent, never wiped');
+  {
+    const gw=(docs)=>{const st={docs,writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};st.fresh=loadFresh(st,[]);return st;};
+    const mkDoc=(extra)=>Object.assign({order_number:7,created_at:'2026-09-28T00:00:00Z',total_price:300,financial_status:'pending',cancelled_at:null,refunded_at:null,synced_at:'OLD'},extra||{});
+    const gdocs={'shopify_orders/7001':mkDoc(),'shopify_orders/7002':mkDoc({payment_gateway_names:['Cash on Delivery'],name:'#7',tags:[],fulfillments:[],fulfil_open:false,exchange_of:''}),'shopify_orders/7003':mkDoc({payment_gateway_names:['Bank Deposit']})};
+    const st=gw(gdocs);
+    const feed=[{id:7001,financial_status:'pending',cancelled_at:null,payment_gateway_names:['Bank Deposit'],line_items:[],refunds:[]},
+      {id:7002,financial_status:'pending',cancelled_at:null,payment_gateway_names:['Cash on Delivery'],name:'#7',tags:'',fulfillments:[],line_items:[],refunds:[]},
+      {id:7003,financial_status:'pending',cancelled_at:null,line_items:[],refunds:[]}];   // payload without the field: must not wipe the stored one
+    global.fetch=scripted(st,[feed]);
+    let r=await st.fresh.lib.refreshOrders(base(st));
+    s.eq('an order missing the field gets it',J(st.docs['shopify_orders/7001'].payment_gateway_names),J(['Bank Deposit']));
+    s.eq('a payload without the field does not wipe the stored one',J(st.docs['shopify_orders/7003'].payment_gateway_names),J(['Bank Deposit']));
+    s.eq('the stored value is unchanged for an order that already had it',J(st.docs['shopify_orders/7002'].payment_gateway_names),J(['Cash on Delivery']));
+    st.writes.length=0;st.pageNo=0;
+    r=await st.fresh.lib.refreshOrders(base(st));
+    s.eq('second run over the same data: no write',st.writes.length,0);
+  }
+  s.section('Hub Today: main_item (first line item), backfilled by the refresh, idempotent, never wiped');
+  {
+    const st={docs:{},writes:[],urls:[],pageNo:0,T:0,sleeps:[],tokens:{}};
+    const mkDoc=(extra)=>Object.assign({order_number:8,created_at:'2026-09-28T00:00:00Z',total_price:300,financial_status:'pending',cancelled_at:null,refunded_at:null,synced_at:'OLD',name:'#8',tags:[],fulfillments:[],fulfil_open:false,exchange_of:'',payment_gateway_names:['Cash on Delivery']},extra||{});
+    const line=(oid,id,title,type,qty)=>({order_id:oid,line_item_id:id,product_title:title,product_type:type,quantity:qty,sku:'S',financial_status:'pending',synced_at:'OLD'});
+    st.docs={'shopify_orders/8001':mkDoc(),'shopify_orders/8002':mkDoc({main_item:{qty:2,title:'Black Hoodie',product_type:'Hoodies'}}),'shopify_orders/8003':mkDoc({main_item:{title:'Olive Cargo',product_type:'Pants',qty:1}}),'shopify_orders/8004':mkDoc(),
+      'shopify_line_items/8001_1':line(8001,1,'Navy Puffer Jacket','Outerwear',1),'shopify_line_items/8001_2':line(8001,2,'White Tee','T-Shirts',2),
+      'shopify_line_items/8002_1':line(8002,1,'Black Hoodie','Hoodies',2)};
+    st.fresh=loadFresh(st,[]);
+    const LI=(id,qty,title)=>({id,quantity:qty,price:'1.00',title,variant_id:1,sku:'S'});
+    const feed=[{name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8001,financial_status:'pending',cancelled_at:null,line_items:[LI(1,1,'Navy Puffer Jacket'),LI(2,2,'White Tee')],refunds:[]},
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8002,financial_status:'pending',cancelled_at:null,line_items:[LI(1,2,'Black Hoodie')],refunds:[]},                 // same as stored, stored keys in another order: no write
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8003,financial_status:'pending',cancelled_at:null,line_items:[],refunds:[]},                                          // no lines in the payload: must not wipe
+      {name:'#8',tags:'',fulfillments:[],payment_gateway_names:['Cash on Delivery'],id:8004,financial_status:'pending',cancelled_at:null,refunds:[]}];                                                       // no line_items key at all: nothing added
+    global.fetch=scripted(st,[feed]);
+    await st.fresh.lib.refreshOrders(base(st));
+    s.eq('an order missing it gets the first line by position, type from the stored line doc',J(st.docs['shopify_orders/8001'].main_item),J({title:'Navy Puffer Jacket',product_type:'Outerwear',qty:1}));
+    s.eq('no payload lines: the stored main_item is not wiped',J(st.docs['shopify_orders/8003'].main_item),J({title:'Olive Cargo',product_type:'Pants',qty:1}));
+    s.ok('no line_items key: no main_item is invented',!('main_item' in st.docs['shopify_orders/8004']));
+    s.ok('an order that already had the same main_item (keys in another order) is not rewritten',!st.writes.some(p=>/shopify_orders\/8002/.test(p)));
+    s.ok('the field holds product fields only',Object.keys(st.docs['shopify_orders/8001'].main_item).sort().join()==='product_type,qty,title');
+    st.writes.length=0;st.pageNo=0;
+    await st.fresh.lib.refreshOrders(base(st));
+    s.eq('second run over the same data: no write',st.writes.length,0);
+  }
+  console.error=ce;
   return s;
 };

@@ -1104,6 +1104,19 @@ function _hrmMobAppend(mob){
   mob.className=n<5?'cols-'+n:'';   // cols-2/3/4 exist in main.css; five is the default grid
   mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
 }
+// Hub (js/hub.js, typeof-guarded, fails closed): the same two appenders for the role-scoped bars that have no More sheet. Only for a person on the pilot lists.
+function _hubOk(){return typeof hubCanSee==='function'&&hubCanSee()===true;}
+function _hubNavAppend(){
+  const sb=document.getElementById('sidebar');
+  if(sb&&_hubOk()&&String(sb.innerHTML).indexOf('id="nav-hub"')<0)sb.innerHTML+='<div class="nav-item" id="nav-hub" onclick="window.showPage(\'hub\')">Hub</div>';
+}
+function _hubMobAppend(mob){
+  if(!mob||!_hubOk()||String(mob.innerHTML).indexOf('id="mobnav-hub"')>=0)return;
+  mob.innerHTML+=_mobNavBtn('hub','list','Hub',"window.showPage('hub')");
+  const n=(String(mob.innerHTML).match(/class="mob-nav-btn"/g)||[]).length;
+  mob.className=n<5?'cols-'+n:'';
+  mob.style.gridTemplateColumns=n>5?'repeat('+n+',1fr)':'';
+}
 const _HRM_MORE_ITEM={iconName:'people',label:_HRL_LABEL,onClick:'window.closeMobSheet();window.openHRMPortal()'};
 function buildNav(){
   _qaNormalizeSession();
@@ -1119,6 +1132,7 @@ function buildNav(){
       +`<div class="nav-divider"></div><div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory Intel</div>`
       +(_canSeeGatePass()?_gpNavItemHTML():'')
       +(_canSeeCreativeHub()?`<div class="nav-item" id="nav-creative-hub" onclick="window.showPage('creative-hub')">Milanote</div>`:'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1132,6 +1146,7 @@ function buildNav(){
       +(typeof olkCanSee==='function'&&olkCanSee()?item('order-lookup','Order Lookup'):'')
       +(_canSeeGatePass()?item('gatepass','Gate Pass'):'')
       +(_canSeeCreativeHub()?item('creative-hub','Milanote'):'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1150,6 +1165,7 @@ function buildNav(){
     const sb=document.getElementById('sidebar');
     if(sb)sb.innerHTML=(_canSeeTheBoard()?_tbNavItemHTML(true)
       :'<div class="nav-item on">no pages</div>')+(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1173,6 +1189,7 @@ function buildNav(){
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1186,6 +1203,7 @@ function buildNav(){
       :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
       +(_canSeeGatePass()?_gpNavItemHTML():'');
+    _hubNavAppend();
     _hrmNavAppend();
     _renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});
     return;
@@ -1226,6 +1244,7 @@ function buildNav(){
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
   if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
+  if(typeof hubCanSee==='function'&&hubCanSee())mainItems.push({id:'hub',label:'Hub'});   // Hub phase 0 (js/hub.js: typeof, fails closed; flags HUB_PILOT_USERS + KIT_PILOT_USERS)
   if(om)mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // QA reads bug_reports (isQaRead); its Report Bug button is refused
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
@@ -1362,6 +1381,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('fulfillment-log','list','Log',"window.showFulfillTab('log')")
                  +(acc?_mobNavBtn('fulfillment-accounts','money','Accounts',"window.showFulfillTab('accounts')"):'')
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1415,6 +1435,7 @@ function _renderMobNav(ctx){
                  +_mobNavBtn('tb-lists','list','Lists',"window.showPage('tb-lists')")
                  +_mobNavBtn('tb-inbox','tray','Inbox',"window.showPage('tb-inbox')")
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1429,6 +1450,7 @@ function _renderMobNav(ctx){
     mob.innerHTML=(qcd?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")
                     :_mobNavBtn('packing','box','Packing',"window.showPage('packing')")+_mobNavBtn('bstock','tray','B-Stock',"window.showPage('bstock')"))
                  +(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');
+    _hubMobAppend(mob);
     _hrmMobAppend(mob);
     _updateMobNavActive(currentPage);
     return;
@@ -1465,6 +1487,7 @@ function _renderMobNav(ctx){
   }
   mob.className=cols===3?'cols-3':cols===4?'cols-4':'';
   mob.innerHTML=html;
+  if(isWorker||isViewer)_hubMobAppend(mob);   // their fixed bar has no More sheet (Hub is flagged: nothing is added unless they are on the pilot lists)
   _updateMobNavActive(currentPage);
 }
 
@@ -1479,7 +1502,7 @@ function _updateMobNavActive(pageId){
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
-    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
+    'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more','hub':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
     'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
@@ -1545,6 +1568,7 @@ window.openCsrMoreSheet=function(){
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'});
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1557,6 +1581,7 @@ window.openFulfillMoreSheet=function(){
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1604,6 +1629,7 @@ window.openMktMoreSheet=function(){
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
   if(_canSeeTheBoard())items.unshift({label:_tbNavLabel(),pageId:_tbNavHome()});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // no icon — see buildNav()
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1626,6 +1652,7 @@ window.openMoreSheet=function(){
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});   // Support order lookup (flagged)
+  if(typeof hubCanSee==='function'&&hubCanSee())items.push({iconName:'list',label:'Hub',pageId:'hub'});   // Hub phase 0 (flagged)
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
@@ -1678,6 +1705,7 @@ window.openStoreMoreSheet=function(){
   );
   if(typeof _canApproveEdits==='function'&&_canApproveEdits())items.push({iconName:'list',label:'Edit Inbox',pageId:'po-edit-inbox'});
   if(_canSeeCreativeHub())items.push({label:'Milanote',pageId:'creative-hub'}); // staged rollout, no icon — see buildNav()
+  if(_hubOk())items.push({iconName:'list',label:'Hub',pageId:'hub'});
   if(_canSeeHRM())items.push(_HRM_MORE_ITEM);
   window.openMobSheet('More',items);
 };
@@ -1733,26 +1761,28 @@ window.showPage=async function(id){
   // other pages (e.g. the topbar logo's dashboard link) EXCEPT the chrome
   // pages above, which are for everyone.
   // (Phase D: 'shopify-intel' is the one other page this role reaches — Inventory Intel in its units-only view, js/shopify.js.)
-  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&id!=='order-lookup'&&_CHROME_PAGES.indexOf(id)<0)id='fulfillment';
+  // Hub (js/hub.js): an internal role on the pilot lists reaches it through every scope below (_hubOk fails closed; external and creator roles are never in HUB_ROLES).
+  const _hubPass=id==='hub'&&_hubOk();
+  if(session&&session.role==='fulfillment'&&id!=='fulfillment'&&id!=='shopify-intel'&&id!=='gatepass'&&id!=='order-lookup'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass)id='fulfillment';
   // Creator & Content Operations Lead: the Sales Team pages and a
   // view-only Inventory Intel, plus the chrome pages. Inventory Intel is
   // allowed ONLY because that page never writes — if it ever gains a write
   // action this grant must be revisited (logged in the Inventory
   // Intelligence change request). Creative Hub's pages get through only
   // for someone ON the hub list (_canSeeCreativeHub), never for the role.
-  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0
+  if(session&&session.role==='creator_content_ops_lead'&&!String(id).startsWith('mkt-')&&!String(id).startsWith('tb-')&&id!=='shopify-intel'&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass
      &&!(_CREATIVE_HUB_PAGES.indexOf(id)>-1&&_canSeeCreativeHub()))id='mkt-creators';
   // Project Denim external login: the Denim page and the profile page, nothing else (same rewrite-the-id shape as the scopes above).
   if(session&&session.role==='denim_partner'&&id!=='project-denim'&&id!=='profile')id='project-denim';
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
-  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
+  if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass)id='tb-dash';
   // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list.
   // Master Accounts too (Ammar, 28 Dec 2026: the tester must see it), look only; its data needs the ma_* read rules for QA.
   // Bug Tracker and Notes were closed here until their rules took isQaRead(); both open now.
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
-  if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
+  if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0&&!_hubPass
      &&!(typeof CSR_LEAD_PAGES!=='undefined'&&CSR_LEAD_PAGES.indexOf(id)>-1))id='dashboard';
   // Milanote opens straight onto Mood Boards (29 Sept 2026, Afnan): the hub
   // grid of Notes / SOPs / Storage / Chat is not in use yet, so the nav's
@@ -1818,6 +1848,7 @@ function renderPage(id){
   else if(id==='gatepass'){gpPage=1;m.innerHTML=renderGatePass();window.switchGPTab(gpActiveTab||'outward');}
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
+  else if(id==='hub'){if(typeof hubRenderPage==='function')hubRenderPage(m);else m.textContent='';}   // Hub phase 0 (js/hub.js: typeof, fails closed)
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
   else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
@@ -1933,6 +1964,7 @@ function renderPage(id){
 const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
+  'hub':'Hub',
   'dashboard':'Dashboard',
   'po-create':'New PO',
   'po-registry':'PO Registry',

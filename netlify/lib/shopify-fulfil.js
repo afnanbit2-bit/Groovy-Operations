@@ -7,7 +7,8 @@
  *   exchange_of   "#48102" when this is an exchange order against that order, else "". Parsed from the
  *                 "Associated order:#n" tag, so the free-text note is never stored.
  *   fulfillments  small objects: {id, status, shipment_status, tracking_company, tracking_number, tracking_url,
- *                 created_at, updated_at, events:[{status, at}]}. No line items, no address, no customer field.
+ *                 created_at, updated_at, events:[{status, at}]}. No address, no customer field.
+ *   main_item     Hub Today (Dec 2026): {title (80), product_type (40), qty} of the FIRST line item, product fields only; absent when the payload has no line items.
  *   fulfil_open   server-side helper: true while the order is not cancelled and has a live fulfilment that is not yet
  *                 delivered. The 4-hourly refresh uses it to pick the orders whose parcels need a re-read.
  *
@@ -74,7 +75,20 @@ function isDelivered(f) {
 
 /* order: a REST orders.json order. prevFulfillments: the list already stored (so events fetched earlier are not lost
  * when a payload carries none). Returns the additive fields. */
-function orderFulfilFields(order, prevFulfillments) {
+/* Hub Today (Dec 2026): the first line item by position, product fields only (no customer data): {title (80), product_type (40), qty}. opts.itemOf(li) may
+ * return {title, product_type} from a better source (the sync's product map, or the stored shopify_line_items doc in the refresh); else the payload's own
+ * title is used and product_type is "". Returns null when the payload carries no line items (a narrow read, or an order with none), so nothing is ever wiped. */
+function mainItemOf(order, opts) {
+  const lines = order && order.line_items;
+  if (!Array.isArray(lines) || !lines.length || !lines[0]) return null;
+  const li = lines[0];
+  const alt = (opts && typeof opts.itemOf === "function" && opts.itemOf(li)) || {};
+  const title = str(alt.title || li.title || li.name, 80);
+  const qty = parseInt(li.quantity, 10);
+  return { title, product_type: str(alt.product_type, 40), qty: qty > 0 ? qty : 0 };
+}
+
+function orderFulfilFields(order, prevFulfillments, opts) {
   const o = order || {};
   const prevById = new Map((prevFulfillments || []).map((p) => [String(p.id), p]));
   const list = (Array.isArray(o.fulfillments) ? o.fulfillments : [])
@@ -82,20 +96,26 @@ function orderFulfilFields(order, prevFulfillments) {
     .map((f) => mapFulfilment(f, prevById.get(String(f && f.id))));
   const tags = parseTags(o.tags);
   const live = list.filter((f) => f.status !== "cancelled");
-  return {
+  const out = {
     name: o.name ? str(o.name, 40) : "",
     tags,
     exchange_of: exchangeOf(tags),
     fulfillments: list,
     fulfil_open: !o.cancelled_at && live.some((f) => !isDelivered(f)),
   };
+  // Hub Today (Dec 2026): how the order is paid ("Cash on Delivery", "Bank Deposit", ...), gateway NAMES only, no personal data. Present only when the
+  // payload carries the field: the narrow open-order read (NARROW_FIELDS) has none, and must never overwrite the stored list with an empty one.
+  if (Array.isArray(o.payment_gateway_names)) out.payment_gateway_names = o.payment_gateway_names.map((g) => str(g, 60)).filter(Boolean).slice(0, 5);
+  const mi = mainItemOf(o, opts);
+  if (mi) out.main_item = mi;
+  return out;
 }
 
 // Empty values count as "missing" so an order with nothing to say is not rewritten on every refresh.
 const norm = (v) => {
   if (v === undefined || v === null || v === "" || v === false) return null;
   if (Array.isArray(v) && !v.length) return null;
-  return JSON.stringify(v);
+  return JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((a, key) => { a[key] = x[key]; return a; }, {}) : x));   // key order never counts (Firestore returns map keys sorted)
 };
 function diffFulfil(existing, next) {
   const out = {};
@@ -163,4 +183,4 @@ async function refreshOpenFulfilments(opts) {
   return c;
 }
 
-module.exports = { orderFulfilFields, diffFulfil, parseTags, exchangeOf, mapEvents, mapFulfilment, isDelivered, refreshOpenFulfilments, NARROW_FIELDS };
+module.exports = { orderFulfilFields, mainItemOf, diffFulfil, parseTags, exchangeOf, mapEvents, mapFulfilment, isDelivered, refreshOpenFulfilments, NARROW_FIELDS };

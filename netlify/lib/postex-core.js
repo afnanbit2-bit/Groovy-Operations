@@ -396,6 +396,8 @@ async function syncRange({ token, fromDate, toDate, fetchWin = fetchWindow, now 
   await health.writeHealth(db, hf);
   const hAll = await health.readHealth(db);
   await health.raiseAlerts(db, hAll, summary.lastRun, {});
+  // Hub Today (Dec 2026): refresh the small summary document. Never throws; a failure only logs and never changes this run's result.
+  if (ok) await require("./hub-summary").safeWriteTodaySummary({ db, now: now() });
   return summary;
 }
 

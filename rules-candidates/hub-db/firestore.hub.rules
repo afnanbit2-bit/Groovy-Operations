@@ -1,0 +1,138 @@
+// Groovy Operations -- Firestore rules for the NAMED DATABASE `hub-db` (Hub team chat). A CANDIDATE: a file only, never published by this
+// work. Publishing goes through the publish-firestore-rules workflow (database input) after the owners say yes; see docs/claude/rules-publish-protocol.md.
+// Same identity approach as firestore.hrm.rules: the signed-in email claim (<username>@groovy.op) is the person and the role; the QA harness and the
+// external Project Denim logins are never "signed in" here. Default-deny: no catch-all. Every get()/exists() below names a hub-db collection only.
+// QA reads everything EXCEPT hub_devices (push tokens are secrets), hub_audit (owner-only) and the per-person read markers; it writes nothing anywhere.
+// Owners: afnan, ammar (keep in step with firestore.rules isOwner by hand). Membership is hub_groups/{gid}.members (a list of usernames) and is
+// written by owners only, so nobody can add themselves to a group.
+rules_version = '2';
+service cloud.firestore {
+match /databases/{database}/documents {
+function isQa() { return request.auth != null && (rtk().get('email', '') == 'claude@groovy.op' || request.auth.uid == '8TKOO3GKhBb0NSEEK15LFTIAshI2'); }
+// QA login (claude@groovy.op, docs/claude/qa-access.md): owner-styled in the app, it may READ most of hub (isQaRead) but never WRITE any of it. signedIn() and
+// therefore isOwner(), isMember() and hubStaff() are false for it, so every create/update/delete below refuses it; no write rule may name isQa()/isQaRead().
+function isQaRead() { return isQa() && request.method in ['get', 'list']; }
+function isDenimExternal() { return request.auth != null && rtk().get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz']; }
+function signedIn() { return request.auth != null && !isQa() && !isDenimExternal() && rtk().get('email', '').matches('^[a-z0-9._]+@groovy[.]op$'); }
+function rtk() { return request.auth.token; }
+function rqd() { return request.resource.data; }
+function rsd() { return resource.data; }
+function rqg(k, d) { return rqd().get(k, d); }
+function rsg(k, d) { return rsd().get(k, d); }
+function dk(a, b) { return a.diff(b).affectedKeys(); }
+function me() { return rtk().email.split('@')[0]; }
+function strM(v, hi) { return v is string && v.size() <= hi; }
+function strB(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+function isOwner() { return signedIn() && rtk().email in ['afnan@groovy.op','ammar@groovy.op']; }
+function hubStaff() { return signedIn() && exists(/databases/$(database)/documents/hub_members/$(me())); }
+function grp(g) { return get(/databases/$(database)/documents/hub_groups/$(g)).data; }
+function isMember(g) { return signedIn() && me() in grp(g).members; }
+function cardGid(c) { return get(/databases/$(database)/documents/hub_cards/$(c)).data.gid; }
+
+// ---- messages (hub_groups/{gid}/messages and hub_cards/{cid}/thread share one shape) ----
+function kindOk(k) { return k in ['text','photo','voice','card','system','agent']; }
+// attachments: metadata only, at most 10, each a small map of known keys (no phone / address / email keys can ride along)
+function attMeta(m) { return m is map && m.keys().hasOnly(['name','type','size','url','w','h','dur']) && strM(m.get('name', ''), 200) && strM(m.get('type', ''), 100) && strM(m.get('url', ''), 600); }
+function attOk(a) {
+return a is list && a.size() <= 10
+&& (a.size() < 1 || attMeta(a[0])) && (a.size() < 2 || attMeta(a[1])) && (a.size() < 3 || attMeta(a[2])) && (a.size() < 4 || attMeta(a[3])) && (a.size() < 5 || attMeta(a[4]))
+&& (a.size() < 6 || attMeta(a[5])) && (a.size() < 7 || attMeta(a[6])) && (a.size() < 8 || attMeta(a[7])) && (a.size() < 9 || attMeta(a[8])) && (a.size() < 10 || attMeta(a[9]));
+}
+function msgNew(g) {
+let d = rqd();
+return d.keys().hasOnly(['author','text','replyTo','createdAt','reactions','attachments','kind','cardId','fwd'])
+&& d.keys().hasAll(['author','text','createdAt','kind'])
+&& d.author == me() && d.createdAt == request.time && strM(d.text, 4000) && kindOk(d.kind)
+&& (!('replyTo' in d) || d.replyTo == null || strM(d.replyTo, 100))
+&& (!('cardId' in d) || strM(d.cardId, 100))
+&& (!('fwd' in d) || strM(d.fwd, 80))
+&& rqg('reactions', {}) == {} && attOk(rqg('attachments', []))
+&& (isMember(g) ? (d.kind != 'system' || isOwner()) && (d.kind != 'agent' || isOwner()) : isOwner() && d.kind == 'agent');
+}
+// only reactions.<my username> may change on anybody's message; the author may also edit the text
+function reactOk() { return rqg('reactions', {}) is map && dk(rqg('reactions', {}), rsg('reactions', {})).hasOnly([me()]) && strM(rqg('reactions', {}).get(me(), ''), 16); }
+function msgUpd(g) {
+return isMember(g) && reactOk()
+&& (dk(rqd(), rsd()).hasOnly(['reactions'])
+|| (rsd().author == me() && dk(rqd(), rsd()).hasOnly(['text','reactions','editedAt']) && strM(rqd().text, 4000)
+&& (!('editedAt' in dk(rqd(), rsd())) || rqd().editedAt == request.time)));
+}
+function msgDel(g) { return isOwner() || (isMember(g) && rsd().author == me() && rsd().createdAt + duration.value(15, 'm') >= request.time); }
+
+match /hub_members/{u} {
+allow read: if isQaRead() || isOwner() || (signedIn() && me() == u);
+allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['profile','role','groups','displayName','active'])
+&& strM(request.resource.data.get('profile', ''), 200) && strM(request.resource.data.get('role', ''), 40)
+&& request.resource.data.get('groups', []) is list && request.resource.data.get('groups', []).size() <= 50 && strM(request.resource.data.get('displayName', ''), 80);
+allow delete: if isOwner();
+}
+match /hub_groups/{g} {
+// resource.data (not isMember(g)) so that a LIST query "groups where members array-contains me" is allowed: a query is checked against the stored
+// documents, and get() of the document being listed cannot be tied to them. A single read of one group uses the same rule.
+allow read: if isQaRead() || isOwner() || (signedIn() && me() in resource.data.members);
+allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['name','members','createdAt','createdBy'])
+&& strB(request.resource.data.get('name', ''), 1, 80) && request.resource.data.get('members', []) is list && request.resource.data.get('members', []).size() <= 200;
+allow delete: if isOwner();
+match /messages/{m} {
+allow read: if isQaRead() || isOwner() || isMember(g);
+allow create: if msgNew(g);
+allow update: if msgUpd(g);
+allow delete: if msgDel(g);
+}
+match /reads/{u} {
+allow read, delete: if signedIn() && me() == u && isMember(g);
+// lastRead = the read marker; muted = this person's own switch "no phone alerts for this group". Only the person reads or writes it (owners cannot); hub-notify reads it with the Admin SDK.
+allow create, update: if signedIn() && me() == u && isMember(g) && request.resource.data.keys().hasOnly(['lastRead','muted']) && request.resource.data.keys().hasAny(['lastRead','muted'])
+&& (!('lastRead' in request.resource.data) || request.resource.data.lastRead is timestamp) && (!('muted' in request.resource.data) || request.resource.data.muted is bool);
+}
+}
+match /hub_cards/{c} {
+allow read: if isQaRead() || isOwner() || isMember(rsd().gid);
+allow create: if isMember(rqd().gid) && rqd().keys().hasOnly(['gid','title','body','status','assignee','createdBy','createdAt','updatedAt','ref'])
+&& rqd().keys().hasAll(['gid','title','status','createdBy','createdAt']) && rqd().createdBy == me() && rqd().createdAt == request.time
+&& strB(rqd().title, 1, 200) && strM(rqg('body', ''), 4000) && strM(rqg('assignee', ''), 60) && strM(rqg('ref', ''), 200)
+&& rqd().status in ['not_started','pending','cleared'] && (!('updatedAt' in rqd()) || rqd().updatedAt == request.time);
+allow update: if isMember(rsd().gid) && dk(rqd(), rsd()).hasOnly(['title','body','status','assignee','updatedAt','ref'])
+&& rqd().updatedAt == request.time && strB(rqd().title, 1, 200) && strM(rqg('body', ''), 4000) && strM(rqg('assignee', ''), 60) && strM(rqg('ref', ''), 200)
+&& rqd().status in ['not_started','pending','cleared'];
+allow delete: if isOwner();
+match /thread/{m} {
+allow read: if isQaRead() || isOwner() || isMember(cardGid(c));
+allow create: if msgNew(cardGid(c));
+allow update: if msgUpd(cardGid(c));
+allow delete: if msgDel(cardGid(c));
+}
+}
+// ---- the chat about ONE order (Hub Today, order sheet): hub_order_threads/{ORDERKEY}/messages. ORDERKEY = the order name without the hash, upper case ("48190", "EX224118").
+// Any hub staff member (hubStaff(): has a hub_members doc) or owner reads and writes (an owner needs no hub_members doc); QA reads only. Plain text only (no attachments, no replies, no reactions),
+// author = own username, createdAt = server time, same 4000-character limit. An author may delete their OWN message for 15 minutes (owners get no extra right here). No edits.
+function orderKeyOk(k) { return k.matches('^[A-Z0-9]{1,24}$'); }
+function orderStaff(k) { return (isOwner() || hubStaff()) && orderKeyOk(k); }
+match /hub_order_threads/{k}/messages/{m} {
+allow read: if isQaRead() || orderStaff(k);
+allow create: if orderStaff(k) && rqd().keys().hasOnly(['author','text','createdAt','kind','attachments']) && rqd().keys().hasAll(['author','text','createdAt','kind'])
+&& rqd().author == me() && rqd().createdAt == request.time && strB(rqd().text, 1, 4000) && rqd().kind == 'text' && rqg('attachments', []) == [];
+allow update: if false;
+allow delete: if orderStaff(k) && rsd().author == me() && rsd().createdAt + duration.value(15, 'm') >= request.time;
+}
+match /hub_objectives/{o} {
+allow read: if isQaRead() || isOwner() || hubStaff();
+allow create, update: if isOwner() && request.resource.data.keys().hasOnly(['title','body','status','owner','dueAt','createdAt','updatedAt'])
+&& strB(request.resource.data.get('title', ''), 1, 200) && strM(request.resource.data.get('body', ''), 4000) && strM(request.resource.data.get('status', ''), 30);
+allow delete: if isOwner();
+}
+match /hub_devices/{u}/tokens/{t} {
+allow read, delete: if signedIn() && me() == u;
+allow create, update: if signedIn() && me() == u && request.resource.data.keys().hasOnly(['token','platform','createdAt','lastSeen','seenAt'])
+&& request.resource.data.keys().hasAll(['token','platform']) && strB(request.resource.data.token, 20, 4096)
+&& request.resource.data.platform in ['ios','android','web'] && (!('seenAt' in request.resource.data) || request.resource.data.seenAt is timestamp);
+}
+match /hub_audit/{a} {
+allow read: if isOwner();
+allow create: if hubStaff() && request.resource.data.keys().hasOnly(['actor','action','target','at','meta'])
+&& request.resource.data.keys().hasAll(['actor','action','at']) && request.resource.data.actor == me() && request.resource.data.at == request.time
+&& strB(request.resource.data.action, 1, 64) && strM(request.resource.data.get('target', ''), 200) && request.resource.data.get('meta', {}) is map;
+allow update, delete: if false;
+}
+}
+}

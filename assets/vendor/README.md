@@ -143,3 +143,12 @@ The package has no licence file; `firebase-10.12.2.LICENSE` is the Apache-2.0 te
 source headers. An upgrade changes all four together, plus the portal's version (`hrm-portal/package.json`,
 `hrm-portal/public/enter.html`) and `stock/fb.js`; the tests compare them. `color-backfill.html`,
 `pantone-importer.html` and the portal's `enter.html` still load from gstatic.
+
+## Firebase messaging 10.12.2 (27 Dec 2026, Hub phone alerts, built off)
+
+`firebase-messaging-10.12.2.js` from the same npm tarball as the four above (the tarball's `dist.integrity` matched the value recorded in the Firebase section:
+`sha512-ZxEdtSvP1I9su1yf32D8TIdgxtPgxwr6z3jYAR1TXS/t+fVfpoPc/N1/N2bxOco9mNjUoc+od34v5Fn4GeKs6Q==`). Package file `firebase-messaging.js`, sha256
+`c28064598de8d36d4f19bffbf443141ede3879ae7f59a3df2aafad3f92afe93c`; sha256 here `1cba8f5c0bb4715b5069ad5c4d06da2b28b9b53d3f8c1711d5b229c2ce186079`.
+The same two text changes as the others (gstatic app import -> `./firebase-app-10.12.2.js`, source map line removed). Unlike the four, it is NOT imported by
+`index.html`: `js/hub-push.js` loads it with `import()` only after a person taps "Turn on" alerts (and only once the public push key is filled in).
+

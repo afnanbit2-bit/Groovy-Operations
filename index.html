@@ -55,7 +55,7 @@
 </script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261231v591mainpaycheck">
+<link rel="stylesheet" href="/css/main.css?v=20261231v606mainhub">
 <link rel="stylesheet" href="/css/workbench.css?v=20261231v591workbench">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
@@ -338,9 +338,9 @@ window.__vendorFallback=function(url){
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
-<script src="/js/shared.js?v=20261231v591sharedpaycheck"></script>
+<script src="/js/shared.js?v=20261231v606sharedhub"></script>
 <script src="/js/print-engine.js?v=20261231v597printengine"></script>
-<script src="/js/auth.js?v=20261229v583auth"></script>
+<script src="/js/auth.js?v=20261231v606authhub"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
 <script src="/js/pos.js?v=20261231v597pos"></script>
 <script src="/js/po-print.js?v=20261231v597poprint"></script>
@@ -428,6 +428,11 @@ window.__vendorFallback=function(url){
 <script src="/js/qc-datacheck.js?v=20261226lzqcdatacheck"></script>
 <script src="/js/order-lookup.js?v=20261230olkback"></script>
 <script src="/js/bridge.js?v=20261230brgui"></script>
+<script src="/js/hub-media.js?v=20261227hub13"></script>
+<script src="/js/hub-push.js?v=20261227hub14"></script>
+<script src="/js/hub-data.js?v=20261228hub17"></script>
+<script src="/js/hub-orders-data.js?v=20261228hub20"></script>
+<script src="/js/hub.js?v=20261228hub21"></script>
 <script src="/js/pdv2-roles.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-partner.js?v=20261218pdv2r6"></script>
 <script src="/js/pdv2-ui.js?v=20261218pdv2p9u"></script>
@@ -460,7 +465,7 @@ window.__vendorFallback=function(url){
 <script src="/js/kit-mount.js?v=20261228kit9"></script>
 <script type="module">
 import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
-import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
+import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites,serverTimestamp,deleteField,startAfter,disableNetwork,enableNetwork,Timestamp,FieldPath}from'/assets/vendor/firebase-firestore-10.12.2.js';
 import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'/assets/vendor/firebase-auth-10.12.2.js';
 import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'/assets/vendor/firebase-database-10.12.2.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
@@ -521,6 +526,8 @@ Object.assign(window,{
   rtdbRef,rtdbGet,rtdbChild,rtdbOnValue,rtdbOff
 });
 window.hrmdb=firestoreHrmDb;
+// Hub (js/hub-data.js) gets the Firebase functions it needs from here and opens its own named database itself, in emulator mode only (it refuses otherwise).
+window.hubdbSdk={app,getFirestore,connectFirestoreEmulator,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,query,orderBy,where,limit,startAfter,onSnapshot,serverTimestamp,deleteField,disableNetwork,enableNetwork,Timestamp,FieldPath};
 if(typeof window.hrmDbInstall==='function')window.hrmDbInstall(window);
 if(typeof window.__bootApp==='function')window.__bootApp();
 </script>

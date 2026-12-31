@@ -456,6 +456,7 @@ window.doLogout=function(){
       location.reload();return;
     }
   }
+  if(typeof window.hubpushOffDevice==='function'){try{await window.hubpushOffDevice();}catch(_){}}   // Hub phone alerts: this phone's push token goes first, so a signed-out phone gets nothing
   if(typeof window.stkmOffDevice==='function'){try{await window.stkmOffDevice();}catch(_){}}   // Money's unsent costs: sent if the database answers, then off this device
   _authSiStart();_authSiTell();await _authSiClear();   // Inventory Intel's saved copy (bounded, never blocks)
   await signOut(auth);session=null;sessionStorage.clear();
@@ -485,6 +486,7 @@ async function startApp(){
   try{window.__gvSignOutStarted=false;}catch(_){}   // a fresh sign-in: saving the copy is allowed again
   _authSiOwnerCheck(session.uid);   // a different account than last time on this device: its saved Inventory Intel copy goes
   try{if(window.aaInit)window.aaInit();}catch(_){}   // owner act-as: the amber banner while the token says so (js/actas.js); never awaited
+  try{if(typeof window.hubpushOnOpen==='function')window.hubpushOnOpen();}catch(_){}   // Hub alerts: stale registration of someone else cleared, seenAt refreshed (once a day); never awaited
   // Whatever name and photo this person chose on their Profile.
   //
   // NEVER AWAIT THIS. It was awaited when Profiles shipped, so that
