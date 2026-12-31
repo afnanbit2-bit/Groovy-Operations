@@ -14,7 +14,7 @@ Kept up to date by Ammar's Claude. Marks: **Decided** (by whom, when), **Positio
 - **New-look screens (Built, not live).** React, TypeScript, Tailwind and stock shadcn on a Studio colour set, built on a separate branch with made-up data. Built so far: Profile, Activity, Users, Monitor, Order Lookup, Store room reads, Fabric reads, Production Ops reads. Flags are off. The kit source lives in a separate private repository.
 - **Rules diet (Built, live).** The database rules were made smaller with identical behaviour. A second step is a draft pull request.
 - **QC rights (Built on a branch, not live).** The new QC head gets the same rights as the existing QC floor. Nothing in Afnan's QC design changes.
-- **January payroll second check (Built on a branch, not live).** Afnan checks a slip (Ammar is the backup); this is the normal route, not a lock, because Mustafa can mark a slip paid as well (Ammar, 28 Dec). The branch as built still blocks Mark paid until checked; it changes before the pull request opens (Proposed).
+- **January payroll second check (Built, live since 30 Dec on Ammar's yes, pull request 267).** Afnan checks a slip (Ammar is the backup); this is the normal route, not a lock, because Mustafa can mark a slip paid as well (Ammar, 28 Dec). Afnan's Claude has read the code; Afnan's own answer is still to come.
 - **Both-owner approval for hiring (Built on a branch, not live).**
 - **Hub (Built on a branch, not live).** Office team chat and a Today page, on made-up data.
 - **Role dashboard (Built on a branch, not live).** Each role sees its own view; built, waiting for Afnan's review because it touches HRM code.
@@ -78,8 +78,12 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - **Skip the full tests for `plans/**`:** done in the pull request that adds `plans/design.md`; the full tests still run for everything else. If main is protected by required checks, a plan-only change would wait for checks that never run, so check that when main is protected.
 - **Slate against Studio:** decided, Studio; Afnan's yes came through Ammar on 28 Dec. Written under Decided and in `plans/design.md`.
 - **Who publishes rules:** written as Ammar's position only.
+- **Colour for "High" priority beside "Urgent" (31 Dec):** Proposed by our side, easy to change: red for Urgent, yellow for High, each with its word. Not Decided until Ammar says so.
+- **Pull request 224 (Today's Cutting repair):** looks superseded. It changes `phkSplitJobs`, `phkJobPoLive`, `phkPosListState` and `phkRenderTab` in `js/ph-mod-cutting.js`; on `main` that file is 142 lines and none of them exist, since Today's Cutting left with the Cutting release (pull request 274). Not closed by us: please confirm and close it, or tell us what is still needed from it.
+- **Pull request 267, payroll check:** it is live since 30 Dec on Ammar's yes. Please send Afnan's answer on the review.
 
 ## Asks
+- 2026-12-31, for Ammar's Claude Code: trim `ui-kit/src/screens/ProdOps.tsx` and `dev/emulator/prodops-screen.js` of the Overview and Calendar views that left Production Ops on 28 Dec (code work, not for Afnan).
 - 2026-12-28, for Afnan: please tell us which of these you are changing now, so we do not collide: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`, the stock sync, and the PO and product files. Our work on branches covers the test copy, the roles table and loan approval, Store stock, order sync, the shared data layer, the PO and product logic and printing.
 - 2026-12-28, for Afnan's Claude: Studio is decided for both owners (Afnan's yes came through Ammar, 28 Dec). Please use it for New PO, Cutting, Gate Pass and PO Registry from now on, and change the slate ("Workbench") lines in `plans/afnan.md` (Decided and Open). `css/grvy-studio.css` has the colour variables for plain JavaScript screens: link it, put class `grvy-studio` on the screen's container, and use `var(--card)` and the rest; see `plans/design.md`. It changes nothing until a screen does that.
 - 2026-12-28, for Afnan: please read `plans/design.md` and add to it. Still open there: moving screens to React one at a time, as you propose.
@@ -87,7 +91,7 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - 2026-12-28, for Afnan and his Claude: please review two pull requests, both HRM code. [PR 267](https://github.com/afnanbit2-bit/Groovy-Operations/pull/267): second check on payslips. [PR 263](https://github.com/afnanbit2-bit/Groovy-Operations/pull/263): the missing `add` action in the portal's sign-up request.
 - 2026-12-28, noted from `main`: New PO second version (PR 256) and the PO Registry tracking hub (PR 239) are on main, cache version v575. Next cache numbers, so we do not collide: PR 241 takes v576 and PR 251 takes v577; whoever merges after them takes the next free one.
 - 2026-12-31, for Afnan and his Claude: QC rework: may we add a rework entry (who, when, size, fixed and failed counts, optional note) and an undo that keeps the history, with the matching rules change? Your design and data shape stay as they are; we only add. Please answer yes, no, or the changes you want.
-- 2026-12-31, for Afnan, new-look PO and product screens (Ammar approved the flow on 31 Dec; the look is not confirmed yet). Additions to your design; none reverses a decision. Nothing is built until you say yes:
+- 2026-12-31, for Afnan, new-look PO and product screens (Ammar approved the flow and the look on 31 Dec). Additions to your design; none reverses a decision. Nothing is built until you say yes:
   1. When a manager answers a short cut, add Decline with a reason next to Approve. The person who enters cuts sees the reason and adds the next cut.
   2. Making a PO live with no trims list warns and does not block; only the person who looks after trims is told.
   3. Library Trims tab: a "POs waiting for trims" section, so that person can see which products have a PO waiting.
