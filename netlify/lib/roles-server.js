@@ -11,6 +11,7 @@
 //   removal  the record is marked `closing` (from then on it counts as not held), THEN the claims lose the code, THEN the
 //            record is ended with its log line. A stop anywhere: the record is still open, and maintain() finishes it.
 //   expiry   the claims first, then the record is ended, for the same reason.
+// A label has no login (uid null): the same records and log, and no claims at any step.
 // Claims are never patched from a request: syncClaims recomputes them from the records and looks again after every write,
 // so two grants at once end with both codes.
 'use strict';
@@ -59,7 +60,7 @@ async function recordGrant(db, caller, target, row, to, reason) {
   });
 }
 
-// The first half of a removal. → a decision, + {uid}. Asking again for one that is under way continues it.
+// The first half of a removal. → a decision, + {uid} (null for a label). Asking again for one that is under way continues it.
 async function beginRemove(db, caller, id, targetUsername, reason) {
   const ref = db.collection(ASSIGN).doc(id);
   return db.runTransaction(async tx => {
@@ -100,13 +101,15 @@ async function maintain(admin, db, opts) {
   const due = open.filter(a => core.endFields(a, Date.now()));
   const recent = uid ? [] : rows(await db.collection(ASSIGN).where('endedAt', '>=', Date.now() - core.DAY_MS).get());
   const people = uid ? [uid] : Array.from(new Set(open.concat(recent).map(a => a.uid)));
-  const out = { people: people.length, repaired: 0, ended: 0, noLogin: 0, failed: 0, left: 0 };
+  const out = { people: people.filter(Boolean).length, repaired: 0, ended: 0, noLogin: 0, failed: 0, left: 0 };
   for (const u of people) {
     if (Date.now() > until) { out.left++; continue; }      // the next run takes them
     try {
-      const s = await syncClaims(admin, db, u);
-      if (s.changed) out.repaired++;
-      if (s.missing) out.noLogin++;
+      if (u) {                                             // null: the labels, which have no login to look at
+        const s = await syncClaims(admin, db, u);
+        if (s.changed) out.repaired++;
+        if (s.missing) out.noLogin++;
+      }
       for (const a of due) if (a.uid === u && await finishEnd(db, a.id)) out.ended++;
     } catch (e) {
       out.failed++;

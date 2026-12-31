@@ -5,6 +5,7 @@
 //
 // One assignment record (role_assignments/{id}):
 //   {role, code, employeeId, uid, from, to, givenBy, givenByEmployeeId, reason, closing, endedAt, endedBy, endReason}
+//   uid      null for a label (rolIsLabel): it opens nothing, needs no login and never reaches a token.
 //   to       null = no end date. A cover holds its future end date here. Ending a record sets it to that moment.
 //   closing  null, or {by, reason, at} while a removal is under way: it already counts as NOT held.
 //   endedAt  null while the record is open. Set once, never cleared; a record is never deleted.
@@ -24,6 +25,7 @@ function isActive(a, now) {
   return !!a && !!ROL.rolByCode(a.code) && !a.closing && a.endedAt === null && typeof a.from === 'number' && a.from <= now
     && (a.to === null || (typeof a.to === 'number' && a.to > now));
 }
+// The codes that open something: rolCodes leaves labels out.
 function activeCodes(assignments, now) {
   return ROL.rolCodes({ r: (assignments || []).filter(a => isActive(a, now)).map(a => a.code) });
 }
@@ -61,7 +63,7 @@ function cleanReason(v) {
   return s.length >= REASON_MIN && s.length <= REASON_MAX ? s : null;
 }
 
-// open: every open record. target: {uid, employeeId, username, claims}. to: null or epoch ms.
+// open: every open record. target: {uid, employeeId, username, claims}; for a label uid is null and claims undefined. to: null or epoch ms.
 function decideGrant({ caller, open, target, code, to, reason, now }) {
   const row = ROL.rolByCode(code);
   if (!row) return no(400, 'Unknown role.');
@@ -78,12 +80,15 @@ function decideGrant({ caller, open, target, code, to, reason, now }) {
   }
   // Recording somebody else first would end the built-in standing of the one doing it.
   if (me.bootstrap && code === 'own' && !self) return no(409, 'Record your own Owner role first.');
-  const mine = activeCodes(open.filter(a => a.uid === target.uid), now);
-  if (mine.indexOf(code) >= 0) return no(409, 'This person already holds this role. End it first to change it.');
+  // A label belongs to the employee, everything else to a login.
+  const holder = a => (ROL.rolIsLabel(code) ? a.employeeId === target.employeeId : a.uid === target.uid);
+  if (open.some(a => a.code === code && holder(a) && isActive(a, now))) return no(409, 'This person already holds this role. End it first to change it.');
+  if (ROL.rolIsLabel(code)) return { ok: true };       // no conflict and no claims to look at
   // By person, not only by login: two logins must not get around a forbidden pair.
   const person = activeCodes(open.filter(a => a.uid === target.uid || a.employeeId === target.employeeId), now);
   const clash = ROL.rolConflict(person.concat(code));
   if (clash) return no(409, 'One person cannot hold both ' + clash.map(c => ROL.rolByCode(c).label).join(' and ') + '.');
+  const mine = activeCodes(open.filter(a => a.uid === target.uid), now);
   try { mergeRoleClaims(target.claims, mine.concat(code)); } catch (_) { return no(409, 'This login cannot carry another role.'); }
   return { ok: true };
 }

@@ -31,7 +31,7 @@ module.exports = function () {
   s.eq('the roles that cannot be granted yet', J(R.ROL_TABLE.filter(x => !x.grantable).map(x => x.code)), J(CLOSED));
   s.eq('flags', J(R.ROL_TABLE.filter(x => x.kind === 'flag').map(x => x.code)), J(['xpr', 'xsc']));
   s.eq('partners', J(R.ROL_TABLE.filter(x => x.kind === 'partner').map(x => x.code)), J(['ppv', 'dnm', 'dna', 'dnr']));
-  s.eq('labels', J(R.ROL_TABLE.filter(x => x.kind === 'label').map(x => x.code)), J(['fac']));
+  s.eq('labels', J(R.ROL_TABLE.filter(x => R.rolIsLabel(x.code)).map(x => x.code)), J(['bnd', 'fac']));
   s.ok('an Owner may grant every role, and only known roles grant', R.ROL_TABLE.every(x => x.grantedBy.includes('own') && x.grantedBy.every(c => R.rolByCode(c))));
   s.ok('table and conflicts are deep frozen', Object.isFrozen(R.ROL_TABLE) && R.ROL_TABLE.every(x => Object.isFrozen(x) && Object.isFrozen(x.grantedBy)) && Object.isFrozen(R.ROL_CONFLICTS) && R.ROL_CONFLICTS.every(Object.isFrozen));
   s.ok('look up by code and by id; anything else is null', R.rolByCode('qcm').id === 'qc_manager' && R.rolById('qc_manager').code === 'qcm' && [undefined, null, '', 'zzz', 'constructor', '__proto__', {}].every(v => R.rolByCode(v) === null && R.rolById(v) === null));
@@ -43,6 +43,13 @@ module.exports = function () {
   s.section('rolHas');
   s.ok('any one of the wanted codes', R.rolHas(['qcc'], 'qcm', 'qcc') && !R.rolHas(['qcc'], 'qcm'));
   s.ok('nothing wanted, or no list, is no', !R.rolHas(['own']) && !R.rolHas(undefined, 'own') && !R.rolHas('own', 'own') && !R.rolHas([], undefined));
+
+  s.section('a label opens nothing');
+  s.eq('it is dropped from a token that carries it', J(R.rolCodes({ r: ['bnd', 'qcc', 'fac'] })), J(['qcc']));
+  s.ok('it is never held, not even beside a real role', ['bnd', 'fac'].every(c => !R.rolHas([c], c) && !R.rolHas([c, 'own'], c) && R.rolHas([c, 'own'], c, 'own')));
+  s.ok('it grants nothing', R.ROL_TABLE.every(x => !x.grantedBy.some(R.rolIsLabel) && !R.rolCanGrant(['bnd', 'fac'], x.code)));
+  s.ok('Owner and Operations Manager give it, never to themselves unless Owner', ['bnd', 'fac'].every(c => R.rolCanGrant(['own'], c, { self: true }) && R.rolCanGrant(['opm'], c) && !R.rolCanGrant(['opm'], c, { self: true }) && !R.rolCanGrant(['qcm'], c)));
+  s.ok('an unknown code is not a label', !R.rolIsLabel('zzz') && !R.rolIsLabel(undefined) && !R.rolIsLabel('own'));
 
   s.section('rolCanGrant');
   s.ok('the Owner grants every open role, also to themselves', R.ROL_TABLE.every(x => R.rolCanGrant(['own'], x.code, { self: true }) === x.grantable && R.rolCanGrant(['own'], x.code) === x.grantable));

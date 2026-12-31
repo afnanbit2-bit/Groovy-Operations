@@ -27,7 +27,7 @@ const ROL_TABLE: readonly RolRow[] =_rolDeepFreeze([
   {id:'qc_checker',code:'qcc',label:'QC Checker',kind:'seat',grantedBy:['own','opm','qcm'],grantable:true},
   {id:'packing',code:'pkg',label:'Packing Team',kind:'seat',grantedBy:['own','opm','qcm'],grantable:true},
   {id:'stock_receiver',code:'stk',label:'Stock Receiver',kind:'seat',grantedBy:['own','opm'],grantable:true},
-  {id:'bundling_worker',code:'bnd',label:'Bundling Worker',kind:'seat',grantedBy:['own','opm'],grantable:true},
+  {id:'bundling_worker',code:'bnd',label:'Bundling Worker',kind:'label',grantedBy:['own','opm'],grantable:true},
   {id:'cutting_lead',code:'ctl',label:'Cutting Lead',kind:'seat',grantedBy:['own','opm'],grantable:true},
   {id:'stitching_lead',code:'stl',label:'Stitching Lead',kind:'seat',grantedBy:['own','opm'],grantable:true},
   {id:'store_manager',code:'str',label:'Store Manager',kind:'seat',grantedBy:['own','opm'],grantable:true},
@@ -51,12 +51,13 @@ const ROL_CONFLICTS: readonly (readonly [string, string])[] =_rolDeepFreeze([['p
 
 function rolByCode(code: unknown): RolRow | null {return ROL_TABLE.find(x=>x.code===code)||null;}
 function rolById(id: unknown): RolRow | null {return ROL_TABLE.find(x=>x.id===id)||null;}
-// A missing, damaged or unknown value never grants anything and never throws.
+function rolIsLabel(code: unknown): boolean {const x=rolByCode(code);return !!x&&x.kind==='label';}
+// A missing, damaged or unknown value never grants anything and never throws. A label in a token is dropped.
 function rolCodes(claims: any): string[] {
   const r=claims&&typeof claims==='object'?claims.r:null;
-  return Array.isArray(r)?ROL_TABLE.filter(x=>r.includes(x.code)).map(x=>x.code):[];
+  return Array.isArray(r)?ROL_TABLE.filter(x=>x.kind!=='label'&&r.includes(x.code)).map(x=>x.code):[];
 }
-function rolHas(codes: any, ...wanted: string[]): boolean {return Array.isArray(codes)&&wanted.some(w=>codes.includes(w));}
+function rolHas(codes: any, ...wanted: string[]): boolean {return Array.isArray(codes)&&wanted.some(w=>codes.includes(w)&&!rolIsLabel(w));}
 // Nobody gives a role to themselves except an Owner. `self` is decided by the caller (the server: login AND employee id).
 function rolCanGrant(granterCodes: readonly string[] | null | undefined, targetCode: string, opts?: { self?: boolean }): boolean {
   const row=rolByCode(targetCode);
@@ -66,4 +67,4 @@ function rolCanGrant(granterCodes: readonly string[] | null | undefined, targetC
 }
 function rolConflict(codes: readonly string[] | null | undefined): readonly [string, string] | null {return ROL_CONFLICTS.find(p=>p.every(c=>rolHas(codes,c)))||null;}
 
-export { ROL_TABLE, ROL_CONFLICTS, rolByCode, rolById, rolCodes, rolHas, rolCanGrant, rolConflict }
+export { ROL_TABLE, ROL_CONFLICTS, rolByCode, rolById, rolIsLabel, rolCodes, rolHas, rolCanGrant, rolConflict }

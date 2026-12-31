@@ -12,12 +12,13 @@
      ROL_TABLE                                  [{id,code,label,kind,grantedBy:[codes],grantable}] (deep frozen)
      ROL_CONFLICTS                              [[code,code]] pairs one person may never hold together (deep frozen)
      rolByCode(code) / rolById(id)              the table row, or null
-     rolCodes(claims)                           the known codes in claims.r, once each, in table order; [] for anything else
-     rolHas(codes, ...wanted)                   does `codes` hold at least one of `wanted`? Nothing wanted = false
+     rolIsLabel(code)                           a role that opens nothing: never in a token, never in an access check
+     rolCodes(claims)                           the known codes in claims.r, once each, in table order, no labels; [] for anything else
+     rolHas(codes, ...wanted)                   does `codes` hold at least one of `wanted`? Nothing wanted, or a label = false
      rolCanGrant(granterCodes, targetCode, {self})  may a holder of granterCodes give targetCode?
      rolConflict(codes)                         the first forbidden pair inside codes, or null
 
-   kind: 'seat' a duty in the company, 'flag' one extra power, 'partner' an outside login, 'label' opens nothing.
+   kind: 'seat' a duty in the company, 'flag' one extra power, 'partner' an outside login, 'label' opens nothing and needs no login.
    grantable:false = still fenced by address in firestore.rules, so the code alone would not carry that fence. */
 
 function _rolDeepFreeze(o){
@@ -38,7 +39,7 @@ const ROL_TABLE=_rolDeepFreeze([
   {id:'qc_checker',code:'qcc',label:'QC Checker',kind:'seat',grantedBy:['own','opm','qcm'],grantable:true},
   {id:'packing',code:'pkg',label:'Packing Team',kind:'seat',grantedBy:['own','opm','qcm'],grantable:true},
   {id:'stock_receiver',code:'stk',label:'Stock Receiver',kind:'seat',grantedBy:['own','opm'],grantable:true},
-  {id:'bundling_worker',code:'bnd',label:'Bundling Worker',kind:'seat',grantedBy:['own','opm'],grantable:true},
+  {id:'bundling_worker',code:'bnd',label:'Bundling Worker',kind:'label',grantedBy:['own','opm'],grantable:true},
   {id:'cutting_lead',code:'ctl',label:'Cutting Lead',kind:'seat',grantedBy:['own','opm'],grantable:true},
   {id:'stitching_lead',code:'stl',label:'Stitching Lead',kind:'seat',grantedBy:['own','opm'],grantable:true},
   {id:'store_manager',code:'str',label:'Store Manager',kind:'seat',grantedBy:['own','opm'],grantable:true},
@@ -62,12 +63,13 @@ const ROL_CONFLICTS=_rolDeepFreeze([['ppr','pck']]);
 
 function rolByCode(code){return ROL_TABLE.find(x=>x.code===code)||null;}
 function rolById(id){return ROL_TABLE.find(x=>x.id===id)||null;}
-// A missing, damaged or unknown value never grants anything and never throws.
+function rolIsLabel(code){const x=rolByCode(code);return !!x&&x.kind==='label';}
+// A missing, damaged or unknown value never grants anything and never throws. A label in a token is dropped.
 function rolCodes(claims){
   const r=claims&&typeof claims==='object'?claims.r:null;
-  return Array.isArray(r)?ROL_TABLE.filter(x=>r.includes(x.code)).map(x=>x.code):[];
+  return Array.isArray(r)?ROL_TABLE.filter(x=>x.kind!=='label'&&r.includes(x.code)).map(x=>x.code):[];
 }
-function rolHas(codes,...wanted){return Array.isArray(codes)&&wanted.some(w=>codes.includes(w));}
+function rolHas(codes,...wanted){return Array.isArray(codes)&&wanted.some(w=>codes.includes(w)&&!rolIsLabel(w));}
 // Nobody gives a role to themselves except an Owner. `self` is decided by the caller (the server: login AND employee id).
 function rolCanGrant(granterCodes,targetCode,opts){
   const row=rolByCode(targetCode);
@@ -78,5 +80,5 @@ function rolCanGrant(granterCodes,targetCode,opts){
 function rolConflict(codes){return ROL_CONFLICTS.find(p=>p.every(c=>rolHas(codes,c)))||null;}
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={ROL_TABLE,ROL_CONFLICTS,rolByCode,rolById,rolCodes,rolHas,rolCanGrant,rolConflict};
+  module.exports={ROL_TABLE,ROL_CONFLICTS,rolByCode,rolById,rolIsLabel,rolCodes,rolHas,rolCanGrant,rolConflict};
 }
