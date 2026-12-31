@@ -21,6 +21,7 @@ module.exports = async function () {
   const M = await load('netlify/lib/hrm-roles.mjs');
   s.ok('table and conflicts', J(M.ROL_TABLE) === J(R.ROL_TABLE) && J(M.ROL_CONFLICTS) === J(R.ROL_CONFLICTS) && Object.isFrozen(M.ROL_TABLE[0]));
   const codes = R.ROL_TABLE.map(x => x.code);
+  s.ok('labels stay out there too', M.rolCodes({ r: ['bnd', 'fac', 'str'] }).join() === 'str' && !M.rolHas(['bnd', 'fac'], 'bnd', 'fac'));
   s.ok('who may grant what, for every pair', codes.every(a => codes.every(b => [true, false].every(self => M.rolCanGrant([a], b, { self }) === R.rolCanGrant([a], b, { self })))));
 
   s.section('design/policy/policy.js keeps its own list (loan approval, read from the live user document)');

@@ -1950,4 +1950,5 @@
 - role-grant.js (list, grant, remove, resync) and role-expiry.js (every 15 minutes) are OFF until `ROLES_ENABLED=1`. Nothing reads the codes yet. No screen, no rules change.
 - Claims of an existing login are written only through `mergeRoleClaims`: it keeps every other key. Removal order: mark `closing`, claims, then end the record.
 - Gotcha: `role` in the token keeps its old meaning; a built-in login has no `role` claim and must not get one (the portal would stop using its own table for it).
+- Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
 - Next: every check becomes "role OR old list" (step 3).

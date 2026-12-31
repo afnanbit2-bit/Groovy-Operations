@@ -12,12 +12,14 @@ lists still decide everything. There is no screen for granting.
 The one source. id (long, stored in records), code (three letters, in the token), label, kind, who may grant it, and `grantable`. Read it there; it is
 not copied here so it cannot drift. In short:
 
-- An **Owner** (`own`) grants any role. The **Operations Manager** (`opm`) grants floor and department roles, HR Approver and Facilities Staff; never
+- An **Owner** (`own`) grants any role. The **Operations Manager** (`opm`) grants floor and department roles, HR Approver and the labels; never
   Owner, Operations Manager, Payroll, Accounts, content or design roles, Partner roles or the extra powers. The **QC Manager** (`qcm`) grants QC
   Checker and Packing Team.
 - Nobody grants to themselves, or ends their own role, except an Owner. Only another Owner ends an Owner, and the last one stays.
 - Payroll Preparer and Payroll Checker are never one person. No override.
-- `kind`: `seat`, `flag` (one extra power, `x..`), `partner` (an outside login), `label` (opens nothing).
+- `kind`: `seat`, `flag` (one extra power, `x..`), `partner` (an outside login), `label`.
+- **A label opens nothing and needs no login.** Bundling Worker (`bnd`) and Facilities Staff (`fac`) only say what somebody does. A label is never in a
+  token, is false in every access check (`rolHas`, `rolCodes` drops it) and gives no say in the grant tool. Never put one in a check: `rolIsLabel(code)`.
 - `grantable:false`: the rules still fence these logins by address. A code on another login would not carry that fence, so the tool refuses them until
   their own step.
 
@@ -32,8 +34,8 @@ Claim `r`: an array of codes, beside the older `role`, `empId`, `k40`. The `role
 write, so a login that exists gets its roles only through `mergeRoleClaims` (`netlify/lib/roles-server-core.js`), which keeps every other key.
 `tests/roles-server.test.js` fails if any code writes claims another way (a brand-new sign-up login uses `buildClaims`).
 
-Budget: 900 bytes for all claims (Firebase refuses 1000). All codes at once, with the longest sign-up role, a 20-character employee id and a 6-digit
-machine id, stay under 300.
+Budget: 900 bytes for all claims (Firebase refuses 1000). All codes at once (labels never go in), with the longest sign-up role, a 20-character employee id and a 6-digit
+machine id, stay under 250.
 
 **A change reaches the person when their token refreshes: up to about an hour, or at the next sign-in.** Sessions are not revoked. The grant tool itself
 does not wait: it reads the caller's roles from the records.
@@ -44,7 +46,7 @@ refused too, as caller and as holder.
 ## Records (Firestore, default database)
 
 `role_assignments/{id}`: `role, code, employeeId, uid, from, to, givenBy, givenByEmployeeId, reason, closing, endedAt, endedBy, endReason`. Never deleted.
-`to` is null without an end date; a cover holds its future end date; ending a role sets it. `closing` marks a removal under way (already not held).
+`uid` is null for a label. `to` is null without an end date; a cover holds its future end date; ending a role sets it. `closing` marks a removal under way (already not held).
 `role_log/{id}`: append-only, `<assignment>-grant` and `<assignment>-end` (`grant`, `removal`, `expiry`). Refusals are not logged.
 
 Written only by the functions. `firestore.rules` names neither, so every client is refused (default deny). Do not add a match block without a decision.
@@ -60,6 +62,7 @@ Written only by the functions. `firestore.rules` names neither, so every client 
 | `remove` | `id`, `reason` | per the table |
 | `resync` | optional `uid` | Owner |
 
+- A label is recorded on the employee alone: only `employeeId` is read, `uid` stays null, no claims are touched. Everyone else needs a login.
 - The login must be the employee's: `user_accounts/{uid}.employeeId`, or for a built-in login the employee record's `username`. Disabled, missing and
   outside logins are refused.
 - An end date must be in the future, at most 14 days ahead unless an Owner grants it. An Owner role has none.

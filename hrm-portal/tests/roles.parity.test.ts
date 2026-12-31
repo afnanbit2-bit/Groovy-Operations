@@ -25,10 +25,14 @@ describe('role table parity with js/roles-core.js', () => {
       expect(T.rolByCode(a)).toEqual(R.rolByCode(a))
       for (const b of codes) {
         expect(T.rolConflict([a, b])).toEqual(R.rolConflict([a, b]))
-        expect(T.rolHas([a], b)).toBe(a === b)
+        expect(T.rolHas([a], b)).toBe(a === b && !T.rolIsLabel(a))
         for (const self of [true, false]) expect(T.rolCanGrant([a], b, { self })).toBe(R.rolCanGrant([a], b, { self }))
       }
     }
+  })
+  it('leaves labels out of every check', () => {
+    expect(T.ROL_TABLE.filter((x) => x.kind === 'label').map((x) => x.code)).toEqual(['bnd', 'fac'])
+    expect(T.rolCodes({ r: ['bnd', 'fac', 'str'] })).toEqual(['str'])
   })
   it('reads damaged claims as no role', () => {
     for (const c of [null, undefined, 'own', { r: 'own' }, { r: [1, 'zzz'] }]) expect(T.rolCodes(c)).toEqual([])

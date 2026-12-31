@@ -15,7 +15,7 @@ const { QA_EMAIL, QA_UID } = require('../netlify/lib/bridge-core.js');
 
 const J = JSON.stringify, DAY = C.DAY_MS;
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
-const ALL = R.ROL_TABLE.map(x => x.code);
+const ALL = R.ROL_TABLE.map(x => x.code).filter(c => !R.rolIsLabel(c));   // what a token can carry
 
 module.exports = async function () {
   const s = suite('roles-server');
@@ -62,7 +62,10 @@ function pure(s) {
   const longest = Object.keys(ROLE_TEMPLATES).sort((a, b) => b.length - a.length)[0];
   const real = C.claimsSize(C.mergeRoleClaims(buildClaims(longest, 'e'.repeat(20), '1'.repeat(6)), ALL));
   const worst = C.claimsSize(C.mergeRoleClaims(buildClaims('w'.repeat(20), 'e'.repeat(128), '1'.repeat(20)), ALL));
-  s.ok('every code at once fits with room', real < 300 && worst < 500, 'longest sign-up role, 20-char employee id, 6-digit k40, all ' + ALL.length + ' codes: ' + real + ' B; oversized ids: ' + worst + ' B');
+  s.ok('every code at once fits with room', real < 250 && worst < 500, 'longest sign-up role, 20-char employee id, 6-digit k40, all ' + ALL.length + ' codes: ' + real + ' B; oversized ids: ' + worst + ' B');
+
+  s.eq('a label is never written, and one that is there is taken off', J([C.mergeRoleClaims({ role: 'worker' }, ['bnd', 'fac']), C.mergeRoleClaims({ role: 'worker', r: ['bnd', 'str'] }, ['bnd', 'str', 'fac'])]), J([{ role: 'worker' }, { role: 'worker', r: ['str'] }]));
+  s.eq('nor does a label record count as a code', J(C.activeCodes([rec('bnd', 'a'), rec('fac', 'a'), rec('str', 'a')], T0)), J(['str']));
 
   s.section('endFields');
   s.eq('nothing due', J([C.endFields(rec('qcc', 'a'), T0), C.endFields(rec('qcc', 'a', { to: T0 + 1 }), T0), C.endFields(rec('qcc', 'a', { to: 1, endedAt: 2 }), T0), C.endFields(null, T0)]), '[null,null,null,null]');
@@ -259,6 +262,43 @@ async function tool(s, use, logs) {
   await H.expiry();
   s.ok('and the next run ends both', w.A()['ctl-U-testb'].endedAt !== null && w.r('U-testb') === '');
   clock = null;
+
+  s.section('a label needs no login and touches no claims');
+  for (const [code, id] of [['bnd', 'bundling_worker'], ['fac', 'facilities_staff']]) {
+    s.section(id);
+    w = world(); w.owners(); w.hold('opm', 'U-testa');
+    w.env.seed('employees', 'E-nologin', { status: 'active' }); w.env.seed('employees', 'E-nologin2', { username: '', status: 'active' }); w.env.seed('employees', 'E-left', { status: 'inactive' });
+    // Any look at a login other than the caller's, and any claims write, is counted.
+    let touched = 0; const gu = w.env.auth.getUser, set = w.env.auth.setCustomUserClaims, before = J(w.env.claims);
+    w.env.auth.getUser = async u => { if (u !== 'U-O1' && u !== 'U-testa') touched++; return gu(u); };
+    w.env.auth.setCustomUserClaims = async (u, c) => { touched++; return set(u, c); };
+    x = await w.grant('U-testa', code, 'nologin');
+    const la = w.A()[x.id];
+    s.ok('the Operations Manager gives it to an employee without a login', x.http === 200 && J(x.codes) === '[]' && la.role === id && la.uid === null && la.employeeId === 'E-nologin' && la.reason === 'Test reason' && w.L()[x.id + '-grant'].uid === null, J(la));
+    s.eq('twice is refused, the next person is not', J([(await w.grant('U-O1', code, 'nologin')).http, (await w.grant('U-O1', code, 'nologin2')).http]), '[409,200]');
+    const lb = await w.grant('U-O1', code, 'testb', { uid: 'U-testb' });
+    s.ok('a login that is named is not recorded', lb.http === 200 && w.A()[lb.id].uid === null);
+    s.eq('unknown or inactive employee, no reason, a past end date', J([(await w.grant('U-O1', code, 'nobody')).http, (await w.grant('U-O1', code, 'left')).http, (await w.grant('U-O1', code, 'testc', { reason: '' })).http, (await w.grant('U-O1', code, 'testc', { to: 5 })).http]), '[404,404,400,400]');
+    s.eq('not to oneself, except an Owner', J([(await w.grant('U-testa', code, 'testa')).http, (await w.grant('U-O1', code, 'O1')).http]), '[403,200]');
+    s.eq('a cover is at most 14 days here too', (await w.grant('U-testa', code, 'testc', { to: Date.now() + 15 * DAY })).http, 403);
+    s.ok('it shows in the list', (await w.call('U-testa', { action: 'list' })).assignments.filter(a => a.code === code && a.uid === null && a.state === 'active').length === 4);
+    s.eq('ending it needs a reason', (await w.remove('U-testa', x.id, { reason: '' })).http, 400);
+    const end = await w.remove('U-testa', x.id);
+    s.ok('it is ended and logged the same way', end.http === 200 && w.A()[x.id].endedBy === 'U-testa' && w.A()[x.id].closing === null && w.L()[x.id + '-end'].action === 'removal');
+    s.ok('and nobody else\'s label with it', w.A()[lb.id].endedAt === null);
+    const cv = await w.grant('U-O1', code, 'nologin', { to: Date.now() + DAY });
+    s.ok('no login was looked at and no claims were written', touched === 0 && J(w.env.claims) === before, touched + ' touches');
+    clock = realNow() + 2 * DAY; x = JSON.parse((await H.expiry()).body); clock = null;
+    s.ok('its end date works, and the clock does not count it as a failing login', x.ok && x.report.ended === 1 && x.report.people === 3 && w.A()[cv.id].endedBy === 'expiry', J(x));
+    w.hold(code, 'U-testd', { uid: null, closing: { by: 'U-O1', reason: 'abc', at: 1 } });
+    await H.expiry();
+    s.ok('a half removal of one is finished', w.A()[code + '-U-testd'].endedAt !== null);
+    w.env.claims['U-testc'].r = [code, 'str']; w.hold('str', 'U-testc');
+    await w.call('U-O1', { action: 'resync', uid: 'U-testc' });
+    s.eq('a token that carries it loses it at the next repair', w.r('U-testc'), 'str');
+    w.hold(code, 'U-testd', { uid: 'U-testd' }); w.env.claims['U-testd'].r = [code];
+    s.eq('and it gives its holder no say', (await w.grant('U-testd', 'qcc', 'testb')).http, 403);
+  }
 
   s.section('two at once');
   w = world(); w.owners(); w.hold('opm', 'U-testc');

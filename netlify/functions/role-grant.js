@@ -3,6 +3,7 @@
 //
 //   list                                                        the open roles the caller may manage
 //   grant   {role, employeeId, username?|uid?, reason, to?}     role: id or code. to: epoch ms, for a cover
+//                                                               a label needs no login: only employeeId is read
 //   remove  {id, reason}                                        id: the assignment
 //   resync  {uid?}                                              Owner only: claims recomputed from the records
 //
@@ -44,13 +45,14 @@ async function verifyCaller(admin, db, idToken) {
   return { caller: { uid: t.uid, email, username: localPart(email), employeeIds: Array.from(new Set(ids)) } };
 }
 
-// The person and their login, checked against each other. → {target} or {res}
-async function resolveTarget(admin, db, body) {
+// The person and their login, checked against each other. A label is held by the employee alone. → {target} or {res}
+async function resolveTarget(admin, db, body, isLabel) {
   if (!goodId(body.employeeId)) return { res: fail(400, 'Choose an employee.') };
   const es = await hrmFirestore(admin).collection('employees').doc(body.employeeId).get();
   const emp = es.exists ? es.data() : null;
   if (!emp || !isActiveEmployee(emp)) return { res: fail(404, 'No active employee with that id.') };
   const empUser = lower(emp.username);
+  if (isLabel) return { target: { uid: null, employeeId: body.employeeId, username: empUser } };
   const none = { res: fail(404, 'This person has no working login.') };
   let user;
   try {
@@ -91,10 +93,11 @@ async function doList(db, caller) {
 async function doGrant(admin, db, caller, body) {
   const row = ROL.rolById(body.role) || ROL.rolByCode(body.role);
   if (!row) return fail(400, 'Unknown role.');
-  const t = await resolveTarget(admin, db, body);
+  const t = await resolveTarget(admin, db, body, ROL.rolIsLabel(row.code));
   if (t.res) return t.res;
   const d = await store.recordGrant(db, caller, t.target, row, body.to === undefined ? null : body.to, body.reason);
   if (!d.ok) return fail(d.status, d.error);
+  if (t.target.uid === null) return srv.json(200, { ok: true, id: d.id, codes: [] });
   try {
     const s = await store.syncClaims(admin, db, t.target.uid);
     if (s.missing) throw Object.assign(new Error('gone'), { code: 'auth/user-not-found' });
@@ -113,7 +116,8 @@ async function doRemove(admin, db, caller, body) {
   const d = await store.beginRemove(db, caller, body.id, es.exists ? lower(es.data().username) : '', body.reason);
   if (!d.ok) return fail(d.status, d.error);
   try {
-    const s = await store.syncClaims(admin, db, d.uid);     // a deleted login has nothing left to take away
+    // A deleted login has nothing left to take away, a label (no uid) never put anything there.
+    const s = d.uid ? await store.syncClaims(admin, db, d.uid) : { codes: [] };
     await store.finishEnd(db, body.id);
     return srv.json(200, { ok: true, id: body.id, codes: s.codes });
   } catch (e) {

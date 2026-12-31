@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-export const EXPORTS = ['ROL_TABLE', 'ROL_CONFLICTS', 'rolByCode', 'rolById', 'rolCodes', 'rolHas', 'rolCanGrant', 'rolConflict']
+export const EXPORTS = ['ROL_TABLE', 'ROL_CONFLICTS', 'rolByCode', 'rolById', 'rolIsLabel', 'rolCodes', 'rolHas', 'rolCanGrant', 'rolConflict']
 
 // The declarations of the original, and the typed line each becomes in the portal. One that is not found stops the run.
 const TYPED = [
@@ -17,6 +17,7 @@ const TYPED = [
   ['const ROL_CONFLICTS=', 'const ROL_CONFLICTS: readonly (readonly [string, string])[] ='],
   ['function rolByCode(code){', 'function rolByCode(code: unknown): RolRow | null {'],
   ['function rolById(id){', 'function rolById(id: unknown): RolRow | null {'],
+  ['function rolIsLabel(code){', 'function rolIsLabel(code: unknown): boolean {'],
   ['function rolCodes(claims){', 'function rolCodes(claims: any): string[] {'],
   ['function rolHas(codes,...wanted){', 'function rolHas(codes: any, ...wanted: string[]): boolean {'],
   ['function rolCanGrant(granterCodes,targetCode,opts){', 'function rolCanGrant(granterCodes: readonly string[] | null | undefined, targetCode: string, opts?: { self?: boolean }): boolean {'],
