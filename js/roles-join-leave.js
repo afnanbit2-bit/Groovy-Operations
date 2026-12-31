@@ -41,7 +41,8 @@ function rjlSignupArea(host,o){
     const mine=++n;state='loading';paint();
     const r=await rpgCall('board');
     if(dead||mine!==n)return;
-    if(r.ok){board=r.data;skew=(Number(r.data.now)||Date.now())-Date.now();state='ready';}
+    if(r.ok){board=r.data;if(board.look)board.me=Object.assign({},board.me,{isOwner:true});   // as on the Roles page: the test login is shown what an Owner sees, and ticks nothing
+      skew=(Number(r.data.now)||Date.now())-Date.now();state='ready';}
     else{state=r.code==='off'?'off':r.status===403?'refused':'error';error=r.error;ticked=[];}
     // somebody took a seat meanwhile: what may no longer be given comes off by itself
     if(state==='ready'&&t)ticked=ticked.filter((id,i)=>rjlCheck(board,id,t.employeeId,ticked.filter((x,j)=>j!==i),Date.now()+skew).ok);
