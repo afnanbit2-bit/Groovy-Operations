@@ -1936,6 +1936,12 @@
 - Rule draft: 252,009 B of 256,000 compiled; with the fabric draft of claude/project-thread-gfiqkz 255,361 B, 639 B free. Both fit, nothing else does.
 - Ours: bills are not paid one by one while on an open invoice, except by the menu; voiding the payment of an invoice cancels the invoice; several at once are saved one by one; the dates of an invoice go by the bill's date.
 - Gotcha: the rule update of a bill must choose `vbTouch` or `vbBill` by `edits` first, else the 1,000 expression limit is hit. `doc.__groovyOut===true` (not truthy): the fake doc of the golden print tests answers every property.
+### Last round after the second run (31 Dec, sw v611)
+- Done: PO not back or in Decisions starts unticked on Make invoice (`vacWork`, `vinWait`); how much of an invoice is for work not back, older unpaid POs (`under` in `vinPdf`); a PO cancelled or deleted on an open invoice stops the payment until Update (`vinGone`); owners' Decisions after payment (`short`, `keepshort`, `keepgone`); Record payment offers the open invoice; paying more than owed is asked; `pieces` on an adjustment; Read again on the invoice; phone layout; To pay switch beside the tabs.
+- Many cancelled invoices: the rule reads the earlier invoice of each bill and one save may read 20 documents, so more than 17 are refused with a message (`vinMake`).
+- Slow page: `vacPrice` went through the whole book for every line. `_vacPrices` looks at the bills of that product only.
+- `#vna-cal` (hidden box of the calendar) was as wide as the page and made it scroll sideways: its css was weaker than the one for text boxes.
+- The rule draft is unchanged.
 ### Gotchas
 - 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.

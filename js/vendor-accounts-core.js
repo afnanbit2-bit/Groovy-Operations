@@ -61,6 +61,12 @@ function vacPrice(book,article,job,name){
   });
   return(set.length?set:own).sort((a,b)=>b.at-a.at||(a.bill<b.bill?-1:1))[0]||null;
 }
+/* The same for many lines: only the bills of that product are looked at, and each product once. (article,job,name) => vacPrice */
+function _vacPrices(book){
+  const by={},got={},put=(k,b)=>(by[k]=by[k]||[]).push(b);
+  (book||[]).forEach(b=>{if(b&&b.kind==='bill'){const n=vacArticle('',b.articleName);put(b.job+'|'+b.article,b);if(n!==b.article)put(b.job+'|'+n,b);}});
+  return(article,job,name)=>{const n=vacArticle('',name),k=[job,article,n].join('|');return k in got?got[k]:got[k]=vacPrice([...new Set((by[job+'|'+article]||[]).concat(by[job+'|'+n]||[]))],article,job,name);};
+}
 /* Is a new price on this line offered for the next POs too? Not when the line is older than the bill of the price that is remembered. */
 const vacNextOn=line=>!line.price||line.price.bill===line.id||line.day>=line.price.day;
 
@@ -96,6 +102,16 @@ function vacOut(po,job,mine,all){
   return o;
 }
 
+/* How far the work of a line is, for an invoice: {wait: it is not back, or part of it, left: rupees of what is left to pay for that part, text}. l: a line of vacLines, or its copy on an invoice (pieces, rate, left, cut, inApp, out). */
+function vacWork(l){
+  const o=l.out,all=text=>({wait:'all',left:l.left,text});
+  if(!o)return l.inApp&&!l.cut?all('Not cut yet'):{wait:'',left:0,text:l.inApp?'No gate pass':''};
+  if(o.done||o.sent&&o.back>=o.sent)return{wait:'',left:0,text:o.sent?`${maGroup(o.back)} of ${maGroup(o.sent)} back`:'Back'};
+  if(!o.sent)return all('Not back yet');
+  return o.back?{wait:'part',left:Math.min(l.left,vacAmount(o.sent-o.back,l.rate)),text:`${maGroup(o.back)} of ${maGroup(o.sent)} back`}:all(`0 of ${maGroup(o.sent)} back`);
+}
+const vacGone=l=>l.warn==='cancelled'||l.warn==='deleted'?l.warn:'';
+
 /* ── The lines: every job of every PO at a vendor, and what was added by hand. o: {pos,book, passes: the gate passes, gone: {"PO-1404":true} POs that the server does not have any more}. Newest PO first.
    {id,po,job,jobLabel,vendor: its id,vendorName,poVendor: the name on the PO,start: the vendor's first day,day,article,articleName,ordered,cut,pieces,hand,inApp,row,voided,price,rate,amount,adjust,adjusts,total,paid,left,state,out,offer,app,warn,inv,locked}
    amount: the bill. adjust: the net of its adjustments; adjusts: their rows, cancelled ones too. total: what is to be paid, amount + adjust.
@@ -105,7 +121,7 @@ function vacOut(po,job,mine,all){
    warn: cancelled (the PO) | deleted (the PO, the server said so) | missing (the PO is not in the list) | vendor (the PO names another one now) | job (the PO has no such job any more) |
    clash (typed by hand, and later the app got a PO with this number for another product or vendor, app: {article,articleName,pieces,vendor,vendorName,day}; the line stays as it was typed) ── */
 function vacLines(o){
-  const vendors=vacVendors(o.book),byName={},rows={},pos={},out=[],shares={},invs=_vacInvoices(o.book),net=_vacAdj(o.book),adjs={},passes={},first=vendors.map(v=>v.date).sort()[0]||'';
+  const vendors=vacVendors(o.book),byName={},rows={},pos={},out=[],shares={},invs=_vacInvoices(o.book),priceOf=_vacPrices(o.book),net=_vacAdj(o.book),adjs={},passes={},first=vendors.map(v=>v.date).sort()[0]||'';
   vendors.forEach(p=>{[p.name].concat(p.names).forEach(n=>{byName[maNorm(n)]=p;});shares[p.no]=vacAllocate(o.book,p.no).paid;});
   (o.book||[]).forEach(b=>{if(b&&b.kind==='bill')rows[b.no]=b;if(b&&b.kind==='adjust')(adjs[b.bill]=adjs[b.bill]||[]).push(b);});
   (o.passes||[]).forEach(p=>{if(p&&p.poId)(passes[p.poId]=passes[p.poId]||[]).push(p);});
@@ -113,7 +129,7 @@ function vacLines(o){
     const was=rows[id],row=was&&was.status!=='void'?was:null,own=byName[maNorm(name)],p=row?vendors.find(v=>v.no===row.vendor)||{no:row.vendor,name:''}:own,code=real&&vacArticle(real.code,real.name),off=!!real&&real.poStatus==='cancelled';
     const clash=!!row&&row.hand&&!!real&&(Number(real.ts)||Date.parse(real.createdAt)||0)>row.ts&&(code!==row.article&&maNorm(real.name)!==maNorm(row.articleName)||!!name&&own!==p),po=clash?null:real,day=po?String(po.createdAt||'').slice(0,10):row.date;
     if(!row&&(off||day<(p?p.date:first)))return;
-    const n=po?vacPieces(po):{ordered:row.pieces,cut:null},article=row?row.article:code,price=vacPrice(o.book,article,job,row?row.articleName:maStr(po.name,200)),inv=vacInvOf(was,invs),mine=(adjs[id]||[]).slice().sort(_vacOrder),left=out=>Math.min(vacAmount(out,row.rate),total);
+    const n=po?vacPieces(po):{ordered:row.pieces,cut:null},article=row?row.article:code,price=priceOf(article,job,row?row.articleName:maStr(po.name,200)),inv=vacInvOf(was,invs),mine=(adjs[id]||[]).slice().sort(_vacOrder),left=out=>Math.min(vacAmount(out,row.rate),total);
     const billed=!!row&&row.status==='posted',amount=billed?row.amount:0,adjust=billed&&net[id]||0,total=amount+adjust,paid=billed&&(shares[row.vendor]||{})[id]||0,work=po?vacOut(po,job,passes[po.id]||[],o.passes):null;
     const short=billed&&work?work.damaged+work.missing-_vacSum(mine.filter(a=>a.status==='posted'),a=>a.pieces):0,moved=row&&row.edits.filter(e=>e.fields.includes('vendor')).pop();   // moved by a person from the vendor that the PO names: that is no news
     out.push({id,po:real?vacPoKey(real.id):row.po,job,jobLabel:vacJobLabel(job),vendor:p?p.no:'',vendorName:p&&p.name||name||'',poVendor:name,start:p&&p.date||'',day,article,articleName:row?row.articleName:maStr(po.name,200),
@@ -128,22 +144,25 @@ function vacLines(o){
   return out.sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:b.id.localeCompare(a.id,'en',{numeric:true}));
 }
 /* What a person has to decide, one row each, oldest PO first: [{kind,line,bulk}]. kind: clash | deleted | cancelled (a bill is still to pay) | vendor (nobody here has that name) | below (its adjustments take off more than the bill of the new
-   pieces) | locked (the pieces of a PO on a paid invoice changed; owners only). bulk: several of the kind can be done together. plan: vacSetupPlan: a spelling of a vendor that is only not set up, or not known in that spelling, is said there
+   pieces) | for the owners only: locked (the pieces of a PO on a paid invoice changed) | short (damaged or missing pieces of one, found after it was paid) | deleted or cancelled with nothing left to pay but paid. An owner can leave those
+   three as they are (vacKeep). bulk: several of the kind can be done together. plan: vacSetupPlan: a spelling of a vendor that is only not set up, or not known in that spelling, is said there
    and not here. */
 function vacChecks(lines,plan,owner){
   const known=new Set([].concat(...plan.map(r=>r.names)).map(maNorm)),out=[],put=(kind,line,bulk)=>out.push({kind,line,bulk:!!bulk}),off=l=>l.left>0&&!l.paid&&!l.adjusts.some(a=>a.status==='posted');
   lines.forEach(l=>{
     if(l.warn==='clash')put('clash',l);
-    else if((l.warn==='deleted'||l.warn==='cancelled')&&l.left>0)put(l.warn,l,off(l));
+    else if(vacGone(l)&&(l.left>0||owner&&l.paid>0&&!_vacKept(l,'gone')))put(l.warn,l,off(l));
     else if(!l.vendor&&!known.has(maNorm(l.vendorName)))put('vendor',l,l.pieces>0);
-    else if(_vacMoved(l)&&(l.locked?owner&&!l.row.note.startsWith(_vacKeepNote(l)):l.row.status==='posted'&&vacAmount(l.pieces,l.row.rate)+l.adjust<0))put(l.locked?'locked':'below',l);
+    else if(_vacMoved(l)&&(l.locked?owner&&!_vacKept(l,'locked'):l.row.status==='posted'&&vacAmount(l.pieces,l.row.rate)+l.adjust<0))put(l.locked?'locked':'below',l);
+    if(owner&&l.locked&&l.offer&&!_vacKept(l,'short'))put('short',l);
   });
   return out.sort((a,b)=>a.line.day<b.line.day?-1:a.line.day>b.line.day?1:0);
 }
 const _vacMoved=l=>!!l.row&&l.warn!=='cancelled'&&l.pieces>0&&l.pieces!==l.row.pieces;   // the PO has other pieces than its bill
-const _vacKeepNote=l=>`The PO has ${maGroup(l.pieces)} pieces.`;
-/* An owner leaves the bill of a paid invoice as it is although the pieces of the PO changed. */
-const vacKeep=(line,reason,meta)=>vacEdit(line.row,{note:maStr(_vacKeepNote(line)+' The bill stays. '+maStr(reason,200),500)},meta,reason);
+/* An owner leaves a bill as it is. The note says what was seen, so the same thing is not asked again, and another number is. kind: as in vacChecks (gone: deleted or cancelled). */
+const _VAC_KEEP={locked:l=>`The PO has ${maGroup(l.pieces)} pieces.`,short:l=>`${maGroup(l.out.damaged+l.out.missing)} damaged or missing.`,gone:l=>`The PO is ${vacGone(l)}.`};
+const _vacKept=(l,kind)=>l.row.note.includes(_VAC_KEEP[kind](l));
+const vacKeep=(line,reason,meta,kind)=>vacEdit(line.row,{note:maStr(_VAC_KEEP[kind](line)+' The bill stays. '+maStr(reason,200)+(line.row.note?' '+line.row.note:''),500)},meta,reason);
 /* What the app did by itself, newest first: [{at,line: the bill,edit: with before and after, or null: it made the bill with the remembered price}]. vendor '' = all of them. */
 function vacAppDid(book,vendor){
   const out=[];
@@ -274,17 +293,19 @@ function vacAddPo(x,meta,o){
 const _vacNo=(kind,meta)=>kind+'-'+vacToday(meta.at).replace(/-/g,'').slice(2)+'-'+Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,'0');
 const _vacTouch=bill=>({id:bill.no,data:Object.assign({},bill,{rev:bill.rev+1}),was:bill});   // see the head of this file
 /* An adjustment of a line that has a bill. x: {line,amount,note,date,pieces}; amount with its sign, "-500" takes off, the whole bill at most. note: the reason, needed. pieces: the damaged and missing ones it is for (line.offer).
-   over: rupees then paid beyond the bill; they go to the oldest one, or stay paid ahead. */
+   Left empty, they are taken from the reason ("4 damaged, 3 missing"), so what was typed before the pass is closed is not offered again. over: rupees then paid beyond the bill; they go to the oldest one, or stay paid ahead. */
+const vacShortIn=note=>_vacSum([...String(note||'').matchAll(/(\d+)\s*(?:pcs|pieces?|units?)?\s*(?:damaged|missing|lost|short|spoil(?:ed|t)|torn|smudged|bad)/gi)],m=>+m[1]);
 function vacAdjust(x,meta){
-  const l=x.line,amount=maParseRupees(x.amount),note=maStr(x.note,200),on=x.date||vacToday(meta.at),day=_vacDayErr(on,meta)||_vacEarly(on,l&&l.start);
+  const typed=String(x.pieces||'').replace(/,/g,'').trim(),pieces=typed?Number(typed):vacShortIn(x.note),l=x.line,amount=maParseRupees(x.amount),note=maStr(x.note,200),on=x.date||vacToday(meta.at),day=_vacDayErr(on,meta)||_vacEarly(on,l&&l.start);
   if(_vacLocked(l,meta))return _vacLocked(l,meta);
   if(!l||!l.row||l.row.status!=='posted')return{error:'Enter the price first. An adjustment belongs to a bill.',field:'line'};
   if(!Number.isInteger(amount)||!amount||Math.abs(amount)>1000000000)return{error:'Write the amount in whole rupees.',field:'amount'};
   if(!note)return{error:'Say why.',field:'note'};
   if(day)return{error:day,field:'date'};
+  if(!(Number.isInteger(pieces)&&pieces>=0&&pieces<=1000000))return{error:'Write the pieces as a whole number.',field:'pieces'};
   if(amount<0&&-amount>l.total)return{error:`This bill is ${maRs(l.total)}${l.adjust?' after its adjustments':''}, so no more can be taken off.`,field:'amount'};
   const no=_vacNo('VA',meta);
-  return{id:no,data:Object.assign(_vacDoc('adjust',no,{vendor:l.row.vendor,date:x.date,amount,note},meta),{bill:l.id,po:l.po,job:l.job,pieces:amount<0&&x.pieces||0}),was:null,touch:_vacTouch(l.row),over:Math.max(0,l.paid-l.total-amount)};
+  return{id:no,data:Object.assign(_vacDoc('adjust',no,{vendor:l.row.vendor,date:x.date,amount,note},meta),{bill:l.id,po:l.po,job:l.job,pieces:amount<0?pieces:0}),was:null,touch:_vacTouch(l.row),over:Math.max(0,l.paid-l.total-amount)};
 }
 /* A payment. x: {vendor,amount,date,method,bill,note,proof,no}. bill: the line's id for "Mark paid", with its line in x.line so it never pays more than is left. inv: an open invoice in place of a bill, x.lines: its lines as they are now (vinPayErr): the payment is exactly what is due on it. proof: the stored file (vadPay uploads it), needed unless cash.
    no: given when the same payment is tried again, so it is never saved twice. advance: rupees above everything owed. */
@@ -301,10 +322,10 @@ function vacPayment(x,meta,book){
   const no=x.no||_vacNo('VP',meta);
   return{id:no,data:Object.assign(_vacDoc('payment',no,Object.assign({},x,{amount}),meta),{method:x.method,bill:x.bill||null,proof}),was:null,touch:inv?vinPaid(inv,no):x.bill?_vacTouch(x.line.row):null,same:inv?vinBills(inv,book):[],advance:x.bill?0:Math.max(0,amount-Math.max(0,owed))};
 }
-/* What is asked before a payment is saved, or null: {same: a payment of the same amount on the same day, early: the day is before the vendor's start, old: days ago, when over 60}. */
+/* What is asked before a payment is saved, or null: {same: a payment of the same amount on the same day, early: the day is before the vendor's start, old: days ago, when over 60, ahead: {over: rupees above everything owed, owed}}. */
 function vacPayAsk(x,meta,book){
-  const v=vacVendors(book).find(p=>p.no===x.vendor),amount=maParseRupees(x.amount),day=x.date||vacToday(meta.at),same=book.find(d=>d.kind==='payment'&&d.status==='posted'&&d.vendor===x.vendor&&d.amount===amount&&d.date===day)||null,ago=maDaysBetween(day,vacToday(meta.at)),old=ago>60?ago:0,early=day<v.date?v.date:'';
-  return same||early||old?{same,early,old}:null;
+  const v=vacVendors(book).find(p=>p.no===x.vendor),amount=maParseRupees(x.amount),day=x.date||vacToday(meta.at),same=book.find(d=>d.kind==='payment'&&d.status==='posted'&&d.vendor===x.vendor&&d.amount===amount&&d.date===day)||null,ago=maDaysBetween(day,vacToday(meta.at)),old=ago>60?ago:0,early=day<v.date?v.date:'',owed=Math.max(0,vacAccount({book,lines:[],vendor:x.vendor}).balance),ahead=!x.bill&&amount>owed?{over:amount-owed,owed}:null;
+  return same||early||old||ahead?{same,early,old,ahead}:null;
 }
 /* What others did to this account between two reads of the book: the rows that are new or different. x: {vendor, bill: or null}. Payments of the vendor, and of that bill also its adjustments and the bill itself. */
 function vacNews(was,now,x){

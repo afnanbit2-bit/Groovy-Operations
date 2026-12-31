@@ -53,7 +53,7 @@ module.exports=async function(){
     ctl.before=()=>{ctl.before=null;db.vendor_book[no]={kind:'invoice',no,vendor:'V-other',status:'open',lines:{},edits:[],rev:1,amount:1,by:'ammar',ts:1};};
     const i=clone(await make());eq('the number was taken a moment ago: the next one is used',[i.no,db.vendor_book[no].by,Object.keys(i.lines).length],[no.slice(0,-1)+'2','ammar',1]);
     const bill=Object.keys(i.lines)[0],pay=()=>app.run(`vadPay({vendor:'V-asghar',bill:'${i.no}',date:vacToday(),method:'cash',sure:true},null)`);
-    ctl.before=()=>{ctl.before=null;db.vendor_book[bill].rev++;db.vendor_book[bill].pieces=1;};
+    ctl.before=()=>{ctl.before=null;Object.assign(db.vendor_book[bill],{rev:9,rate:1,amount:db.vendor_book[bill].pieces});};
     s.ok('a bill changes while it is being paid: refused',/Press Update first/.test(await fails(pay())));eq('… nothing is saved',[db.vendor_book[i.no].status,Object.values(db.vendor_book).filter(d=>d.kind==='payment').length],['open',0]);
     s.ok('… and again until it is updated',/Press Update first/.test(clone(await pay()).error));
     await app.run(`vadInvoiceUpdate('${i.no}')`);const p=clone(await pay());eq('updated, then paid: the payment and the invoice in one save',[db.vendor_book[i.no].status,db.vendor_book[i.no].payment===p.no,p.amount],['paid',true,db.vendor_book[i.no].amount]);
@@ -101,7 +101,7 @@ module.exports=async function(){
   s.section('payments: the proof first, then the payment');
   {
     const {app,db,ctl}=mk('mustafa');await app.run('vadLoad()');
-    app.run("F1={name:'slip.jpg',type:'image/jpeg',size:900};X={vendor:'V-asghar',amount:'500',method:'bank'};BIG={name:'a.jpg',type:'image/jpeg',size:10485761};DOC={name:'a.docx',type:'application/msword',size:5}");
+    app.run("F1={name:'slip.jpg',type:'image/jpeg',size:900};X={vendor:'V-asghar',amount:'500',method:'bank',sure:true};BIG={name:'a.jpg',type:'image/jpeg',size:10485761};DOC={name:'a.docx',type:'application/msword',size:5}");
     const pays=()=>Object.values(db.vendor_book).filter(d=>d.kind==='payment');
     eq('a transfer without a file is refused',(await app.run('vadPay(X)')).field,'proof');
     eq('… and a wrong amount before anything is uploaded',[(await app.run("vadPay({...X,amount:'x'},F1)")).field,ctl.calls.length],['amount',0]);

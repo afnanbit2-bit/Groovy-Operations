@@ -6,7 +6,7 @@
    Where the person is (view, vendor, tab, filters, scroll) is kept in the browser's history (_vnaGo), so Back of the browser and of the phone, and the button on the page, return to the same place.
    Decisions and invoices: js/vendor-accounts-views.js. docs/claude/vendor-accounts.md */
 const VNA_PAGE='vendor-accounts',_VNA_KEEP=300000,_VNA_MORE=50;
-const _vna={view:'list',vendor:'',tab:'pos',range:{key:'all',from:'',to:''},q:'',only:'',help:false,n:_VNA_MORE,ln:_VNA_MORE,inv:'',dv:'',kind:'',did:false,tick:{},off:{},lines:[],plan:[],price:{},perr:{},menu:'',fresh:'',more:false,dlg:null,busy:'',at:0,load:'',fail:'',autoFail:[],old:{},set:null,lib:{}};
+const _vna={view:'list',vendor:'',tab:'pos',range:{key:'all',from:'',to:''},q:'',only:'',help:false,n:_VNA_MORE,ln:_VNA_MORE,inv:'',dv:'',kind:'',did:false,tick:{},off:{},dopen:false,lines:[],plan:[],price:{},perr:{},menu:'',fresh:'',more:false,dlg:null,busy:'',at:0,load:'',fail:'',autoFail:[],old:{},set:null,lib:{}};
 const _vnaQa=()=>typeof qaCanLook==='function'&&qaCanLook();
 const vnaCanSee=()=>vadCanWrite()||_vnaQa();
 const _vnaOwner=()=>!!session&&['afnan','ammar'].includes(session.u)||_vnaQa();   // the ledger and the set-up step
@@ -104,6 +104,7 @@ function _vnaWhy(e,read){
 }
 
 /* ── the page ── */
+const _vnaPhone=()=>window.innerWidth<=600;   // there the list of a vendor starts on what is to pay
 const _vnaV=()=>vadData&&vacVendors(vadData.book).find(v=>v.no===_vna.vendor);
 const _vnaLine=id=>_vna.lines.find(l=>l.id===id);
 const _vnaWork=v=>_vna.plan.filter(r=>r.vendor&&r.vendor.no===v.no).map(r=>r.jobLabel).join(', ')||'Outside work';
@@ -138,7 +139,7 @@ function _vnaBodyHTML(){
 /* One tap for the usual dates; "Pick dates" opens the calendar of the app for the first and the last day. The same dates count on every page here until they are changed. */
 const _vnaDates=()=>{
   const r=_vnaRange(),k=_vna.range.key;
-  return`<div class="vna-dates"><div class="vna-togs" role="group" aria-label="Dates">${VAC_RANGES.map(([x,n])=>_vnaTog('range',x,x==='all'?'All':n,k===x)).join('')}${_vnaB('pickdates','',_vnaI('cal')+'Pick dates','vna-btn vna-tog vna-pickd',` aria-pressed="${k==='custom'}" aria-haspopup="dialog"`)}${_vnaB('datehelp','','?','vna-x vna-q',` aria-label="What do the dates mean" aria-expanded="${_vna.help}"`)}</div>
+  return`<div class="vna-dates${_vna.dopen?' open':''}">${_vnaB('dates','',`${_vnaI('cal')}Dates: ${k==='all'?'All':vinDates(r)}`,'vna-btn vna-dbtn',` aria-expanded="${_vna.dopen}"`)}<div class="vna-togs" role="group" aria-label="Dates">${VAC_RANGES.map(([x,n])=>_vnaTog('range',x,x==='all'?'All':n,k===x)).join('')}${_vnaB('pickdates','',_vnaI('cal')+'Pick dates','vna-btn vna-tog vna-pickd',` aria-pressed="${k==='custom'}" aria-haspopup="dialog"`)}${_vnaB('datehelp','','?','vna-x vna-q',` aria-label="What do the dates mean" aria-expanded="${_vna.help}"`)}</div>
     ${k==='all'?'':`<span class="vna-when" data-k="when" role="status"><b>${vinDates(r)}</b>${_vnaB('range','all',_vnaI('x',16),'vna-x',' aria-label="Clear the dates" title="Clear the dates"')}</span>`}
     ${_vna.help?'<p class="vna-small vna-mute vna-helpt" data-k="help">Bills, adjustments and payments count by their own date, a PO without a bill by its PO date. What is left to pay is always of today.</p>':''}</div>`;
 };
@@ -148,7 +149,7 @@ let _vnaFp=null;
 function _vnaPickDates(btn){
   const el=_vnaEl('vna-cal');if(typeof flatpickr!=='function'){showToast('The calendar is not loaded. Open the page again.',true);return;}
   if(_vnaFp&&_vnaFp.input!==el){_vnaFp.destroy();_vnaFp=null;}
-  const set=l=>{if(!l.length)return;_vna.range={key:'custom',from:_vnaIso(l[0]),to:_vnaIso(l[l.length-1])};_vna.n=_VNA_MORE;_vnaPaint();_vnaMark();};
+  const set=l=>{if(!l.length)return;_vna.dopen=false;_vna.range={key:'custom',from:_vnaIso(l[0]),to:_vnaIso(l[l.length-1])};_vna.n=_VNA_MORE;_vnaPaint();_vnaMark();};
   if(!_vnaFp)_vnaFp=flatpickr(el,{mode:'range',dateFormat:'Y-m-d',locale:{firstDayOfWeek:1},disableMobile:true,onChange:l=>{if(l.length===2)set(l);},onClose:l=>{set(l);const b=document.querySelector('#vna [data-a=pickdates]');if(b)b.focus({preventScroll:true});}});
   const r=_vnaRange();_vnaFp.set('positionElement',btn);_vnaFp.set('maxDate',vacToday());_vnaFp.setDate(_vna.range.key==='custom'?[r.from,r.to]:[]);_vnaFp.open();
 }
@@ -173,10 +174,11 @@ function _vnaListHTML(all){
 }
 function _vnaVendorHTML(v){
   const a=_vnaAcc(v.no,_vnaRange()),tab=_vna.tab,before=_vnaDay(v.date);
-  const acts=`<div class="vna-acts2">${_vnaB('excel','','Export to Excel','vna-btn',_vna.busy==='excel'?' disabled':'')}${_vnaB('add','','Add PO')}${_vnaB('make','','Make invoice')}${_vnaB('pay','','Record payment','vna-btn vna-main')}</div>`;
+  // on a phone the three stand in "More" (css), and the figures but one wait behind "Show more"
+  const more=[['excel','Export to Excel'],['add','Add PO'],['make','Make invoice']],acts=`<div class="vna-acts2 vna-vacts">${more.map(([k,t])=>_vnaB(k,'',t,'vna-btn vna-wide',k==='excel'&&_vna.busy==='excel'?' disabled':'')).join('')}${_vnaB('pay','','Record payment','vna-btn vna-main')}<span class="vna-narrow">${_vnaMenu('acts',v.name,more)}</span></div>`;
   const tabs=[['pos','POs'],['invoices','Invoices'],['payments','Payments'],['prices','Remembered prices'],['old','Before '+before]].map(([k,n])=>_vnaTog('tab',k,n,tab===k)).join('');
   return _vnaHead(_vnaEsc(v.name),`${_vnaWork(v)}. POs from ${before}.`,acts)+_vnaDecideLine(v.no)+`<div class="vna-line">${_vnaDates()}<span class="vna-grow"></span>${_vnaRead()}</div>`+_vnaDash(a,v)
-    +`<div class="vna-card"><div class="vna-top"><div class="vna-togs" role="group" aria-label="Show">${tabs}</div><span class="vna-grow"></span>${tab==='pos'||tab==='prices'?`<div class="vna-find" data-k="find"><input type="text" id="vna-q" data-f="q" value="${_vnaEsc(_vna.q)}" autocomplete="off" placeholder="${tab==='pos'?'PO number or product':'Product or code'}" aria-label="Search">${_vna.q?_vnaB('clear','','Clear'):''}</div>`:''}</div>${_VNA_TAB[tab](v,a)}</div>`
+    +`<div class="vna-card"><div class="vna-top"><div class="vna-togs" role="group" aria-label="Show">${tabs}</div>${tab==='pos'?`<div class="vna-togs vna-paysw" role="group" aria-label="Which POs">${_vnaTog('only','','All POs',_vna.only!=='pay')}${_vnaTog('only','pay','To pay',_vna.only==='pay')}</div>`:''}<span class="vna-grow"></span>${tab==='pos'||tab==='prices'?`<div class="vna-find" data-k="find"><input type="text" id="vna-q" data-f="q" value="${_vnaEsc(_vna.q)}" autocomplete="off" placeholder="${tab==='pos'?'PO or product':'Product or code'}" aria-label="Search">${_vna.q?_vnaB('clear','','Clear'):''}</div>`:''}</div>${_VNA_TAB[tab](v,a)}</div>`
     +(_vnaOwner()?_vnaLedger(v):'');
 }
 function _vnaDash(a,v){
@@ -186,7 +188,7 @@ function _vnaDash(a,v){
   return`<div class="vna-card vna-dash${_vna.more?' all':''}"><div class="vna-nums${four?' four':''}">${figs.map(([n,x,c])=>`<div class="${c||''}"><span>${n}</span><b>${x}</b></div>`).join('')}${_vnaSplit(v.no)}</div>
     <div class="extra"><h2>Billed and paid by month</h2>${M.map(m=>`<div class="vna-mon"><span>${MA_MONTHS[+m.month.slice(5)-1]}</span><div>${bar(m.billed,'billed')}${bar(m.paid,'paid')}</div></div>`).join('')||none}</div>
     <div class="extra"><h2>Highest bills by product</h2>${a.products.length?`<ol class="vna-best">${a.products.slice(0,3).map(p=>`<li><span>${_vnaEsc(p.articleName)}</span><b>${_vnaRs(p.amount)}</b></li>`).join('')}</ol>`:none}</div>
-    <div class="showmore">${_vnaB('more','',_vna.more?'Hide months and products':'Show months and products','vna-link',` aria-expanded="${_vna.more}"`)}</div></div>`;
+    <div class="showmore">${_vnaB('more','',_vna.more?'Show less':'Show more','vna-link',` aria-expanded="${_vna.more}"`)}</div></div>`;
 }
 const _vnaCount=t=>`<p class="vna-small vna-mute vna-count" role="status">${t}</p>`;
 const _vnaRest=(all,what)=>all>_vna.n?`<div class="vna-rest"><span class="vna-small vna-mute">Showing ${_vna.n} of ${_vnaMany(all,what)}</span>${_vnaB('next','',`Show ${Math.min(_VNA_MORE,all-_vna.n)} more`)}</div>`:'';
@@ -194,8 +196,8 @@ const _vnaTable=(heads,rows,none,cls)=>`<table class="vna-t ${cls||''}"><thead><
 const _VNA_TAB={
   pos(v,a){
     const due=_vna.only==='pay',all=due?_vna.lines.filter(l=>l.vendor===v.no&&l.left>0):a.lines,L=vacSearch(all,_vna.q),q=_vna.q.trim(),old=due&&!q?vacLeft(_vna.lines,vadData.book,v.no).old:{};
-    return`<div class="vna-only"><div class="vna-togs" role="group" aria-label="Which POs">${_vnaTog('only','','All POs',!due)}${_vnaTog('only','pay','To pay',due)}</div>${_vnaCount(q?`${L.length} of ${_vnaMany(all.length,'PO')}`:due?`${_vnaMany(all.length,'PO')}, ${_vnaRs(Math.max(0,a.balance))} to pay, whatever the dates above`:_vnaMany(all.length,'PO')+(a.needPrice?`, ${a.needPrice} to price`:''))}</div>`
-      +(old.left?`<p class="vna-oldbal"><span><b>Old balance</b><span class="vna-sub">Owed on ${_vnaDay(old.date)}: ${_vnaRs(old.amount)}${old.paid?`, ${_vnaRs(old.paid)} paid`:''}. Record payment pays it first.</span></span><b>${_vnaRs(old.left)}</b></p>`:'')+_vnaTable(['PO','Product','Units','>Price per piece','>Bill','State',''],L.slice(0,_vna.n).map(_vnaRow).join(''),all.length?'No PO has this number or product.':due?'No bill is left to pay.':'No POs in these dates.','lines')+_vnaRest(L.length,'PO');
+    return`${_vnaCount(q?`${L.length} of ${_vnaMany(all.length,'PO')}`:due?`${_vnaMany(all.length,'PO')}, ${_vnaRs(Math.max(0,a.balance))} to pay, whatever the dates above`:_vnaMany(all.length,'PO')+(a.needPrice?`, ${a.needPrice} to price`:''))}`
+      +(old.left?`<p class="vna-oldbal"><span><b>Old balance</b><span class="vna-sub">Owed on ${_vnaDay(old.date)}: ${_vnaRs(old.amount)}${old.paid?`, ${_vnaRs(old.paid)} paid`:''}. Record payment pays it first.</span></span><b>${_vnaRs(old.left)}</b></p>`:'')+_vnaTable(['PO','Product','Units','>Price per piece','>Bill','State',''],L.slice(0,_vna.n).map(_vnaRow).join(''),all.length||q&&due?due?'None of those to pay has this number or product. Look under All POs.':'No PO has this number or product.':due?'No bill is left to pay.':'No POs in these dates.','lines')+_vnaRest(L.length,'PO');
   },
   payments(v){
     const r=_vnaRange(),L=vadData.book.filter(d=>d.kind==='payment'&&d.vendor===v.no&&(!r.from||d.date>=r.from)&&(!r.to||d.date<=r.to)).sort((x,y)=>x.date<y.date?1:x.date>y.date?-1:y.ts-x.ts);
@@ -288,7 +290,7 @@ const _vnaTick=(D,f,label)=>`<label class="vna-tick" data-k="t-${f}"><input type
 const _vnaOver=n=>n>0?`<p>${_vnaRs(n)} more is paid than this bill. It goes to the oldest bill, or stays paid ahead.</p>`:'';
 const _vnaVendorTogs=(D,out)=>`<div class="vna-field"><span class="vna-label" id="vna-vl">Who did it</span><div class="vna-togs" role="group" aria-labelledby="vna-vl">${vacVendors(vadData.book).filter(v=>v.no!==out).map(v=>_vnaTog('who',v.no,_vnaEsc(v.name),D.d.who===v.no,_vna.busy?' disabled':'')).join('')}</div></div>`;
 /* The three questions before a payment is saved (vacPayAsk), and what others did meanwhile (vacNews). */
-const _vnaAsk=a=>[a.same?`${_vnaRs(a.same.amount)} on ${_vnaDay(a.same.date)} is there already, by ${_vnaWho(a.same.by)}, saved ${_vnaDay(vacToday(a.same.ts))} at ${_vnaClock(a.same.ts)}. Is this a second payment?`:'',a.early?`The day is before ${_vnaDay(a.early)}, when this account starts. Is it not in the old balance already?`:'',a.old&&!a.early?`The day is ${a.old} days ago. Is it right?`:''].filter(Boolean).join(' ');
+const _vnaAsk=a=>[a.ahead?`${_vnaRs(a.ahead.over)} more than ${a.ahead.owed?`the ${_vnaRs(a.ahead.owed)} `:''}you owe. Pay ahead?`:'',a.same?`${_vnaRs(a.same.amount)} on ${_vnaDay(a.same.date)} is there already, by ${_vnaWho(a.same.by)}, saved ${_vnaDay(vacToday(a.same.ts))} at ${_vnaClock(a.same.ts)}. Is this a second payment?`:'',a.early?`The day is before ${_vnaDay(a.early)}, when this account starts. Is it not in the old balance already?`:'',a.old&&!a.early?`The day is ${a.old} days ago. Is it right?`:''].filter(Boolean).join(' ');
 const _vnaNews=l=>l.slice(-3).map(d=>{
   const off=d.status==='void',who=_vnaWho(off?d.voidedBy:d.by),t=off?d.voidedAt:d.ts,at=`${_vnaDay(vacToday(t))} at ${_vnaClock(t)}`,on=d.bill?' on '+_vnaBillName(d.bill):'';
   return d.kind==='bill'?`The bill of ${_vnaBillName(d.no)} was changed${off?`: void, by ${who}`:`, now ${_vnaRs(d.amount)}`}.`:d.kind==='payment'?`${who} ${off?'voided a payment of':'paid'} ${_vnaRs(d.amount)}${on}, ${at}.`:`${who} ${off?'cancelled an adjustment':d.amount<0?'took off '+_vnaRs(-d.amount):'added '+_vnaRs(d.amount)}${on}, ${at}.`;
@@ -308,11 +310,13 @@ function _vnaPays(vendor,amount,bill){
 }
 const _vnaDlgPay=(D,title,sub,vendor,line,save,inv)=>{
   const amount=maParseRupees(D.d.amount),ok=Number.isInteger(amount)&&amount>0&&(!line||amount<=line.left),cash=D.d.method==='cash';
-  return _vnaDlgHead(title,sub)+`<div class="vna-two">${inv?`<div class="vna-field"><span class="vna-label">Amount</span><b class="vna-fixed">${_vnaRs(inv.amount)}</b></div>`:_vnaInput(D,'amount','Amount',{more:' inputmode="numeric" placeholder="Rs"',focus:true})}${_vnaInput(D,'date','Date',{type:'date',more:` max="${vacToday()}"`})}</div>
+  return _vnaDlgHead(title,sub)+(inv?_vnaPayWarn(inv):line?'':_vnaPayOpen(vendor))+`<div class="vna-two">${inv?`<div class="vna-field"><span class="vna-label">Amount</span><b class="vna-fixed">${_vnaRs(inv.amount)}</b></div>`:_vnaInput(D,'amount','Amount',{more:' inputmode="numeric" placeholder="Rs"',focus:true})}${_vnaInput(D,'date','Date',{type:'date',more:` max="${vacToday()}"`})}</div>
     <div class="vna-field"><span class="vna-label" id="vna-ml">How it was paid</span><div class="vna-togs" role="group" aria-labelledby="vna-ml">${VAC_METHODS.map(m=>_vnaTog('method',m[0],m[1],D.d.method===m[0],_vna.busy?' disabled':'')).join('')}</div></div>
     ${cash?'<p class="vna-small vna-mute" data-k="cash">Saved as paid in cash. No proof is needed.</p>':D.d.method?_vnaDrop(D,'Add the proof: a picture or a PDF, 10 MB at most'):''}${_vnaInput(D,'note','Note, if needed',{more:' maxlength="200"'})}
-    ${_vnaDlgErr(D)}<div class="vna-pays">${inv?`<p>Every PO on it (${Object.keys(inv.lines).length}) is then paid and locked: only Afnan or Ammar can change it.</p>`:ok?_vnaPays(vendor,amount,line&&line.id):`<p class="vna-mute">${line?`Pays only ${line.po}.`:'Pays the oldest bill first.'}</p>`}</div>${D.ask?`<p class="vna-leave" data-k="ask" role="alert">${_vnaEsc(D.ask)}</p>`:''}${_vnaDlgActs(D,D.ask?'Yes, save it':save)}`;
+    ${_vnaDlgErr(D)}<div class="vna-pays">${inv?`<p>Every PO on it (${Object.keys(inv.lines).length}) is then paid and locked: only Afnan or Ammar can change it.</p>`:ok?_vnaPays(vendor,amount,line&&line.id):`<p class="vna-mute">${line?`Pays only ${line.po}.`:'Pays the oldest bills first.'}</p>`}</div>${D.ask?`<p class="vna-leave" data-k="ask" role="alert">${_vnaEsc(D.ask)}</p>`:''}${_vnaDlgActs(D,D.ask?/Pay ahead/.test(D.ask)?'Yes, pay ahead':'Yes, save it':save)}`;
 };
+/* Record payment while an invoice is open: that one first, or the money goes to the oldest bills. */
+const _vnaPayOpen=vendor=>{const L=vinList(vadData.book,vendor).filter(i=>i.status==='open');return L.length?`<div class="vna-payinv" data-k="open">${L.slice(0,3).map(i=>vinStale(i,_vna.lines).length?_vnaB('invoice',i.no,`Open invoice ${i.no}: it changed, update it first`):_vnaB('payinv',i.no,`Pay invoice ${i.no}, ${_vnaRs(i.amount)}`,'vna-btn vna-main')).join('')}${L.length>3?`<p class="vna-small">${L.length-3} more under Invoices.</p>`:''}<p class="vna-small vna-mute">Or record another payment below. It goes to the oldest bills, not to ${L.length>1?'these invoices':'this invoice'}.</p></div>`:'';};
 const _VNA_DLG={
   pay(D){const v=_vnaV(),b=_vnaAcc(v.no).balance;return _vnaDlgPay(D,'Record payment',`${_vnaEsc(v.name)}. ${b<0?_vnaRs(-b)+' is paid ahead':_vnaRs(b)+' left to pay'}.`,v.no,null,'Save payment');},
   mark(D){const l=_vnaLine(D.id);return _vnaDlgPay(D,`Mark ${l.po} paid`,`${_vnaOf(l)}. ${l.adjust?'After adjustments':'Bill'} ${_vnaRs(l.total)}, ${_vnaRs(l.left)} left.`,l.vendor,l,'Mark paid');},
@@ -339,7 +343,7 @@ const _VNA_DLG={
     const l=_vnaLine(D.id),off=D.d.kind==='off',n=maParseRupees(D.d.amount),ok=Number.isInteger(n)&&n>0;
     return _vnaDlgHead(`Adjust ${l.po}`,`${_vnaOf(l)}. The bill itself does not change.`)+(l.adjusts.length?`<ul class="vna-had">${l.adjusts.map(a=>`<li data-k="${a.no}"><span>${a.status==='void'?`<s>${_vnaEsc(_vnaAdj(a))}</s><span class="vna-sub">Taken back by ${_vnaEsc(_vnaWho(a.voidedBy))}: ${_vnaEsc(a.voidReason)}</span>`:`${_vnaEsc(_vnaAdj(a))}<span class="vna-sub">${_vnaDay(a.date)}, ${_vnaEsc(_vnaWho(a.by))}</span>`}</span><span class="vna-grow"></span>${a.status==='void'?'':_vnaB('void',a.no,'Take it back','vna-link',_vna.busy?' disabled':'')}</li>`).join('')}</ul>`:'')
       +`<div class="vna-togs" role="group" aria-label="Take off or add">${_vnaTog('kind','off','Take off',off)}${_vnaTog('kind','add','Add',!off)}</div><div class="vna-two">${_vnaInput(D,'amount','Amount',{more:' inputmode="numeric" placeholder="Rs"',focus:true})}${_vnaInput(D,'date','Date',{type:'date',more:` max="${vacToday()}"`})}</div>${_vnaInput(D,'note','Why',{more:' maxlength="200" placeholder="Like: 5 damaged"'})}
-      ${off&&l.offer?_vnaTick(D,'short',`For the ${maGroup(l.offer.pieces)} damaged or missing pieces<span class="vna-sub">${_vnaOffer(l)}. They are not offered again.</span>`):''}${_vnaDlgErr(D)}<div class="vna-pays"><p>To pay for this bill: now ${_vnaRs(l.total)}${ok&&(!off||n<=l.total)?`, after this ${_vnaRs(l.total+(off?-n:n))}`:''}.</p>${ok&&off&&n<=l.total?_vnaOver(l.paid-l.total+n):''}</div>${_vnaDlgActs(D,'Save adjustment')}`;
+      ${off?_vnaInput(D,'pieces',`Damaged or missing pieces, if it is for that${l.offer?`. ${maGroup(l.offer.pieces)} not taken off yet: ${_vnaOffer(l)}`:''}`,{more:' inputmode="numeric"'}):''}${_vnaDlgErr(D)}<div class="vna-pays"><p>To pay for this bill: now ${_vnaRs(l.total)}${ok&&(!off||n<=l.total)?`, after this ${_vnaRs(l.total+(off?-n:n))}`:''}.</p>${ok&&off&&n<=l.total?_vnaOver(l.paid-l.total+n):''}</div>${_vnaDlgActs(D,'Save adjustment')}`;
   },
   void(D){
     const r=_vnaRowOf(D.id),open=r.kind==='bill'&&r.status==='open',t=r.kind==='bill'?[open?`Remove ${r.po}`:`Void the bill of ${r.po}`,open?'It has no price yet, so nothing is lost.':`${_vnaEsc(r.articleName)}, ${_vnaRs(r.amount)}.`,open?'Remove':'Void bill',open?'':'The PO stays here and waits for a price. A payment on it goes to the oldest bill.']
@@ -370,11 +374,11 @@ function _vnaPicks(d){
 const _vnaAddX=d=>({po:d.po,job:d.job,vendor:_vna.vendor,articleName:d.articleName,pieces:d.pieces,rate:d.rate,date:d.mode==='hand'?d.date:''});
 function _vnaDlgHTML(){const D=_vna.dlg;if(!D)return'';if(D.type==='add')D.w0=D.d.po?vacAddPo(_vnaAddX(D.d),vadMeta(),{pos:allPOs,book:vadData.book}):null;return`<div class="vna-in">${_VNA_DLG[D.type](D)}</div>`;}
 const _VNA_NEW={pay:()=>({amount:'',date:vacToday(),method:'',note:''}),mark:id=>({amount:maGroup(_vnaLine(id).left),date:vacToday(),method:'',note:''}),change:id=>({rate:'',reason:'',next:vacNextOn(_vnaLine(id))}),day:id=>({date:_vnaLine(id).row.date,reason:''}),move:()=>({who:'',reason:''}),free:()=>({reason:''}),clash:id=>({how:'same',no:_vnaLine(id).po.replace(/^PO-/,'')+'-A'}),
-  adjust:()=>({kind:'off',amount:'',date:vacToday(),note:'',short:false}),void:()=>({reason:''}),
+  adjust:()=>({kind:'off',amount:'',date:vacToday(),note:'',pieces:''}),void:()=>({reason:''}),
   add:()=>({mode:'app',q:'',po:'',job:(_vna.plan.find(r=>r.vendor&&r.vendor.no===_vna.vendor)||{job:'printing'}).job,pieces:'',articleName:'',rate:'',date:vacToday()})};
 let _vnaBackTo=null;
 /* The adjustment for the pieces that the vendor damaged or lost, filled in. */
-const _vnaTake=id=>{const l=_vnaLine(id),o=l.out,all=o.damaged+o.missing===l.offer.pieces;return{amount:maGroup(l.offer.amount),note:all?[o.damaged?o.damaged+' damaged':'',o.missing?o.missing+' missing':''].filter(Boolean).join(', '):l.offer.pieces+' damaged or missing',short:true};};
+const _vnaTake=id=>{const l=_vnaLine(id),o=l.out,all=o.damaged+o.missing===l.offer.pieces;return{amount:maGroup(l.offer.amount),note:all?[o.damaged?o.damaged+' damaged':'',o.missing?o.missing+' missing':''].filter(Boolean).join(', '):l.offer.pieces+' damaged or missing',pieces:String(l.offer.pieces)};};
 function _vnaDlgOpen(type,id,el,fill,many){
   if(_vna.busy)return;
   if(el&&!el.closest('dialog'))_vnaBackTo=[el.closest('.vna-menu')?'menu':el.dataset.a,el.dataset.id];
@@ -415,7 +419,7 @@ const _VNA_SAVE={
   day:async D=>_vnaTry(vacSetDay(_vnaLine(D.id),D.d.date,D.d.reason,vadMeta())),move:async D=>_vnaTry(vacMove(_vnaLine(D.id),D.d.who,D.d.reason,vadMeta(),vadData.book)),free:async D=>_vnaTry(vacFree(_vnaLine(D.id),D.d.reason,vadMeta())),
   clash:async D=>_vnaTry(vacClash(_vnaLine(D.id),D.d,vadMeta(),{pos:allPOs,book:vadData.book})),
   change:async D=>{const w=vacSetPrice(_vnaLine(D.id),D.d.rate,vadMeta(),{reason:D.d.reason,once:!D.d.next});return w.error?Object.assign({field:w.field||(Number.isNaN(vacRate(D.d.rate))?'rate':'')},w):vadSave(w);},
-  adjust:async D=>{const l=_vnaLine(D.id),changed=await vadNews({vendor:l.vendor,bill:l.id}),mine=D.w&&_vnaRowOf(D.w.id);if(mine)return mine;if(changed.length)return{changed};return _vnaOnce(D,()=>{const n=String(D.d.amount).trim();return/^-/.test(n)?{error:'Write the amount without a minus, and choose Take off or Add.',field:'amount'}:vacAdjust({line:_vnaLine(D.id),amount:D.d.kind==='off'&&n?'-'+n.replace(/^rs\.?\s*/i,''):n,note:D.d.note,date:D.d.date,pieces:D.d.short&&l.offer?l.offer.pieces:0},vadMeta());});},
+  adjust:async D=>{const l=_vnaLine(D.id),changed=await vadNews({vendor:l.vendor,bill:l.id}),mine=D.w&&_vnaRowOf(D.w.id);if(mine)return mine;if(changed.length)return{changed};return _vnaOnce(D,()=>{const n=String(D.d.amount).trim();return/^-/.test(n)?{error:'Write the amount without a minus, and choose Take off or Add.',field:'amount'}:vacAdjust({line:_vnaLine(D.id),amount:D.d.kind==='off'&&n?'-'+n.replace(/^rs\.?\s*/i,''):n,note:D.d.note,date:D.d.date,pieces:D.d.kind==='off'?D.d.pieces:''},vadMeta());});},
   void:async D=>{const w=vacVoid(_vnaRowOf(D.id),D.d.reason,vadMeta(),vadData.book);return w.error?Object.assign({field:D.d.reason.trim()?'':'reason'},w):vadSave(w);},
   proofadd:async D=>D.file?vadProof(_vnaRowOf(D.id),D.file):{error:'Choose a picture or a PDF first.',field:'proof'},
   add:async D=>{if(!D.d.po)return{error:D.d.mode==='hand'?'Write the PO number, like 1404.':'Choose a PO from the list.',field:D.d.mode==='hand'?'po':'q'};const w=vacAddPo(_vnaAddX(D.d),vadMeta(),{pos:allPOs,book:vadData.book});return w.error?w:vadSave(w);}
@@ -442,7 +446,7 @@ async function _vnaSave(){
   if(r.kind==='bill'||D.many)_vnaAuto();   // other POs of the product may have waited for this price
 }
 /* After somebody else saved first: is there still something to do in this dialog? */
-const _vnaStill=D=>{const l=_vnaLine(D.id),r=_vnaRowOf(D.id);return{pay:1,add:1,mark:l&&l.left>0,change:l&&l.row,adjust:l&&l.state!=='price'&&l.state!=='free',day:l&&l.row,move:l,free:l&&l.state!=='free',clash:l&&l.warn==='clash',void:r&&r.status!=='void',payinv:r&&r.status==='open',keep:l&&l.locked,voidmany:D.many&&D.many.length,movemany:D.many&&D.many.length,proofadd:r&&r.status!=='void'}[D.type];};
+const _vnaStill=D=>{const l=_vnaLine(D.id),r=_vnaRowOf(D.id);return{pay:1,add:1,mark:l&&l.left>0,change:l&&l.row,adjust:l&&l.state!=='price'&&l.state!=='free',day:l&&l.row,move:l,free:l&&l.state!=='free',clash:l&&l.warn==='clash',void:r&&r.status!=='void',payinv:r&&r.status==='open',keep:l&&l.locked,keepshort:l&&l.offer,keepgone:l&&vacGone(l),voidmany:D.many&&D.many.length,movemany:D.many&&D.many.length,proofadd:r&&r.status!=='void'}[D.type];};
 let _vnaFreshT=0;
 function _vnaFresh(id){_vna.fresh=id;clearTimeout(_vnaFreshT);_vnaFreshT=setTimeout(()=>{_vna.fresh='';_vnaPaint();},2400);}
 async function _vnaPrice(id){
@@ -522,8 +526,8 @@ if(typeof window!=='undefined'&&window.addEventListener){
 
 /* ── clicks and typing ── */
 const _VNA_DO={
-  again:()=>_vnaOpen(true),pos:()=>loadData(),home:()=>_vnaGo({view:'list'}),back:()=>_vnaBack(),full:()=>_vnaFull(!document.body.classList.contains('vna-full')),vendor:id=>_vnaGo({view:'vendor',vendor:id,tab:id===_vna.vendor?_vna.tab:'pos',only:'',q:''}),
-  range:id=>{_vna.range={key:id,from:'',to:''};_vna.n=_VNA_MORE;_vnaPaint();_vnaMark();},pickdates:(id,el)=>_vnaPickDates(el),datehelp:()=>{_vna.help=!_vna.help;_vnaPaint();},lib:id=>{_vnaMark();location.hash='#library/p/'+encodeURIComponent(id)+'/work';},setup:()=>_vnaSetOpen(),
+  again:()=>_vnaOpen(true),pos:()=>loadData(),home:()=>_vnaGo({view:'list'}),back:()=>_vnaBack(),full:()=>_vnaFull(!document.body.classList.contains('vna-full')),vendor:id=>_vnaGo({view:'vendor',vendor:id,tab:id===_vna.vendor?_vna.tab:'pos',only:_vnaPhone()?'pay':'',q:''}),
+  dates:()=>{_vna.dopen=!_vna.dopen;_vnaPaint();},range:id=>{_vna.range={key:id,from:'',to:''};_vna.dopen=false;_vna.n=_VNA_MORE;_vnaPaint();_vnaMark();},pickdates:(id,el)=>_vnaPickDates(el),datehelp:()=>{_vna.help=!_vna.help;_vnaPaint();},lib:id=>{_vnaMark();location.hash='#library/p/'+encodeURIComponent(id)+'/work';},setup:()=>_vnaSetOpen(),
   setopen:id=>{const S=_vna.set;S.open[id]=!S.open[id];delete S.err[id];_vnaPaint();const x=_vnaEl(`vna-s-${id}-d`);if(x)x.focus();},setsave:id=>_vnaSetSave(id),
   tab:id=>{Object.assign(_vna,{tab:id,n:_VNA_MORE,menu:'',q:''});_vnaPaint();if(id==='old')_vnaOld();},more:()=>{_vna.more=!_vna.more;_vnaPaint();},next:()=>{_vna.n+=_VNA_MORE;_vnaPaint();},earlier:()=>{_vna.ln=(_vna.ln||_VNA_MORE)+_VNA_MORE;_vnaPaint();},
   only:id=>{Object.assign(_vna,{only:id,n:_VNA_MORE});_vnaPaint();},see:id=>_vnaGo({view:'vendor',vendor:_vnaLine(id).vendor,tab:'pos',only:'',range:_vnaLine(id).row&&!_vacIn(_vnaLine(id).row.date,_vnaRange())?{key:'all',from:'',to:''}:_vna.range,q:_vnaLine(id).po}),
@@ -540,7 +544,8 @@ function _vnaTyped(el){
   const [a,b,...c]=el.dataset.f.split('.'),v=el.value;
   if(a==='q'){_vna.q=v;_vna.n=_VNA_MORE;}
   else if(a==='price'){const id=[b,...c].join('.');_vna.price[id]=v;delete _vna.perr[id];}
-  else if(a==='tick'||a==='off'){const id=[b,...c].join('.');if(el.checked===(a==='tick'))_vna[a][id]=true;else delete _vna[a][id];}
+  else if(a==='off')_vna.off[[b,...c].join('.')]=!el.checked;
+  else if(a==='tick'){const id=[b,...c].join('.');if(el.checked)_vna.tick[id]=true;else delete _vna.tick[id];}
   else if(a==='d'){const d=_vna.dlg.d;d[b]=el.type==='checkbox'?el.checked:v;if(b==='job'&&d.mode==='app')d.po='';return _vnaTouched();}
   else if(a==='set'){const d=_vna.set.d[b],f=c.join('.');delete _vna.set.err[b];
     if(el.type==='checkbox'){d.stores=el.checked?d.stores.concat(f):d.stores.filter(x=>x!==f);if(!d.own)d.opening=String(_vna.set.plan.find(r=>r.job===b).stores.filter(s=>d.stores.includes(s.id)).reduce((n,s)=>n+s.balance,0));}

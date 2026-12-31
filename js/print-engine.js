@@ -2393,7 +2393,7 @@ function _renderVendorInvoice(doc, d) {
   const put = (i, t, at) => i < 2 ? doc.text(t, x[i], at) : doc.text(t, x[i + 1], at, { align: 'right' });
   const head = () => { font(true, 9); line(y, 1); heads.forEach((t, i) => put(i, t, y + 12)); y += 18; line(y, 1); };
   const next = () => { doc.addPage(); y = P.marginTop + 8; font(true, 10); doc.text(d.number + '  ' + d.vendor, L, y); font(false, 9, true); doc.text('continued', R, y, { align: 'right' }); y += 10; };
-  const old = d.old ? 18 : 0, end = 30 + d.sums.length * 15 + 26 + old + 84;   // the last PO goes over with the total, which never stands alone on a page
+  const old = d.under.length ? 6 + d.under.length * 12 : 0, end = 30 + d.sums.length * 15 + 26 + old + 84;   // the last PO goes over with the total, which never stands alone on a page
   head();
   d.rows.forEach((r, i) => {
     font(false, 10); const name = cut(r.name, cols[1] - 8, 2); font(false, 9);
@@ -2409,7 +2409,7 @@ function _renderVendorInvoice(doc, d) {
   y += 18; font(false, 10); doc.text(d.pieces + ' pieces on ' + d.count + (d.count === 1 ? ' PO' : ' POs'), L, y);
   d.sums.forEach(([k, v]) => { font(false, 10); doc.text(k, R - 200, y); doc.text(v, R - 8, y, { align: 'right' }); y += 15; });
   doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.5); doc.rect(R - 210, y - 6, 210, 26, 'S'); font(true, 13); doc.text('Total to pay', R - 200, y + 12); doc.text(d.total, R - 8, y + 12, { align: 'right' }); y += 26;
-  if (d.old) { font(false, 9); doc.text(d.old, R, y + 10, { align: 'right' }); y += old; }
+  font(false, 9); d.under.forEach((t, i) => doc.text(t, R, y + 10 + i * 12, { align: 'right' })); y += old;
   y += 58;
   [['For ' + d.vendor, L], ['For Groovy', L + W / 2 + 12]].forEach(([t, at]) => { line(y, 0.8, at, at + W / 2 - 12); font(false, 9); doc.text(cut(t, W / 2 - 90, 1)[0], at, y + 12); doc.text('Date', at + W / 2 - 80, y + 12); });
   doc.__groovyY = y + 20;

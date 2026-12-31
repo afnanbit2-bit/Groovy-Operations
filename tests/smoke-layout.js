@@ -5400,9 +5400,9 @@ const FRAGMENTS={
     const wrap=(t,x)=>'<div class="card" style="position:relative;max-width:520px"><div class="card-title">'+t+'</div>'+x+'</div>';
     return Promise.resolve(wrap('owner - the drawer sections',secOwner)+wrap('store - the drawer sections',secStore)+wrap('Out now chip',chip)+wrap('settings tick boxes (with an error)','<div class="gpp-field">'+sett+'</div>'));
   },
-  'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments','late']),
+  'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','acts','payments','late']),
   'accounts, vendors — decisions, remembered prices, making an invoice, invoices':()=>_vnaFragment(['decide','did','prices','make','invoices','invoice','stale']),
-  'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','change','day','move','free','clash','again','payinv','keep','voidmany','movemany','setup']),
+  'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','keepshort','add','hand','change','day','move','free','clash','again','payinv','keep','voidmany','movemany','setup']),
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
@@ -5425,6 +5425,7 @@ async function _vnaFragment(what){
   const inv=(await app.run("vadInvoice({vendor:'V-asg01',range:{from:'',to:''},ids:["+row+"]})")).no;
   for(const w of what){
     if(w==='setup'){await app.run('_vnaSetOpen()');out.push(page(app.run('_vnaHTML()')));}
+    else if(w==='acts')out.push(page(app.run("Object.assign(_vna,{view:'vendor',tab:'pos',only:'pay',dopen:true,menu:'acts'});const _H=_vnaHTML();Object.assign(_vna,{only:'',dopen:false,menu:''});_H")));   // on a phone: the dates and "More" open
     else if(w==='late')out.push(page(app.run("_vna.fail='The vendor accounts could not be read. Check the internet.';_vnaHTML()")));
     else if(['list','pos','payments','prices','invoices'].includes(w))out.push(page(app.run(`_vna.view='${w==='list'?'list':'vendor'}';_vna.tab='${w}';_vnaHTML()`)));
     else if(w==='decide'||w==='did'||w==='make')out.push(page(app.run(`Object.assign(_vna,{view:'${w==='make'?w:'decide'}',did:${w==='did'},dv:'',kind:'',tick:{'PO-1501-printing':true}});_vnaHTML()`)));

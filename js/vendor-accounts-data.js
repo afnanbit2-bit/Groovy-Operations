@@ -58,6 +58,7 @@ const _vadDue=()=>{const l=vadLines();return vacAutoBills(l,vadMeta()).concat(va
 async function _vadFresh(keys){
   const old=allPOs.filter(p=>p&&p.fbKey&&keys.includes(vacPoKey(p.id)));
   (await Promise.all(old.map(p=>getDoc(doc(db,'pos',p.fbKey))))).map(_vadServer).forEach((d,i)=>{const at=allPOs.indexOf(old[i]);if(at>=0)allPOs.splice(at,1,...d.exists()?[Object.assign({},d.data(),{fbKey:old[i].fbKey})]:[]);});
+  if(old.some(p=>!allPOs.some(q=>q.fbKey===p.fbKey)))await vadGone();
 }
 function vadAuto(){   // one after the other: a run that was asked for while another is on sees what it left
   return _vadAutoRun=_vadAutoRun.catch(()=>{}).then(async()=>{
@@ -75,7 +76,8 @@ let _vadTry=null;   // the payment being saved: {key, file, no, proof}
 async function vadPay(x,file){
   const key=JSON.stringify([x.vendor,x.amount,x.date,x.method,x.bill,x.note]),t=_vadTry&&_vadTry.key===key&&_vadTry.file===file?_vadTry:_vadTry={key,file,no:null,proof:null};
   const make=()=>{const lines=vadLines(),inv=vadData.book.find(d=>d.no===x.bill&&d.kind==='invoice');return vacPayment(Object.assign({},x,{no:t.no,proof:t.proof,inv,lines,line:x.bill&&lines.find(l=>l.id===x.bill)}),vadMeta(),vadData.book);},saved=()=>vadData.book.find(d=>d.no===t.no);
-  const changed=await vadNews(x);
+  const changed=await vadNews(x),paper=vadData.book.find(d=>d.no===x.bill&&d.kind==='invoice');
+  if(paper&&!saved()){await _vadFresh(Object.values(paper.lines).map(l=>l.po));await vadAuto();}   // a PO on it may be cancelled, deleted or cut since: then the invoice is out of date and is not paid
   if(saved()){_vadTry=null;return saved();}   // the first press did save it
   if(changed.length)return{changed};
   let w=make();if(w.error&&!(file&&w.field==='proof'))return w;
