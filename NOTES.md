@@ -1962,3 +1962,10 @@
 - Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
+
+# loan.approve reads role_assignments (31 Dec 2026, branch claude/project-thread-m6qcb5, draft PR on roles-2-table-and-log)
+- Goal: one source of truth for roles; drop `staff_roles` from the loan command.
+- Decisions: helper `liveRolesOf(admin, db, uid, now)` in netlify/lib/roles-server.js (live, every call, no token); policy `fromAssignments` + `CODE_TO_ROLE`; loan approval still Owner + HR Approver only; own-loan block by employee id.
+- Files: netlify/lib/roles-server.js, netlify/functions/cmd-loan-approve.js, design/policy/policy.js, tests/{cmd-loan-approve,cmd-loan-approve-emulator,policy-roles,roles-copies}, docs/claude/roles.md.
+- Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
+- Not changed: env switch (off), rules, live data, sw.js (no served file changed).
