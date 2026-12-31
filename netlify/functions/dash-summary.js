@@ -3,17 +3,21 @@
 // netlify/lib/dash-scope.js and are explained in docs/claude/dashboard-scope.md.
 //   WHO: only from the verified token. Query and body fields that try to set scope, empId or department are never read.
 //        An act-as token counts as the employee being acted as. `previewRole` (+ optional `previewDepartment`) is honoured ONLY
-//        for a verified owner who is not acting, and every use is logged (uid and role, nothing else).
-//   WHAT: the response is built key by key from a per-template allow-list (dash-scope.shape). Pay and loan blocks need the same
-//        role codes of the verified token (the roles build, js/roles-core.js; the owner list OR the Owner role). No name list, no Firestore read of roles.
+//        for a verified owner who is not acting, and every use is logged (uid and role, nothing else). The look-only test login (the pinned
+//        identity, role-access.js isLookOnly) is read like an owner for viewing: every template, money blocks included, and never an `approve`.
+//   WHAT: the response is built key by key from a per-template allow-list (dash-scope.shape). Pay and loan blocks are granted by role, whatever the
+//        template: the role codes of the verified token (the roles build, js/roles-core.js; the owner list OR the Owner role). A caller who holds
+//        them by a ROLE (not the owner list) is confirmed against the live assignment records first (role-access.js liveCodes, one read), so a role
+//        that just ended stops showing money at once, not when the token refreshes; unreadable records = no money block, the rest still renders.
 //   ERRORS: 401 no or bad token, 403 no active employee record (non-owners), 405 other methods, 500 a generic message.
 //   CACHE: in memory, about 2 minutes, per verified uid (+ acting + preview), never shared between callers. Every hit re-verifies the token
-//          (revocation included) and re-reads the caller's employee record: deactivated = 403, changed role fields = rebuilt.
+//          (revocation included) and re-reads the caller's employee record: deactivated = 403, changed role fields = rebuilt. A hit also re-asks
+//          the money question (callerMoney below): an entry built with a money block is dropped the moment the caller no longer holds it.
 'use strict';
 const srv = require('../lib/signup-server.js');
 const actas = require('../lib/actas-core.js');
 const scopeLib = require('../lib/dash-scope.js');
-const { tokenCodes } = require('../lib/role-access.js');   // the verified token's role codes (never act-as, the test login, an outside address, a label)
+const { tokenCodes, liveCodes, isLookOnly } = require('../lib/role-access.js');   // the token's role codes (never act-as, the test login, an outside address, a label); the live records; the look-only login
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
 const tiles = require('../lib/dash-tiles.js');
 const ext = require('../lib/dash-ext.js');
@@ -316,7 +320,7 @@ async function stockBlock(db) {
 }
 
 // The request list: every in-scope waiting request of the four HR kinds (and, for callers who may see them, advances and loans), newest first, 25 per kind.
-function requestItemsOf(sources, scope, employees, approvers, nowMs, approveOk) {
+function requestItemsOf(sources, scope, people, approvers, nowMs, approveOk) {
   const items = [];
   const add = (type, list) => list.forEach((x) => {
     const e = x.emp || {};
@@ -327,9 +331,11 @@ function requestItemsOf(sources, scope, employees, approvers, nowMs, approveOk) 
   });
   add('attendance', sources.attendance); add('shift', sources.shift); add('leave', sources.leave);
   if (scope.canSeeLoans) {
+    // `people` is every active person: a money caller on a narrower scope (a role, not the tier) still places the loan rows by person. The ops scope keeps its
+    // own reach (no Management department); anything else with the cap sees the company's loans, as the counts already are.
     const known = (x) => {
-      const e = employees[String(x.r.employeeId == null ? '' : x.r.employeeId)];
-      if (e) return scopeLib.inScope(scope, e) ? e : null;
+      const e = people[String(x.r.employeeId == null ? '' : x.r.employeeId)];
+      if (e) return scope.kind === 'ops' && !scopeLib.inScope(scope, e) ? null : e;
       return scope.kind === 'all' ? { name: x.r.employeeName, department: '' } : null;   // a person nobody can place goes to the owner only
     };
     const place = (list) => list.map((x) => { const e = known(x); return e ? { id: x.id, r: x.r, emp: e, src: x.src } : null; }).filter(Boolean);
@@ -340,10 +346,11 @@ function requestItemsOf(sources, scope, employees, approvers, nowMs, approveOk) 
 
 async function build(admin, ctx) {
   const { scope, emp, employees, day, dept } = ctx;
+  const people = ctx.people || employees;
   const hdb = hrmFirestore(admin);
   const memo = {};
   const raw = {
-    scope: { kind: scope.kind, template: scope.template, department: dept, tier: scope.tier },
+    scope: Object.assign({ kind: scope.kind, template: scope.template, department: dept, tier: scope.tier }, ctx.lookOnly === true ? { lookOnly: true } : {}),
     generatedAt: new Date(ctx.nowMs).toISOString()
   };
   if (emp) raw.me = { id: emp.id, name: emp.name, department: emp.department, designation: emp.designation };
@@ -373,26 +380,45 @@ async function build(admin, ctx) {
     raw.tiles = { orderHolds: holds, ordersLate: { unavailable: true, why: WHY_ORDERS }, poStages: po, qc: { unavailable: true, why: WHY_QC }, courier: cr };
     if (tr.attendance14) { extra.attendance14 = tr.attendance14; extra.late14 = tr.late14; }
     else extra.unavailable = Object.assign({}, extra.unavailable, { attendance14: tr.why, late14: tr.why });
-    if (scope.canSeeLoans) {
-      // Two queues, counted and listed apart: `loans` = pending loan documents (what the command `loan.approve` decides), `loanRequests` = a worker's own
-      // `loan_requests` document. A request a pending loan already stands for is dropped (ext.loanRequestsLeft), so one ask is never in both.
-      const [adv, reqs, plain] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
-      const kept = ext.loanRequestsLeft(reqs.rows, plain.rows);
-      const reqRes = reqs.res.unavailable ? reqs.res : (reqs.res.truncated ? { count: kept.length, truncated: true } : { count: kept.length });
-      raw.loans = { advances: adv.res, loans: plain.res, loanRequests: reqRes };
-      sources.advance = adv.rows; sources.loan = plain.rows.map((x) => Object.assign({ src: 'loans' }, x)); sources.loanRequest = kept;
-    }
-    if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
   }
+  // The money blocks belong to the ROLE, not the template (dash-scope.js ROLE_ROWS; shape() adds them through the caps): any scope that carries the cap reads them.
+  if (scope.canSeeLoans) {
+    // Two queues, counted and listed apart: `loans` = pending loan documents (what the command `loan.approve` decides), `loanRequests` = a worker's own
+    // `loan_requests` document. A request a pending loan already stands for is dropped (ext.loanRequestsLeft), so one ask is never in both.
+    const [adv, reqs, plain] = await Promise.all([plainCount(hdb, 'advance_requests', 'pending'), plainCount(hdb, 'loan_requests', 'pending'), plainCount(hdb, 'loans', 'pending')]);
+    const kept = ext.loanRequestsLeft(reqs.rows, plain.rows);
+    const reqRes = reqs.res.unavailable ? reqs.res : (reqs.res.truncated ? { count: kept.length, truncated: true } : { count: kept.length });
+    raw.loans = { advances: adv.res, loans: plain.res, loanRequests: reqRes };
+    sources.advance = adv.rows; sources.loan = plain.rows.map((x) => Object.assign({ src: 'loans' }, x)); sources.loanRequest = kept;
+  }
+  if (scope.canSeePayroll) raw.payroll = { unavailable: true };   // amounts are not read in phase 1
   if (scopeLib.extKeys(scope.template, dept).indexOf('stock') >= 0) {
     const st = await stockBlock(admin.firestore());
     if (st.stock) extra.stock = st.stock; else extra.unavailable = Object.assign({}, extra.unavailable, { stock: st.why });
   }
   const leavePol = memo.lateIn ? memo.lateIn.policies : null;
   const approvers = ext.approverLines(leavePol ? leavePol.leaveApprovers : undefined, ['own'].map(scopeLib.roleLabel), ['own', 'opm'].map(scopeLib.roleLabel));
-  extra.requestItems = requestItemsOf(sources, scope, employees, approvers, ctx.nowMs, ctx.approveOk === true);
+  extra.requestItems = requestItemsOf(sources, scope, people, approvers, ctx.nowMs, ctx.approveOk === true);
   raw.ext = extra;
   return scopeLib.shape(scope.template, raw, Object.assign({}, scope, { department: dept, canApproveLoans: ctx.approveOk === true && scope.canSeeLoans === true }));
+}
+
+// Who may see the money blocks (payroll, loans), decided by ROLE and checked against the live records.
+//   the owner list, or the look-only login: both blocks, no read (the list is the repo's, the login is the pinned test identity; neither is a role record);
+//   a caller whose token codes open neither block: none, no read;
+//   any other caller (a role in the token): the token's codes that the live assignment records still confirm (one read, role-access.js liveCodes).
+//   A role that ended since the token was issued is not confirmed, and records that cannot be read confirm nothing: no money block (fail closed).
+// `moneyCodes` go to decideScope; `mk` is the two answers as text, kept with a cached answer and compared again on every hit.
+async function callerMoney(admin, t, codes, ownerList, lookOnly) {
+  const both = ownerList || lookOnly;
+  const SR = scopeLib.rowHas;
+  let moneyCodes = codes;
+  if (!both && (SR(codes, 'payroll') || SR(codes, 'loans'))) {
+    const live = await liveCodes(admin, t);
+    moneyCodes = live ? codes.filter((c) => live.indexOf(c) >= 0) : [];
+  }
+  const pay = both || SR(moneyCodes, 'payroll'), loans = both || SR(moneyCodes, 'loans');
+  return { moneyCodes, pay, loans, mk: (pay ? '1' : '0') + (loans ? '1' : '0') };
 }
 
 // ── handler ──────────────────────────────────────────────────────────────
@@ -419,7 +445,9 @@ const handler = async function (event) {
     const email = await emailOf(admin, t);
     const codes = tokenCodes(t, email);                              // [] for act-as, the test login, an outside address
     const ownerList = scopeLib.isOwnerEmail(email) && !acting;        // the repo's one owner list ...
-    const owner = ownerList || scopeLib.rowHas(codes, 'all');         // ... OR the Owner role
+    const lookOnly = isLookOnly(t, email);                            // the test login: a full READ view, never an `approve`
+    const owner = ownerList || scopeLib.rowHas(codes, 'all') || lookOnly;   // ... OR the Owner role
+    const money = await callerMoney(admin, t, codes, ownerList, lookOnly);
 
     // previewRole: an owner's review tool. Anyone else's value is simply not looked at.
     let preview = '', previewDept = '';
@@ -427,13 +455,15 @@ const handler = async function (event) {
       const r = lc(param(event, 'previewRole'));
       if (r && scopeLib.PREVIEW_ROLES.includes(r)) { preview = r; previewDept = str(param(event, 'previewDepartment'), 60); }
     }
+    if (lookOnly && !preview) preview = 'owner';   // the test login has no employee record: with no template asked for it sees the owner's
     const key = t.uid + '|' + (acting ? 'a' : '') + '|' + preview + '|' + previewDept;
     const hdb = hrmFirestore(admin);
     // A cached answer is served only after the caller is checked again: the token was verified (and not revoked) above; a non-owner's
     // employee record is read once more and must still be active with the same designation, department, line and username
     // (otherwise the entry is dropped and rebuilt, or the caller is refused). A failed re-check never falls back to the cache.
     const hit = cache.get(key);
-    if (hit && nowMs - hit.at < TTL_MS) {
+    if (hit && nowMs - hit.at < TTL_MS && hit.mk !== money.mk) cache.delete(key);   // money is asked again on every hit: a role that ended (or a new token that lacks it) drops the entry
+    else if (hit && nowMs - hit.at < TTL_MS) {
       if (!hit.check) return srv.json(200, hit.body);
       const cur = await hdb.collection('employees').doc(hit.check.empId).get();
       const row = cur && cur.exists ? empRow(hit.check.empId, cur.data() || {}) : null;
@@ -451,6 +481,7 @@ const handler = async function (event) {
       else if (preview === 'ops') scope = scopeLib.decideScope(Object.assign(base, { codes: ['opm'], tier: 'om' }));
       else scope = scopeLib.decideScope(Object.assign(base, { codes: [], tier: preview }));
       dept = previewDept;
+      if (!(money.pay && money.loans)) { scope.canSeePayroll = false; scope.canSeeLoans = false; }   // an owner by a role the records no longer confirm previews no money
       if (scope.kind !== 'self') employees = await loadAllEmployees(hdb);
     } else {
       if (acting) console.log('dash-summary acting uid=' + t.uid);
@@ -460,17 +491,19 @@ const handler = async function (event) {
       dept = emp ? emp.department : '';
       const wide = owner || scopeLib.rowHas(codes, 'ops') || tier === 'om' || tier === 'head' || tier === 'lead' || tier === 'cofounder';
       if (wide) employees = await loadAllEmployees(hdb);
-      scope = scopeLib.decideScope({ codes, ownerList, tier, department: dept, empId: emp ? emp.id : '', employees });
+      scope = scopeLib.decideScope({ codes, moneyCodes: money.moneyCodes, ownerList, tier, department: dept, empId: emp ? emp.id : '', employees });
       if (scope.kind !== 'all' && scope.kind !== 'ops' && scope.kind !== 'dept') employees = {};
     }
-    // approveOk: a real (not previewing, not acting) caller who may see loans AND whom the command itself would accept.
-    const approveOk = !preview && !acting && scope.canSeeLoans === true && await commandAllows(admin, t.uid);
-    const body = await build(admin, { scope, emp, employees, day, dept, nowMs, approveOk });
+    // approveOk: a real (not previewing, not acting, not the look-only login) caller who may see loans AND whom the command itself would accept.
+    const approveOk = !preview && !acting && !lookOnly && scope.canSeeLoans === true && await commandAllows(admin, t.uid);
+    // A money caller on a narrower scope still places loan rows by person: the whole list of active people, read once.
+    const people = scope.canSeeLoans === true && !Object.keys(employees).length ? await loadAllEmployees(hdb) : employees;
+    const body = await build(admin, { scope, emp, employees, people, day, dept, nowMs, approveOk, lookOnly });
     if (cache.size >= CACHE_MAX) {
       for (const [k, v] of cache) if (nowMs - v.at >= TTL_MS) cache.delete(k);
       if (cache.size >= CACHE_MAX) cache.clear();
     }
-    cache.set(key, { at: nowMs, body, check: !owner && emp ? { empId: emp.id, fp: fingerprint(emp) } : null });
+    cache.set(key, { at: nowMs, body, mk: money.mk, check: !owner && emp ? { empId: emp.id, fp: fingerprint(emp) } : null });
     return srv.json(200, body);
   } catch (e) {
     console.error('dash-summary failed', e && e.code ? e.code : 'error');

@@ -67,7 +67,7 @@ module.exports = async function () {
   try {
     await gates(s, e => { env = e; }, quiet);
     await targets(s, e => { env = e; }, quiet);
-    codesOfToken(s);
+    await codesOfToken(s);
     sources(s);
   } finally {
     Module._load = orig; global.fetch = realFetch; console.log = ol; console.error = oe; console.warn = ow; fresh();
@@ -165,6 +165,23 @@ function codesOfToken(s) {
   s.eq('the test login by uid and by address: none', J([tokenCodes(t({ uid: QA_UID }), 'x@groovy.op'), tokenCodes(t(), QA_EMAIL)]), J([[], []]));
   s.eq('an outside address, no address, a missing token: none', J([tokenCodes(t(), 'testa@example.com'), tokenCodes(t(), ''), tokenCodes(null, 'testa@groovy.op')]), J([[], [], []]));
   s.eq('claims that are not a list: none', J([tokenCodes(t({ r: 'own' }), 'testa@groovy.op'), tokenCodes(t({ r: undefined }), 'testa@groovy.op')]), J([[], []]));
+  // isLookOnly: the pinned identity (address AND uid) of the test login, never acting. The one place the dashboard asks; it names nobody.
+  const { isLookOnly, liveCodes } = require('../netlify/lib/role-access.js');
+  s.ok('isLookOnly: the pinned address and uid, and nothing else', isLookOnly({ uid: QA_UID }, QA_EMAIL) && isLookOnly({ sub: QA_UID }, ' ' + QA_EMAIL.toUpperCase() + ' ')
+    && !isLookOnly({ uid: QA_UID }, 'testa@groovy.op') && !isLookOnly({ uid: 'U-testa' }, QA_EMAIL) && !isLookOnly(null, QA_EMAIL) && !isLookOnly({ uid: QA_UID }, '') && !isLookOnly({ uid: QA_UID, r: ['own'] }, 'testa@example.com'));
+  s.ok('isLookOnly: an act-as session is never the test login', !isLookOnly({ uid: QA_UID, actAs: 'U-o', actAsExp: Date.now() + 6e4, actId: 'L' }, QA_EMAIL));
+  // liveCodes: the live records, one query; unreadable = null (the caller refuses)
+  const wenv = stub.make();
+  const adm = { firestore: () => wenv.db };
+  const rec = (id, o) => wenv.seed('role_assignments', id, Object.assign({ role: 'x', code: 'hra', uid: 'U-testa', from: Date.now() - 1e6, to: null, closing: null, endedAt: null }, o));
+  rec('a1', {}); rec('a2', { code: 'ppr', endedAt: Date.now() - 5 }); rec('a3', { code: 'pck', closing: { by: 'x', at: 1 } }); rec('a4', { code: 'pcl', uid: 'U-other' });
+  return (async () => {
+    s.eq('liveCodes: only the open, unclosed, own records count', J(await liveCodes(adm, { uid: 'U-testa' })), J(['hra']));
+    const oe = console.error; console.error = () => {};
+    const broken = await liveCodes({ firestore: () => ({ collection: () => { throw new Error('down'); } }) }, { uid: 'U-testa' });
+    console.error = oe;
+    s.eq('liveCodes: records that cannot be read are null, not an empty list', broken, null);
+  })();
 }
 
 function sources(s) {
