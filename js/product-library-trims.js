@@ -135,11 +135,12 @@ function _plibTrimBox(it,v){
 /* ── the Trims tab ── */
 const _PLIB_TSHOW=[['','All products'],['no','No trims yet'],['size','Trims by size']];
 function _plibTrimLink(item,q,show){const p=new URLSearchParams();if(show)p.set('show',show);if(q)p.set('q',q);const s=p.toString();return'#library/trims'+(item?'/'+encodeURIComponent(item):'')+(s?'?'+s:'');}
-const _plibTrimUse=it=>new Set((it.trims&&!it.trimsOther?it.trims.items:[]).flatMap(t=>[t,...Object.values(t.bySize||{})]).filter(x=>x.qtyPerPiece!==0).map(x=>x.itemCode));
+const _plibTrimUse=it=>new Set((it.trims&&!it.trimsOther?it.trims.items:[]).flatMap(t=>[t,...Object.values(t.bySize||{})]).filter(x=>x.qtyPerPiece!==0&&x.itemCode).map(x=>x.itemCode));   // a size that only changes the count has no item of its own: it is the line's
 function _plibTrimsTab(M,item){
   if(!_plibD.trims)return`<p class="plib-empty">${_plibRun?'Loading the trims.':'The trims have not loaded.'}</p>`;
+  if(_pltKitWant())return _pltKitPlace();
   const r=_plib.r,q=(r.q||'').trim().toLowerCase(),show=r.show||'',names={},use={},all=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD&&(!_plibCap(i)||i.trims))),U=new Map(all.map(i=>[i,_plibTrimUse(i)]));
-  all.forEach(i=>{U.get(i).forEach(c=>{use[c]=(use[c]||0)+1;});if(i.trims)i.trims.items.forEach(t=>[t,...Object.values(t.bySize||{})].forEach(x=>{names[x.itemCode]=x.itemName||x.itemCode;}));});
+  all.forEach(i=>{U.get(i).forEach(c=>{use[c]=(use[c]||0)+1;});if(i.trims)i.trims.items.forEach(t=>[t,...Object.values(t.bySize||{})].forEach(x=>{if(x.itemCode)names[x.itemCode]=x.itemName||x.itemCode;}));});
   const has=i=>U.get(i).size>0,L=all.filter(i=>(!item||U.get(i).has(item))&&(show!=='no'||!has(i))&&(show!=='size'||has(i)&&i.trims.items.some(trimSized))&&(!q||i.text.includes(q)||[...U.get(i)].some(c=>(c+' '+names[c]).toLowerCase().includes(q))));
   L.sort((a,b)=>has(a)-has(b));   // the order inside stays: best sellers first
   const none=all.filter(i=>!has(i)).length,items=Object.keys(use).sort((a,b)=>use[b]-use[a]||(a<b?-1:1));if(item&&!use[item])items.unshift(item);
@@ -162,4 +163,107 @@ function _plibTrimPage(M,id){
   return`<article class="plib-page tr"><div class="plib-side"><div class="plib-pics" data-p="${_plibEsc(it.id)}">${_plibPic(it,900)}</div></div>
     <div class="plib-main"><header data-p="head"><h2>${_plibEsc(it.name)}</h2><p><span class="plib-cd">${_plibEsc(it.code)}</span><span>${it.made.length?'Sizes: '+_plibEsc(it.made.join(' ')):'No sizes known yet'}</span></p></header>
     ${_plibBox('trims','Trims for one piece',_plibTrimBox(it,_plibView(it)))}${_plibBox('log','Changes to the trims',log.length?`<ul class="plib-ul">${log.slice(0,8).map(l=>_plibLog(l)).join('')}</ul>`:'<p class="plib-mute">Nothing was changed here yet.</p>')}</div></article>`;
+}
+
+/* ── the new look (ui-kit, screen 'LibraryTrims') ──
+   Off for everyone: kitEnabled('LibraryTrims'), js/kit-mount.js. The Trims tab (the list, its filters, the Trim items box) and, for the person who sees trims only, the one-product page
+   (a side sheet) are then a kit screen. Everything above stays as it is: the same rows, the same draft (_plibSet), the same checks (_plibTrimBad) and the same save (_plibSaveNow).
+   What draws the old tab (_plibTrimsTab, _plibTrimPage) hands over to _pltKitPlace, which makes one plain object for the screen (_pltKitVm). The kit not loading brings today's tab back. */
+let _pltKit=null,_pltKitFell=false,_pltKitRev=0,_pltKitIt={a:null,n:-1,list:[]};   // Kit: the screen that is mounted. Fell: today's tab for the rest of this visit. Rev: a draft that changed from outside the sheet. It: the Store items as plain data
+const _pltKitWant=()=>!_pltKitFell&&typeof kitEnabled==='function'&&typeof kitMount==='function'&&kitEnabled('LibraryTrims');
+const _pltKitSay=l=>l.map(x=>_PLIB_F[x].toLowerCase()).join(', ');
+function _pltKitPlace(){return'<div id="plib-trk"></div>';}   // the page keeps this one box; the screen moves into it after each drawing (_pltKitSync)
+function _pltKitDrop(){if(_pltKit){kitUnmount(_pltKit.host);_pltKit.host.remove();}_pltKit=null;}
+function _pltKitSync(){   // after every drawing of the page body
+  const at=_pltKitWant()&&document.getElementById('plib-trk');
+  if(!at){if(_pltKit)_pltKitDrop();return;}
+  if(_pltKit&&_pltKit.live&&!_pltKit.host.firstElementChild)_pltKitDrop();   // the kit took it down meanwhile
+  if(!_pltKit)_pltKit=_pltKitMake();
+  if(_pltKit.host.parentNode!==at)at.append(_pltKit.host);
+  if(!_pltKit.asked){_pltKit.asked=true;_pltKitStart(_pltKit);}
+  _pltKit.draw();
+}
+function _pltKitStart(K){
+  kitMount(K.host,'LibraryTrims',{store:{get:()=>K.snap,subscribe:f=>{K.subs.add(f);return()=>K.subs.delete(f);}},actions:K.actions},()=>{
+    if(_pltKit===K)_pltKitDrop();_pltKitFell=true;
+    if(typeof currentPage!=='undefined'&&currentPage==='library'&&document.getElementById('plib-body')){document.getElementById('plib-body')._h='';_plibPaint();}
+  },'LibraryTrims').then(ok=>{K.live=!!ok;});
+}
+function _pltKitFilt(){   // what the lists say: the address of the list; behind the sheet it is the list the person came from
+  const r=_plib.r.tab==='trims'?_plib.r:_plibParse(_plib.back||'#library/trims')||{a:[],q:'',show:''};
+  return{item:r.a&&r.a[0]||'',q:r.q||'',show:r.show||''};
+}
+function _pltKitMake(){
+  const K={host:document.createElement('div'),subs:new Set(),snap:null,asked:false,live:false};
+  K.host.innerHTML='<p class="plib-empty">Opening the trims.</p>';
+  K.draw=()=>{K.snap=_pltKitVm();K.subs.forEach(f=>f());};
+  const here=()=>_plib.r.tab==='p'?_plibCur():null;
+  K.actions={
+    show:v=>{const f=_pltKitFilt();location.hash=_plibTrimLink(f.item,f.q,v);},
+    item:c=>{const f=_pltKitFilt();location.hash=_plibTrimLink(c,f.q,f.show);},
+    pick:c=>{const f=_pltKitFilt();location.hash=_plibTrimLink(c===f.item?'':c,f.q,'');},
+    more:()=>{_plib.n+=_PLIB_PAGE;_plibPaint();},
+    items:()=>{_plibNeedItems(true);},
+    close:()=>{location.hash=_plib.back||'#library/trims';},
+    price:c=>_plibTrimPrice(c)||0,
+    edit:list=>{const it=here();if(!it||_plibTrimStop(it))return;_plibSet(it,'trims',list);K.draw();},   // list: the draft list the screen made (toDraft in ui-kit/src/logic/library-trims.js)
+    async save(){
+      const c=_plib.r.a[0];let ok;try{ok=await _plibSaveNow(false);}finally{K.draw();}   // the screen reads busy and the message again once it is over
+      if(ok)return;
+      const m=_plib.msg&&_plib.msg.code===c?_plib.msg:null;
+      throw new Error(m&&(m.err||(m.left&&Object.keys(m.left).length?Object.values(m.left).join(' ')+' Nothing was saved.':''))||(m&&m.clash&&m.clash.length?'Someone changed the trims while you were editing. Nothing was saved.':'Nothing was saved.'));
+    },
+    async undo(){await _plibDo('undo');_pltKitRev++;K.draw();},
+    mine:i=>{_plibDo('mine',i);_pltKitRev++;K.draw();},
+    theirs:i=>{_plibDo('theirs',i);_pltKitRev++;K.draw();},
+    scope:one=>{_plibDo(one?'one':'all');},
+    async own(){await _plibDo('trown');_pltKitRev++;K.draw();}
+  };
+  return K;
+}
+function _pltKitLine(t,made){
+  const each=trimEach(t),hasQ='qtyPerPiece' in t,q=hasQ?t.qtyPerPiece:each,x=Object.assign({},t);
+  ['itemCode','itemName','qtyPerPiece','pricePerUnit','bySize'].forEach(k=>delete x[k]);
+  const qs=q==null?'':String(q),ps=t.pricePerUnit?String(t.pricePerUnit):'',zs=t.bySize?[...new Set([...made,...Object.keys(t.bySize)])].sort((a,b)=>_plibOrder(a)-_plibOrder(b)):[];
+  const by=t.bySize?Object.fromEntries(zs.map(z=>{
+    const s=t.bySize[z]||{},own='itemCode' in s&&s.itemCode!==t.itemCode,y=trimFor(t,z),dq=s.qtyPerPiece!==undefined&&(s.qtyPerPiece===null||y.qtyPerPiece!==each);
+    return[z,{item:own?_plibItLabel(s):'',code:own?s.itemCode||'':'',name:own?s.itemName||'':'',qty:dq&&s.qtyPerPiece!=null?String(s.qtyPerPiece):'',price:own&&s.pricePerUnit?String(s.pricePerUnit):''}];
+  })):null;
+  return{x,hasQ,hasP:'pricePerUnit' in t,q0:qs,p0:ps,item:_plibItLabel(t),code:t.itemCode||'',name:t.itemName||'',qty:qs,price:ps,zs,by};
+}
+function _pltKitItems(){
+  const a=_plibItems();
+  if(_pltKitIt.a!==a||_pltKitIt.n!==a.length)_pltKitIt={a,n:a.length,list:a.map(i=>({code:i.code,name:i.name||'',stock:_plibItStock(i.code)}))};
+  return _pltKitIt.list;
+}
+function _pltKitOpen(M,id){
+  const it=M.by.get(id);
+  if(!it||!it.code)return{id,key:id,none:!_plibD.art||!_plibD.shop?'This product is not in what has loaded so far.':'There is no product with the code '+id+'.'};
+  const v=_plibView(it),stop=_plibTrimStop(it),d=_plibDrafts()[it.id]||{},m=_plib.msg&&_plib.msg.code===it.id?_plib.msg:{},made=it.made,cl=m.clash||[],left=Object.keys(m.left||{}).filter(x=>d[x]),busy=_plibBusy.has(it.id);
+  const fam=_plibFam(it),f=Object.keys(d);let scope=null;
+  if(fam.length>1&&f.some(_plibShared)){
+    const one=_plib.one.has(it.id),keep=one?[]:_plibSpread(it,d).keep,own=f.filter(x=>!_plibShared(x));
+    scope={n:fam.length,one,colour:_plibColour(it),text:one?'The other colours stay as they are.':(keep.length?keep.map(([c,l])=>`${c} keeps its own ${_pltKitSay(l)}.`).join(' '):'')+(own.length?` The ${_pltKitSay(own)} is only for ${_plibColour(it)}.`:'')};
+  }
+  const cost=trimCost(_plibTrimClean(v.trims));
+  return{
+    id:it.id,key:it.id+':'+_pltKitRev,code:it.code,name:it.name,img:_plibImg(it.img,120)||'',sizes:made,sizesSay:made.length?'Sizes: '+made.join(' '):'No sizes known yet',one:made.length===1&&made[0]==='One size',
+    stop,cap:_plibCap(it),other:it.trimsOther?it.trims.name:'',more:!!(it.tpl&&it.tpl.more),lines:_plibTrimList(it).map(t=>_pltKitLine(t,made)),cost:cost?String(cost):'',
+    notSaved:!!d.trims,canSave:!stop&&!busy&&!cl.length&&f.length>0,busy,drBad:!!_plibDrBad,
+    err:m.err||(left.length?Object.values(m.left).filter((x,i)=>d[Object.keys(m.left)[i]]).join(' ')+(m.ok?'':' Nothing was saved.'):''),wrong:left.length?(m.ok?'The rest is saved. ':'')+'Not saved: '+_pltKitSay(left)+'.'+(m.ok?'':' Nothing was saved.'):'',
+    clash:cl.map(c=>({who:c.by===session.u?'You':_plibWho(c.by)||'Someone',label:_PLIB_F[c.f],theirs:_plibSay(c.f,c.theirs),mine:_plibSay(c.f,c.mine)})),scope,
+    log:(it.tpl?it.tpl.log:[]).slice().reverse().slice(0,8).map(l=>({kind:l.f==='new'?'new':l.f==='approved'?'approved':'change',lead:_PLIB_F[l.f]||l.f,from:l.from,to:l.to,who:_plibWho(l.by),when:_plibWhen(Date.parse(l.at))}))
+  };
+}
+function _pltKitVm(){
+  const M=_plibModel(),f=_pltKitFilt(),names={},use={},all=_plibBest(M.items.filter(i=>i.code&&!i.ret&&i.group!==_PLIB_OLD&&(!_plibCap(i)||i.trims))),edit=plibCanEdit();
+  const base=all.map(i=>{
+    const u=[..._plibTrimUse(i)];
+    if(i.trims)i.trims.items.forEach(t=>[t,...Object.values(t.bySize||{})].forEach(x=>{if(x.itemCode)names[x.itemCode]=x.itemName||x.itemCode;}));
+    return{id:i.id,code:i.code,name:i.name,sub:i.code+(i.sold===null||!edit?'':', '+_plibNum(i.sold)+' sold in 28 days'),img:_plibImg(i.img,120)||'',text:i.text,use:u,sized:!!i.trims&&i.trims.items.some(trimSized),
+      say:u.length?trimSay(i.trims.items):'',n:i.trims?i.trims.items.length:0,other:i.trimsOther?i.trims.name:'',href:_plibHref('p',i.id,'trims')};
+  });
+  base.forEach(b=>b.use.forEach(c=>{use[c]=1;}));
+  const sub={};[...Object.keys(use),f.item].filter(Boolean).forEach(c=>{sub[c]=c+(_plibItem(c)?', '+_plibItStock(c):_plibItems().length?', not in the Store any more':'');});
+  return{base,names,sub,q:f.q,show:f.show,item:f.item,shown:_plib.n,page:_PLIB_PAGE,itErr:!!_plib.itErr,items:_pltKitItems(),open:_plib.r.tab==='p'?_pltKitOpen(M,_plib.r.a[0]):null};
 }
