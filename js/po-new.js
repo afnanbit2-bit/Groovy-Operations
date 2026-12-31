@@ -359,7 +359,7 @@ const _ponTitle=()=>_ponS&&_ponS.edit?'Change '+_ponS.edit:'New production order
 let _ponWas={};
 function renderPOCreate(){   // what renderPage puts on the page; ponStart fills it
   _ponWas=_ponHere()?{f:(document.activeElement||{}).id||'',lay:_ponLayer?_ponLayer.id:''}:{};   // the page can be drawn again while someone types (the PO list arrived)
-  if(!session.canPO||!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
+  if(!poCanCreateNow())return'<div class="empty">Not authorized to create POs.</div>';
   if(!poFlowIsPc())return`<div class="wb" id="pon"><div class="wb-page pon-page"><p class="wb-note" id="po-create-pc-note"><b>Creating a PO needs a computer.</b> Nothing can be saved from this screen on a phone or tablet.</p>${spoShell()}</div></div>`;
   if(_ponKitWant())return`<div class="pon-kit" id="pon"><div class="wb"><div class="wb-page pon-page">${spoShell()}</div></div><section id="pon-form" tabindex="-1" aria-label="New PO"></section></div>`;
   return`<div class="wb" id="pon"><div class="wb-page pon-page">

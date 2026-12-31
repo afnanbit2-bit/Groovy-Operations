@@ -44,6 +44,7 @@ const GATE_PROBES={
   'hrm-leave':'hleaveCanManage()',
   'hrm-exits':'hexitCanManage()',
   'po-edit':'_poCanEdit()',
+  'po-create':'poCanCreateNow()===true&&renderPOCreate().indexOf("id=\\"pon\\"")>-1&&renderPOCreate().indexOf("Not authorized")<0',  // the new-look host (drawn by the kit script in a browser, empty here) or today\'s form: never the refusal
   'notes':'typeof renderNotesPage==="function"',            // no identity gate: it loads the visible notes (notes_pages rule has isQaRead)
   'boards-all':'typeof renderBoardsGallery==="function"',    // no identity gate: lists the boards QA may read
   'po-detail':'typeof renderDetailPage==="function"',        // no identity gate: it draws the PO opened from the registry (empty without one)
