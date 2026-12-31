@@ -89,6 +89,11 @@ const unchanged = x => { eq(x.liveNow, liveMd5, 'live changed'); };
     ok(fs.readFileSync(path.join(x.outDir, 'summary.md'), 'utf8').indexOf(x.result.ledgerRow) > 0);
     if (AST) { ok(x.result.live.nodes > 1000, 'node count of live'); ok(x.result.candidate.nodes > 1000); }
   });
+  await run('every call uses a connection of its own (an idle one may be dead after a long calculation)', {}, {}, x => { eq(x.code, 0); eq(new Set(x.st.sockets).size, x.st.calls.length); });
+  await run('the compile test gets no answer twice -> repeated, published once', {}, { drop: [':test', ':test'] }, x => { eq(x.code, 0); eq(x.liveNow, candMd5); eq(x.st.calls.filter(c => /:test$/.test(c)).length, 3); eq(x.st.writes, 2); });
+  await run('STOP: the compile test never gets an answer', {}, { drop: [':test', ':test', ':test'] }, x => { ok(x.code !== 0); ok(/compile test: .*Nothing was changed/.test(x.result.message)); eq(x.st.writes, 0); unchanged(x); });
+  await run('STOP: the release gets no answer -> not repeated, live fetched again', {}, { drop: ['/releases/cloud.firestore'].map(r => 'PATCH /v1/projects/groovy-gatepass' + r) }, x => { ok(x.code !== 0); eq(x.st.calls.filter(c => /^PATCH/.test(c)).length, 1); ok(/still [0-9a-f]{32}\. Nothing was released/.test(x.result.message)); unchanged(x); });
+  await run('STOP: creating the ruleset gets no answer -> not repeated', {}, { drop: ['POST /v1/projects/groovy-gatepass/rulesets'] }, x => { ok(x.code !== 0); eq(x.st.calls.filter(c => /^POST .*rulesets$/.test(c)).length, 1); unchanged(x); });
   await run('Cloud Shell fallback: a user access token publishes too', { FIREBASE_RULES_SA_KEY: '', GOOGLE_ACCESS_TOKEN: 'ya29.user-token-of-the-owner' }, {}, x => { eq(x.code, 0); eq(x.liveNow, candMd5); ok(!x.st.calls.some(c => /token/.test(c)), 'no key exchange'); });
   await run('STOP: lib.js strip disagrees with the shell pipeline', { SHELL_STRIP_MD5: 'ffffffffffffffffffffffffffffffff' }, {}, x => { eq(x.code, 11); eq(x.result.stop, 'STRIP_MISMATCH'); eq(x.st.writes, 0); });
   console.log('rules-publish e2e: all ' + n + ' assertions passed');

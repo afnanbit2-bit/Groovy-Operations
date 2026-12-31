@@ -18,7 +18,7 @@
         when the helper's result fails whenever that argument fails (`strictIn`). Everything else that is passed cannot fail (`total`).
      3. Budget: a request may evaluate 1,000 expressions. For every match path and method the worst case is added up as if nothing was
         ever short-circuited (`bounds`). Where that sum was at or over LIMIT already, no helper is added anywhere in the code it can reach (those
-        requests only get cheaper, by `inline`); everywhere else the sum must stay at or under LIMIT, which no request can exceed.
+        worst case does not grow, by `inline`; single requests may cost one or two more); everywhere else the sum must stay at or under LIMIT, which no request can exceed.
      4. Call depth stays at or under DEPTH (documented limit 20), helpers have at most HOLES arguments. */
 const E = require('../chk/expr'), P = require('../chk/parse'), Z = require('../csize');
 
@@ -423,5 +423,13 @@ function squeeze(text, opts) {
 }
 /* does a text have the form print() gives it: helpers on one line, one-letter parameters and wildcards? (live is only taken for squeezed if so) */
 const isSqueezed = text => { const l = text.split('\n'), f = l.filter(x => /^function /.test(x)); return f.length > 0 && f.every(x => /^function \w+\((?:[A-Za-z](?:, [A-Za-z])*)?\) \{ .*; \}$/.test(x)) && l.filter(x => /^match /.test(x)).every(x => (x.match(/\{\w+/g) || []).every(w => w === '{database' || w.length === 2)); };
-module.exports = { squeeze, isSqueezed, LIMIT, DEPTH, HOLES };
+/* Looser, for the case that NO readable copy is at hand: would this text have needed one? Also true when somebody added a few normal lines to a
+   squeezed text. Most wildcards AND most parameter lists have one-letter names; `shortnames` alone and hand-written rules keep their wildcards. */
+const looksSqueezed = text => {
+  const most = (a, f) => a.length > 0 && a.filter(f).length * 2 > a.length, l = text.split('\n');
+  const wild = [].concat(...l.filter(x => /^match /.test(x)).map(x => x.match(/\{\w+/g) || [])).filter(w => w !== '{database');
+  const par = l.map(x => /^function \w+\(([^)]+)\)/.exec(x)).filter(Boolean).map(m => m[1].split(',').map(s => s.trim()));
+  return isSqueezed(text) || most(wild, w => w.length === 2) && most(par, p => p.every(n => n.length === 1));
+};
+module.exports = { squeeze, isSqueezed, looksSqueezed, LIMIT, DEPTH, HOLES };
 if (require.main === module) { const fs = require('fs'), r = squeeze(fs.readFileSync(process.argv[2], 'utf8'), { off: (process.env.OFF || '').split(',').filter(Boolean) }); fs.writeFileSync(process.argv[3], r.text); console.log(JSON.stringify(r.report)); }

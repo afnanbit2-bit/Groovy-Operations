@@ -15,7 +15,7 @@ async function accessToken(saJson, opts) {
   const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = b64u(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 600 }));
   const sig = b64u(crypto.createSign('RSA-SHA256').update(head + '.' + claim).sign(sa.private_key));
-  const r = await fetch(tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  const r = await fetch(tokenUrl, { method: 'POST', headers: { connection: 'close', 'content-type': 'application/x-www-form-urlencoded' },
     body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + head + '.' + claim + '.' + sig });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch (e) { /* below */ }
@@ -28,9 +28,11 @@ class ApiError extends Error {
 }
 
 function rulesClient(token, project, opts) {
+  /* connection: close = a new connection for every call. Computing a squeezed text blocks node for half a minute; the server has dropped an idle
+     connection by then, node has not noticed, and the next call on it would die with "fetch failed". */
   const base = ((opts && opts.apiBase) || 'https://firebaserules.googleapis.com').replace(/\/+$/, '') + '/v1/';
   async function call(step, method, path, body) {
-    const r = await fetch(base + path, { method, headers: Object.assign({ authorization: 'Bearer ' + token }, opts && opts.userProject ? { 'x-goog-user-project': opts.userProject } : {}, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(base + path, { method, headers: Object.assign({ authorization: 'Bearer ' + token, connection: 'close' }, opts && opts.userProject ? { 'x-goog-user-project': opts.userProject } : {}, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
     const text = await r.text();
     if (!r.ok) throw new ApiError(step, r.status, text);
     try { return text ? JSON.parse(text) : {}; } catch (e) { throw new ApiError(step, r.status, 'not JSON: ' + text.slice(0, 200)); }
@@ -48,7 +50,13 @@ function rulesClient(token, project, opts) {
     getRelease: () => call('get release', 'GET', REL),
     getRuleset: name => call('get ruleset', 'GET', name),
     /* Compile only, nothing stored (what the CLI does before a deploy). Needs firebaserules.rulesets.test. */
-    test: content => call('compile test', 'POST', P + ':test', { source: { files: [{ name: 'firestore.rules', content }] } }),
+    /* The only call that is repeated when the network fails (no answer at all): it changes nothing. A call that writes is never repeated. */
+    test: async content => {
+      for (let n = 1; ; n++) {
+        try { return await call('compile test', 'POST', P + ':test', { source: { files: [{ name: 'firestore.rules', content }] } }); }
+        catch (e) { if (e instanceof ApiError || n >= 3) throw e; await new Promise(r => setTimeout(r, 500 * n)); }
+      }
+    },
     createRuleset: content => call('create ruleset', 'POST', P + '/rulesets', { source: { files: [{ name: 'firestore.rules', content }] } }),
     /* A named database that has never had rules has no release yet: the FIRST publish creates it (only used then). */
     createRelease: rulesetName => call('create release', 'POST', P + '/releases', { name: REL, rulesetName }),

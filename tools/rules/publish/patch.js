@@ -117,6 +117,12 @@ function apply(liveText, patch, opts) {
   const steps = patch.transform.filter(n => n !== LAST && n !== SQUEEZE);
   const readable = opts && typeof opts.readable === 'string' ? L.crudeStrip(opts.readable) : null;
   let sticky = false, squeezed = false;
+  /* Without the readable copy a patch would be applied to the machine-made text: an anchor may match there by chance, and the readable text would
+     be lost for good. Refused for every patch; a snapshot (rollback) does not come through here. */
+  if (readable === null && SQ.looksSqueezed(base)) {
+    const at = 'live/READABLE-' + L.md5(liveText) + '.rules';
+    throw new L.PatchError('NO_READABLE', 'live ' + L.md5(liveText) + ' is squeezed and its readable copy (' + at + ' on the log branch) was not found, so no patch can be applied. If that file is on the log branch, it only could not be fetched: run the request again. If it is not there, the run that released this text could not record it: take readable.rules from that run\'s artifact rules-publish-out (kept 90 days) and commit it to the log branch as ' + at + '. If the artifact is gone, the readable text before that release with the same edits applied does as well: the file is only accepted when it is proven to say the same as live. A snapshot (rollback) works without it');
+  }
   if (readable !== null) {
     /* Live is either the readable text with short names (byte for byte), or its squeezed form. The squeezed form is not made again but PROVEN
        to say the same as the readable text, so a later change of squeeze.js can never lock the publisher out. */

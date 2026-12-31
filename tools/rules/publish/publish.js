@@ -149,6 +149,7 @@ async function main() {
       else if (req && req.patch) patch = L.validatePatch(req.patch);
     } catch (e) { finish('bad-input', 11, 'BAD_PATCH', 'The patch is not usable: ' + e.message); }
     if (patch) {
+      if (NAMED && patch.transform.indexOf('squeeze') >= 0) finish('bad-input', 11, 'BAD_PATCH', 'squeeze is for the default database only: the readable copy it needs is not kept for a named one. Nothing was changed.');
       if (pin && !md5re.test(pin)) finish('bad-input', 11, 'BAD_INPUT', 'PIN_RESULT_MD5 must be 32 hex');
       if (expLive && !md5re.test(expLive)) finish('bad-input', 11, 'BAD_INPUT', 'EXPECTED_LIVE_MD5 must be 32 hex');
     } else {

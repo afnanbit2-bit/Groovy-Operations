@@ -10,7 +10,7 @@ function start(opts) {
   const project = opts.project || 'groovy-gatepass';
   const P = 'projects/' + project;
   const st = {
-    rulesets: new Map(), release: null, seq: 0, calls: [], writes: 0, behaviour: Object.assign({}, opts.behaviour),
+    rulesets: new Map(), release: null, seq: 0, calls: [], sockets: [], at: [], writes: 0, behaviour: Object.assign({}, opts.behaviour),
     publicKey: opts.publicKey, clientEmail: opts.clientEmail, token: 'mock-token-' + crypto.randomBytes(6).toString('hex'),
   };
   const add = content => { const name = P + '/rulesets/' + String(++st.seq).padStart(4, '0') + '-' + crypto.randomBytes(4).toString('hex'); st.rulesets.set(name, { name, createTime: new Date().toISOString(), source: { files: [{ name: 'firestore.rules', content }] } }); return name; };
@@ -27,7 +27,9 @@ function start(opts) {
     req.on('data', c => { body += c; });
     req.on('end', () => {
       const url = decodeURIComponent(req.url.split('?')[0]);
-      st.calls.push(req.method + ' ' + url);
+      st.calls.push(req.method + ' ' + url); st.sockets.push(req.socket.remotePort); st.at.push(Date.now());
+      const drop = (st.behaviour.drop || []).findIndex(x => (req.method + ' ' + url).endsWith(x));   // [ending, ...]: the connection dies without an answer, once per entry
+      if (drop >= 0) { st.behaviour.drop.splice(drop, 1); return req.socket.destroy(); }
       if (req.method === 'POST' && url === '/token') {
         const assertion = new URLSearchParams(body).get('assertion') || '';
         const [h, c, s] = assertion.split('.');

@@ -35,7 +35,7 @@ match /sub/{row} { allow read: if get(/databases/$(database)/documents/${c}/$(do
   const S = SQ.squeeze(SMALL), T = L.crudeStrip(S.text);
   await sc('squeeze: smaller, deterministic, its own crude strip, proven equal, and stable names afterwards', async () => {
     const m = SN.mangle(T), a = P.compiledSize(SN.mangle(SMALL).text).bytes, b = P.compiledSize(m.text).bytes; ok(b < a * 0.85, a + ' -> ' + b);
-    eq(SQ.squeeze(SMALL).text, S.text); eq(T, S.text); ok(SQ.isSqueezed(m.text)); ok(!SQ.isSqueezed(SMALL)); ok(!SQ.isSqueezed(SN.mangle(SMALL).text));
+    eq(SQ.squeeze(SMALL).text, S.text); eq(T, S.text); ok(SQ.isSqueezed(m.text)); ok(!SQ.isSqueezed(SMALL)); ok(!SQ.isSqueezed(SN.mangle(SMALL).text)); ok(SQ.looksSqueezed(m.text) && !SQ.looksSqueezed(SMALL) && !SQ.looksSqueezed(SN.mangle(SMALL).text));
     for (const t of [T, m.text]) { const r = same(SMALL, t); ok(r.equal, r.lines.concat(r.over).join('\n')); }
     ok(S.report.templates.helpers > 0 && S.report.inlined > 0 && S.report.allows > 0, JSON.stringify(S.report)); return a + ' -> ' + b + ' B, ' + S.report.templates.helpers + ' helpers';
   });
@@ -70,7 +70,7 @@ match /sub/{row} { allow read: if get(/databases/$(database)/documents/${c}/$(do
     const long = k => Array.from({ length: k }, () => 'request.auth.uid == id').join(' && ');
     const a = wrap('match /x/{id} { allow read: if ' + long(140) + '; }'), b = wrap('function u() { return request.auth.uid; }\nfunction e(i) { return u() == i; }\nmatch /x/{id} { allow read: if ' + long(140).replace(/request\.auth\.uid == id/g, 'e(id)') + '; }');
     const r = same(a, b); eq(r.lines.length, 0); ok(!r.equal && /worst case \d+ evaluated/.test(r.over.join()), 'the same rule over the limit is refused');
-    const S2 = SQ.squeeze(b); ok(same(b, S2.text).equal && S2.report.budgetAfter <= S2.report.budgetBefore, 'code over the budget only gets cheaper');
+    const S2 = SQ.squeeze(b); ok(same(b, S2.text).equal && S2.report.budgetAfter <= S2.report.budgetBefore, 'the worst case of code over the budget does not grow');
     const deep = Array.from({ length: 22 }, (_, i) => 'function d' + i + '() { return ' + (i < 21 ? 'd' + (i + 1) + '()' : 'true') + '; }').join('\n'); ok(/call depth 2[12]/.test(same(wrap(deep + '\nmatch /x/{id} { allow read: if d0(); }'), wrap(deep + '\nmatch /x/{id} { allow read: if d0(); }')).over.join()));
   });
 
@@ -78,13 +78,13 @@ match /sub/{row} { allow read: if get(/databases/$(database)/documents/${c}/$(do
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-sq-')); let seq = 0; const file = (name, text) => { const f = path.join(tmp, (++seq) + '-' + name); fs.writeFileSync(f, text); return f; };
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
   const EMAIL = 'rules-publisher@groovy-gatepass.iam.gserviceaccount.com', KEY = JSON.stringify({ type: 'service_account', project_id: 'groovy-gatepass', client_email: EMAIL, private_key: privateKey });
-  async function tool(live, patch, readable) {
-    const m = await mock.start({ liveContent: live, publicKey, clientEmail: EMAIL, behaviour: {} }), out = path.join(tmp, (++seq) + '-out'), rd = fs.mkdtempSync(path.join(tmp, 'rd-'));
+  async function tool(live, patch, readable, more, behaviour) {
+    const m = await mock.start({ liveContent: live, publicKey, clientEmail: EMAIL, behaviour: behaviour || {} }), out = path.join(tmp, (++seq) + '-out'), rd = fs.mkdtempSync(path.join(tmp, 'rd-'));
     if (readable) fs.writeFileSync(path.join(rd, 'READABLE-' + L.md5(live) + '.rules'), readable);
-    const env = { PATH: process.env.PATH, OUT_DIR: out, MODE: 'publish', WHO: "Afnan's Claude", WHAT: 'squeeze self test', MAX_NODES: '999999', PHASE: 'release', FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', READABLE_DIR: rd, PATCH_FILE: file('p.json', JSON.stringify(patch)) };
+    const env = { PATH: process.env.PATH, OUT_DIR: out, MODE: 'publish', WHO: "Afnan's Claude", WHAT: 'squeeze self test', MAX_NODES: '999999', PHASE: 'release', FIREBASE_RULES_SA_KEY: KEY, RULES_API_BASE: m.base, GOOGLE_TOKEN_URL: m.base + '/token', READABLE_DIR: rd, PATCH_FILE: patch ? file('p.json', JSON.stringify(patch)) : '' }; Object.assign(env, more);
     const code = await new Promise(res => { const c = cp.spawn(process.execPath, [path.join(HERE, 'publish.js')], { env }); c.stdout.on('data', () => {}); c.stderr.on('data', () => {}); c.on('close', res); }); m.server.close();
     const read = f => { try { return fs.readFileSync(path.join(out, f), 'utf8'); } catch (e) { return null; } };
-    return { code, result: JSON.parse(read('result.json')), readable: read('readable.rules'), live: m.state.rulesets.get(m.state.release.rulesetName).source.files[0].content, summary: read('summary.md') };
+    return { code, result: JSON.parse(read('result.json')), readable: read('readable.rules'), live: m.state.rulesets.get(m.state.release.rulesetName).source.files[0].content, summary: read('summary.md'), st: m.state, out };
   }
   const M0 = SN.mangle(SMALL).text, BOTH = { transform: ['squeeze', 'shortnames'] }; let first;
   await sc('release 1: live has short names, `squeeze` + `shortnames` make it smaller, the readable copy is kept', async () => {
@@ -100,6 +100,28 @@ match /sub/{row} { allow read: if get(/databases/$(database)/documents/${c}/$(do
     const x = await tool(first.live, edit, SMALL.replace("'a@x.y,b@x.y'", "'a@x.y'")); ok(x.code !== 0); eq(x.result.stop, 'NAMES_MISMATCH'); eq(x.live, first.live, 'live untouched');
     const other = SN.mangle(L.crudeStrip(SQ.squeeze(SMALL, { off: ['templates'] }).text)).text; ok(other !== first.live); const y = await tool(other, edit, SMALL); eq(y.code, 0, JSON.stringify(y.result).slice(0, 400));
   });
+  await sc('stop: no readable copy next to a squeezed live, although the anchor occurs once in the squeezed text too; edits, transforms, preview, added lines', async () => {
+    const both = SMALL.split('\n').find(l => /^match \/coll_\d+\/\{/.test(l) && first.live.split(l.slice(0, l.indexOf('{'))).length === 2), a = both.slice(0, both.indexOf('{'));   // `match /coll_0/`
+    const chance = { edits: [{ old_text: a, new_text: 'match /fresh/{x} {\nallow read: if false;\n}\n' + a, label: 'x' }], transform: [] };
+    const lone = first.live.replace(/\n\}\n\}\n$/, '\nmatch /by_hand/{docId} {\nfunction byHand(record) { return record.a == 1; }\nallow read: if byHand(resource.data);\n}\n}\n}\n'); ok(!SQ.isSqueezed(lone));
+    const preview = file('live.rules', first.live);
+    for (const [live, patch, more] of [[first.live, chance], [first.live, BOTH], [first.live, { transform: ['shortnames'] }], [lone, chance], [first.live, chance, { PHASE: 'preview', LIVE_FILE: preview }], [first.live, chance, { MODE: 'check' }]]) {
+      const x = await tool(live, patch, null, more); ok(x.code !== 0, 'must stop: ' + JSON.stringify([patch.transform, more])); eq(x.result.stop, 'NO_READABLE'); eq(x.live, live, 'live untouched'); eq(x.st.writes, 0); eq(x.readable, null);
+      ok(x.result.message.indexOf('live/READABLE-' + L.md5(live) + '.rules') > 0 && /rules-publish-out/.test(x.result.message));
+    }
+  });
+  await sc('way out: the copy of the artifact, or the text before it with the same edits, is accepted; a snapshot needs none', async () => {
+    const two = await tool(first.live, edit, SMALL); eq(two.code, 0); const next = { edits: [{ old_text: 'function me() {', new_text: 'function also() { return true; }\nfunction me() {', label: 'z' }], transform: [] };
+    ok(two.readable !== null); eq((await tool(two.live, next, two.readable)).code, 0, 'readable.rules of the run');
+    let again = SMALL; for (const e of edit.edits) again = again.replace(e.old_text, e.new_text);
+    eq((await tool(two.live, next, again)).code, 0, 'made again');
+    const back = await tool(two.live, null, null, { CANDIDATE_FILE: file('back.rules', first.live), EXPECTED_LIVE_MD5: L.md5(two.live), EXPECTED_CANDIDATE_MD5: L.md5(first.live), ALLOW_REMOVED_BLOCKS: 'ALL' }); eq(back.code, 0, JSON.stringify(back.result).slice(0, 400)); eq(back.live, first.live);
+  });
+  await sc('a publish by someone else while the text is squeezed is seen right before the release and never overwritten', async () => {
+    const theirs = SN.mangle(L.crudeStrip(SQ.squeeze(SMALL.replace("'a@x.y,b@x.y'", "'a@x.y'")).text)).text, x = await tool(first.live, edit, SMALL, {}, { concurrentPublishAt: 2, concurrentContent: theirs });
+    ok(x.code !== 0); eq(x.result.stop, 'NO_READABLE'); eq(x.live, theirs, 'their text stays live'); ok(!x.st.calls.some(c => /^PATCH/.test(c)));
+  });
+  await sc('squeeze is refused for a named database (its readable copy is not kept)', async () => { const x = await tool(M0, BOTH, null, { DATABASE: 'hrm-db' }); eq(x.result.stop, 'BAD_PATCH'); eq(x.st.calls.length, 0); });
   await sc('request shape: squeeze stands right before shortnames', async () => { for (const t of [['squeeze'], ['shortnames', 'squeeze'], ['squeeze', 'diet', 'shortnames']]) { assert.throws(() => L.validatePatch({ transform: t }), /right before/); n++; } eq(L.validatePatch({ transform: ['diet', 'squeeze', 'shortnames'] }).transform.length, 3); });
 
   await sc('a real text', async () => {
@@ -107,6 +129,11 @@ match /sub/{row} { allow read: if get(/databases/$(database)/documents/${c}/$(do
     const a = P.compiledSize(before.text).bytes, b = P.compiledSize(r.text).bytes; ok(b < a - 15000, a + ' -> ' + b); eq(L.compareBlocks(src, r.text, []).missing.length, 0); eq(r.squeeze.overAfter, r.squeeze.overBefore); ok(r.squeeze.worstAfter <= r.squeeze.worstBefore);
     let c = 0; const ls = r.text.split('\n'); for (let i = 0; i < ls.length; i += 23) { const x = ls.slice(); x[i] = /^(function|allow) /.test(ls[i]) ? ls[i].replace(/ == | in | && /, ' != ') : ls[i]; if (x[i] === ls[i]) continue; c++; refused(r.readable, x.join('\n'), 'line ' + (i + 1)); }
     return a + ' -> ' + b + ' B, ' + r.squeeze.pairs + ' path + method pairs equal, ' + c + ' damaged copies refused';
+  });
+  await sc('a real text through the whole release: the calculation outlasts the keep-alive of the server (5 s)', async () => {
+    const src = L.crudeStrip(fs.readFileSync(process.argv[2] || path.join(TOOLS, '..', '..', 'firestore.rules'), 'utf8')), readable = P.apply(src, { edits: [], transform: ['diet', 'shortnames'] }).readable, live = SN.mangle(readable).text;
+    const x = await tool(live, BOTH, readable); eq(x.code, 0, JSON.stringify(x.result).slice(0, 600)); ok(SQ.isSqueezed(x.live)); eq(new Set(x.st.sockets).size, x.st.calls.length, 'a new connection per call');
+    const i = x.st.calls.findIndex(c => /:test$/.test(c)); return ((x.st.at[i] - x.st.at[i - 1]) / 1000).toFixed(1) + ' s between the fetch of live and the compile test';
   });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('rules-publish squeeze: all ' + n + ' assertions passed');

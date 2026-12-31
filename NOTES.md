@@ -1915,7 +1915,7 @@
 
 # Rules diet step 3, `squeeze` (branch claude/project-thread-rwaz7a, 31 Dec 2026): DRAFT, NOT published
 - Goal: room under the 256,000 B compiled cap without changing who can read or write what. Builds on `shortnames`: the readable text stays the source, patches keep applying to it.
-- On live 98f43525: 240,606 -> 213,585 B compiled. With the two waiting drafts (vendor book + fabric book): 255,361 -> 227,682 B.
+- On live 98f43525: 240,606 -> 213,585 B compiled. With the two waiting drafts (vendor book + fabric book): 255,361 -> 227,682 B. Newest drafts (31 Dec): with the vendor book 224,721 B, with vendor and fabric book cf496e86 227,380 B.
 - Files: tools/rules/publish/squeeze.js (the rewrite), tools/rules/chk/deepcheck.js (independent proof), tools/rules/AstJson.java (Google's own parser as input for the proof), publish/test/squeeze.test.js, wiring in patch.js / lib.js / publish.js, propose.js now hands over the readable copy, docs in both READMEs.
 - To use: this branch's tools/rules on main first, then rules-candidates/diet-step3.request.json as a request file (its pin is only right while live is 98f43525). The workflow's self-test step should also run squeeze.test.js.
 - Gotcha: Google does not read `a in b == c` from left to right. chk/expr.js printed such an expression without brackets; the emulator comparison caught it, `print` now always brackets, deepcheck.js refuses the form without them.
@@ -1923,3 +1923,6 @@
 - Gotcha: every helper call costs evaluated expressions (cap 1,000 per request). No helpers in code reachable from a path whose worst case is over 800; so a patch that pushes a path over 800 costs more bytes than its own text.
 - Proof on live 98f43525: deep check 720 path + method pairs equal (own parser and Google's); emulator, every request answered by both texts: 0 differences, every one of the 440 allow statements had an allowed case; the 40 emulator suites give the same results on both.
 - Not proven: that production counts evaluated expressions exactly as the emulator does.
+- After the review: a patch on a squeezed live without its readable copy is refused (`NO_READABLE`, preview too; before, an anchor could match by chance). The copy is in the run's artifacts for 90 days if the log branch lacks it: publish/README.md.
+- After the review: every call to Google opens its own connection (squeezing blocks node about 27 s, longer than a server keeps an idle one); only the compile test is repeated after a network failure, never a write.
+- Edit labels: letters, digits, space . _ : / - only, at most 80 characters. The first label of both waiting drafts is refused as it stands.
