@@ -974,3 +974,9 @@ The decisions behind every change of Store stock, pure (no page, no database); `
 - `_acctCloseBlockers(month, inputs)`: the list on Review & close. It decides nothing. `acctCloseMonth` is unchanged and always runs on press. A new refusal there needs a line here; the test counts them.
 - `_acctWhBlockText(last)` is the answer half of `_acctWhCloseBlock`, without the reload.
 - The vendor's page passes the vendor into the same `acctForm` call and locks the field.
+
+## Clear many, and the same bill twice (js/acct-save.js, 30 Dec 2026, OFF)
+- On for the sign-in names in `ACCT_SAVE_USERS` (empty = nobody).
+- `_acctClearOne(id)` in js/store-accounts.js is the one clear path: read again, compare, write `reviewedAt` and `reviewedBy`. The single Clear and Clear many both use it. Many = one write each, in order; a changed entry is skipped, never forced.
+- `_acctFindDuplicate(entry, entries)`: same vendor (or person, or payee), amount and date, not void. A bill on credit and a payment on the same day do not match. It is asked in `_acctWrite`, for new entries by a person only (not `quiet` ones).
+- "Save anyway" adds `possible duplicate` to `reviewFlags` and the optional reason in `dupNote`. An edit keeps the flag until an owner clears it. No rules change.

@@ -1917,3 +1917,8 @@
 - View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
 - The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
 - Test: tests/acct-view.test.js.
+
+# Store Accounts: clear many, duplicate warning (branch claude/acct-clear-and-duplicates, on claude/acct-view-improvements, 30 Dec 2026, sw v611: claude/acct-view-improvements has v610)
+- Changes what is saved: waits for Afnan's review. Switched off (`ACCT_SAVE_USERS` in js/acct-save.js is empty).
+- A purchase whose goods were already received can get two questions: the stock one first, then this one. The reason typed in the first is filled into the second.
+- Test: tests/acct-save.test.js.
