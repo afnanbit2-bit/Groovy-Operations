@@ -55,7 +55,7 @@
 </script>
 <!-- flatpickr's base sheet FIRST, so css/main.css restyles it to the app's tokens (The Board, P1). -->
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
-<link rel="stylesheet" href="/css/main.css?v=20261231v600acctview">
+<link rel="stylesheet" href="/css/main.css?v=20261231v610acctview">
 <link rel="stylesheet" href="/css/workbench.css?v=20261231v591workbench">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
@@ -338,7 +338,7 @@ window.__vendorFallback=function(url){
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
-<script src="/js/shared.js?v=20261231v591sharedpaycheck"></script>
+<script src="/js/shared.js?v=20261231whrshared"></script>
 <script src="/js/print-engine.js?v=20261231v597printengine"></script>
 <script src="/js/auth.js?v=20261229v583auth"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
@@ -388,7 +388,7 @@ window.__vendorFallback=function(url){
 <script src="/js/si-cache.js?v=20261031i6s"></script>
 <script src="/js/shopify.js?v=20261229v584shopify"></script>
 <script src="/js/parcel-stage.js?v=20261230ps"></script>
-<script src="/js/fulfillment.js?v=20261230psstep1b"></script>
+<script src="/js/fulfillment.js?v=20261231whrfulfillment"></script>
 <script src="/js/warehouse-sales.js?v=20261226lzwarehousesales"></script>
 <script src="/js/notes.js?v=20261226qanotes"></script>
 <script src="/js/boards.js?v=20261231v591boards"></script>
@@ -442,13 +442,16 @@ window.__vendorFallback=function(url){
 <script src="/js/project-denim.js?v=20261226lzprojectdenim"></script>
 <script src="/js/pdv2-chat.js?v=20261218pdv2p9c"></script>
 <script src="/js/warehouse-returns.js?v=20261226qawarehouser"></script>
-<script src="/js/product-library.js?v=20261228sublibrary"></script>
+<script src="/js/product-library.js?v=20261231whrlibrary"></script>
 <script src="/js/product-library-edit.js?v=20261228sublibedit"></script>
 <script src="/js/product-library-new.js?v=20261227plfill"></script>
 <script src="/js/product-library-trims.js?v=20261230gvdstore"></script>
 <script src="/js/product-library-load.js?v=20261226ptnu"></script>
 <script src="/js/product-library-fill.js?v=20261228sublibfill"></script>
 <script src="/js/stock-calc.js?v=20261228laycalc"></script>
+<script src="/js/receive-core.js?v=20261231whrcmp"></script>
+<script src="/js/receive-stock.js?v=20261231whrcmp"></script>
+<script src="/js/receive-compare.js?v=20261231whrcmp"></script>
 <script src="/js/stock-plan-data.js?v=20261228substockdata"></script>
 <script src="/js/stock-plan.js?v=20261228layplan"></script>
 <script src="/js/stock-money-calc.js?v=20261226mncalc"></script>
@@ -461,7 +464,7 @@ window.__vendorFallback=function(url){
 <script src="/js/kit-mount.js?v=20261228kit9"></script>
 <script type="module">
 import{initializeApp}from'/assets/vendor/firebase-app-10.12.2.js';
-import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites}from'/assets/vendor/firebase-firestore-10.12.2.js';
+import{initializeFirestore,connectFirestoreEmulator,persistentLocalCache,persistentMultipleTabManager,getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction,writeBatch,onSnapshot,terminate,clearIndexedDbPersistence,waitForPendingWrites,serverTimestamp}from'/assets/vendor/firebase-firestore-10.12.2.js';
 import{getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut,onAuthStateChanged,updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,setPersistence,browserLocalPersistence,browserSessionPersistence,signInWithCustomToken}from'/assets/vendor/firebase-auth-10.12.2.js';
 import{getDatabase,connectDatabaseEmulator,ref as rtdbRef,get as rtdbGet,child as rtdbChild,onValue as rtdbOnValue,off as rtdbOff}from'/assets/vendor/firebase-database-10.12.2.js';
 // Which Firebase? js/env.js decides (live unless ?env=emulator on a LOCAL
@@ -514,7 +517,7 @@ if(EMU){
 }
 Object.assign(window,{
   db:firestoreDb, auth:authInst, rtdb:rtdbInst,
-  collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction:typeof gvSafeTx==='function'?gvSafeTx(runTransaction,getDoc):runTransaction,writeBatch,onSnapshot,
+  collection,doc,getDoc,getDocs,setDoc,updateDoc,addDoc,deleteDoc,query,orderBy,where,limit,runTransaction:typeof gvSafeTx==='function'?gvSafeTx(runTransaction,getDoc):runTransaction,serverTimestamp,writeBatch,onSnapshot,
   terminate,clearIndexedDbPersistence,waitForPendingWrites,
   signInWithEmailAndPassword,signOut,onAuthStateChanged,
   updatePassword,reauthenticateWithCredential,EmailAuthProvider,indexedDBLocalPersistence,
