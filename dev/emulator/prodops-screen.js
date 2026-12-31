@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-/* dev/emulator/prodops-screen.js: the browser test of the new-look Production Ops reads (Overview, Monitor, Calendar, Reports, Data health), against the
+/* OUT OF DATE: walks the views of before 29 Dec 2026 (Overview, Calendar and a separate Data health are gone). Rewrite it for Reports and Health before use.
+   dev/emulator/prodops-screen.js: the browser test of the new-look Production Ops reads (Overview, Monitor, Calendar, Reports, Data health), against the
    Firebase emulator with made-up data and every outside request blocked (dev/emulator/isolation.js). Same setup as fabric-screen.js (kit built, emulator running).
      node dev/emulator/prodops-screen.js [--shots DIR] [--results FILE] [--only 360-light]
    For each of 360px (touch) and 1280px, light and dark, as the fake owner (afnan, a Production Ops manager): Part 1 = every flow end to end, with the numbers and
