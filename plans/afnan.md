@@ -14,6 +14,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Product Library (Built, live).** One-screen product page, one small group of details at a time, plus a way to fill one detail for many products in a row.
 - **Suggested POs and New PO, first version (Built, live).**
 - **New PO, second version (Built, live since 28 Dec).** Suggestions and New PO on one screen, quantities that follow the cutting ratio, any product accepted, missing details saved to the library.
+- **Studio colours on New PO, Cutting, Gate Pass and PO Registry (Built as a test copy on a branch, 31 Dec, not live).** Colours only, no layout or wording change. Afnan looks at the test copy first.
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
@@ -91,4 +92,4 @@ For Ammar:
 - `main` is at cache version v585. Every open branch needs a number above that when it merges, and should take in `main` before editing `index.html`, `sw.js`, `css/main.css`, `css/workbench.css` or the files named above.
 - The new-look Overview and Calendar in `js/ph-mod-classic.js` went away together with the tabs Afnan removed (Decided, 28 Dec). `ui-kit/src/screens/ProdOps.tsx` still holds the old views, and `dev/emulator/prodops-screen.js` still tests them, so both need trimming on your side.
 - Pull request 224 repairs Today's Cutting, a tab that is gone now. Please check whether it can be closed.
-- Studio has no colour of its own for "High" priority beside "Urgent". Which should it use? Proposed: red for Urgent, yellow for High, each with its word.
+- Studio has no colour of its own for "High" priority beside "Urgent". Which should it use? Proposed: red for Urgent, yellow for High, each with its word. The test copy of 31 Dec shows it this way; Afnan has not confirmed it.
