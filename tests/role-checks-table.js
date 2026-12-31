@@ -30,7 +30,7 @@ const rows=[
   ['hclCanUse()',['own']],['hcorrCanCorrect()',HR],['hexitCanManage()',HR],['hleaveCanManage()',HR],['hleaveApproverListed(null,session.u)',['own']],
   ['hleaveApprover(null,session.u)',['own']],['hshiftCanExcuse()',HR],['hshiftCanUndoExcuse()',['own']],['hovtCanApprove()',HR],
   ['_canViewPayroll()',['own','opm','ppr','pck','pcl']],['_canProcessPayroll()',['own']],['_canManagePayslips()',['own','opm','ppr','pcl']],
-  ['_canCheckPayslips()',['own','pck']],['_canViewHRMOps()',OM],['_canApproveHRMOps()',['own']],['_canApproveAdvances()',OM],['_canManageLoans()',OM],
+  ['_canCheckPayslips()',['own']],['_canViewHRMOps()',OM],['_canApproveHRMOps()',['own']],['_canApproveAdvances()',OM],['_canManageLoans()',OM],
   ['_canEditPolicy()',['own']],['_hrmAToolUser()',['own']],['_phistIsOwner()',['own']],["payEarlierCheck({},{}).code!=='forbidden'",['own']],['sdCanRebuild()',['own']],
   // money
   ['maCanSee()',['own','acl']],['_maCanRun()',['own','acl']],["!maConfirmPatch({status:'pending',confirmPaper:true,confirmBy:'zz'},session.u,{}).error",['own','acl']],
