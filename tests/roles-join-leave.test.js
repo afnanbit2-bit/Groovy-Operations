@@ -84,9 +84,9 @@ module.exports=async()=>{
       const ar=c.g.rjlSignupArea({},{onChange:x=>{l=x;},approve(){}});ar.target({employeeId:'C1',name:'Employee C'});await tick();
       s.ok(what+': says so, and no role goes with the approval',c.last().vm.state===state&&l.length===0,c.last().vm.state);
     }
-    const q=app({qa:true,answers:{board:board({look:true})}});
+    const q=app({qa:true,answers:{board:board({look:true,me:{employeeIds:[],codes:[],bootstrap:false,isOwner:false}})}});
     const qa=q.g.rjlSignupArea({},{onChange(){},approve(){}});qa.target({employeeId:'C1',name:'Employee C'});await tick();q.last().actions.toggle('packing',true);
-    s.ok('the test login sees it and ticks nothing',q.last().vm.look===true&&q.last().vm.count===0);
+    s.ok('the test login sees what an Owner sees and ticks nothing',q.last().vm.look===true&&q.last().vm.count===0&&rowOf(q.last().vm,'accountant').can);
     const f=app({on:['Roles:signup'],answers:{board:board()}}),host={innerHTML:'x'};let fl=null;
     const fa=f.g.rjlSignupArea(host,{onChange:x=>{fl=x;},approve(){}});fa.target({employeeId:'C1',name:'Employee C'});await tick();f.last().actions.toggle('packing',true);
     s.ok('(before the kit fails one role is ticked)',fl.length===1);
