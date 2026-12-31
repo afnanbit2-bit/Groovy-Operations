@@ -1953,3 +1953,10 @@
 - Gotcha: `role` in the token keeps its old meaning; a built-in login has no `role` claim and must not get one (the portal would stop using its own table for it).
 - Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
 - Next: every check becomes "role OR old list" (step 3).
+
+## Roles, not names: step 3, functions and HR portal (branch claude/roles-3-work-portal, 31 Dec 2026)
+- Every login check in netlify/ and hrm-portal/src is now "old list OR role". The old lists did not change. Which check takes which codes: docs/claude/roles.md.
+- Functions ask netlify/lib/role-access.js: `byToken` (the token) or `byRecords` (token and live records, for passwords, access, names, removals and Master Accounts).
+- Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
+- Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
+- Gotcha: the portal still picks its screens by the `role` claim, not by the codes.

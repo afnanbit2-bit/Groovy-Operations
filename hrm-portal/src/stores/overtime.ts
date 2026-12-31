@@ -30,7 +30,7 @@ export const useOvertimeStore = defineStore('overtime', () => {
   const unread = ref(false)
   const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const monthKey = ref(att.today.slice(0, 7))
-  const canApprove = computed(() => att.isStaff && !session.isQa.value && S.OT_USERS.includes(att.actingAs as any))
+  const canApprove = computed(() => att.isStaff && !session.isQa.value && (S.OT_USERS.includes(att.actingAs as any) || session.has('own', 'opm', 'hra')))
   const writeOn = computed(() => featureOn('overtimeWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const policy = computed(() => S.shiftPolicy(att.rawPolicy))
   /** overtime is counted at all: switched on, has a start date and the shift templates are in force (else the screen says why nothing is here) */

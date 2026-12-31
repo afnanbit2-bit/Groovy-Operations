@@ -9,6 +9,7 @@
 //   save / recalculate a draft   js/payroll-individual.js _pindSave (not the approve branch): saveDraft, recalculateDraft below. The attendance comes from logic/attendance.ts through env.readSpan.
 // NOT here (and why, DECISIONS.md P7): a PIECE draft or approval (it re-reads the gate passes and rates with the piece model), and a draft or approval when overtime counts for its period (the
 // approvals of each day are re-read). Those stay in GRVY Ops, HRM, Payroll; the writer refuses them with a sentence that says so, and never guesses.
+import { rolHas } from '@/auth/rolesTable'
 import { payHoldText } from '@/logic/holidays'
 import type { ScopedStore, DocTx } from '@/data/scope'
 import { isDenied } from '@/data/types'
@@ -29,6 +30,8 @@ export interface PayEnv {
   /** The login name and display name (the main app's session.u / session.name). */
   u: string
   name: string
+  /** The same person's role codes. */
+  codes?: readonly string[]
   /** afnan, ammar, mustafa: the main app's _canManagePayslips. */
   canManage: boolean
   /** afnan, ammar: _canProcessPayroll. */
@@ -48,7 +51,7 @@ export interface PayEnv {
   exitGuard?: (empId: string, period: Row) => Promise<{ code: string; message: string } | null>
 }
 /** js/hrm.js _canCheckPayslips: only afnan and ammar may check a payslip (a second pair of eyes between preparing and paying). The ONE place the portal says so. */
-export function canCheckPayslips(u: string | null | undefined): boolean { return u === 'afnan' || u === 'ammar' }
+export function canCheckPayslips(u: string | null | undefined, codes: readonly string[] = []): boolean { return u === 'afnan' || u === 'ammar' || rolHas(codes, 'own') }   // not pck: the rules take no payslip write from a checker yet
 /** js/hrm.js _payUnchecked: an APPROVED payslip with no valid check (no check, or the net moved since the checker saw it). A draft, a paid or an outside slip is never judged. */
 export function payUnchecked(slip: Row | null | undefined): boolean {
   return !!slip && slip.status === 'approved' && (!slip.checkedBy || Number(slip.checkedNet) !== Number(slip.netPayable))
@@ -470,7 +473,7 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
 /** js/payroll-individual.js _pindCheck: the second check of an APPROVED payslip (afnan or ammar, never the person who approved it, never twice). `seen` is the net pay the checker was looking at. */
 export async function checkSlip(env: PayEnv, slipId: string, opts: { expectedRev?: number | null; seen?: { netPayable?: number } } = {}): Promise<StepOutcome> {
   try {
-    if (!canCheckPayslips(env.u)) return refusal('forbidden', 'Only Afnan or Ammar can check a payslip.')
+    if (!canCheckPayslips(env.u, env.codes)) return refusal('forbidden', 'Only Afnan or Ammar can check a payslip.')
     const b = begin(env)
     if (b) return b
     const mem = env.lists().slips.find((s) => s._id === slipId)
