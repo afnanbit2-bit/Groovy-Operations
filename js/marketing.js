@@ -604,11 +604,162 @@ function mktPageHTML(id){return(_MKT_PAGES[id]||_MKT_PAGES['mkt-creators'])();}
 function mktRenderPage(id){
   const m=document.getElementById('main-content');
   if(!m)return;
+  if(_mktKitOld&&_mktKitOld!==id)_mktKitOld=null;
+  _mktKitUnmount();
   if(!mktCreatorsLoaded){
     m.innerHTML=typeof gvSkeleton==='function'?gvSkeleton(6):'';
     loadMarketingCreators().then(()=>{if(typeof currentPage==='undefined'||currentPage===id)m.innerHTML=mktPageHTML(id);});
   }else m.innerHTML=mktPageHTML(id);
 }
+
+// ── New look (ui-kit/src/screens/marketing/*): Creator Database, Dispatch Log, Paid PR Approvals, Reports ─────────────────────
+// Behind the per-screen flags in js/kit-mount.js (kitEnabled('MarketingCreators' | 'MarketingDispatches' | 'MarketingPaidPR' | 'MarketingReports'),
+// off for everyone). Flag off, or the kit fails to load / throws: the four _mkt*OldHtml() functions draw today's pages, byte for byte.
+// js/shared.js sets the page with innerHTML, so with the flag on the render function returns an empty host and mounts the kit one tick later.
+// READ-ONLY here: the vm is the data this file already loaded, as plain values (timestamps in ms); every action calls the function today's
+// button calls (the old modals do every write). The import page stays old and is reached through actions.openImport().
+const _MKT_KIT_NAMES={'mkt-creators':'MarketingCreators','mkt-dispatches':'MarketingDispatches','mkt-paid-pr':'MarketingPaidPR','mkt-reports':'MarketingReports'};
+let _mktKitOld=null;   // the page the old screen was drawn for through the fallback or "Open today's page": it stays old until the user leaves that page
+function _mktKitOn(page){return typeof kitEnabled==='function'&&kitEnabled(_MKT_KIT_NAMES[page])&&_mktKitOld!==page;}
+function _mktKitUnmount(){
+  const h=typeof document!=='undefined'?document.getElementById('mkt-kit-host'):null;
+  if(h&&typeof kitUnmount==='function')kitUnmount(h);
+}
+function _mktKitDrawOld(page){
+  _mktKitOld=page;
+  _mktKitUnmount();
+  const m=document.getElementById('main-content');
+  if(m)m.innerHTML=mktPageHTML(page);
+}
+function _mktKitHost(page){setTimeout(()=>_mktKitMount(page),0);return'<div id="mkt-kit-host"></div>';}
+function _mktKitMount(page){
+  const host=document.getElementById('mkt-kit-host');
+  if(!host||typeof currentPage==='undefined'||currentPage!==page)return;
+  const name=_MKT_KIT_NAMES[page];
+  kitMount(host,name,{vm:_mktKitModel(page),actions:_mktKitActions(page)},()=>{if(host.isConnected!==false&&currentPage===page)_mktKitDrawOld(page);},name);
+}
+function _mktKitUser(){
+  const s=typeof session!=='undefined'&&session?session:null;
+  return{uid:(s&&s.uid)||'',role:(s&&s.role)||'',canApprovePaidPR:!!(s&&s.canApprovePaidPR===true),canEditScoring:!!(s&&s.canEditScoring===true)};
+}
+function _mktKitCreator(c){
+  return{id:c.id,name:c.name||'',ig_handle:c.ig_handle||'',tiktok_handle:c.tiktok_handle||'',city:c.city||'',niche:Array.isArray(c.niche)?c.niche.slice():[],
+    status:c.status||'active',tier:c.tier||null,tier_is_override:!!c.tier_is_override,tier_formula:c.tier_formula||null,tier_override_reason:c.tier_override_reason||'',
+    score:c.score==null?null:c.score,engagement_rate:c.engagement_rate==null?null:c.engagement_rate,
+    follower_count:c.follower_count==null?null:c.follower_count,avg_views:c.avg_views==null?null:c.avg_views,avg_likes:c.avg_likes==null?null:c.avg_likes,avg_comments:c.avg_comments==null?null:c.avg_comments,
+    phone:c.phone||'',address:c.address||'',top_size:c.top_size||'',bottom_size:c.bottom_size||'',missing:mktMissingFields(c)};
+}
+function _mktKitDispatch(d){
+  return{id:d.id,creator_id:d.creator_id||'',date_of_dispatch:d.date_of_dispatch||'',collection_sent:d.collection_sent||'',
+    products:(d.products||[]).map(p=>({product_title:p.product_title||'',variant_title:p.variant_title||'',sku:p.sku||'',variant_id:p.variant_id==null?'':p.variant_id})),
+    products_note:d.products_note||'',status:d.status||'',link_to_post:d.link_to_post||'',type:d.type||'organic',
+    has_discount_code:!!d.has_discount_code,discount_code_id:d.discount_code_id||'',
+    performance_captured_at:_mktMs(d.performance_captured_at),performance_views:d.performance_views==null?null:d.performance_views,
+    performance_likes:d.performance_likes==null?null:d.performance_likes,performance_comments:d.performance_comments==null?null:d.performance_comments,performance_saves:d.performance_saves==null?null:d.performance_saves,
+    content_received_at:_mktMs(d.content_received_at),shipped_at:_mktMs(d.shipped_at),created_at:_mktMs(d.created_at)};
+}
+function _mktKitRequest(r,uid){
+  return{id:r.id,creator_id:r.creator_id||'',deliverable:r.deliverable||'',rationale:r.rationale||'',timeline:r.timeline||'',proposed_amount_pkr:r.proposed_amount_pkr==null?null:r.proposed_amount_pkr,
+    status:r.status||'pending',created_at:_mktMs(r.created_at),decided_at:_mktMs(r.decided_at),requested_by:_mktUserName(r.requested_by_user_id),decided_by:r.decided_by_user_id?_mktUserName(r.decided_by_user_id):'',
+    rejection_reason:r.rejection_reason||'',dispatch_id:r.dispatch_id||'',payment_status:r.payment_status||'',payment_method:r.payment_method||'',payment_reference:r.payment_reference||'',
+    payment_date:r.payment_date||'',payment_logged_at:_mktMs(r.payment_logged_at),canWithdraw:mktCanDeletePaidPR(r,uid)};
+}
+function _mktKitCode(c){
+  return{id:c.id,code:c.code||'',creator_id:c.creator_id||'',dispatch_id:c.dispatch_id||'',dispatch_type:c.dispatch_type||'',redemption_count:Number(c.redemption_count)||0,
+    revenue_attributed_pkr:Number(c.revenue_attributed_pkr)||0,expires_at:Number(c.expires_at)||null,status:c.status||'',revenue_by_month:c.revenue_by_month||{}};
+}
+function _mktKitLift(){
+  if(_mktLineItemsErr)return{error:_mktLineItemsErr,lineItems:null,skuByVariant:{}};
+  if(!_mktLineItems)return null;
+  const skuByVariant={};(_mktCatalog||[]).forEach(v=>{if(v.sku)skuByVariant[v.variant_id]=v.sku;});
+  return{error:'',lineItems:_mktLineItems.map(l=>({sku:l.sku,quantity:l.quantity,created:l.created,refunded:!!l.refunded})),skuByVariant};
+}
+function _mktKitModel(page){
+  const u=_mktKitUser();
+  const access=canAccessMarketing();
+  const loaded=page==='mkt-creators'?mktCreatorsLoaded:page==='mkt-dispatches'?mktDispatchesLoaded:page==='mkt-paid-pr'?mktPaidPRsLoaded:true;
+  const vm={page,now:Date.now(),state:!access?'denied':loaded?'ready':'error',loadErrors:(_mktLoadErr||[]).slice(),
+    access:{canAccess:access,canApprove:canApprovePaidPR(),canEditScoring:typeof canEditScoring==='function'&&canEditScoring(),isOwner:u.role==='owner',uid:u.uid}};
+  if(vm.state==='denied')return vm;
+  if(page==='mkt-creators'){
+    vm.scoringFailed=(_mktLoadErr||[]).indexOf('scoring_config')>=0;
+    vm.filter={q:_mktFilter.q,view:_mktFilter.view,tier:_mktFilter.tier,status:_mktFilter.status,page:_mktFilter.page};
+    vm.pageSize=_MKT_PAGE_SIZE;
+    vm.creators=vm.state==='ready'?mktCreators.map(_mktKitCreator):[];
+    const haveRoll=mktDispatchesLoaded&&mktPaidPRsLoaded;
+    vm.spentByCreator={};
+    if(haveRoll)mktCreators.forEach(c=>{vm.spentByCreator[c.id]=mktCreatorRollups(c.id,mktDispatches,mktPaidPRs).lifetime_pkr_spent;});else vm.spentByCreator=null;
+    vm.codeUsesByCreator=null;
+    if(mktCodesLoaded){vm.codeUsesByCreator={};mktCodes.forEach(c=>{vm.codeUsesByCreator[c.creator_id]=(vm.codeUsesByCreator[c.creator_id]||0)+(Number(c.redemption_count)||0);});}
+  }else if(page==='mkt-dispatches'){
+    vm.filter={q:_mktDispFilter.q,status:_mktDispFilter.status,month:_mktDispFilter.month,since:_mktDispFilter.since,page:_mktDispFilter.page};
+    vm.pageSize=_MKT_PAGE_SIZE;
+    vm.dispatches=vm.state==='ready'?mktDispatches.map(_mktKitDispatch):[];
+    vm.creators=mktCreators.map(_mktKitCreator);
+  }else if(page==='mkt-paid-pr'){
+    vm.filter={q:_mktPrFilter.q,status:_mktPrFilter.status};
+    vm.requests=vm.state==='ready'?mktPaidPRs.map(r=>_mktKitRequest(r,u.uid)):[];
+    vm.creators=mktCreators.map(_mktKitCreator);
+    vm.dispatchStatusById={};mktDispatches.forEach(d=>{vm.dispatchStatusById[d.id]=_mktDispStatusLabel(d.status);});
+    vm.payMethods=MKT_PAY_METHODS.slice();
+  }else{
+    vm.missing=[!mktDispatchesLoaded&&'dispatches',!mktPaidPRsLoaded&&'paid_pr_requests'].filter(Boolean);
+    vm.creatorsLoaded=mktCreatorsLoaded;
+    vm.prefs={months:_mktActivityMonths,organicSort:_mktOrganicSort,liftDays:_mktReportLiftDays};
+    vm.creators=mktCreators.map(_mktKitCreator);
+    vm.dispatches=mktDispatches.map(_mktKitDispatch);
+    vm.requests=mktPaidPRs.map(r=>_mktKitRequest(r,u.uid));
+    vm.codesLoaded=mktCodesLoaded;
+    vm.codes=mktCodes.map(_mktKitCode);
+    vm.codesLastRunAt=_mktCodesMeta&&_mktCodesMeta.last_run_at?_mktMs(_mktCodesMeta.last_run_at):null;
+    vm.lift=_mktKitLift();
+    vm.shopify=_mktShopifyStatus&&!_mktShopifyStatus.checking?JSON.parse(JSON.stringify(_mktShopifyStatus)):null;
+    vm.instagram=_mktIgConn&&!_mktIgConn.checking?JSON.parse(JSON.stringify(_mktIgConn)):null;
+  }
+  return vm;
+}
+function _mktKitActions(page){
+  const open=id=>window.mktOpenPaidPR(id||'');
+  const a={
+    go:p=>window.showPage(p),
+    retry:()=>window.mktRetryLoad(),
+    openOld:()=>_mktKitDrawOld(page),
+    openCreator:id=>window.mktOpenCreator(id||''),
+    openDispatch:(id,creatorId)=>window.mktOpenDispatch(id||'',creatorId),
+    openPaidPR:(id,creatorId)=>window.mktOpenPaidPR(id||'',creatorId)
+  };
+  if(page==='mkt-creators')Object.assign(a,{
+    addCreator:()=>window.mktOpenCreator(''),
+    openImport:()=>window.showPage('mkt-import'),
+    openIgBulk:()=>window.mktOpenIgBulk(),
+    openNicheTags:()=>window.mktOpenNicheTags(),
+    openScoring:()=>window.mktOpenScoring(),
+    // The kit keeps its filter in its own state; this only remembers it for the next draw (nothing is repainted).
+    saveFilter:f=>{if(f)_mktFilter={q:String(f.q||''),view:f.view==='incomplete'?'incomplete':'all',tier:f.tier||'all',status:f.status||'all',page:Math.max(1,+f.page||1)};}
+  });
+  else if(page==='mkt-dispatches')Object.assign(a,{
+    logDispatch:()=>window.mktOpenDispatch(''),
+    saveFilter:f=>{if(f)_mktDispFilter={q:String(f.q||''),status:f.status||'all',month:f.month||'all',since:f.since||'',page:Math.max(1,+f.page||1)};}
+  });
+  else if(page==='mkt-paid-pr')Object.assign(a,{
+    request:creatorId=>window.mktOpenPaidPR('',creatorId),
+    // Approve, reject and the payment log live in the one old modal (its buttons run mktDecidePaidPR / mktSavePayment): these open it on that request.
+    approve:open,reject:open,logPayment:open,
+    saveFilter:f=>{if(f){_mktPrFilter={q:String(f.q||''),status:['pending','approved','unpaid','rejected','all'].includes(f.status)?f.status:'pending'};}}
+  });
+  else Object.assign(a,{
+    setPrefs:p=>{if(!p)return;if([6,12,24].indexOf(p.months)>=0)_mktActivityMonths=p.months;if(p.organicSort==='views'||p.organicSort==='engagement')_mktOrganicSort=p.organicSort;if([7,14,30].indexOf(p.liftDays)>=0)_mktReportLiftDays=p.liftDays;},
+    loadLift:async()=>{await Promise.all([_mktLoadLineItems(),_mktLoadCatalog()]);return _mktKitLift();},
+    checkShopify:async()=>{await window.mktCheckShopify();return _mktShopifyStatus?JSON.parse(JSON.stringify(_mktShopifyStatus)):null;},
+    rollupNow:()=>window.mktRollupNow(),
+    checkInstagram:async()=>{await window.mktCheckInstagram();return _mktIgConn?JSON.parse(JSON.stringify(_mktIgConn)):null;}
+  });
+  return a;
+}
+function renderMarketingCreators(){return _mktKitOn('mkt-creators')?_mktKitHost('mkt-creators'):_mktCreatorsOldHtml();}
+function renderMarketingDispatches(){return _mktKitOn('mkt-dispatches')?_mktKitHost('mkt-dispatches'):_mktDispatchesOldHtml();}
+function renderMarketingPaidPR(){return _mktKitOn('mkt-paid-pr')?_mktKitHost('mkt-paid-pr'):_mktPaidPROldHtml();}
+function renderMarketingReports(){return _mktKitOn('mkt-reports')?_mktKitHost('mkt-reports'):_mktReportsOldHtml();}
 
 // ── People ──────────────────────────────────────────────────────────────
 function _mktUserName(uid){
@@ -708,7 +859,7 @@ function _mktTierChip(c){
 }
 function _mktStatusLabel(k){const s=MKT_STATUSES.find(x=>x.k===k);return s?s.label:'Active';}
 
-function renderMarketingCreators(){
+function _mktCreatorsOldHtml(){
   if(typeof canAccessMarketing!=='function'||!canAccessMarketing())
     return'<div class="empty">The Creator Database is limited to the owners and the Creator &amp; Content Operations Lead.</div>';
   if(!mktCreatorsLoaded){
@@ -811,7 +962,7 @@ function _mktRepaint(){
 }
 function _mktRerenderPage(){
   const m=document.getElementById('main-content');
-  if(m&&typeof currentPage!=='undefined'&&String(currentPage).startsWith('mkt-'))m.innerHTML=mktPageHTML(currentPage);
+  if(m&&typeof currentPage!=='undefined'&&String(currentPage).startsWith('mkt-')){_mktKitUnmount();m.innerHTML=mktPageHTML(currentPage);}
 }
 
 window.mktSearchInput=function(v){
@@ -1992,7 +2143,7 @@ function _mktDay7Chip(d,now){
   return'<span class="mkt-muted">—</span>';
 }
 
-function renderMarketingDispatches(){
+function _mktDispatchesOldHtml(){
   if(typeof canAccessMarketing!=='function'||!canAccessMarketing())
     return'<div class="empty">The Dispatch Log is limited to the owners and the Creator &amp; Content Operations Lead.</div>';
   if(!mktDispatchesLoaded){
@@ -2581,7 +2732,7 @@ function _mktPayChip(r){
   return r.payment_status==='paid'?`<span class="mkt-pay mkt-pay-paid">Paid</span>`:`<span class="mkt-pay mkt-pay-unpaid">Unpaid</span>`;
 }
 
-function renderMarketingPaidPR(){
+function _mktPaidPROldHtml(){
   if(typeof canAccessMarketing!=='function'||!canAccessMarketing())
     return'<div class="empty">Paid PR Approvals are limited to the owners and the Creator &amp; Content Operations Lead.</div>';
   if(!mktPaidPRsLoaded){
@@ -3435,7 +3586,7 @@ function mktTierDistribution(creators){
   return order.map(k=>({tier:k,label:k==='unscored'?'Unscored':k==='below_threshold'?'Below threshold':'Tier '+k,count:counts.get(k)}));
 }
 
-function renderMarketingReports(){
+function _mktReportsOldHtml(){
   if(typeof canAccessMarketing!=='function'||!canAccessMarketing())
     return'<div class="empty">Reports are limited to the owners and the Creator &amp; Content Operations Lead.</div>';
   const missing=[!mktDispatchesLoaded&&'dispatches',!mktPaidPRsLoaded&&'paid_pr_requests'].filter(Boolean);

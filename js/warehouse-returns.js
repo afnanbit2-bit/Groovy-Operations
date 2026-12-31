@@ -290,7 +290,7 @@ async function wrtEnsure(force){
    and a save in flight never blocks the next scan. */
 const WRT_LOG_MAX=10,WRT_ORDER_TTL=10*60000;
 function _wrtSticky(rs){return!!rs&&(rs.kind==='ready'||rs.kind==='notfound'||rs.kind==='choose');}
-function _wrtLogAdd(e){_wrt.log.unshift(e);if(_wrt.log.length>WRT_LOG_MAX)_wrt.log.length=WRT_LOG_MAX;}
+function _wrtLogAdd(e){_wrt.log.unshift(e);_wrtKitLog(e);if(_wrt.log.length>WRT_LOG_MAX)_wrt.log.length=WRT_LOG_MAX;}
 function _wrtTouch(rs){if(_wrt.rs===rs)_wrtPaintCard();else _wrtPaintLog();}
 function _wrtAdvance(){ // show the next result that is waiting for a person, if there is one
   if(_wrt.waiting.length)_wrt.rs=_wrt.waiting.shift();
@@ -298,11 +298,12 @@ function _wrtAdvance(){ // show the next result that is waiting for a person, if
 }
 // A scan reached a state that needs showing. Foreground: paint it. Background: informational results go to the "Just received" list, the rest wait for a person.
 function _wrtSettle(rs){
-  if(_wrt.rs===rs){_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();return;}
+  if(_wrt.rs===rs){_wrtKitTell(rs);_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();return;}
   if(rs.kind==='already'||rs.kind==='invalid'||rs.kind==='badcn'){
     _wrtLogAdd({state:rs.kind,cn:rs.cn||rs.input||'',at:Date.now(),text:rs.kind==='already'?'Already received':'Not a valid CN'});
     _wrtPaintLog();return;
   }
+  _wrtKitTell(rs);
   if(_wrt.waiting.indexOf(rs)<0)_wrt.waiting.push(rs);
   if(!_wrtSticky(_wrt.rs))_wrtAdvance();else _wrtPaintLog();
 }
@@ -484,6 +485,9 @@ function wrtFormSet(i,k,v){
   Object.assign(l,pdLineNorm(l));
 }
 function wrtClear(){_wrt.rs=null;_wrtAdvance();}
+// a split order: the box in the person's hands, or none of them
+function _wrtPick(rs,cn){if(_wrt.rs===rs)_wrt.rs=null;const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);return wrtScan(cn);}
+function _wrtUnpick(rs){const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);if(_wrt.rs===rs)wrtClear();else _wrtPaintLog();}
 
 /* ── writes: ONE transaction per receive and per void ─────────────────── */
 function wrtSave(){
@@ -529,7 +533,7 @@ async function _wrtSaveRs(rs){
         dprior=(Array.isArray(y.priorVoids)?y.priorVoids:[]).concat([pdPriorEntry(y)]);drev=(Number(y.rev)||1)+1;
         if(dprior.length>20){const e=new Error('prior');e.code='wrt-prior';throw e;}
       }
-      const d=wrtReceiptBuild({cn,px:unm?null:rs.px,user,userName,now,method:rs.method||'scan',condition:cond,denim,unmatched:unm,statusMismatch:mismatch,note:rs.note,prior,rev,orderRef:unm&&/^#?\d+$/.test(rs.input||'')?rs.input:''});
+      const d=wrtReceiptBuild({cn,px:unm?null:rs.px,user,userName,now,method:rs.method||'scan',condition:cond,denim,unmatched:unm,statusMismatch:mismatch,note:_wrtNoteOf(rs),prior,rev,orderRef:unm&&/^#?\d+$/.test(rs.input||'')?rs.input:''});
       tx.set(cref,d);
       tx.set(doc(db,WRT_COLLECTION,cn,'events',wrtEventId(now)),wrtBuildEvent(again?'received_again':'received',cn,user,userName,now,{method:d.method,condition:d.condition,denim,unmatched:unm,statusMismatch:mismatch}));
       written=d;
@@ -558,7 +562,7 @@ async function _wrtSaveRs(rs){
     if(e&&(e.code==='wrt-exists'||e.code==='wrt-exists-denim')){
       _wrt.cMap[cn]=e.code==='wrt-exists'?Object.assign({},e.receipt):_wrt.cMap[cn];if(e.code==='wrt-exists-denim')_wrt.dMap[cn]=Object.assign({},e.receipt);
       const al={kind:'already',cn,receipt:e.receipt,src:e.code==='wrt-exists'?'courier':'denim-page'};
-      if(_wrt.rs===rs){_wrt.rs=al;_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();}
+      if(_wrt.rs===rs){_wrt.rs=al;_wrtKitTell(al);_wrt.focus=true;_wrtPaintCard();_wrtPaintLog();}
       else{const wi=_wrt.waiting.indexOf(rs);if(wi>-1)_wrt.waiting.splice(wi,1);_wrtLogAdd({state:'already',cn,at:Date.now(),text:'Already received'});_wrtPaintLog();}
       return{ok:false,code:'exists'};
     }
@@ -620,6 +624,7 @@ function _wrtAlert(title,body,retry,label){
   return a;
 }
 function wrtSectionHTML(){
+  if(_wrtKitWanted()){Promise.resolve().then(()=>_wrtKitMount());return'<div id="wrt-kit"></div>';}
   if(!wrtCanLook())return'<div class="empty">Returns is for the warehouse manager, Mustafa and the owners.</div>';
   if(typeof Promise!=='undefined')Promise.resolve().then(()=>wrtMount());
   return'<div id="wrt-root" class="wrt"></div>';
@@ -708,10 +713,10 @@ function _wrtResult(){
       const row=_wrtEl('div','wrt-cand');
       const t=_wrtEl('div','wrt-cand-t');t.appendChild(_wrtEl('div','wrt-cn',c.cn));t.appendChild(_wrtEl('div','wrt-sub',[c.order,c.city,c.status].filter(Boolean).join(' - ')));
       t.appendChild(_wrtEl('div','wrt-sub',c.items.length?wrtItemsSummary(c.items):'no item text'));row.appendChild(t);
-      row.appendChild(_wrtBtn('This one','wrt-btn-primary',()=>{if(_wrt.rs===rs)_wrt.rs=null;const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);wrtScan(c.cn);}));
+      row.appendChild(_wrtBtn('This one','wrt-btn-primary',()=>_wrtPick(rs,c.cn)));
       box.appendChild(row);
     });
-    const act=_wrtEl('div','wrt-actions');act.appendChild(_wrtBtn('Cancel','',()=>{const w=_wrt.waiting.indexOf(rs);if(w>-1)_wrt.waiting.splice(w,1);if(_wrt.rs===rs)wrtClear();else _wrtPaintLog();}));box.appendChild(act);return box;
+    const act=_wrtEl('div','wrt-actions');act.appendChild(_wrtBtn('Cancel','',()=>_wrtUnpick(rs)));box.appendChild(act);return box;
   }
   if(rs.kind==='notfound'){
     box.appendChild(_wrtBanner('warn','Not found on PostEx',rs.cn+' is not a PostEx parcel this system knows. If the box is really here, record it (it is flagged "unmatched" and needs a note).'));
@@ -880,6 +885,7 @@ function _wrtPaintList(which){_wrt.keepFocus=which||(_wrt.tab==='recv'?'wrt-rq':
 // The page is a set of zones. The scan zone is built once and never touched again; every other zone is repainted on its own, so a receive patches the card, the
 // tiles, the tab count and ONE row of the list instead of rebuilding the page and the awaiting list.
 function _wrtZones(){
+  if(_wrtKitOn()){_wrtKitLater();return null;}
   const host=_wrtRoot();if(!host)return null;
   const z=_wrt.zones;
   if(z&&z.host===host&&z.scan.parentNode===host)return z;
@@ -935,4 +941,150 @@ function _wrtPaint(){
   const z=_wrtZones();if(!z)return;
   _wrtPaintTop();_wrtPaintCard();_wrtPaintLog();_wrtPaintTiles();_wrtPaintAlert();_wrtPaintTabs();_wrtPaintPane();
   _wrtAfterPaint();
+}
+
+/* ── the new look (kit screen 'ReturnsScan', off for everyone) ───────────────────────────────────────────────
+   A VIEW of _wrt: every button runs the function today's button runs, and every write is still wrtSave() / wrtVoid() above. While it is on screen the paint functions
+   above draw nothing and tell the kit instead. If the kit cannot load, throws or is switched off, today's screen is drawn in the same place.
+   A scanner that types while another box or a button has the focus is taken out of it again and goes to the scan (scbCatch, js/scan-box.js). */
+const WRT_CUE_KEY='groovy-wrt-cue',WRT_PAGE=10,WRT_SESSION_MAX=2000;
+const WRT_RESTOCK={stock:'Restock: put back in stock',no:'Restock: do not restock'};   // recorded in the note only: nothing here touches stock
+let _wrtK=null;   // the kit's own state: {subs,snap,log,ids,tab,shown,said,cue,...}; null until the new look is opened once
+let _wrtBox=null;
+function _wrtNoteOf(rs){const t=WRT_RESTOCK[rs.restock];return t?[String(rs.note==null?'':rs.note).trim(),'['+t+']'].filter(Boolean).join(' '):rs.note;}
+function _wrtKitWanted(){return typeof kitEnabled==='function'&&typeof kitMount==='function'&&kitEnabled('ReturnsScan');}
+function _wrtKitEl(){return typeof document!=='undefined'?document.getElementById('wrt-kit'):null;}
+function _wrtKitOn(){return!!_wrtK&&!!_wrtKitEl();}
+function _wrtCueOn(){try{return localStorage.getItem(WRT_CUE_KEY)!=='0';}catch(_){return true;}}
+// ok = one high tone, check = two, problem = one long low one. Never the only signal: the status line says the same in words.
+function _wrtCue(kind){
+  if(!_wrtCueOn())return;
+  try{if(navigator.vibrate)navigator.vibrate(kind==='ok'?60:kind==='check'?[60,60,60]:350);}catch(_){}
+  try{
+    const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+    const c=_wrtK.audio||(_wrtK.audio=new C());if(c.state==='suspended')c.resume();
+    (kind==='ok'?[[880,0,.12]]:kind==='check'?[[560,0,.12],[560,.2,.12]]:[[200,0,.45]]).forEach(t=>{
+      const o=c.createOscillator(),g=c.createGain(),at=c.currentTime+t[1];o.frequency.value=t[0];g.gain.setValueAtTime(.18,at);g.gain.exponentialRampToValueAtTime(.001,at+t[2]);
+      o.connect(g);g.connect(c.destination);o.start(at);o.stop(at+t[2]);
+    });
+  }catch(_){}
+}
+// Every result of a scan, for the session list (today's "Just received" keeps ten).
+function _wrtKitLog(e){
+  if(!_wrtK)return;
+  _wrtK.log.unshift(Object.assign({id:++_wrtK.n},e));if(_wrtK.log.length>WRT_SESSION_MAX)_wrtK.log.length=WRT_SESSION_MAX;
+  _wrtCue(e.state==='received'?'ok':e.state==='already'?'check':'problem');
+}
+// A result on screen, said once.
+function _wrtKitTell(rs){
+  if(!_wrtK||rs.kind==='loading')return;
+  if(rs.kind==='ready'&&rs.msg){_wrtK.told.add(rs);_wrtCue('problem');return;}
+  if(_wrtK.told.has(rs))return;
+  if(rs.kind==='already'||rs.kind==='invalid'||rs.kind==='badcn'){
+    _wrtK.told.add(rs);const r=rs.receipt||{},was=_wrtK.log.find(e=>e.state==='received'&&e.cn===rs.cn&&e.at===r.receivedAt);
+    if(was)rs.twice=_wrtWhen(was.at).slice(11);
+    _wrtKitLog({state:rs.kind,cn:rs.cn||rs.input||'',order:String((rs.px&&rs.px.orderRefNumber)||r.orderRef||''),city:String((rs.px&&rs.px.cityName)||r.city||''),at:Date.now(),text:rs.kind==='already'?'Already received':'Not a valid CN'});
+  }else{_wrtK.told.add(rs);_wrtCue(rs.kind==='error'?'problem':'check');}
+  if(rs.kind==='notfound'||rs.kind==='invalid')_wrtKitOther(rs);
+}
+// Not a PostEx parcel: does another courier have it? Bridge parcels are known by their tracking number, any other courier only by the order number (Shopify). A look only.
+async function _wrtKitOther(rs){
+  let c='',order='';
+  try{
+    if(rs.kind==='notfound'){
+      const s=await _wrtRace(getDocs(query(collection(db,'bridge_parcels'),where('trackingNumber','==',rs.cn),limit(1))),WRT_READ_MS);
+      s.forEach(d=>{c='Bridge';order=String((d.data()||{}).orderNumber||d.id||'');});
+    }
+    if(!c&&wrtOrderRefs(rs.input)&&typeof olkCourierOf==='function'){
+      const o=await wrtOrderLines({orderRefNumber:'#'+String(rs.input).replace('#','')});
+      const f=o.ok&&o.order&&Array.isArray(o.order.data.fulfillments)?o.order.data.fulfillments.filter(x=>String(x.status||'').toLowerCase()!=='cancelled').map(olkCourierOf).find(x=>x&&!/post\s*-?\s*ex/i.test(x)):'';
+      if(f){c=f;order=o.order.data.order_number;}
+    }
+  }catch(_){}   // it could not be read: "not found" stays, which is what today's screen says
+  if(!c)return;
+  rs.other={courier:String(c).slice(0,40),order:order?'#'+String(order).replace('#','').slice(0,20):''};
+  if(_wrt.rs===rs){_wrtCue('problem');_wrtKitLater();}
+}
+function _wrtKitCard(rs){
+  if(!rs)return null;
+  if(!_wrtK.ids.has(rs))_wrtK.ids.set(rs,++_wrtK.n);
+  const px=rs.px||{},r=rs.receipt||{},form=rs.form||{lines:[]};
+  return{id:_wrtK.ids.get(rs),kind:rs.kind,cn:rs.cn||'',input:rs.input||'',order:String(px.orderRefNumber||rs.order||r.orderRef||''),city:String(px.cityName||rs.city||r.city||''),status:String(px.status||rs.status||''),
+    known:!!rs.px,items:rs.items===undefined?null:rs.items||[],reading:rs.items===undefined&&!rs.unmatched,itemsNote:rs.itemsNote||'',busy:!!rs.busy,msg:rs.msg||'',why:rs.denim?'':rs.why||'',
+    denim:!!rs.denim,unmatched:!!rs.unmatched,ask:!!rs.mmNeeded&&!rs.unmatched,asked:!!rs.mmOk,again:!!(rs.priorC||rs.again),partial:!!rs.partial,condition:rs.condition||'',cond:rs.cond||'ok',note:rs.note||'',restock:rs.restock||'',
+    lines:rs.denim&&rs.parcel?rs.parcel.items.map((it,i)=>{const l=form.lines[i]||{};return{title:it.title+(it.size?' / '+it.size:''),sku:it.sku||'',sent:it.qty,back:String(l.qtyBack==null?'':l.qtyBack),condition:l.condition||'good'};}):[],
+    cands:(rs.cands||[]).map(c=>({cn:c.cn,sub:[c.order,c.city,c.status].filter(Boolean).join(', '),items:c.items.length?wrtItemsSummary(c.items):'no item text'})),
+    receipt:rs.kind==='already'?(rs.src==='denim-page'?'Recorded on the Project Denim page. ':'')+_wrtReceiptLine(r)+'.':'',canVoid:rs.kind==='already'&&rs.src==='courier',twice:rs.twice||'',err:rs.err||'',other:rs.other||null};
+}
+function _wrtKitSessionRow(e){
+  const d=_wrt.cMap[e.cn],void_=e.state==='received'&&!(d&&d.status==='received'&&d.receivedAt===e.at);
+  return{id:e.id,time:_wrtWhen(e.at).slice(11),when:_wrtWhen(e.at),cn:e.cn,order:e.order||'',city:e.city||'',what:e.state==='received'?(e.items?wrtItemsSummary(e.items):e.summary||''):'',
+    state:void_?'voided':e.state,denim:!!e.denim,damaged:e.condition==='damaged',unmatched:!!e.unmatched,again:!!e.again};
+}
+function _wrtKitSnap(){
+  const K=_wrtK,look=!wrtCanSee(),now=Date.now(),today=_wrtToday();
+  const aw=_wrt.aw.state==='ok'?wrtAwaiting(_wrt.aw.rows,_wrt.cMap,_wrt.dMap):null,awF=aw?wrtFilterAwaiting(aw,{q:_wrt.aq,denimOnly:_wrt.denimOnly}):[];
+  const rl=_wrt.rl.state==='ok'?_wrt.rl.rows:null,rec=rl?rl.filter(r=>r.status==='received'):null,rlF=rl?wrtFilterReceived(rl,{range:_wrt.rf,q:_wrt.rq},today):[];
+  return{
+    denied:!wrtCanLook(),look,offline:_wrtOffline(),auto:_wrtAuto(),cue:_wrtCueOn(),said:K.said,card:_wrtKitCard(_wrt.rs),checking:Object.keys(_wrt.inflight).length,waiting:_wrt.waiting.length,denimErr:_wrt.den.state==='error'?_wrt.den.err:'',
+    tiles:{await:aw?aw.length+(_wrt.aw.limited?'+':''):'',limited:_wrt.aw.limited?WRT_AWAIT_LIMIT:0,denim:aw?String(aw.filter(r=>r.denim).length):'',today:rec?String(rec.filter(r=>r.receivedDay===today).length):'',week:rec?String(wrtFilterReceived(rec,{range:'week'},today).length):'',
+      awaitBusy:/idle|loading/.test(_wrt.aw.state),recvBusy:/idle|loading/.test(_wrt.rl.state)},
+    tab:K.tab,
+    session:{total:K.log.length,rows:K.log.slice(0,K.shown.session).map(_wrtKitSessionRow)},
+    await:{state:_wrt.aw.state,err:_wrt.aw.err||'',all:!!_wrt.aw.all,limited:!!_wrt.aw.limited,limit:WRT_AWAIT_LIMIT,count:aw?aw.length:0,total:awF.length,q:_wrt.aq,denimOnly:!!_wrt.denimOnly,
+      rows:awF.slice(0,K.shown.await).map(r=>({cn:r.cn,order:r.order,city:r.city,status:r.status,booked:r.booked,days:_wrtDaysBetween(r.booked,now),denim:!!r.denim}))},
+    recv:{state:_wrt.rl.state,err:_wrt.rl.err||'',limit:WRT_RECV_LIMIT,range:_wrt.rf,q:_wrt.rq,total:rlF.length,rows:rlF.slice(0,K.shown.recv).map(r=>{
+      const cn=wrtCnNorm(r.trackingNumber),voided=r.status==='void';
+      return{cn,order:r.orderRef||'',city:r.city||'',voided,line:voided?'Voided '+_wrtWhen(r.voidedAt)+' by '+(r.voidedByName||r.voidedBy||'?')+': '+(r.voidReason||''):_wrtReceiptLine(r),note:r.note||'',denim:!!r.denim,damaged:r.condition==='damaged',
+        unmatched:!!r.unmatched,mismatch:!!r.statusMismatch,denimVoided:!!(r.denim&&!voided&&_wrt.dMap[cn]&&_wrt.dMap[cn].status!=='received')};})}
+  };
+}
+function _wrtKitSync(){
+  if(!_wrtK)return;_wrtK.queued=false;if(!_wrtKitOn())return;
+  if(_wrt.msg){if(_wrt.msg.kind==='err')_wrtCue('problem');_wrtK.said={kind:_wrt.msg.kind,text:_wrt.msg.text};_wrt.msg=null;}
+  _wrtK.snap=_wrtKitSnap();_wrtK.subs.forEach(f=>f());
+  if(_wrt.focus){_wrt.focus=false;_wrtKitFocus();}
+}
+function _wrtKitLater(){if(_wrtK&&!_wrtK.queued){_wrtK.queued=true;Promise.resolve().then(_wrtKitSync);}}
+function _wrtKitFocus(){if(!document.querySelector('.grvy-kit :is([data-slot=sheet-content],[data-slot=alert-dialog-content])')){const i=document.getElementById('wrt-scan');if(i)i.focus({preventScroll:true});}}
+const _wrtKitActs={
+  scanBox(inp){   // the scan box, wired once: the same handling as the roll box and the PO box (js/scan-box.js)
+    let at=0;
+    _wrtBox=scbBox({id:'wrt-scan',get:()=>inp.value,set:()=>{},on:()=>wrtCanSee(),go:()=>{
+      const v=scbNormalise(inp.value);inp.value='';
+      if(!v&&Date.now()-at<400)return;   // the Enter of a scanner whose code was taken already must not receive the parcel
+      at=v?Date.now():0;_wrtKitActs.scan(v);
+    }});
+    inp.oninput=()=>_wrtBox.input(inp);inp.onkeydown=ev=>_wrtBox.key(ev,inp);inp.onblur=()=>_wrtBox.cancel();
+    if(!matchMedia('(pointer:coarse)').matches)inp.focus({preventScroll:true});
+  },
+  find(){const i=document.getElementById('wrt-scan'),v=scbNormalise(i.value);i.value='';_wrtBox.reset();_wrtKitActs.scan(v);_wrtKitFocus();},
+  scan:v=>{_wrtK.said=null;const p=wrtScan(v);_wrtKitLater();return p;},
+  auto:v=>{_wrtSetAuto(v);_wrtKitLater();},
+  cue:v=>{try{localStorage.setItem(WRT_CUE_KEY,v?'1':'0');}catch(_){}_wrtKitLater();if(v)_wrtCue('ok');},
+  form:(i,k,v)=>{wrtFormSet(i,k,v);_wrtKitLater();},
+  restock:v=>{if(_wrt.rs&&_wrt.rs.kind==='ready'){_wrt.rs.restock=WRT_RESTOCK[v]?v:'';_wrtKitLater();}},
+  confirm:()=>wrtConfirmMismatch(),record:()=>wrtRecordUnmatched(),save:()=>wrtSave(),clear:()=>wrtClear(),
+  pick:cn=>_wrtPick(_wrt.rs,cn),unpick:()=>_wrtUnpick(_wrt.rs),
+  void:(cn,reason)=>{_wrtK.said=null;return wrtVoid(cn,reason);},
+  set:(k,v)=>{if(k==='tab')_wrtK.tab=v;else if(k==='aq'||k==='rq'||k==='rf'||k==='denimOnly'){_wrt[k]=v;_wrtK.shown[k==='aq'||k==='denimOnly'?'await':'recv']=WRT_PAGE;}_wrtKitLater();},
+  more:k=>{_wrtK.shown[k]+=WRT_PAGE;_wrtKitLater();},
+  allSession:()=>_wrtK.log.map(_wrtKitSessionRow),
+  refresh:()=>wrtReload(),loadAwaiting:all=>wrtLoadAwaiting(all),loadReceived:()=>wrtLoadReceived(),loadDenim:()=>wrtLoadDenim(),
+  focus:()=>_wrtKitFocus()
+};
+function _wrtKitMount(){
+  const host=_wrtKitEl();if(!host)return;
+  if(!_wrtK){
+    _wrtK={subs:new Set(),snap:null,log:[],told:new WeakSet(),ids:new WeakMap(),n:0,tab:'session',shown:{session:WRT_PAGE,await:WRT_PAGE,recv:WRT_PAGE},said:null,queued:false};
+    window.addEventListener('online',_wrtKitLater);window.addEventListener('offline',_wrtKitLater);
+    if(typeof scbCatch==='function')scbCatch({takes:(code,el)=>_wrtKitOn()&&wrtCanSee()&&el.id!=='wrt-scan',go:code=>_wrtKitActs.scan(code)});
+  }
+  _wrtK.snap=_wrtKitSnap();
+  const store={get:()=>_wrtK.snap,subscribe:f=>{_wrtK.subs.add(f);return()=>_wrtK.subs.delete(f);}};
+  kitMount(host,'ReturnsScan',{store,actions:_wrtKitActs},()=>{
+    if(host.isConnected===false)return;
+    host.id='wrt-root';host.className='wrt';wrtMount();   // today's screen, in the same place, with whatever was on it
+  },'ReturnsScan');
+  if(wrtCanLook())wrtEnsure(false);
 }
