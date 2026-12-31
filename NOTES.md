@@ -2008,3 +2008,7 @@
 - An approval with no role ticked sends no `roles` key. A close never waits for the roles call and is never undone by it.
 - Gotcha: `const`s of a classic script are not on window. What the portal calls must be a `function`.
 - Gotcha: a changed js/ file that the portal loads needs no portal build, but a changed ui-kit screen needs a kit build.
+## CSS order fix for the roles stack (31 Dec 2026, no sw bump)
+- Roles banner CSS moved from the end of css/main.css to just before the ph-mod-* trailing run (`/* roles-page START/END */`); literal colours replaced by `--accent-warning-soft` / `--sw-yellow` (both themes, so the dark override is gone). Fixes 9 suites that slice from a marker to end of file.
+- tests/payroll-check.test.js now expects `main.css?v=20261231v616roles` (the tag in index.html). Gotcha: new CSS blocks go BEFORE the ph-mod-* run, never at the end.
+- `node tests/check-cache-version.js <base>` says no precached file changed, so CACHE_VERSION stays v617.
