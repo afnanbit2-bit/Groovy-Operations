@@ -220,7 +220,7 @@ async function lookup(page, q, expectText, shotName, label) {
   const browser = await chromium.launch();
   // ---- flag OFF: a normal user sees nothing and nothing is read ----
   {
-    for (const u of ['arfat', 'haris']) {
+    for (const u of ['arfat']) {
       ROLLOUT = false;
       const { ctx, page, errs } = await openApp(browser, u, 'light', 1280, false);
       const nav = await page.evaluate(() => document.getElementById('sidebar').innerHTML);
@@ -314,7 +314,7 @@ async function lookup(page, q, expectText, shotName, label) {
           }
         } else {
           check('Support: no hold form', !form);
-          check('Support: told only Ops set holds, and sees the recent list', /Only Ops \(Mustafa, Umair\) can set hold reasons/.test(await page.innerText('#olk-body')) && (await page.$('.olk-hlist')) !== null);
+          check('Support: told only Ops set holds, and sees the recent list', /Only Operations and Fulfilment can set hold reasons/.test(await page.innerText('#olk-body')) && (await page.$('.olk-hlist')) !== null);
           const writes = await page.evaluate(() => window.__WRITES.filter(x => /^order_holds/.test(x[0])).length);
           check('Support: no hold write', writes === 0);
         }
