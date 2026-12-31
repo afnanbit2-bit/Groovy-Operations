@@ -1475,6 +1475,27 @@
 ### Gotchas
 - A draft takes no jump, so the upload of a PO that is still a draft can close an older open PO (as before, not changed).
 
+## Server checks for money, R2 + R3 (28 Dec 2026, branch claude/project-thread-t7uuio; NOT pushed, no rules, no sw.js)
+### Goal
+- R2: roles from a table, not typed emails (`design/policy/policy.js`). R3: first server command `loan.approve`, OFF by default, tested on the real Firestore emulator.
+### Decisions
+- Roles come from the LIVE user doc (`staff_roles/{uid}`: `status`, `role`, `roles[]`, `username`, `displayName`). That collection does NOT exist yet: owners and Mustafa have no such doc (they are USER_DEFS logins), so the command refuses everyone (NOT_ALLOWED) until the owner seeds it. Nothing was written to live data.
+- Today's rights kept: owner or `hr_approver`; own-loan block and "edited it myself" block for hr_approver only (owners were never blocked by the rules); not-eligible / override = owner only.
+- Request record keyed by request id alone (doc id), holds actor + command + input hash; checked AFTER authorize. Only OK results are stored; refusals write an audit-only row.
+- expectedVersion = `loanVersion(loan)` (status|principal|calcMonths|calcInstallment|totalAmount|editedAt|requestedAt): loans have no version field and none is added; the web SDK cannot read updateTime.
+- Judgement + patch = the portal's own `plnJudge` / `plnApprovalPatch` (hrm-portal/src/logic/loans.ts), passed in as `rules`; the function requires the .ts file and relies on Netlify's esbuild to bundle it (NOT yet proven on a deploy).
+- Audit/request collections: `audit` + `cmd_requests`, or `hr_audit` + `hr_cmd_requests` when HRM_DB=1 (same database as the loan).
+### Files touched
+- design/policy/policy.js, netlify/lib/cmd-core.js, netlify/lib/cmd-loan-approve.js, netlify/functions/cmd-loan-approve.js (env CMD_LOAN_APPROVE=live to switch on), tests/policy-roles.test.js, tests/cmd-loan-approve.test.js, tests/cmd-loan-approve-emulator.js (by hand), tests/actas.test.js (function listed in GUARDED).
+### Gotchas
+- Emulator: `npm install --prefix /tmp/emu firebase-tools@13`, then `/tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-groovy-ops "node tests/cmd-loan-approve-emulator.js"` (EMU_DEPS=<dir>/node_modules with esbuild adds the portal-rules block). Jar downloaded fine through the proxy.
+- Real finding: throwing a refusal inside an Admin-SDK transaction callback that Firestore had already aborted surfaced as `3 INVALID_ARGUMENT: Transaction is invalid or closed` under concurrent submits (2 of ~9 runs). Fix: refusals are returned, not thrown, inside the transaction, plus a bounded re-run on contention errors.
+- Rules (firestore.rules / firestore.hrm.rules) need NO change for this: the Admin SDK bypasses them. Closing client writes to `loans` (write: if false) is a later, separate step.
+### Done
+- R2 and R3 built and tested; see the test commands in the report.
+### Next
+- Owner: seed `staff_roles` (needs a decision), set CMD_LOAN_APPROVE only in a staging site, compare with the portal's approval on the same dummy month (gate A6) before any UI calls it.
+
 ## Second check: toast contrast + merge (28 Dec 2026, sw v543)
 - Merged origin/main (sw v541 + ours v539 -> v542; main.css ?v= -> 20261228paycheck4). Main has NO change to firestore.rules/firestore.hrm.rules since our base; rules-diet is only a publish request file (87e10f5a). PATCHED-DRAFTs still apply cleanly (patch --dry-run, output identical to drafts).
 - Fix: `.toast.warn` text was white on amber (3.8:1 light, 2:1 dark); now #1A1205; test checks >=4.5:1 in both themes (tests/payroll-check.test.js).
@@ -1670,6 +1691,12 @@
 - js/po-work-core.js (`ponTotal`, `_ponShare`, `ponNoSize`, `ponAdd`, `ponAsks`, `ponSayLib`), js/po-new.js (`_ponChgHtml`, `_ponNoSizeSay`, `_ponInput`), css/workbench.css, tests/po-new.test.js, tests/e2e/po-new.e2e.js (part `rest`: low screen).
 
 - Checked: full run 40,638 pass; layout 2,052; axe nothing past baseline; New PO walks and test copy walk (238) pass. Not on live data, a real phone or paper.
+
+### Server checks, test-copy run (28 Dec)
+- End to end in the test copy (made-up staff_roles, emulators): 14 of 14. Worker, manager (Arfat) and bad token refused; Mustafa approves; retry with the same body replays; stored loan equals what the portal's own plnJudge/plnApprovalPatch write (every field but time stamps); employee balance +total once; one OK audit row plus audit-only refusal rows; double click ALREADY_DECIDED; Mustafa and Afnan at once over HTTP: one wins.
+- Gotcha: raw `node` cannot load `hrm-portal/src/logic/loans.ts` (extensionless `./ppol` import fails, 500 "failed closed"). It works when the function is bundled with esbuild (what netlify.toml node_bundler=esbuild does). Only the PR's Netlify preview proves Netlify itself bundles it.
+- Gotcha: a replay must resend the ORIGINAL body (its expectedVersion); a new body with the same request id is ID_REUSED.
+- Proposed live staff_roles list: /mnt/project-files/server-checks/staff-roles-proposal.md (not seeded).
 
 ## Payslip second check: no info banner (28 Dec 2026, Ammar's rule: no blue/green info banners in HRM)
 - PayslipDialog.vue: the blue `bn blue` check-note is now a plain muted `<p data-testid=check-note>`; wording unchanged; amber pay-form warning kept. Legacy js/payslip-screen.js already used plain text, unchanged.
@@ -1874,9 +1901,14 @@
 ### How
 - js/po-outside.js (stays): the general window and the one writer `pwoSave`. js/older-pos.js (for once): the list with the answers, what the live record and the gate passes say, one button.
 - Written: jobs, work, jobCopies, embellishment.required; for a job sent before the app made passes also jobsBefore. No sheetVersion (it would claim a priority, a version and a missing size chart). Backup: the history row of the PO, `data.was`.
-- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-older-pos.js, 48 checks. No rules change.
+- Live rules (md5 1129fa23) accept it for afnan, ammar, mustafa and refuse Kashif and the test login: tests/rules-emulator-po-outside.js. No rules change.
 ### Gotchas
 - Printing jobs that the app made by itself for POs with no outside work (embellishment.required was true) stay on the printing screens: cancel them there.
 - "Edit PO" of these POs is still the old edit page.
 ### Next
-- WHEN ALL 27 ARE DONE (the panel is gone by itself): delete js/older-pos.js, its lines in index.html and sw.js, the `opuDraw` line in js/ph-mod-cutting.js, tests/older-pos.test.js, tests/rules-emulator-older-pos.js.
+- Nothing: the panel is removed (below).
+
+# The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v601)
+- Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).
+- Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
+- Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
