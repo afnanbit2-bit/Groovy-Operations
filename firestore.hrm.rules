@@ -17,7 +17,7 @@ return request.auth != null
 && request.auth.token.get('email', '') in ['baberb26@gmail.com','takhlique@baberenterprises.biz','accounts@baberenterprises.biz','ahmed@baberenterprises.biz'];
 }
 function signedIn() { return request.auth != null && !isQa() && !isDenimExternal(); }
-function hasRole(c) { return signedIn() && rtk().get('r', []) is list && rtk().get('r', []).hasAny(c.split(',')); }
+function hasRole(c) { return request.auth != null && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(c.split(',')) && signedIn(); }
 function strM(v, hi) { return v is string && v.size() <= hi; }
 function intB(v, lo, hi) { return v is int && v >= lo && v <= hi; }
 function kEq(m, l) { return m.keys().hasOnly(l) && m.keys().hasAll(l); }

@@ -8,7 +8,7 @@
   "edits": [
    {
     "old_text": "function strM(v, hi) { return v is string && v.size() <= hi; }",
-    "new_text": "function hasRole(c) { return signedIn() && rtk().get('r', []) is list && rtk().get('r', []).hasAny(c.split(',')); }\nfunction strM(v, hi) { return v is string && v.size() <= hi; }",
+    "new_text": "function hasRole(c) { return request.auth != null && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(c.split(',')) && signedIn(); }\nfunction strM(v, hi) { return v is string && v.size() <= hi; }",
     "label": "hasRole"
    },
    {

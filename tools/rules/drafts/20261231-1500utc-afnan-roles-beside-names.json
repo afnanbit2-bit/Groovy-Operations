@@ -7,7 +7,7 @@
   "edits": [
    {
     "old_text": "function authed() { return request.auth != null; }",
-    "new_text": "function hasRole(c) { return signedIn() && rtk().get('r', []) is list && rtk().get('r', []).hasAny(sp(c)); }\nfunction authed() { return request.auth != null; }",
+    "new_text": "function hasRole(c) { return request.auth != null && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(sp(c)) && signedIn(); }\nfunction authed() { return request.auth != null; }",
     "label": "hasRole"
    },
    {
@@ -269,6 +269,16 @@
     "old_text": "match /attendance_requests/{id} {\nallow read: if qom()",
     "new_text": "match /attendance_requests/{id} {\nallow read: if qhr()",
     "label": "attendance_requests read"
+   },
+   {
+    "label": "acct_entries update order - same answers - fewer steps",
+    "old_text": "allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();",
+    "new_text": "allow update: if isAcctSuper() || acctControl() || acctOwnEdit() || acctReview();"
+   },
+   {
+    "label": "acctControl order - same answers - fewer steps",
+    "old_text": "return (isStoreAccounts() || (!('edits' in keys) && acctOutOwn(r)))\n&& keys.hasOnly(sp('status,voidedAt,voidedBy,voidReason,confirmedAt,confirmedBy,stockPosted,stockError,stockTx,vendorBillAmount'))",
+    "new_text": "return keys.hasOnly(sp('status,voidedAt,voidedBy,voidReason,confirmedAt,confirmedBy,stockPosted,stockError,stockTx,vendorBillAmount'))\n&& (isStoreAccounts() || (!('edits' in keys) && acctOutOwn(r)))"
    }
   ]
  }

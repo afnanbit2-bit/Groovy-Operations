@@ -826,6 +826,9 @@ A login token may carry a claim `r`, a list of short role codes. Both rules file
 - The code or codes of each check stand in the helper itself. The table that the emulator test holds them to is `ROLE_TABLE` in
   `tests/rules-emulator-roles.js`; a new helper with a role needs a row there or the test fails.
 - Written as one string, split inside the helper, because that compiles smallest (list literals and one call per code were measured too).
+- One request may take at most 1000 evaluation steps, and a refused role check costs steps too. So `hasRole()` looks for the claim first and asks
+  `signedIn()` last (keep that order), and in `acct_entries` the cheap key test and the owner's review branch were moved so the longest edit still
+  fits. Same answers. Before adding a role to a long check, run the longest real write against it.
 - The label codes (`bnd`, `fac`) grant nothing and may not stand in any `hasRole()`; the test checks both files and the drafts.
 - Fences stay on the address: `isQa`, `isDenimExternal`, the outside partner helpers, `pofKashif()` (keeps one login off the general PO path) and
   `isFulfilName()` (keeps one login out of the own-record reads). A role must never take away what any signed-in person has, so a negated check
