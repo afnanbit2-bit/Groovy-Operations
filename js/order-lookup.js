@@ -12,7 +12,7 @@
  *   - "Fulfilled" in Shopify NEVER means picked up. The stage comes from courier data only (postex_orders, or the Shopify
  *     fulfilment's shipment status / events for Bridge). No live parcel = Not booked.
  *   - No customer name, phone or address is read or shown: none is stored in the source collections.
- *   - The only write is order_holds (owners, Mustafa, Umair), and only when the flag is on.
+ *   - The only write is order_holds (owners, Operations, Fulfilment), and only when the flag is on.
  */
 
 /* ======================================================================================================================
@@ -476,28 +476,30 @@ function olkSyncMs(pxMeta, shMeta) {
    ships with a CACHE_VERSION bump); the audience (olkAudience) then applies. While it is false, every other account sees
    no entry, gets no page and causes no extra Firestore read. Publish the order_holds rule BEFORE the rollout: holds
    write behind the same flag. */
-const OLK_PILOT_USERS = ['afnan', 'ammar', 'claude'];   // claude = the QA account
+const OLK_PILOT_ROLES = ['owner', 'qa', 'csr_lead', 'fulfillment'];   // who sees it while the flag is off (qa = look-only)
 const OLK_ROLLOUT = false;
-const OLK_HOLD_USERS = ['mustafa', 'umair'];            // plus the owners
+/* The one name left: the Operations manager shares the `manager` role with someone who was not approved, so he can only be
+   told apart by login. He may see the page and set holds. Goes away when the roles build gives him an Operations Manager role. */
+const OLK_HOLD_USERS = ['mustafa'];
 const OLK_PAGE = 'order-lookup';
 
 const olkSess = () => { try { return typeof session !== 'undefined' && session ? session : null; } catch (e) { return null; } };
-/* Who the screen is for: owners, Mustafa, Umair, the CSR lead, and the QA account. */
+/* Who the screen is for: owners, the CSR lead, Fulfilment, the QA account, and the one name in OLK_HOLD_USERS. */
 function olkAudience() {
   const s = olkSess();
   if (!s) return false;
-  return s.role === 'owner' || s.role === 'csr_lead' || s.role === 'qa' || OLK_HOLD_USERS.indexOf(s.u) > -1;
+  return OLK_PILOT_ROLES.indexOf(s.role) > -1 || OLK_HOLD_USERS.indexOf(s.u) > -1;
 }
 function olkEnabled() {
   const s = olkSess();
   if (!s || !olkAudience()) return false;
-  return OLK_ROLLOUT === true || OLK_PILOT_USERS.indexOf(s.u) > -1;
+  return OLK_ROLLOUT === true || OLK_PILOT_ROLES.indexOf(s.role) > -1 || OLK_HOLD_USERS.indexOf(s.u) > -1;
 }
 const olkCanSee = olkEnabled;   // the navigation predicate (js/shared.js, typeof-guarded)
 function olkCanHold() {
   const s = olkSess();
   // the QA account is normalised to an owner-shaped session (qa:true), and the rules refuse it every write: no form for it
-  return !!(s && s.qa !== true && s.role !== 'qa' && olkEnabled() && (s.role === 'owner' || OLK_HOLD_USERS.indexOf(s.u) > -1));
+  return !!(s && s.qa !== true && s.role !== 'qa' && olkEnabled() && (s.role === 'owner' || s.role === 'fulfillment' || OLK_HOLD_USERS.indexOf(s.u) > -1));
 }
 
 /* ======================================================================================================================
@@ -864,7 +866,7 @@ function olkHoldsHtml() {
       + '<div><label for="olk-h-note">Note (optional)</label><textarea id="olk-h-note" maxlength="200" placeholder="Short note for the team"></textarea></div>'
       + '<div><button class="olk-btn olk-primary" type="submit">Save</button><div class="olk-toast" id="olk-toast" role="status">' + olkEsc(_olk.holdMsg || '') + '</div></div></form>';
   } else {
-    h += '<div class="olk-locked">Only Ops (Mustafa, Umair) can set hold reasons. You can see the recent list below.</div>';
+    h += '<div class="olk-locked">Only Operations and Fulfilment can set hold reasons. You can see the recent list below.</div>';
   }
   h += '</div><div class="olk-card"><h3>Recent holds</h3>';
   if (!hs) h += '<div class="olk-empty">Loading holds...</div>';
@@ -971,7 +973,7 @@ function olkRenderPage(m) {
   }
   _olk.main = m;
   // New look (ui-kit/src/screens/OrderLookup.tsx), behind the per-user flag in js/kit-mount.js, ON TOP of this screen's own audience gate
-  // (OLK_PILOT_USERS / olkEnabled, checked above, unchanged). Flag off (everyone today), the kit failing to load or throwing, or a hand-off
+  // (OLK_PILOT_ROLES / olkEnabled, checked above, unchanged). Flag off (everyone today), the kit failing to load or throwing, or a hand-off
   // to the old screen (_olk.kitOff): olkRenderOld draws today's page, unchanged.
   if (!_olk.kitOff && typeof kitEnabled === 'function' && kitEnabled()) { olkRenderKit(m); return; }
   olkRenderOld(m);

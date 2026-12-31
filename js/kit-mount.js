@@ -1,6 +1,6 @@
 /* kit-mount: how the old pages show a screen of the new kit (ui-kit/, React + shadcn, built into /kit/ at deploy).
    The kit is OFF for everyone: KIT_PILOT_USERS (all screens) and KIT_PILOT_SCREENS (one screen or 'Screen:view' at a time) are explicit lists of
-   sign-in names, like OLK_PILOT_USERS in js/order-lookup.js, and empty means nobody. Nothing here runs, loads or fetches anything until a page asks to mount a kit screen, and a page
+   sign-in names (Order Lookup uses roles, OLK_PILOT_ROLES in js/order-lookup.js), and empty means nobody. Nothing here runs, loads or fetches anything until a page asks to mount a kit screen, and a page
    only asks when kitEnabled() is true, so with the list empty this file costs one parse and nothing else.
 
      kitMount(hostEl, 'ScreenName', props, fallback)  -> Promise<boolean>   true = the kit screen is showing in hostEl.

@@ -297,35 +297,41 @@ module.exports = async function () {
   const LS = { getItem: () => null, setItem() {}, removeItem() {} };
   const boot = (u, pilot, extra) => {
     const a = loadApp(Object.assign({ files: (extra && extra.noOlk) ? FILES.slice(0, -1) : FILES, currentPage: 'dashboard', globals: Object.assign({ localStorage: LS }, (extra && extra.globals) || {}) }, {}));
-    if (pilot) a.run('OLK_PILOT_USERS.push(' + J(u) + ')');
+    if (pilot) a.run('OLK_PILOT_ROLES.push(USER_DEFS.find(function(x){return x.u===' + J(u) + ';}).role)');
     a.run('session=_gvSessionFrom(USER_DEFS.find(function(x){return x.u===' + J(u) + ';}),"u-' + u + '")');
     return a;
   };
   const gate = (u, fn) => boot(u, false).run(fn);
-  ['afnan', 'ammar', 'claude'].forEach(u => s.eq(u + ' sees it (pilot)', gate(u, 'olkEnabled()'), true));
-  ['mustafa', 'umair', 'sami', 'arfat', 'haris'].forEach(u => s.eq(u + ' sees nothing while the flag is off', gate(u, 'olkEnabled()') + '/' + gate(u, 'olkCanSee()'), 'false/false'));
+  ['afnan', 'ammar', 'claude', 'sami', 'umair', 'mustafa'].forEach(u => s.eq(u + ' sees it (pilot, flag off)', gate(u, 'olkEnabled()') + '/' + gate(u, 'olkCanSee()'), 'true/true'));
+  ['arfat', 'haris'].forEach(u => s.eq(u + ' sees nothing while the flag is off', gate(u, 'olkEnabled()') + '/' + gate(u, 'olkCanSee()'), 'false/false'));
   s.eq('the flag is shipped OFF', /const OLK_ROLLOUT = false;/.test(read('js/order-lookup.js')), true);
-  ['afnan', 'ammar'].forEach(u => s.eq(u + ' may set holds', gate(u, 'olkCanHold()'), true));
+  s.eq('the flag line is on its own line, exactly (the e2e suites string-replace it)', /^const OLK_ROLLOUT = false;$/m.test(read('js/order-lookup.js')), true);
+  s.eq('the pilot gate is a list of roles', /^const OLK_PILOT_ROLES = \['owner', 'qa', 'csr_lead', 'fulfillment'\];/m.test(read('js/order-lookup.js')), true);
+  s.eq('the hold list holds the one name entry only', J(boot('afnan', false).run('OLK_HOLD_USERS')), J(['mustafa']));
+  s.eq('the manager role is not in the pilot roles', boot('afnan', false).run('OLK_PILOT_ROLES.indexOf("manager")'), -1);
+  ['afnan', 'ammar', 'umair', 'mustafa'].forEach(u => s.eq(u + ' may set holds', gate(u, 'olkCanHold()'), true));
+  ['claude', 'sami', 'arfat', 'haris'].forEach(u => s.eq(u + ' may not set holds', gate(u, 'olkCanHold()'), false));
   s.eq('the QA account may not set holds', gate('claude', 'olkCanHold()'), false);
-  {   // with the rollout on: audience only, hold writers are owners + Mustafa + Umair
+  s.eq('no login name sami or umair appears as a name in js/order-lookup.js (roles, not names)', /\b(sami|umair)\b/i.test(read('js/order-lookup.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), false);
+  {   // with the rollout on: audience only, hold writers are owners, Fulfilment and the one name
     const a = boot('afnan', false, { noOlk: true });
     a.run(read('js/order-lookup.js').replace('const OLK_ROLLOUT = false;', 'const OLK_ROLLOUT = true;'));
     const can = (u, f) => { a.run('session=_gvSessionFrom(USER_DEFS.find(function(x){return x.u===' + J(u) + ';}),"u-' + u + '")'); return a.run(f); };
     s.eq('rollout: Sami sees it but cannot set a hold', can('sami', 'olkEnabled()') + '/' + can('sami', 'olkCanHold()'), 'true/false');
     s.eq('rollout: Mustafa and Umair set holds', can('mustafa', 'olkCanHold()') + '/' + can('umair', 'olkCanHold()'), 'true/true');
+    s.eq('rollout: the QA account sees it but never holds', can('claude', 'olkEnabled()') + '/' + can('claude', 'olkCanHold()'), 'true/false');
     s.eq('rollout: Arfat and Haris are not in the audience', can('arfat', 'olkEnabled()') + '/' + can('haris', 'olkEnabled()'), 'false/false');
   }
   {   // flag OFF: the page makes no Firestore call at all
     const boom = () => { throw new Error('READ'); };
-    const a = boot('sami', false, { globals: { getDoc: boom, getDocs: boom, query: boom, collection: boom, doc: boom } });
+    const a = boot('arfat', false, { globals: { getDoc: boom, getDocs: boom, query: boom, collection: boom, doc: boom } });
     a.run('globalThis.__m=document.createElement("div");olkRenderPage(globalThis.__m)');
     s.ok('flag off: rendering the page reads nothing and says it is not available', /not available/.test(String(a.run('__m.children[0]&&__m.children[0].textContent')) || ''));
   }
   {   // navigation wiring: flag off = no entry; flag on = one Order Lookup entry
     const nav = (u, on) => { const a = boot(u, on); a.run('buildNav()'); return a.el('sidebar').innerHTML; };
-    ['mustafa', 'umair', 'sami', 'arfat'].forEach(u => s.eq(u + ': flag off, no Order Lookup in the sidebar', /order-lookup/.test(nav(u, false)), false));
-    s.eq('afnan (pilot): sidebar has the entry', /showPage\('order-lookup'\)/.test(nav('afnan', false)), true);
-    ['mustafa', 'umair', 'sami'].forEach(u => s.eq(u + ': pilot flag on, sidebar has the entry', /showPage\('order-lookup'\)/.test(nav(u, true)), true));
+    ['arfat', 'haris'].forEach(u => s.eq(u + ': flag off, no Order Lookup in the sidebar', /order-lookup/.test(nav(u, false)), false));
+    ['afnan', 'ammar', 'claude', 'mustafa', 'umair', 'sami'].forEach(u => s.eq(u + ': sidebar has the entry', /showPage\('order-lookup'\)/.test(nav(u, false)), true));
   }
   {   // showPage scope
     const go = (u, id) => {

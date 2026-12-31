@@ -768,7 +768,7 @@
 - docs/claude/qc-department.md: M2 + QA sections, phase-2 Haris text marked superseded.
 
 ## Support order lookup (23 Dec 2026, branch claude/project-thread-yyfkm4)
-- Goal: read-only Support lookup + late list + holds, flag OFF (js/order-lookup.js, OLK_PILOT_USERS/OLK_ROLLOUT). Docs: docs/claude/support-lookup.md.
+- Goal: read-only Support lookup + late list + holds, flag OFF (js/order-lookup.js, OLK_PILOT_ROLES/OLK_ROLLOUT). Docs: docs/claude/support-lookup.md.
 - Files: js/order-lookup.js, netlify/lib/shopify-fulfil.js (+ sync, backfill, refresh wiring), js/shared.js nav/showPage, js/auth.js CSR_LEAD_PAGES, css/main.css (.olk-), sw.js v508, firestore.rules (order_holds block, NOT published), tests/order-lookup + shopify-fulfil + e2e.
 - Gotcha: QA session is normalised to role owner with qa:true; olkCanHold excludes it.
 - Next: publish order_holds patch (/mnt/project-files/hrm/order-holds-rules) BEFORE rollout; run owners' on-demand refresh once to backfill fulfillments.
@@ -1955,3 +1955,10 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
+## Order Lookup access by role, Part A (31 Dec 2026, branch claude/project-thread-yyfkm4)
+- js/order-lookup.js: OLK_PILOT_USERS (name list) replaced by OLK_PILOT_ROLES = owner, qa, csr_lead, fulfillment; OLK_ROLLOUT stays false. OLK_HOLD_USERS = ['mustafa'] only (umair removed); that name passes the gate and may hold.
+- olkCanHold = role owner | role fulfillment | the one name; never qa. `manager` role NOT opened (Arfat shares it). Locked-text label reworded without names. Nav untouched. No rules change.
+- Tests updated: order-lookup, kit-order-lookup, e2e/order-lookup (flag-off users arfat, haris); name-guard-allow.json shrunk for js/order-lookup.js (afnan, ammar, claude, umair dropped; mustafa 1 stays).
+- Gotcha: the `mustafa` entry leaves when the roles build (step 3) gives him an Operations Manager role.
+- sw.js v612; index.html order-lookup tag 20261231olkroles. Part 2 re-check (order_refresh_now, 47-order worklist) NOT done here.

@@ -200,8 +200,8 @@ module.exports = async function () {
     const w = boot({ user: 'afnan' });
     s.ok('flag off (KIT_PILOT_USERS empty): the page is today\'s shell, no kit host, no kitMount call', await (async () => { mkHost(w.app); w.app.run('olkRenderPage(__m)'); return /class="olk"/.test(w.app.run('__m.innerHTML')) && !/olk-kit-host/.test(w.app.run('__m.innerHTML')) && w.calls.length === 0; })());
     s.ok('kit-mount ships the flag OFF for everyone', JSON.stringify(require(path.join(ROOT, 'js/kit-mount.js')).KIT_PILOT_USERS) === '[]');
-    s.ok('Order Lookup\'s own audience is unchanged: pilot afnan, ammar, claude; rollout off', /const OLK_PILOT_USERS = \['afnan', 'ammar', 'claude'\];/.test(read('js/order-lookup.js')) && /const OLK_ROLLOUT = false;/.test(read('js/order-lookup.js')));
-    const nope = boot({ user: 'sami', kit: true });
+    s.ok('Order Lookup\'s own audience gate is by role: pilot roles owner, qa, csr_lead, fulfillment; rollout off', /const OLK_PILOT_ROLES = \['owner', 'qa', 'csr_lead', 'fulfillment'\];/.test(read('js/order-lookup.js')) && /const OLK_ROLLOUT = false;/.test(read('js/order-lookup.js')));
+    const nope = boot({ user: 'arfat', kit: true });
     mkHost(nope.app); nope.app.run('olkRenderPage(__m)');
     s.ok('a user outside the screen\'s own audience still gets "not available" and no kit mount, even with the kit flag on', /not available/.test(nope.app.run('__m.kids[0].textContent')) && nope.calls.length === 0 && nope.reads.length === 0); }
 
