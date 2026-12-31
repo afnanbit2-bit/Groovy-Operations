@@ -1886,6 +1886,18 @@
 - Fix, js/print-engine.js: `_loadImgDataURL` (small version by `_plibImg`, CORS fetch, again with cache 'reload', then the original, 8 s in all), `_prPhotos` (pictures side by side; on `po`, `po-draft` and `*-job` the product's own picture when the PO's fails or is not here after 3 s), `_prProductPic` (articles/{code}, then shopify_articles/{code}; a code with two Shopify products gives none), `_prNoPic` (the words in the box). `ponSheet` hands over the stored addresses, the engine sizes them.
 - Nothing is written to a PO. Test: tests/po-print-picture.test.js.
 
+# Studio colours on New PO, Cutting, Gate Pass, PO Registry (branch claude/project-thread-ocna62, 31 Dec 2026, sw v602; not live)
+### Decisions
+- Afnan: Studio replaces slate on these four. Colours only. High = yellow, Urgent = red is proposed, not confirmed by him.
+### Files touched
+- css/workbench.css: values of `.wb` and `.prs`, the block of old names at the end, backdrop and toast neutral. js/gatepass.js: typed status colours became the old names. tests/grvy-studio-css.test.js compares every copy; tests/po-new.test.js allows only that one block of app variables.
+### Gotchas
+- `:where()` in that block: `.poe-page` (css/main.css) must keep winning. The dark selector is inside `:where()` too, or it would beat it.
+- The rows of `poRowHTML` on the Dashboard and All Active Orders are `.wb`, so they change too.
+- claude/project-thread-infgl6 also says v602: go above it when the two meet, git shows no conflict there.
+### Next
+- Afnan looks at the test copy (project files, studio-colours/site), then PR.
+
 # The full sheet for POs of the old New PO form (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v593)
 - Afnan, 30 Dec: a PO "made before sheets had versions" gets the same sheet as a new one, "but for these po only": those still to be cut.
 - Rule: `ponOldToCut` (js/po-work-core.js): flow 2, no sheetVersion, draft or cut in part. Cut, cancelled and old-style POs are as before (a cancelled one keeps the facts in words, `pov.no_sheet`).

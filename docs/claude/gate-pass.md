@@ -1,5 +1,9 @@
 # Gate Pass (moved verbatim from CLAUDE.md)
 
+## Studio colours (31 Dec 2026, branch `claude/project-thread-ocna62`, cache v602)
+
+The page, its pass detail and its dialogs keep the app's old colour names; the last block of `css/workbench.css` gives those names the Studio values on `#main-content:has(#gp-tab-content)`, `.gpn-drawer` and `.hrm-modal-back:has(>.gp-ret-modal)`. Nothing outside changes. `tests/grvy-studio-css.test.js` compares the values with `css/grvy-studio.css`. New rules here use the old names, never a typed colour.
+
 ## Gate Pass in the navigation, desktop and phone (12 Dec 2026, branch `gp-nav-fix`, cache v390)
 
 Afnan's phone screenshots: the owner's More sheet had no Gate Pass. Cause (read from `js/shared.js`): Gate Pass was a hand-placed item on each surface, and the desktop rule was `!isStore`, so the surfaces had drifted. **Now ONE predicate, `_canSeeGatePass()` (every account except the QA harness `claude`/role `qa`), read by every sidebar and phone surface**; `tests/gatepass-nav.test.js` drives every USER_DEFS account through the real `buildNav`, phone bar, More sheets, Me page and `showPage` and fails if an account lacks the desktop item, a phone route, or lands elsewhere. NAVIGATION ONLY: no `firestore.rules` change, no page gate changed (the page's own rules still decide who can create or manage a pass).

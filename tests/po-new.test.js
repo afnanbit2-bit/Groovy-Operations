@@ -417,7 +417,7 @@ module.exports=async function(){
   s.section('source');
   {const src=fs.readFileSync(path.join(ROOT,'js/po-work-core.js'),'utf8')+fs.readFileSync(path.join(ROOT,'js/po-new.js'),'utf8'),css=fs.readFileSync(path.join(ROOT,'css/workbench.css'),'utf8');
    ok(!/\b(alert|confirm|prompt)\(/.test(src),'no browser dialogs');ok(!/wash(ed|ing)[^:k]/i.test((src.match(/>[^<>${}]*</g)||[]).join(' ')),'the words on the screen say garment dye');
-   {const set=new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]).filter(v=>!/^--(wb-|prs-|n$|v$|zn$)/.test(v)));eq([...set],[],'it sets no variable of the app');}
+   {const set=new Set([...css.replace(/\n:where\((\.wb|html\[data-theme="dark"\] \.wb),[^{]*\{[^}]*\}/g,'').matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]).filter(v=>!/^--(wb-|prs-|n$|v$|zn$)/.test(v)));eq([...set],[],'it sets no variable of the app, but for the one block of old names (tests/grvy-studio-css.test.js)');}
    ok(!/blur\(/.test(css),'no blur');}
   return s;
 };

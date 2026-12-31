@@ -1,14 +1,14 @@
-/* css/workbench.css: the "Workbench" look (Slate), for screens that plan production. First user: New PO (js/po-new.js); the general part is meant to be reused.
+/* css/workbench.css: the "Workbench" look in the Studio colours (copied from css/grvy-studio.css; tests/grvy-studio-css.test.js compares them), for screens that plan production. First user: New PO (js/po-new.js); the general part is meant to be reused.
    Everything is inside .wb, with --wb-* variables and wb- classes, because the app already has its own --bg, --soft, --line and .field.
    Shape: <div class="wb"><div class="wb-page"> the screen </div> then layers and the toast beside it </div>. .wb-page is the size container: the breakpoints follow the room
    there really is beside the app's menu, not the window. Layers stand OUTSIDE it, because a size container can hold on to position:fixed children. */
-.wb{--wb-bg:#f1efea;--wb-panel:#fbfaf7;--wb-soft:#e5e5e1;--wb-line:#d3d1ca;--wb-edge:#858a8e;--wb-ink:#272b2f;--wb-mute:#5a6066;--wb-key:#4a5e71;--wb-onkey:#fff;
-  --wb-bad:#b3202c;--wb-badbg:#fbe9e8;--wb-ok:#2c6442;--wb-urg:#b3202c;--wb-onurg:#fff;--wb-high:#fbe3b4;--wb-onhigh:#5f3c00;--wb-amber:#c98a12;
+.wb{--wb-bg:oklch(0.972 0 0);--wb-panel:oklch(1 0 0);--wb-soft:oklch(0.94 0 0);--wb-line:oklch(0.88 0 0);--wb-edge:oklch(0.6 0 0);--wb-ink:oklch(0.18 0 0);--wb-mute:oklch(0.46 0 0);--wb-key:oklch(0.2 0 0);--wb-onkey:oklch(0.985 0 0);
+  --wb-bad:oklch(0.4 0.15 25);--wb-badbg:oklch(0.95 0.03 25);--wb-ok:oklch(0.52 0.12 155);--wb-urg:oklch(0.42 0.18 25);--wb-onurg:oklch(0.99 0 0);--wb-high:oklch(0.96 0.05 88);--wb-onhigh:oklch(0.42 0.09 70);--wb-amber:oklch(0.8 0.15 80);
   --wb-top:52px;--wb-h:44px;--wb-gap:12px;--wb-r:7px;--wb-size:15px;
   --wb-quick:150ms;--wb-fast:250ms;--wb-slow:400ms;--wb-ease:cubic-bezier(.22,1,.36,1);--wb-scale:.96;--wb-dist:4px;
   color-scheme:light;color:var(--wb-ink);background:var(--wb-bg);font:var(--wb-size)/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-variant-numeric:tabular-nums}
-html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b;--wb-line:#3d444a;--wb-edge:#7b848c;--wb-ink:#e7e5e0;--wb-mute:#aab0b5;--wb-key:#a9bccc;--wb-onkey:#1c1f22;
-  --wb-bad:#ff9c9f;--wb-badbg:#4a1f22;--wb-ok:#8fd0a8;--wb-urg:#ff9c9f;--wb-onurg:#2b0709;--wb-high:#5a4210;--wb-onhigh:#ffdd94;--wb-amber:#f0be5a;color-scheme:dark}
+html[data-theme="dark"] .wb{--wb-bg:oklch(0.16 0 0);--wb-panel:oklch(0.205 0 0);--wb-soft:oklch(0.26 0 0);--wb-line:oklch(0.32 0 0);--wb-edge:oklch(0.58 0 0);--wb-ink:oklch(0.95 0 0);--wb-mute:oklch(0.74 0 0);--wb-key:oklch(0.93 0 0);--wb-onkey:oklch(0.18 0 0);
+  --wb-bad:oklch(0.87 0.09 25);--wb-badbg:oklch(0.28 0.07 25);--wb-ok:oklch(0.62 0.14 155);--wb-urg:oklch(0.55 0.2 25);--wb-onurg:oklch(0.99 0 0);--wb-high:oklch(0.3 0.06 85);--wb-onhigh:oklch(0.88 0.1 85);--wb-amber:oklch(0.82 0.15 80);color-scheme:dark}
 #main-content:has(>.wb){display:grid;padding:0;overflow:visible;min-width:0}   /* edge to edge, no centred column */
 .wb *,.wb *::before,.wb *::after{box-sizing:border-box}
 .wb *{min-width:0}
@@ -74,13 +74,13 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .wb-fresh+.wb-note{margin:4px 0}
 
 /* ── layers and the toast ── */
-.wb-layer{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;overflow:auto;background:#14120fb0}
+.wb-layer{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;overflow:auto;background:#000000b0}
 .wb-modal{display:grid;gap:14px;width:min(460px,100%);padding:26px;background:var(--wb-panel);border-radius:12px}
 .wb .wb-modal h2{font-size:25px;line-height:1.15;overflow-wrap:anywhere}
 .wb-modal.wide{width:min(900px,100%);height:min(94dvh,1100px);grid-template-rows:auto 1fr;padding:14px}
 .wb-modal iframe{width:100%;height:100%;border:0;background:#fff;border-radius:6px}
 .wb-tick{width:58px;height:58px;fill:none;stroke:var(--wb-ok);stroke-width:4;stroke-linecap:round}
-.wb-toast{position:fixed;left:50%;bottom:22px;z-index:960;max-width:92vw;padding:12px 18px;background:#262421;color:#fff;border:1px solid #fff4;border-radius:var(--wb-r);font-size:15px;font-weight:600;pointer-events:none}
+.wb-toast{position:fixed;left:50%;bottom:22px;z-index:960;max-width:92vw;padding:12px 18px;background:#242424;color:#fff;border:1px solid #fff4;border-radius:var(--wb-r);font-size:15px;font-weight:600;pointer-events:none}
 
 /* ── movement: short, never in the way of typing ── */
 .wb-press{transition:scale var(--wb-quick) var(--wb-ease)}
@@ -474,9 +474,9 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 @media(prefers-reduced-motion:reduce){.spo-track{will-change:auto}.spo-skel i{animation:none}#spo{transition:none!important}}
 
 /* ── the PO Registry: three screens (js/por-screens.js). Colours, sizes and breakpoints of Afnan's design of 28 Dec 2026. The breakpoints follow the box, not the window ── */
-.prs{--prs-bg:#f1efea;--prs-panel:#fbfaf7;--prs-soft:#e5e5e1;--prs-line:#cfcdc6;--prs-ink:#272b2f;--prs-mute:#565c62;--prs-key:#43566a;--prs-onkey:#fff;--prs-bad:#b3202c;--prs-amb:#7d5200;
+.prs{--prs-bg:oklch(0.972 0 0);--prs-panel:oklch(1 0 0);--prs-soft:oklch(0.94 0 0);--prs-line:oklch(0.88 0 0);--prs-ink:oklch(0.18 0 0);--prs-mute:oklch(0.46 0 0);--prs-key:oklch(0.2 0 0);--prs-onkey:oklch(0.985 0 0);--prs-bad:oklch(0.4 0.15 25);--prs-amb:oklch(0.42 0.09 70);
   color:var(--prs-ink);font:16px/1.4 Inter,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:light}
-html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30363b;--prs-line:#3d444a;--prs-ink:#efede8;--prs-mute:#aab0b5;--prs-key:#a9bccc;--prs-onkey:#1c1f22;--prs-bad:#ff9c9f;--prs-amb:#e0ab43;color-scheme:dark}
+html[data-theme="dark"] .prs{--prs-bg:oklch(0.16 0 0);--prs-panel:oklch(0.205 0 0);--prs-soft:oklch(0.26 0 0);--prs-line:oklch(0.32 0 0);--prs-ink:oklch(0.95 0 0);--prs-mute:oklch(0.74 0 0);--prs-key:oklch(0.93 0 0);--prs-onkey:oklch(0.18 0 0);--prs-bad:oklch(0.87 0.09 25);--prs-amb:oklch(0.88 0.1 85);color-scheme:dark}
 #prs{container:prs/inline-size;display:flex;flex-direction:column;min-height:100dvh;background:var(--prs-bg)}
 .ph-cl-body #prs{min-height:70dvh}
 .prs *{box-sizing:border-box}
@@ -716,3 +716,20 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .pov-done .poe-table{font-size:16px}
 @media(max-width:1000px){.pov{grid-template-columns:minmax(0,1fr)}.pov-side{position:static;order:-1}.pov-done .pov-side{order:0}.pov-paper{padding:0;background:none}}
 @media(min-width:1700px){.por-row{font-size:16px;min-height:76px}.wb .por-open,.por-pl>b,.por-pcs b,.por-days b{font-size:17px}.por-row small,.por-tag{font-size:15px}}
+
+/* ── the app's old colour names (css/main.css) with the Studio values, for Gate Pass, its drawer and dialogs, and for the old parts inside .wb and .prs.
+   The names keep their old meaning (--muted is a text colour), so Studio's own names are not defined here. :where() gives way to every class. ── */
+:where(.wb,.prs,#main-content:has(#gp-tab-content),.gpn-drawer,
+  .hrm-modal-back:has(>.gp-ret-modal),body:has(#pon,#prs,#poe-page,.phk)>.po-dlg){
+  --bg:oklch(0.972 0 0);--surface:oklch(1 0 0);--surface-2:oklch(0.972 0 0);--soft:oklch(0.94 0 0);--border:oklch(0.88 0 0);--text:oklch(0.18 0 0);
+  --muted:oklch(0.46 0 0);--dark:oklch(0.2 0 0);--red:oklch(0.2 0 0);--on-dark:oklch(0.985 0 0);--green:oklch(0.18 0 0);--amber:oklch(0.46 0 0);
+  --accent-urgent:oklch(0.4 0.15 25);--accent-urgent-soft:oklch(0.95 0.03 25);--accent-warning:oklch(0.42 0.09 70);--accent-warning-soft:oklch(0.96 0.05 88);--accent-success:oklch(0.38 0.09 155);--accent-success-soft:oklch(0.95 0.04 155);
+  --cat-notes:oklch(0.46 0 0);--cat-boards:oklch(0.46 0 0);--link-accent:oklch(0.47 0.14 38)}
+:where(html[data-theme="dark"] .wb,html[data-theme="dark"] .prs,html[data-theme="dark"] #main-content:has(#gp-tab-content),html[data-theme="dark"] .gpn-drawer,
+  html[data-theme="dark"] .hrm-modal-back:has(>.gp-ret-modal),html[data-theme="dark"] body:has(#pon,#prs,#poe-page,.phk)>.po-dlg){
+  --bg:oklch(0.16 0 0);--surface:oklch(0.205 0 0);--surface-2:oklch(0.16 0 0);--soft:oklch(0.26 0 0);--border:oklch(0.32 0 0);--text:oklch(0.95 0 0);
+  --muted:oklch(0.74 0 0);--dark:oklch(0.93 0 0);--red:oklch(0.93 0 0);--on-dark:oklch(0.18 0 0);--green:oklch(0.95 0 0);--amber:oklch(0.74 0 0);
+  --accent-urgent:oklch(0.87 0.09 25);--accent-urgent-soft:oklch(0.28 0.07 25);--accent-warning:oklch(0.88 0.1 85);--accent-warning-soft:oklch(0.3 0.06 85);--accent-success:oklch(0.86 0.1 155);--accent-success-soft:oklch(0.28 0.06 155);
+  --cat-notes:oklch(0.74 0 0);--cat-boards:oklch(0.74 0 0);--link-accent:oklch(0.78 0.12 45)}
+#main-content:has(#gp-tab-content){background:var(--bg);color:var(--text)}
+.gp-ret-modal{color:var(--text)}

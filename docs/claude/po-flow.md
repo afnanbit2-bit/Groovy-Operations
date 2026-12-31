@@ -195,6 +195,8 @@ Plain-node suites and the real Firestore emulator (Production Ops rules only): n
 - **Widths** follow the room beside the menu (container queries): under 1120 px the rail becomes a "Suggestions" button that slides it over and the head scrolls away; under 740 px one column. `--wb-top` = the height of the app bar, `--wb-head` = the head of the form.
 - **A click in the list** redraws it at once, so `_ponClick` asks the path of the press, not the button, whose it was.
 
+**Colours (31 Dec 2026, cache v602): Studio, not slate.** `.wb` and `.prs` in `css/workbench.css` keep their variable names; the values are copies from `css/grvy-studio.css`, and `tests/grvy-studio-css.test.js` fails when one differs. One block at the end of the file gives the app's old names (`--surface`, `--muted`, `--accent-urgent`...) the same values inside them, for the parts still drawn with `css/main.css`. Do not put the class `grvy-studio` on a `.wb` or `.prs` box: there `--muted` is a background, in the old rules it is a text colour.
+
 The form: `js/po-new.js` (prefix `pon`, look in `css/workbench.css`; its rules without a page are in `js/po-work-core.js`) replaces the old form of `js/pos.js`; `poCreateSubmit`, `poEmbAnswer`, `_checkEmbRecipe` and the "Add new product" box are deleted. `js/po-flow-create.js` `poCreateDraft` still writes the PO.
 
 - **Products** come only from the Product Library (`_plibModel`). Not listed: caps, "Not a garment", "Not made here". Listed last, only in the search: retired products and products without a code. **Any product can go on a PO** (Afnan, 27 Dec): there is no approve step. Creating the PO is the approval.

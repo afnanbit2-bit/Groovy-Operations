@@ -452,7 +452,7 @@ window.filterGPArticle=function(q){
   if(!q){dd.style.display='none';return;}
   const hits=PRODUCT_CATALOG.filter(p=>p.code.toLowerCase().includes(q)||p.name.toLowerCase().includes(q)).slice(0,18);
   if(!hits.length){dd.innerHTML='<div style="padding:10px 12px;font-size:13px;color:var(--muted)">No matches found</div>';dd.style.display='block';return;}
-  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${_gpEsc(p.code)}" data-name="${_gpEsc(p.name)}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #f3f4f6;display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${_gpEsc(p.code)}</span><span style="color:var(--text)">${_gpEsc(p.name)}</span></div>`).join('');
+  dd.innerHTML=hits.map(p=>`<div class="prod-opt" data-code="${_gpEsc(p.code)}" data-name="${_gpEsc(p.name)}" style="padding:10px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:baseline"><span style="font-weight:700;color:var(--dark);min-width:80px;font-size:13px">${_gpEsc(p.code)}</span><span style="color:var(--text)">${_gpEsc(p.name)}</span></div>`).join('');
   dd.style.display='block';
   dd.querySelectorAll('.prod-opt').forEach(el=>el.addEventListener('mousedown',e=>{
     e.preventDefault();
@@ -605,12 +605,12 @@ function _gpRenderOutstandingList(){
   host.innerHTML=open.slice(0,_gpOutMax).map(p=>{
     const sent=_gpSentQtyForPass(p),back=_gpReturnedSoFar(p.id),bal=+(sent-back).toFixed(2);
     const st=_gpReturnStatus(p);
-    const stColor=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');
-    const stBg=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');
+    const stColor=st==='Overdue'?'var(--accent-urgent)':(st==='Partial'?'var(--accent-warning)':'var(--muted)');
+    const stBg=st==='Overdue'?'var(--accent-urgent-soft)':(st==='Partial'?'var(--accent-warning-soft)':'var(--soft)');
     const age=_gpIsOverdue(p)?'<span style="color:var(--accent-urgent);font-weight:700">overdue</span>':`<span style="color:var(--muted)">${_gpDaysOut(p)}d out</span>`;
     const pct=sent>0?Math.min(100,Math.round(back/sent*100)):0;
     const uL=p.gpType==='item'?'':(' '+_gpUnitLabel(p));
-    return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'#111':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
+    return`<div onclick="window.gpPickReturn('${p.id}')" style="border:1px solid ${_gpRetSelGp===p.id?'var(--dark)':'var(--border)'};border-radius:11px;padding:11px 13px;margin-bottom:9px;cursor:pointer">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div><span style="font-weight:700;color:var(--red);font-size:13px">${p.id}</span> <span style="font-size:14px;font-weight:500">${_gpEsc(p.article||'')}</span><div style="font-size:12px;color:var(--muted);margin-top:1px">${typeof gppDestHtml==='function'?gppDestHtml(p.dest,p):_gpEsc(p.dest||'')} · ${GP_REASON_LABEL[p.gpReason]||''}</div></div>
         <div style="text-align:right"><span style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:7px;background:${stBg};color:${stColor}">${st}</span><div style="font-size:12px;margin-top:3px">${age}</div></div>
@@ -701,7 +701,7 @@ function _gpPassRowHtml(p){
   const isFab=p.gpType==='fabric',isItem=p.gpType==='item';
   const typeBadge=isFab?`<span style="display:inline-block;background:var(--soft);color:var(--cat-notes);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Fabric</span>`:(isItem?`<span style="display:inline-block;background:var(--soft);color:var(--cat-boards);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">Item</span>`:'');
   const reasonBadge=p.gpReason&&p.gpReason!=='other'?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;margin-left:6px">${_gpEsc(GP_REASON_LABEL[p.gpReason]||p.gpReason)}</span>`:'';
-  const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'#dc2626':(st==='Partial'?'#92400e':'#6b7280');const b=st==='Overdue'?'#fee2e2':(st==='Partial'?'#fef3c7':'#f3f4f6');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
+  const retBadge=p.expectReturn?(()=>{const st=_gpReturnStatus(p);const c=st==='Overdue'?'var(--accent-urgent)':(st==='Partial'?'var(--accent-warning)':'var(--muted)');const b=st==='Overdue'?'var(--accent-urgent-soft)':(st==='Partial'?'var(--accent-warning-soft)':'var(--soft)');return `<span style="display:inline-block;background:${b};color:${c};font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">${st}</span>`;})():(p.returnStatus==='Complete'?`<span style="display:inline-block;background:var(--accent-success-soft);color:var(--accent-success);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Returned</span>`:(p.closedShort?`<span style="display:inline-block;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px">Closed short</span>`:''));
   const qtyLabel=isFab?`${p.fabricQty||0} ${_gpUnitLabel(p)}${p.rollsCount?` · ${p.rollsCount} rolls`:''}`:(isItem?`${(p.assetItems||[]).length} item${(p.assetItems||[]).length===1?'':'s'}`:`${p.totalUnits||0} ${_gpUnitLabel(p)}`);
   const voidBadge=p.voided?`<span class="gpe-chip-void">Void</span>`:'';
   return`<div class="gpe-row${p.voided?' gpe-void':''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px">
@@ -779,7 +779,7 @@ function _gpRegRender(){
   body.innerHTML=slice.map(_gpPassRowHtml).join('')||'<div class="empty" style="padding:20px;text-align:center">No passes match these filters.</div>';
   const pg=document.getElementById('gp-reg-pager');if(!pg)return;
   if(pages<=1){pg.innerHTML='';return;}
-  const btn=(n,l,dis,cur)=>`<button onclick="window.gpRegGoto(${n})" ${dis?'disabled':''} style="padding:5px 11px;border:1px solid ${cur?'#111':'var(--border)'};border-radius:6px;background:${cur?'var(--dark)':'var(--surface)'};color:${cur?'var(--on-dark)':'var(--text)'};cursor:pointer;font-size:13px;font-family:inherit">${l}</button>`;
+  const btn=(n,l,dis,cur)=>`<button onclick="window.gpRegGoto(${n})" ${dis?'disabled':''} style="padding:5px 11px;border:1px solid ${cur?'var(--dark)':'var(--border)'};border-radius:6px;background:${cur?'var(--dark)':'var(--surface)'};color:${cur?'var(--on-dark)':'var(--text)'};cursor:pointer;font-size:13px;font-family:inherit">${l}</button>`;
   let nums='';const from=Math.max(1,_gpRegPage-2),to=Math.min(pages,_gpRegPage+2);
   if(from>1)nums+=btn(1,'1',false,false)+(from>2?'<span style="color:var(--muted)">…</span>':'');
   for(let n=from;n<=to;n++)nums+=btn(n,String(n),false,n===_gpRegPage);
@@ -887,7 +887,7 @@ function _gpAutoReason(type,will){
   return'';
 }
 function _gpChipHtml(on,onclick,label){
-  return`<button type="button" onclick="${onclick}" aria-pressed="${on?'true':'false'}" style="border:1px solid ${on?'#111':'var(--border)'};background:${on?'var(--dark)':'var(--surface)'};color:${on?'var(--on-dark)':'var(--text)'};border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;font-family:inherit;min-height:34px">${label}</button>`;
+  return`<button type="button" onclick="${onclick}" aria-pressed="${on?'true':'false'}" style="border:1px solid ${on?'var(--dark)':'var(--border)'};background:${on?'var(--dark)':'var(--surface)'};color:${on?'var(--on-dark)':'var(--text)'};border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;font-family:inherit;min-height:34px">${label}</button>`;
 }
 function _gpRenderReasonChips(){
   const wb=document.getElementById('gp-willback-chips');
@@ -929,7 +929,7 @@ function _gpApplyReasonFields(){
 
 window.addGPItemRow=function(name='',qty='',returnable=false){
   _gpItemIdx++;const id='gpi'+_gpItemIdx;const tb=document.getElementById('gp-item-body');if(!tb)return;
-  const tr=document.createElement('tr');tr.id=id;tr.style.borderBottom='1px solid #f5f5f5';
+  const tr=document.createElement('tr');tr.id=id;tr.style.borderBottom='1px solid var(--border)';
   tr.innerHTML=`<td style="padding:4px 8px"><input type="text" value="${_gpEsc(name)}" placeholder="e.g. Office table" style="width:100%;border:none;border-bottom:1px solid var(--border);padding:5px 4px;font-size:14px;background:transparent;color:var(--text);outline:none" oninput="window.gpSaleRecalc&&window.gpSaleRecalc()"></td>
     <td style="padding:4px 8px"><input type="number" min="0" value="${qty}" placeholder="1" style="width:70px;border:none;border-bottom:1px solid var(--border);padding:5px 4px;font-size:14px;background:transparent;color:var(--text);outline:none" oninput="window.gpSaleRecalc&&window.gpSaleRecalc()"></td>
     <td style="padding:4px 8px;text-align:center"><input type="checkbox" class="gp-item-ret" ${returnable?'checked':''} style="width:15px;height:15px;cursor:pointer"></td>
@@ -1652,8 +1652,8 @@ function renderReturnsList(){
   body.innerHTML=note+sorted.map(r=>{
     const st=r.status||'';
     const isVoid=_gpRetIsVoid(r),legacy=_gpRetIsLegacy(r);
-    const color=st==='Complete'?'#166534':(st==='Overage'?'#991b1b':(st==='Partial'?'#92400e':(st==='Incomplete Lot'?'#991b1b':'#6b7280')));
-    const bg=st==='Complete'?'#dcfce7':(st==='Overage'?'#fee2e2':(st==='Partial'?'#fef3c7':(st==='Incomplete Lot'?'#fee2e2':'#f3f4f6')));
+    const color=st==='Complete'?'var(--accent-success)':(st==='Overage'?'var(--accent-urgent)':(st==='Partial'?'var(--accent-warning)':(st==='Incomplete Lot'?'var(--accent-urgent)':'var(--muted)')));
+    const bg=st==='Complete'?'var(--accent-success-soft)':(st==='Overage'?'var(--accent-urgent-soft)':(st==='Partial'?'var(--accent-warning-soft)':(st==='Incomplete Lot'?'var(--accent-urgent-soft)':'var(--soft)')));
     const uL=r.unit==='qty'?'':(' '+_gpRetUnitLabel(r));
     const pend=_gpPendingFor('return',r.id);
     const pendBadge=pend?`<span title="${pend.action==='delete'?'Delete':'Edit'} pending approval" style="display:inline-block;background:var(--accent-warning-soft);color:var(--accent-warning);font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px">${pend.action==='delete'?'Delete':'Edit'} pending</span>`:'';
@@ -2530,7 +2530,7 @@ function _renderGPPendingApprovals(){
     ${pending.map(r=>{
       const verb=r.action==='delete'?'Delete':'Edit';
       const diffHTML=r.action==='edit'?_renderGPEditDiff(r):'';
-      return`<div style="padding:10px 0;border-bottom:1px solid #fef3c7">
+      return`<div style="padding:10px 0;border-bottom:1px solid var(--border)">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">
           <div style="min-width:0;flex:1">
             <div style="font-weight:700;font-size:14px">${verb} · ${labelMap[r.type]||r.type} · <span style="color:var(--red)">${_gpEsc(r.targetId)}</span></div>
@@ -2539,8 +2539,8 @@ function _renderGPPendingApprovals(){
             ${diffHTML}
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0">
-            <button onclick="window.gpApproveRequest('${r.id}')" style="padding:6px 12px;border:1px solid #16a34a;border-radius:6px;background:#16a34a;color:#fff;font-size:13px;cursor:pointer;font-family:inherit;font-weight:600">Approve</button>
-            <button onclick="window.gpRejectRequest('${r.id}')" style="padding:6px 12px;border:1px solid #dc2626;border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:13px;cursor:pointer;font-family:inherit;font-weight:600">Reject</button>
+            <button onclick="window.gpApproveRequest('${r.id}')" style="padding:6px 12px;border:1px solid var(--accent-success);border-radius:6px;background:var(--accent-success);color:var(--on-dark);font-size:13px;cursor:pointer;font-family:inherit;font-weight:600">Approve</button>
+            <button onclick="window.gpRejectRequest('${r.id}')" style="padding:6px 12px;border:1px solid var(--accent-urgent);border-radius:6px;background:var(--surface);color:var(--accent-urgent);font-size:13px;cursor:pointer;font-family:inherit;font-weight:600">Reject</button>
           </div>
         </div>
       </div>`;
