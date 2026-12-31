@@ -1889,6 +1889,7 @@
 - The screen: new js/vendor-accounts.js, css/vendor-accounts.css, tests/vendor-accounts-screen.test.js, tests/vendor-accounts-seed.js. Changed: js/shared.js (menu, phone menu, page), js/product-library-edit.js (one line), index.html, sw.js, tests/smoke-layout.js (two pages; its contrast check now reads oklch).
 - js/vendor-accounts-data.js: `vadAuto` reads the POs it acts on again, so an old open tab cannot take a bill back to old pieces.
 ### Gotchas
+- 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
 - A payment above what is owed is allowed and shows as "paid ahead".
 - The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.

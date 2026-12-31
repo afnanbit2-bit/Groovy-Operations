@@ -63,21 +63,23 @@ function vnaRenderPage(m){
 }
 async function _vnaOpen(again){
   if(_vna.load==='on')return;
-  _vna.load='on';_vna.fail='';_vnaPaint();
+  const late=!!_vna.fail;_vna.load='on';if(!vadData)_vna.fail='';_vnaPaint();   // figures that are not updated keep their note until the read is through
   try{
-    if(again||!vadData||Date.now()-_vna.at>_VNA_KEEP){await vadLoad();_vna.at=Date.now();_vna.lib={};}
-    if(again)await _vnaReadPos();
-    _vna.load=_vnaPosBad()==='wait'?'pos':'';
+    if(again||_vnaPosOld())await _vnaReadPos();
+    if(again||late||!vadData||Date.now()-_vna.at>_VNA_KEEP){await vadLoad();_vna.at=Date.now();_vna.lib={};}
+    _vna.fail='';_vna.load=_vnaPosBad()==='wait'?'pos':'';
     _vnaCalc();
   }catch(e){_vna.load='';_vna.fail=_vnaWhy(e,'read');_vnaPaint();return;}
   _vnaPaint();
   if(!_vnaPosBad())await _vnaAuto();
 }
+/* Did the app get its POs from the device's own copy (no internet then), and were they not read since? */
+const _vnaPosOld=()=>_POS_LOADS.some(j=>j.name==='pos'&&j.cached)&&(_vna.posAt||0)<_posLoadAt;
 /* "Read again" also reads the POs of the new form, so a PO made or cut on another computer is here. */
 async function _vnaReadPos(){
-  const now=new Map((await getDocs(query(collection(db,'pos'),where('flow','==',2)))).docs.map(d=>[d.id,Object.assign({},d.data(),{fbKey:d.id})]));
+  const now=new Map(_vadServer(await getDocs(query(collection(db,'pos'),where('flow','==',2)))).docs.map(d=>[d.id,Object.assign({},d.data(),{fbKey:d.id})]));
   allPOs=allPOs.filter(p=>p.flow!==2||now.has(p.fbKey)).map(p=>now.get(p.fbKey)||p);
-  const held=new Set(allPOs.map(p=>p.fbKey));allPOs=[...now.values()].filter(p=>!held.has(p.fbKey)).concat(allPOs);
+  const held=new Set(allPOs.map(p=>p.fbKey));allPOs=[...now.values()].filter(p=>!held.has(p.fbKey)).concat(allPOs);_vna.posAt=Date.now();
 }
 async function _vnaAuto(){
   if(!vacVendors(vadData.book).length)return;
@@ -102,9 +104,14 @@ const _vnaWork=v=>_vna.plan.filter(r=>r.vendor&&r.vendor.no===v.no).map(r=>r.job
 const _vnaAcc=(vendor,range)=>vacAccount({lines:_vna.lines,book:vadData.book,vendor,range});
 const _vnaHead=(title,sub,right,back)=>`${back?`<div class="vna-back">${_vnaB('list','',_vnaI('back')+'Vendors','vna-link')}</div>`:''}<div class="vna-head"><div><h1 id="vna-h" tabindex="-1">${title}</h1><p class="vna-mute">${sub}</p></div><span class="vna-grow"></span>${right||''}</div>`;
 function _vnaHTML(){
-  if(_vna.fail)return _vnaHead('Vendors','')+`<div class="vna-card vna-pad vna-stop" role="alert"><p>${_vnaEsc(_vna.fail)}</p>${_vnaB('again','','Try again')}</div>`;
+  if(_vna.fail&&!vadData)return _vnaHead('Vendors','')+`<div class="vna-card vna-pad vna-stop" role="alert"><p>${_vnaEsc(_vna.fail)}</p>${_vnaB('again','','Try again')}</div>`;
   if(_vnaPosBad()==='bad')return _vnaHead('Vendors','')+`<div class="vna-card vna-pad vna-stop" role="alert"><p>The POs could not be read, so the accounts are not shown.</p>${_vnaB('pos','','Try again')}</div>`;
   if(!vadData||_vna.load==='pos')return _vnaHead('Vendors','<span role="status">Reading the accounts</span>')+'<div class="vna-card vna-pad vna-wait" aria-hidden="true"><i></i><i></i><i></i><i></i></div>';
+  return _vnaLate()+_vnaBodyHTML();
+}
+/* The last read failed: the figures of the read before it stay, and say so. */
+const _vnaLate=()=>_vna.fail?`<div class="vna-note" data-k="late" role="alert">${_vnaI('warn',18)}<p><b>Not updated.</b> ${_vnaEsc(_vna.fail)} These figures are from ${_vnaDay(vacToday(_vna.at))}, ${_vnaAt()}.</p>${_vnaB('again','','Try again','vna-btn',_vna.load?' disabled':'')}</div>`:'';
+function _vnaBodyHTML(){
   const all=vacVendors(vadData.book);
   if(_vna.view==='setup'&&_vnaOwner())return _vnaSetHTML();
   if(!all.length)return _vnaHead('Vendors','Printing, embroidery, sublimation and garment dye.')+(_vnaOwner()?`<div class="vna-card vna-pad vna-stop"><h2>Set up the four vendors</h2><p>Choose for each vendor the first PO day that counts here and what is owed on that day. After that its POs come here by themselves, and it leaves Store &gt; Accounts.</p>${_vnaB('setup','','Set up the four vendors','vna-btn vna-main')}</div>`
@@ -119,7 +126,8 @@ const _vnaDates=()=>{
 };
 const _vnaRangeBad=()=>_vna.range.key==='custom'&&!!_vna.range.from&&!!_vna.range.to&&_vna.range.from>_vna.range.to;
 const _vnaRange=()=>_vnaRangeBad()?{from:'',to:''}:{from:_vna.range.from,to:_vna.range.to};
-const _vnaRead=()=>`<span class="vna-small vna-mute vna-read">${_vna.at?'Read at '+new Date(_vna.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):''}${_vnaB('again','','Read again','vna-link',_vna.load?' disabled':'')}</span>`;
+const _vnaAt=()=>new Date(_vna.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+const _vnaRead=()=>`<span class="vna-small vna-mute vna-read">${_vna.at?'Read at '+_vnaAt():''}${_vnaB('again','','Read again','vna-link',_vna.load?' disabled':'')}</span>`;
 /* What a person has to look at: more is paid than a bill would be after cutting, vendors not set up, a new spelling, a save by the app that failed. */
 function _vnaNotes(vendor){
   const out=[],ask=vacPieceEdits(_vna.lines.filter(l=>!vendor||l.vendor===vendor),vadMeta()).ask;
@@ -220,7 +228,7 @@ async function _vnaSetOpen(){
   _vna.view='setup';_vna.set={load:true,d:{},open:{},err:{}};_vnaPaint();
   try{
     const plan=vadCanWrite()?await vadSetupRead():vacSetupPlan({pos:allPOs,book:vadData.book,stores:[],today:vacToday()});   // the test login does not read what the store owes
-    _vna.at=Date.now();_vna.set.plan=plan;_vna.set.load=false;
+    if(vadCanWrite()){_vna.at=Date.now();_vna.fail='';}_vna.set.plan=plan;_vna.set.load=false;
     plan.forEach(r=>{_vna.set.d[r.job]={day:r.day,opening:String(r.opening),reason:'',stores:r.stores.map(v=>v.id),own:!!r.vendor};});
   }catch(e){_vna.set={fail:_vnaWhy(e,'read')};}
   _vnaCalc();_vnaPaint();
@@ -414,6 +422,7 @@ async function _vnaOld(){
 }
 async function _vnaExcel(){
   const v=_vnaV(),r=_vnaRange();if(_vna.busy)return;
+  if(_vna.fail){showToast('Not updated. Press Try again first, then make the Excel file.',true);return;}
   const x=await _vnaRun('excel',async()=>{
     const XLSX=await gvLib('xlsx'),wb=XLSX.utils.book_new();
     vacExport({lines:_vna.lines,book:vadData.book,vendor:v.no,range:r,name:v.name,who:_vnaWho}).filter(s=>s.name!=='Ledger'||_vnaOwner()).forEach(s=>{
@@ -480,7 +489,7 @@ function _vnaWire(root){
 function vnaLibHTML(it){
   if(typeof vacPrice!=='function'||!vnaCanSee()||!it||!it.name)return'';
   const k=vacArticle(it.code,it.name);let b=vadData&&vadData.book||_vna.lib[k];
-  if(!b){b=_vna.lib[k]=[];getDocs(query(collection(db,'vendor_book'),where('article','==',k))).then(s=>{_vna.lib[k]=s.docs.map(d=>d.data());if(s.docs.length)_plibPaint();}).catch(e=>console.warn('[vendor accounts] prices of a product',e));}
+  if(!b){b=_vna.lib[k]=[];getDocs(query(collection(db,'vendor_book'),where('article','==',k))).then(_vadServer).then(s=>{_vna.lib[k]=s.docs.map(d=>d.data());if(s.docs.length)_plibPaint();}).catch(e=>console.warn('[vendor accounts] prices of a product',e));}
   const L=VGP_JOBS.map(j=>[j[1],vacPrice(b,k,j[0])]).filter(x=>x[1]);
   return L.length?`<h3>Vendor prices</h3><ul class="plib-ul">${L.map(([n,p])=>`<li><b>${n}</b><span>${_vnaRate(p.rate)} a piece</span><span class="plib-mute">from ${_vnaEsc(p.bill.replace(/-[a-z]+$/,''))}, ${_vnaEsc(_vnaWho(p.by))}, ${_vnaDay(vacToday(p.at))}</span></li>`).join('')}</ul><p class="plib-mute">Changed in Accounts, Vendors. Only Afnan, Ammar and Mustafa see it.</p>`:'';
 }

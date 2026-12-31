@@ -15,8 +15,8 @@ module.exports=async function(){
       _maFn:async(n,b)=>{ctl.calls.push(n+' '+b.action);if(ctl.noFn)throw new Error('no server');return b.action==='url'?{url:'https://x.test/'+b.payment}:{publicId:'ma/'+String(ctl.calls.length%10).repeat(64),type:'authenticated',name:b.file.name,mime:b.file.type};},
       _maCloudUpload:async(sg,f)=>{ctl.calls.push('upload');if(ctl.noUp)throw new Error('no upload');return{public_id:sg.publicId,type:'authenticated',resource_type:'image',format:'jpg',bytes:f.size,version:1};},
       doc:(_d,c,id)=>({col:c,id}),collection:(_d,c)=>({col:c}),where:(f,o,v)=>({f,v}),query:(c,w)=>({col:c.col,w}),
-      getDocs:async q=>{reads.push(q.col+(q.w?'?'+q.w.f:''));return{docs:Object.keys(db[q.col]).filter(id=>!q.w||db[q.col][id][q.w.f]===q.w.v).map(id=>snap(q.col,id))};},
-      getDoc:async r=>snap(r.col,r.id),
+      getDocs:async q=>{reads.push(q.col+(q.w?'?'+q.w.f:''));return{metadata:{fromCache:!!ctl.off},docs:Object.keys(db[q.col]).filter(id=>!q.w||db[q.col][id][q.w.f]===q.w.v).map(id=>snap(q.col,id))};},
+      getDoc:async r=>Object.assign(snap(r.col,r.id),{metadata:{fromCache:!!ctl.off}}),
       runTransaction:async(_d,fn)=>{if(ctl.before)ctl.before();const ops=[];await fn({get:async r=>snap(r.col,r.id),set:(r,d,o)=>ops.push([r,clone(d),o])});ops.forEach(([r,d,o])=>{db[r.col]=db[r.col]||{};db[r.col][r.id]=Object.assign({},o&&o.merge?db[r.col][r.id]:{},d);});if(ctl.after)ctl.after();},
       acctStoreVendors:async()=>[{id:'s1',name:'Asghar Printing',balance:0,moved:db.acct_vendors.s1.moved},{id:'s4',name:'Febknit',balance:800,moved:null}],
       fsQueryWhere:async(c,f,v)=>[{c,f,v}],acctStoreBook:(rows,at)=>({rows,at})}});
@@ -70,6 +70,14 @@ module.exports=async function(){
     eq('proof later',[q.rev,db.vendor_book[c.no].proof.name],[2,'slip.jpg']);
     app.ctx.Q=q;
     eq('and opened by a link',await app.run('vadProofUrl(Q)'),'https://x.test/'+c.no);
+  }
+
+  s.section('without internet Firestore answers from the device: refused');
+  {
+    const {app,db,ctl}=mk('afnan');await app.run('vadLoad()');await price(app,50);
+    db.vendor_book['V-asghar'].amount=77;ctl.off=true;app.run("allPOs[0].fbKey='PO-1404';allPOs[0].cutAt='x';allPOs[0].cutQty={S:118}");
+    eq('the book, the set-up, the old store rows, the bills by themselves',[await fails(app.run('vadLoad()')),await fails(app.run('vadSetupRead()')),await fails(app.run("vadStoreBook({stores:['s1']})")),await fails(app.run('vadAuto()'))],['offline','offline','offline','offline']);
+    eq('the last good read stays, nothing is saved',[app.run("vadData.book.find(d=>d.no==='V-asghar').amount"),db.vendor_book['PO-1404-printing'].pieces],[0,120]);
   }
 
   s.section('the test login looks and saves nothing');

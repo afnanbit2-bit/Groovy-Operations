@@ -4,7 +4,9 @@
 let vadData=null;   // {book}, or null: not read yet
 const vadCanWrite=()=>['afnan','ammar','mustafa'].includes(session&&session.u);
 const vadMeta=()=>({by:session.u,at:Date.now()});
-const vadLoad=async()=>vadData={book:(await getDocs(collection(db,'vendor_book'))).docs.map(d=>d.data())};
+/* Without internet Firestore answers from the copy kept on the device, which may be days old. Money is never read from that. */
+const _vadServer=s=>{if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error('offline'),{code:'unavailable'});return s;};
+const vadLoad=async()=>vadData={book:_vadServer(await getDocs(collection(db,'vendor_book'))).docs.map(d=>d.data())};
 const vadLines=()=>vacLines({pos:allPOs,book:vadData.book});
 
 /* Saves one answer of the core, or several {col,id,data,was,merge} together: all or nothing, and only where the stored document is still the one the person saw. Returns the first document. */
@@ -31,7 +33,7 @@ let _vadAutoRun=null;
 const _vadDue=()=>{const l=vadLines(),e=vacPieceEdits(l,vadMeta());return{ask:e.ask,save:vacAutoBills(l,vadMeta()).concat(e.save)};};
 async function _vadFresh(keys){
   const old=allPOs.filter(p=>p&&p.fbKey&&keys.includes(vacPoKey(p.id)));
-  (await Promise.all(old.map(p=>getDoc(doc(db,'pos',p.fbKey))))).forEach((d,i)=>{const at=allPOs.indexOf(old[i]);if(at>=0&&d.exists())allPOs[at]=Object.assign({},d.data(),{fbKey:old[i].fbKey});});
+  (await Promise.all(old.map(p=>getDoc(doc(db,'pos',p.fbKey))))).map(_vadServer).forEach((d,i)=>{const at=allPOs.indexOf(old[i]);if(at>=0&&d.exists())allPOs[at]=Object.assign({},d.data(),{fbKey:old[i].fbKey});});
 }
 function vadAuto(){
   return _vadAutoRun=_vadAutoRun||(async()=>{
@@ -97,5 +99,5 @@ async function vadSetup(x){
 /* The old rows of a vendor in Store Accounts, to look at only ("Before <day>, store book"). vendor: its row: {rows, balance} of acctStoreBook. */
 async function vadStoreBook(vendor){
   const ids=vendor.stores,[lists,marks]=await Promise.all([Promise.all(ids.map(id=>fsQueryWhere('acct_entries','vendorId',id,5000))),Promise.all(ids.map(id=>getDoc(doc(db,'acct_vendors',id))))]);
-  return acctStoreBook([].concat(...lists),Math.min(...marks.map(m=>m.exists()&&m.data().moved?m.data().moved.at:Infinity)));
+  return acctStoreBook([].concat(...lists),Math.min(...marks.map(_vadServer).map(m=>m.exists()&&m.data().moved?m.data().moved.at:Infinity)));
 }

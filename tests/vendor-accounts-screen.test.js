@@ -34,9 +34,28 @@ module.exports=async function(){
   s.section('reads');
   {
     const a=mk('mustafa');await open(a);eq('opening reads the book once and no PO',a.reads,['vendor_book']);await a.app.run('_vnaOpen()');eq('opening again soon reads nothing',a.reads.length,1);
-    await a.app.run('_vnaOpen(true)');eq('"Read again" reads the book and the POs of the new form',a.reads.slice(1),['vendor_book','pos?flow']);
+    await a.app.run('_vnaOpen(true)');eq('"Read again" reads the book and the POs of the new form',a.reads.slice(1),['pos?flow','vendor_book']);
     a.ctl.noRead=true;await a.app.run('_vnaOpen(true)');s.ok('a refused read is said, with Try again',/did not let this login read/.test(page(a))&&/Try again/.test(page(a)));
     const b=mk('mustafa');b.app.run("_posLoadFailed=['pos']");await b.app.run('_vnaOpen()');s.ok('no accounts without the POs',/The POs could not be read/.test(page(b))&&!/Left to pay/.test(page(b)));
+  }
+
+  s.section('without internet: the device’s own copy is never shown as today’s');
+  {
+    const a=mk('mustafa');a.db.pos=JSON.parse(a.app.run('JSON.stringify(Object.fromEntries(allPOs.map(p=>[p.fbKey,p])))'));a.ctl.off=true;await a.app.run('_vnaOpen()');
+    s.ok('the first read: a plain message with Try again, no figure',/could not be read\. Check the internet/.test(page(a))&&/Try again/.test(page(a))&&!/Rs/.test(plain(page(a)))&&!a.app.run('vadData'));
+    a.ctl.off=false;await a.app.run('_vnaOpen(true)');s.ok('then the figures, without the note',/Left to pay/.test(page(a))&&!/Not updated/.test(page(a)));
+    const id='PO-1404-printing',bill=J(a.db.vendor_book);a.app.run(`_vna.view='vendor';_vna.vendor='V-asg01';_vna.price['${id}']='52.5';_vna.at=Date.now()-86400000`);const at=a.app.run('_vna.at');
+    a.db.vendor_book['V-asg01'].amount=5;a.ctl.off=true;await a.app.run('_vnaOpen(true)');const h=plain(page(a));
+    s.ok('"Read again" fails: the last figures stay, with the note, their day and time',/Not updated\. .*Check the internet\. These figures are from \d+ [A-Z][a-z]+( \d+)?, \d\d:\d\d\. Try again/.test(h)&&/Rs 900/.test(h)&&a.app.run('_vna.at')===at,h.slice(0,300));
+    s.ok('typed text stays',/value="52\.5"/.test(page(a)));
+    a.app.run('showToast=t=>{TOAST=t;};TOAST=""');await a.app.run('_vnaExcel()');s.ok('no Excel file of them',/Not updated/.test(a.app.run('TOAST')));
+    a.ctl.off=false;await a.app.run('_vnaOpen()');s.ok('coming back reads again, also within 5 minutes',!/Not updated/.test(page(a))&&a.app.run('vadData.book.find(d=>d.no==="V-asg01").amount')===5);
+    s.ok('nothing was saved by the app meanwhile',!a.ctl.saves&&J(Object.assign({},a.db.vendor_book))===bill.replace('"amount":900','"amount":5'));
+
+    const b=mk('mustafa');b.app.run("_POS_LOADS[0].cached=true;_posLoadAt=Date.now()");await b.app.run('_vnaOpen()');
+    eq('the app holds the POs of the device: they are read again, once',b.reads,['pos?flow','vendor_book']);await b.app.run('_vnaOpen()');eq('… and not a second time',b.reads.length,2);
+    const c=mk('afnan',{bare:true});await c.app.run('_vnaOpen()');c.ctl.off=true;await c.app.run('_vnaSetOpen()');s.ok('the set-up step: the message, no balance to start from',/Check the internet/.test(page(c))&&/Try again/.test(page(c))&&!/The store owes/.test(page(c)));
+    const d=mk('mustafa');await open(d);d.ctl.off=true;await d.app.run("_vna.tab='old';_vnaOld()");s.ok('the store book: the same',/Check the internet/.test(d.app.run("_vna.old['V-asg01'].error")));
   }
 
   s.section('price');

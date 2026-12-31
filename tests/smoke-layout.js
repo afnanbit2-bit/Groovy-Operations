@@ -5400,7 +5400,7 @@ const FRAGMENTS={
     const wrap=(t,x)=>'<div class="card" style="position:relative;max-width:520px"><div class="card-title">'+t+'</div>'+x+'</div>';
     return Promise.resolve(wrap('owner - the drawer sections',secOwner)+wrap('store - the drawer sections',secStore)+wrap('Out now chip',chip)+wrap('settings tick boxes (with an error)','<div class="gpp-field">'+sett+'</div>'));
   },
-  'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments']),
+  'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments','late']),
   'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','setup']),
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
@@ -5419,6 +5419,7 @@ async function _vnaFragment(what){
   app.run('_vnaCalc();_vna.price={};_vna.fresh=""');const out=[],dlg=(t,d)=>'<div class="vna-dlg" style="position:static;margin:16px 0">'+app.run('_vna.dlg={type:"'+t+'",id:'+row+',d:Object.assign(_VNA_NEW.'+t+'('+row+'),'+JSON.stringify(d)+'),start:"",err:"Write the amount in rupees.",field:""};_vnaDlgHTML()')+'</div>';
   for(const w of what){
     if(w==='setup'){await app.run('_vnaSetOpen()');out.push(page(app.run('_vnaHTML()')));}
+    else if(w==='late')out.push(page(app.run("_vna.fail='The vendor accounts could not be read. Check the internet.';_vnaHTML()")));
     else if(w==='list'||w==='pos'||w==='payments')out.push(page(app.run(`_vna.view='${w==='list'?'list':'vendor'}';_vna.tab='${w}';_vnaHTML()`)));
     else out.push(w==='hand'?dlg('add',{mode:'hand',po:'1200',pieces:'50',articleName:'Old bag'}):dlg(w,w==='mark'?{method:'bank'}:{}));
   }
