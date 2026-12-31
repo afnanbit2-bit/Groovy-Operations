@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard preview (made-up data, dev only)</title>
+<style>
+  html, body { margin: 0; }
+  #bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px; font: 13px system-ui, sans-serif; border-bottom: 1px solid #8884; background: #8881; }
+  #bar select, #bar button { font: inherit; padding: 4px 8px; }
+  #log { margin-left: auto; opacity: .7; }
+  #host { min-height: 200px; padding: 12px; }
+  body.dark { background: #111; color: #eee; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>Viewing as <select id="role" aria-label="Viewing as"></select></label>
+  <button id="theme" type="button" aria-label="Toggle theme">Light / dark</button>
+  <span id="log" data-testid="last-action">Made-up data, dev only. Buttons only report here.</span>
+</div>
+<div id="host"></div>
+<script>
+(async function () {
+  const q = new URLSearchParams(location.search)
+  const add = (tag, attrs) => new Promise((ok, bad) => { const e = document.createElement(tag); Object.assign(e, attrs); e.onload = () => ok(e); e.onerror = () => bad(new Error('load ' + (attrs.src || attrs.href))); document.head.appendChild(e) })
+  const m = await (await fetch('/kit/manifest.json', { cache: 'no-store' })).json()
+  await add('link', { rel: 'stylesheet', href: '/kit/' + m.css })
+  await add('script', { src: '/kit/' + m.js })
+  await add('script', { src: '/dev/fixtures.js' })
+  const F = GRVYDashFixtures.FIXTURES
+  const host = document.getElementById('host'), sel = document.getElementById('role'), log = document.getElementById('log')
+  Object.keys(F).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = F[k].label; sel.appendChild(o) })
+  let theme = q.get('theme') === 'dark' ? 'dark' : 'light'
+  sel.value = F[q.get('role')] ? q.get('role') : 'owner'
+  // Loan Approve preview (dev only): ?loan=1 turns the button on; the made-up answer comes from window.__mode (or ?send=). Nothing is sent anywhere.
+  window.__sends = []; window.__mode = q.get('send') || 'ok'; window.__refreshes = 0
+  const ANS = { ok: [200, { ok: true, outcome: 'OK', result: { status: 'active' } }], off: [503, { ok: false, outcome: 'OFF' }], conflict: [409, { ok: false, outcome: 'CONFLICT' }], decided: [409, { ok: false, outcome: 'ALREADY_DECIDED' }],
+    notallowed: [403, { ok: false, outcome: 'NOT_ALLOWED' }], self: [403, { ok: false, outcome: 'SELF_APPROVAL' }], invalid: [400, { ok: false, outcome: 'INVALID' }], network: [null, null], server: [500, null] }
+  const sendApprove = async (body) => { window.__sends.push(body); await new Promise(r => setTimeout(r, window.__mode === 'slow' ? 1500 : 60)); const a = ANS[window.__mode] || ANS.ok; return { status: a[0], body: a[1] } }
+  const paint = () => {
+    host.setAttribute('data-theme', theme); document.body.classList.toggle('dark', theme === 'dark')
+    GRVYKit.mount(host, 'Dashboard', { model: F[sel.value].model, defaultNotes: q.get('notes') === '1', loanApprove: q.get('loan') === '1', sendApprove: q.get('loan') === '1' ? sendApprove : undefined, onRefresh: () => { window.__refreshes++ }, onAction: a => { log.textContent = 'action (not wired): ' + JSON.stringify(a) } }, e => { log.textContent = 'RENDER ERROR ' + e })
+  }
+  sel.onchange = () => { history.replaceState(null, '', '?role=' + sel.value + '&theme=' + theme); paint() }
+  document.getElementById('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; paint() }
+  window.__previewReady = true
+  paint()
+})().catch(e => { document.body.insertAdjacentText('beforeend', 'preview failed: ' + e.message) })
+</script>
+</body>
+</html>
