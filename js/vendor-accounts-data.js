@@ -12,19 +12,21 @@ const _vadMark=d=>d?JSON.stringify([d.rev,d.status]):'';
 async function vadSave(w){
   if(w.error)throw new Error(w.error);
   if(!vadCanWrite())throw new Error('Only Afnan, Ammar and Mustafa record here.');
-  const writes=[].concat(w).map(x=>Object.assign({col:'vendor_book'},x,{ref:doc(db,x.col||'vendor_book',x.id)}));
-  try{
-    await runTransaction(db,async tx=>{
-      for(const x of writes){
-        const now=await tx.get(x.ref),d=now.exists()?now.data():null;
-        if(x.merge?!d:_vadMark(d)!==_vadMark(x.was))throw Object.assign(new Error('Somebody else changed this a moment ago. Look at it again, then save.'),{stale:true});
-      }
-      writes.forEach(x=>{const d=JSON.parse(JSON.stringify(x.data));if(x.merge)tx.set(x.ref,d,{merge:true});else tx.set(x.ref,d);});
-    });
-  }catch(e){if(e.stale)await vadLoad();throw e;}
-  if(vadData)writes.filter(x=>x.col==='vendor_book').forEach(x=>{const b=vadData.book,i=b.findIndex(d=>d.no===x.id);if(i<0)b.push(x.data);else b[i]=x.data;});
+  const writes=[].concat(w).map(x=>Object.assign({col:'vendor_book'},x));
+  try{await vadCommit(writes);}catch(e){if(e.stale)await vadLoad();throw e;}
+  if(vadData)writes.filter(x=>x.col==='vendor_book').forEach(x=>vadPut(vadData.book,x.data));
   return writes[0].data;
 }
+/* The transaction itself, also for the fabric book. */
+const vadCommit=writes=>runTransaction(db,async tx=>{
+  const refs=writes.map(x=>doc(db,x.col,x.id));
+  for(const [i,x] of writes.entries()){
+    const now=await tx.get(refs[i]),d=now.exists()?now.data():null;
+    if(x.merge?!d:_vadMark(d)!==_vadMark(x.was))throw Object.assign(new Error('Somebody else changed this a moment ago. Look at it again, then save.'),{stale:true});
+  }
+  writes.forEach((x,i)=>{const d=JSON.parse(JSON.stringify(x.data));if(x.merge)tx.set(refs[i],d,{merge:true});else tx.set(refs[i],d);});
+});
+const vadPut=(book,row)=>{const i=book.findIndex(d=>d.no===row.no);if(i<0)book.push(row);else book[i]=row;};
 /* What needs no person, saved when one of the three opens the page: bills with a remembered price, and pieces after cutting. {saved: how many, failed:[{id,error}], ask: the changes that need a yes, see vacPieceEdits}
    The POs it is about are read again first (one read each): a page that is open since the morning may hold them as they were before cutting, and would take a bill back to the old pieces. */
 let _vadAutoRun=null;
@@ -78,7 +80,7 @@ async function _vadUpload(file){
   return r.att||{error:r.error,field:'proof'};
 }
 /* A link to a proof of this payment, now or an earlier one (row.edits[i].before.proof). It works for 5 minutes. */
-const vadProofUrl=async(row,proof)=>(await _maFn('vendor-proof',{action:'url',payment:row.no,file:maAttachRef(proof||row.proof)})).url;
+const vadProofUrl=async(row,proof,book)=>(await _maFn('vendor-proof',{action:'url',book:book||'vendor_book',payment:row.no,file:maAttachRef(proof||row.proof)})).url;
 
 /* ── Set up the four vendors (Afnan and Ammar). vadSetupRead reads fresh and gives the rows of vacSetupPlan; vadSetup saves one of them, x as vacSetup takes it: the vendor's row, or {error,field}. ── */
 let _vadPlan=null;

@@ -76,7 +76,7 @@ module.exports=async function(){
   {
     const R=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),sh=R('js/shared.js');
     for(const f of ['js/vendor-accounts.js','css/vendor-accounts.css','css/grvy-studio.css'])s.ok(f+' is loaded and kept for offline',R('index.html').includes(f)&&R('sw.js').includes(f));
-    s.ok('menu, phone menu and page',/nav-vendor-accounts/.test(sh)&&/vnaRenderPage\(/.test(sh)&&/Accounts, Vendors/.test(sh));
+    s.ok('menu, phone menu and page',/'vendor-accounts','Vendors'/.test(sh)&&/vnaRenderPage\(/.test(sh)&&/Accounts, '\+name/.test(sh));
     const css=R('css/vendor-accounts.css').replace(/\/\*[^]*?\*\//g,'');s.ok('the styles name no colour of their own',!/#[0-9a-f]{3,8}\b(?![^{]*\{)|rgba?\(/i.test(css));
   }
   return s;

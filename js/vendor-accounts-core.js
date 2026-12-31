@@ -104,9 +104,9 @@ function _vacDoc(kind,no,x,meta){
 const _vacDayErr=(day,meta)=>!maIsDay(day)?'Pick a real day.':day>vacToday(meta.at)?'The day cannot be in the future.':'';
 const _vacBill=(line,rate,meta,x)=>Object.assign(_vacDoc('bill',line.id,{vendor:line.vendor,date:x.date,amount:rate?vacAmount(line.pieces,rate):0,note:x.note},meta),
   {po:line.po,job:line.job,article:line.article,articleName:line.articleName,pieces:line.pieces,rate:rate||0,auto:!!x.auto,hand:!!x.hand},rate?{}:{status:'open'});
-/* d, traced: what differs from row goes into a new row of edits. */
-function _vacTrace(row,d,meta,why){
-  const of=x=>Object.fromEntries(_VAC_OF[row.kind].map(k=>[k,x[k]===undefined?null:x[k]])),before=of(row),now=of(d),fields=Object.keys(now).filter(k=>JSON.stringify(now[k])!==JSON.stringify(before[k])&&!/^void/.test(k));
+/* d, traced: what differs from row goes into a new row of edits. keys: the fields that may change (else _VAC_OF). */
+function _vacTrace(row,d,meta,why,keys){
+  const of=x=>Object.fromEntries((keys||_VAC_OF[row.kind]).map(k=>[k,x[k]===undefined?null:x[k]])),before=of(row),now=of(d),fields=Object.keys(now).filter(k=>JSON.stringify(now[k])!==JSON.stringify(before[k])&&!/^void/.test(k));
   if(!why)return{error:'Say why it is changed.',field:'reason'};
   if(!fields.length)return{error:'Nothing is changed.'};
   return{id:row.no,data:Object.assign(d,{rev:row.rev+1,edits:row.edits.concat({by:meta.by,at:meta.at,reason:why,fields,before})}),was:row};

@@ -3,6 +3,7 @@
    How it draws: _vnaHTML() and _vnaDlgHTML() give the whole page and the whole dialog as text, and _vnaMorph changes only what is different in the page. So a box somebody types in, the focus and the
    scroll stay as they are when data arrives. What is typed is also kept in _vna (prices per line, the dates, the dialog), so it is still there after another page was opened.
    Reads: the book once when the page opens (again after 5 minutes, or with "Read again"), and the POs the app holds already.
+   The frame (mount, paint, dialogs, clicks, one save at a time) also carries Accounts > Fabric suppliers (js/fabric-suppliers.js): _vnaPg is the page on the screen, and that file adds its lines to _VNA_DO, _VNA_DLG, _VNA_NEW, _VNA_SAVE and _VNA_SAID.
    docs/claude/vendor-accounts.md */
 const VNA_PAGE='vendor-accounts',_VNA_KEEP=300000,_VNA_MORE=50;
 const _vna={view:'list',vendor:'',tab:'pos',range:{key:'all',from:'',to:''},q:'',n:_VNA_MORE,lines:[],plan:[],price:{},perr:{},menu:'',fresh:'',more:false,dlg:null,busy:'',at:0,load:'',fail:'',autoFail:[],old:{},set:null,lib:{}};
@@ -46,19 +47,26 @@ function _vnaMorph(a,b){
 }
 const _vnaEl=id=>document.getElementById(id);
 function _vnaPut(id,html){const el=_vnaEl(id);if(!el||el._h===html&&!el.querySelector('input,select'))return;const t=el.cloneNode(false);t.innerHTML=html;for(const x of [...el.attributes])t.setAttribute(x.name,x.value);_vnaMorph(el,t);el._h=html;}
-function _vnaPaint(){if(_vnaEl('vna')&&vnaCanSee()){_vnaPut('vna-page',_vnaHTML());_vnaPut('vna-dlg',_vnaDlgHTML());}}
+function _vnaPaint(){if(_vnaEl('vna')&&_vnaPg.can()){_vnaPut('vna-page',_vnaPg.html());_vnaPut('vna-dlg',_vnaDlgHTML());}}
 /* The lines and who does which work, worked out again after a read or a save. */
+/* The page on the screen. id, can: who opens it, html: its text, calc: work the figures out again, book: its rows, save: saves one answer of the core, proofUrl and proofSave,
+   still: is there still something to do in this dialog after somebody else saved first, about: a row in words for the log, saved: after a save, gives the row to mark. */
+const _VNA_PG={id:'vendor-accounts',can:()=>vnaCanSee(),html:()=>_vnaHTML(),calc:()=>_vnaCalc(),book:()=>vadData.book,save:w=>vadSave(w),proofUrl:r=>vadProofUrl(r),proofSave:(r,f)=>vadProof(r,f),still:D=>_vnaStill(D),about:r=>_vnaAbout(r),saved:(D,r)=>_vnaSaved(D,r)};
+let _vnaPg=_VNA_PG;
+/* Puts the empty page there. false: it is on the screen already. */
+function _vnaMount(m,pg){
+  const el=_vnaEl('vna');if(el&&el.dataset.p===pg.id)return false;
+  _vnaPg=pg;m.innerHTML=`<div id="vna" data-p="${pg.id}" class="grvy-studio vna"><div id="vna-page" class="vna-page"></div><dialog id="vna-dlg" class="vna-dlg" role="dialog" aria-labelledby="vna-dt"></dialog></div>`;
+  _vnaWire(_vnaEl('vna'));_vna.menu='';if(_vna.dlg&&!_vna.busy)_vna.dlg=null;
+  return true;
+}
 function _vnaCalc(){if(!vadData)return;_vna.lines=vadLines();_vna.plan=vacSetupPlan({pos:allPOs,book:vadData.book,stores:[],today:vacToday()});}
 
 /* ── opening the page ── */
 const _vnaPosBad=()=>_posLoadAt===null?'wait':(_posLoadFailed||[]).includes('pos')?'bad':'';
 function vnaRenderPage(m){
   if(!vnaCanSee()){m.innerHTML='<div class="empty">Accounts are for Afnan, Ammar and Mustafa.</div>';return;}
-  if(!_vnaEl('vna')){
-    m.innerHTML='<div id="vna" class="grvy-studio vna"><div id="vna-page" class="vna-page"></div><dialog id="vna-dlg" class="vna-dlg" role="dialog" aria-labelledby="vna-dt"></dialog></div>';
-    _vnaWire(_vnaEl('vna'));if(_vna.dlg&&!_vna.busy)_vna.dlg=null;
-    _vnaPaint();_vnaOpen();return;
-  }
+  if(_vnaMount(m,_VNA_PG)){_vnaPaint();_vnaOpen();return;}
   _vnaCalc();_vnaPaint();if(_vna.load==='pos')_vnaOpen();   // the POs have arrived
 }
 async function _vnaOpen(again){
@@ -90,8 +98,8 @@ const _vnaLog=(a,d)=>{try{Promise.resolve(logActivity(a,d)).catch(()=>{});}catch
 function _vnaWhy(e,read){
   const t=String(e&&e.message||e);console.warn('[vendor accounts]',e);
   if(e&&e.stale)return t;
-  if(e&&e.code==='permission-denied'||/insufficient permissions/i.test(t))return read?'The database did not let this login read the vendor accounts.':'The database refused this. It is not saved.';
-  if(e&&e.code==='unavailable'||/offline|network|failed to fetch/i.test(t)||navigator.onLine===false)return read?'The vendor accounts could not be read. Check the internet.':'The internet was lost. Try again: it is saved once only.';
+  if(e&&e.code==='permission-denied'||/insufficient permissions/i.test(t))return read?'The database did not let this login read these accounts.':'The database refused this. It is not saved.';
+  if(e&&e.code==='unavailable'||/offline|network|failed to fetch/i.test(t)||navigator.onLine===false)return read?'The accounts could not be read. Check the internet.':'The internet was lost. Try again: it is saved once only.';
   return _vnaTxt(t);
 }
 
@@ -111,11 +119,11 @@ function _vnaHTML(){
     :'<div class="vna-card vna-pad vna-stop"><h2>Not ready yet</h2><p>Afnan or Ammar sets this up first.</p></div>');
   return _vna.view==='vendor'&&_vnaV()?_vnaVendorHTML(_vnaV()):_vnaListHTML(all);
 }
-const _vnaDates=()=>{
+const _vnaDates=say=>{
   const r=_vna.range,bad=_vnaRangeBad();
   return`<div class="vna-dates"><label for="vna-dates">Dates</label><select id="vna-dates" data-f="range.key">${VAC_RANGES.concat([['custom','Custom']]).map(([k,n])=>`<option value="${k}"${k===r.key?' selected':''}>${n}</option>`).join('')}</select>
   ${r.key==='custom'?`<span class="vna-pair" data-k="pair"><input type="date" data-f="range.from" value="${r.from}" aria-label="From date"${bad?' aria-invalid="true" aria-describedby="vna-re"':''}><span class="vna-mute">to</span><input type="date" data-f="range.to" value="${r.to}" aria-label="To date"></span>`:''}
-  ${bad?'<span class="vna-err" id="vna-re" role="alert">The first date is after the last date.</span>':`<span class="vna-small vna-mute">${r.key==='all'?'':`${r.from?_vnaDay(r.from):'The start'} to ${r.to?_vnaDay(r.to):'today'}. `}Bills, adjustments and payments by their own date, a PO without a bill by its PO date.</span>`}</div>`;
+  ${bad?'<span class="vna-err" id="vna-re" role="alert">The first date is after the last date.</span>':`<span class="vna-small vna-mute">${r.key==='all'?'':`${r.from?_vnaDay(r.from):'The start'} to ${r.to?_vnaDay(r.to):'today'}. `}${say||'Bills, adjustments and payments by their own date, a PO without a bill by its PO date.'}</span>`}</div>`;
 };
 const _vnaRangeBad=()=>_vna.range.key==='custom'&&!!_vna.range.from&&!!_vna.range.to&&_vna.range.from>_vna.range.to;
 const _vnaRange=()=>_vnaRangeBad()?{from:'',to:''}:{from:_vna.range.from,to:_vna.range.to};
@@ -243,7 +251,7 @@ function _vnaSetHTML(){
 }
 
 /* ── the dialogs. _vna.dlg: {type, id: a line or a row, d: what is typed, file, start, err, field, leave, w} ── */
-const _vnaRowOf=id=>vadData.book.find(b=>b.no===id);
+const _vnaRowOf=id=>_vnaPg.book().find(b=>b.no===id);
 const _vnaInput=(D,f,label,o)=>{o=o||{};const bad=D.field===f||(D.field||'').split(' ').includes(f);return`<div class="vna-field"><label for="vna-i-${f}">${label}</label><input type="${o.type||'text'}" id="vna-i-${f}" data-f="d.${f}" data-go="save" value="${_vnaEsc(D.d[f])}" autocomplete="off"${o.more||''}${o.focus?' data-focus':''}${bad?' aria-invalid="true" aria-describedby="vna-de"':''}${_vna.busy?' disabled':''}></div>`;};
 const _vnaDlgHead=(t,s)=>`<div><h2 id="vna-dt" tabindex="-1">${t}</h2>${s?`<p class="vna-mute vna-small">${s}</p>`:''}</div>`;
 const _vnaDlgErr=D=>D.err?`<p class="vna-err" id="vna-de" role="alert">${_vnaEsc(D.err)}</p>`:'';
@@ -264,8 +272,8 @@ const _vnaDlgPay=(D,title,sub,vendor,line,save)=>{
   const amount=maParseRupees(D.d.amount),ok=Number.isInteger(amount)&&amount>0&&(!line||amount<=line.left),cash=D.d.method==='cash';
   return _vnaDlgHead(title,sub)+`<div class="vna-two">${_vnaInput(D,'amount','Amount',{more:' inputmode="numeric" placeholder="Rs"',focus:true})}${_vnaInput(D,'date','Date',{type:'date',more:` max="${vacToday()}"`})}</div>
     <div class="vna-field"><span class="vna-label" id="vna-ml">How it was paid</span><div class="vna-togs" role="group" aria-labelledby="vna-ml">${VAC_METHODS.map(m=>_vnaTog('method',m[0],m[1],D.d.method===m[0],_vna.busy?' disabled':'')).join('')}</div></div>
-    ${cash?'<p class="vna-small vna-mute" data-k="cash">Saved as paid in cash. No proof is needed.</p>':D.d.method?_vnaDrop(D,'Add the proof: a picture or a PDF, 10 MB at most'):''}${_vnaInput(D,'note','Note, if needed',{more:' maxlength="200"'})}
-    ${_vnaDlgErr(D)}<div class="vna-pays">${ok?_vnaPays(vendor,amount,line&&line.id):`<p class="vna-mute">${line?`Pays only ${line.po}.`:'Pays the oldest bill first.'}</p>`}</div>${_vnaDlgActs(D,save)}`;
+    ${cash?'<p class="vna-small vna-mute" data-k="cash">Saved as paid in cash. No proof is needed.</p>':D.d.method?_vnaDrop(D,D.proof?'The proof is saved. Choose a file only to replace it':'Add the proof: a picture or a PDF, 10 MB at most'):''}${_vnaInput(D,'note','Note, if needed',{more:' maxlength="200"'})}${'reason' in D.d?_vnaInput(D,'reason','Why is it changed',{more:' maxlength="200"'}):''}
+    ${_vnaDlgErr(D)}<div class="vna-pays">${ok?(_vnaPg.pays||_vnaPays)(vendor,amount,line&&line.id):`<p class="vna-mute">${line?`Pays only ${line.po}.`:'Pays the oldest bill first.'}</p>`}</div>${_vnaDlgActs(D,save)}`;
 };
 const _VNA_DLG={
   pay(D){const v=_vnaV(),b=_vnaAcc(v.no).balance;return _vnaDlgPay(D,'Record payment',`${_vnaEsc(v.name)}. ${b<0?_vnaRs(-b)+' is paid ahead':_vnaRs(b)+' left to pay'}.`,v.no,null,'Save payment');},
@@ -327,7 +335,7 @@ function _vnaDlgOpen(type,id,el){
 }
 async function _vnaProof(){
   const D=_vna.dlg;
-  try{const u=await vadProofUrl(_vnaRowOf(D.id));if(!/^(https:\/\/(api|res)\.cloudinary\.com\/|blob:|data:image\/)/.test(u))throw new Error('The server did not give a link to the file.');D.url=u;}catch(e){D.err=_vnaWhy(e,'read').replace('The vendor accounts','The file');}
+  try{const u=await _vnaPg.proofUrl(_vnaRowOf(D.id));if(!/^(https:\/\/(api|res)\.cloudinary\.com\/|blob:|data:image\/)/.test(u))throw new Error('The server did not give a link to the file.');D.url=u;}catch(e){D.err=_vnaWhy(e,'read').replace('The accounts','The file');}
   if(_vna.dlg===D)_vnaPaint();
 }
 function _vnaDlgShut(sure){
@@ -341,13 +349,13 @@ function _vnaDlgShut(sure){
 async function _vnaRun(name,job){
   if(_vna.busy)return null;
   _vna.busy=name;_vnaPaint();
-  try{return await job();}catch(e){return{error:_vnaWhy(e),stale:!!(e&&e.stale)};}finally{_vna.busy='';_vnaCalc();}
+  try{return await job();}catch(e){return{error:_vnaWhy(e),stale:!!(e&&e.stale)};}finally{_vna.busy='';_vnaPg.calc();}
 }
 /* A row with a number of its own is tried again with the same number: a save that did go through before the internet was lost is not saved twice. */
 async function _vnaOnce(D,make){
   const k=JSON.stringify(D.d);if(!D.w||D.wk!==k){D.w=make();D.wk=k;}
   if(D.w.error)return D.w;
-  try{return await vadSave(D.w);}catch(e){const r=e.stale&&_vnaRowOf(D.w.id);if(r&&!D.w.was)return r;if(e.stale)D.w=null;throw e;}
+  try{return await _vnaPg.save(D.w);}catch(e){const r=e.stale&&_vnaRowOf(D.w.id);if(r&&!D.w.was&&r.ts===D.w.data.ts)return r;if(e.stale)D.w=null;throw e;}
 }
 const _VNA_SAVE={
   pay:D=>vadPay(Object.assign({vendor:_vna.vendor},D.d),D.d.method==='cash'?null:D.file),
@@ -356,7 +364,7 @@ const _VNA_SAVE={
   ask:async D=>{const l=_vnaLine(D.id),w=vacSetPrice(l,l.rate,vadMeta(),{reason:l.cut?'Cutting is final':'The PO was changed'});return w.error?w:vadSave(w);},
   adjust:D=>_vnaOnce(D,()=>{const n=String(D.d.amount).trim();return/^-/.test(n)?{error:'Write the amount without a minus, and choose Take off or Add.',field:'amount'}:vacAdjust({line:_vnaLine(D.id),amount:D.d.kind==='off'&&n?'-'+n.replace(/^rs\.?\s*/i,''):n,note:D.d.note,date:D.d.date},vadMeta());}),
   void:async D=>{const w=vacVoid(_vnaRowOf(D.id),D.d.reason,vadMeta(),vadData.book);return w.error?Object.assign({field:D.d.reason.trim()?'':'reason'},w):vadSave(w);},
-  proofadd:async D=>D.file?vadProof(_vnaRowOf(D.id),D.file):{error:'Choose a picture or a PDF first.',field:'proof'},
+  proofadd:async D=>D.file?_vnaPg.proofSave(_vnaRowOf(D.id),D.file):{error:'Choose a picture or a PDF first.',field:'proof'},
   add:async D=>{if(!D.d.po)return{error:D.d.mode==='hand'?'Write the PO number, like 1404.':'Choose a PO from the list.',field:D.d.mode==='hand'?'po':'q'};const w=vacAddPo(_vnaAddX(D.d),vadMeta(),{pos:allPOs,book:vadData.book});return w.error?w:vadSave(w);}
 };
 const _VNA_SAID={pay:r=>[`${_vnaRs(r.amount)} paid. Saved.`,'Vendor payment recorded'],mark:r=>[`${_vnaBillName(r.bill)}: ${_vnaRs(r.amount)} paid. Saved.`,'Vendor bill marked paid'],change:r=>[`New price saved on ${r.po}. Other bills did not change.`,'Vendor price changed'],ask:r=>[`${r.po} is billed for ${maGroup(r.pieces)} pieces.`,'Vendor bill follows the pieces'],
@@ -369,12 +377,15 @@ async function _vnaSave(){
   const r=await _vnaRun(D.file&&D.d.method!=='cash'?'up':'dlg',()=>_VNA_SAVE[D.type](D));
   if(!r)return;
   if(r.error){D.err=_vnaTxt(r.error);D.field=r.field||'';
-    if(r.stale&&(!_vnaStill(D))){_vna.dlg=null;const b=_vnaEl('vna-dlg');if(b)b.close();showToast(D.err,'warn');}
+    if(r.stale&&!_vnaPg.still(D)){_vna.dlg=null;const b=_vnaEl('vna-dlg');if(b)b.close();showToast(D.err,'warn');}
     _vnaPaint();const x=document.querySelector('#vna-dlg [aria-invalid]');if(x)x.focus();return;}
-  const [say,log]=_VNA_SAID[D.type](r);_vnaLog(log,_vnaAbout(r));
-  if(D.type==='add'){_vna.tab='pos';_vna.q='';const l=_vnaLine(r.no);if(l&&!vacAccount({lines:_vna.lines,book:vadData.book,vendor:_vna.vendor,range:_vnaRange()}).lines.includes(l))_vna.range={key:'all',from:'',to:''};}
-  _vnaFresh(r.kind==='adjust'?r.bill:r.kind==='payment'&&_vna.tab==='pos'&&r.bill||r.no);
+  const [say,log]=_VNA_SAID[D.type](r);_vnaLog(log,_vnaPg.about(r));
+  _vnaFresh(_vnaPg.saved(D,r));
   _vnaDlgShut(true);showToast(say);
+}
+function _vnaSaved(D,r){
+  if(D.type==='add'){_vna.tab='pos';_vna.q='';const l=_vnaLine(r.no);if(l&&!vacAccount({lines:_vna.lines,book:vadData.book,vendor:_vna.vendor,range:_vnaRange()}).lines.includes(l))_vna.range={key:'all',from:'',to:''};}
+  return r.kind==='adjust'?r.bill:r.kind==='payment'&&_vna.tab==='pos'&&r.bill||r.no;
 }
 /* After somebody else saved first: is there still something to do in this dialog? */
 const _vnaStill=D=>{const l=_vnaLine(D.id),r=_vnaRowOf(D.id);return{pay:1,add:1,mark:l&&l.left>0,change:l&&l.row,adjust:l&&l.row,ask:l&&l.row&&l.pieces!==l.row.pieces,void:r&&r.status!=='void',proofadd:r&&r.status!=='void'}[D.type];};
@@ -409,24 +420,29 @@ async function _vnaSetSave(job){
 async function _vnaOld(){
   const v=_vnaV(),o=_vna.old;if(!v||o[v.no]&&!o[v.no].error)return;
   o[v.no]='on';_vnaPaint();
-  try{o[v.no]=await vadStoreBook(v);}catch(e){o[v.no]={error:_vnaWhy(e,'read').replace('vendor accounts','store book')};}
+  try{o[v.no]=await vadStoreBook(v);}catch(e){o[v.no]={error:_vnaWhy(e,'read').replace('these accounts','the store book').replace('The accounts','The store book')};}
   _vnaPaint();
 }
 async function _vnaExcel(){
   const v=_vnaV(),r=_vnaRange();if(_vna.busy)return;
+  await _vnaXlsx(vacExport({lines:_vna.lines,book:vadData.book,vendor:v.no,range:r,name:v.name,who:_vnaWho}).filter(s=>s.name!=='Ledger'||_vnaOwner()),[v.name,r.from||(r.to?'start':'all'),r.to]);
+}
+/* sheets: [{name,rows}], file: the parts of its name */
+async function _vnaXlsx(sheets,file){
   const x=await _vnaRun('excel',async()=>{
     const XLSX=await gvLib('xlsx'),wb=XLSX.utils.book_new();
-    vacExport({lines:_vna.lines,book:vadData.book,vendor:v.no,range:r,name:v.name,who:_vnaWho}).filter(s=>s.name!=='Ledger'||_vnaOwner()).forEach(s=>{
+    sheets.forEach(s=>{
       const rows=s.rows.map(l=>l.map(c=>typeof c==='string'?_vnaTxt(c):c)),ws=XLSX.utils.aoa_to_sheet(rows);
       ws['!cols']=rows.reduce((w,l)=>{l.forEach((c,i)=>{w[i]=Math.min(44,Math.max(w[i]||8,String(c).length+2));});return w;},[]).map(wch=>({wch}));XLSX.utils.book_append_sheet(wb,ws,s.name);
     });
-    XLSX.writeFile(wb,[v.name,r.from||(r.to?'start':'all'),r.to].filter(Boolean).join('-').replace(/[^A-Za-z0-9]+/g,'-')+'.xlsx');return{ok:true};
+    XLSX.writeFile(wb,file.filter(Boolean).join('-').replace(/[^A-Za-z0-9]+/g,'-')+'.xlsx');return{ok:true};
   });
   _vnaPaint();showToast(x.error?'The Excel file could not be made. '+x.error:'The Excel file is made.',!!x.error);
 }
 
 /* ── clicks and typing ── */
-const _vnaGo=x=>{Object.assign(_vna,{n:_VNA_MORE,ln:_VNA_MORE,menu:''},x);_vnaPaint();const m=_vnaEl('main-content');if(m)m.scrollTop=0;window.scrollTo(0,0);_vnaEl('vna-h').focus({preventScroll:true});};
+const _vnaGo=x=>{Object.assign(_vna,{n:_VNA_MORE,ln:_VNA_MORE,menu:''},x);_vnaTop();};
+const _vnaTop=()=>{_vnaPaint();const m=_vnaEl('main-content');if(m)m.scrollTop=0;window.scrollTo(0,0);_vnaEl('vna-h').focus({preventScroll:true});};
 const _VNA_DO={
   again:()=>_vnaOpen(true),pos:()=>loadData(),list:()=>_vnaGo({view:'list'}),vendor:id=>_vnaGo({view:'vendor',vendor:id,tab:'pos',q:''}),setup:()=>_vnaSetOpen(),
   setopen:id=>{const S=_vna.set;S.open[id]=!S.open[id];delete S.err[id];_vnaPaint();const x=_vnaEl(`vna-s-${id}-d`);if(x)x.focus();},setsave:id=>_vnaSetSave(id),
@@ -448,6 +464,7 @@ function _vnaTyped(el){
   else if(a==='set'){const d=_vna.set.d[b],f=c.join('.');delete _vna.set.err[b];
     if(el.type==='checkbox'){d.stores=el.checked?d.stores.concat(f):d.stores.filter(x=>x!==f);if(!d.own)d.opening=String(_vna.set.plan.find(r=>r.job===b).stores.filter(s=>d.stores.includes(s.id)).reduce((n,s)=>n+s.balance,0));}
     else{d[f]=v;if(f==='opening')d.own=true;}}
+  else _vnaPg.typed(el,a,b,c.join('.'));
   _vnaPaint();
 }
 function _vnaFile(f){const D=_vna.dlg;if(!f||!D||_vna.busy)return;D.err=D.field='';D.leave=false;
@@ -469,7 +486,7 @@ function _vnaWire(root){
     if(e.key==='Escape'&&_vna.dlg){e.preventDefault();_vnaDlgShut();return;}
     if(m&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const l=[...m.children],i=l.indexOf(e.target);l[(i+(e.key==='ArrowDown'?1:l.length-1))%l.length].focus();return;}
     if(m&&e.key==='Tab'){_vna.menu='';_vnaPaint();return;}
-    if(e.key==='Enter'&&e.target.dataset.go){e.preventDefault();if(e.target.dataset.go==='price')_vnaPrice(e.target.dataset.id);else if(!(_vna.dlg&&e.target.dataset.f==='d.q'))_vnaSave();}
+    if(e.key==='Enter'&&e.target.dataset.go){e.preventDefault();if(e.target.dataset.go!=='save')_VNA_DO[e.target.dataset.go](e.target.dataset.id);else if(!(_vna.dlg&&e.target.dataset.f==='d.q'))_vnaSave();}
   });
   dlg.addEventListener('cancel',e=>{e.preventDefault();_vnaDlgShut();});
   dlg.addEventListener('close',()=>{if(_vna.dlg&&dlg.isConnected)dlg.showModal();});   // a browser that closes it anyway (a second Escape) loses nothing
