@@ -95,7 +95,7 @@ const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inve
   'color-library','shopify-intel','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
   'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports',
   'library','tb-dash','tb-calendar','tb-lists','tb-inbox','me',
-  'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close','vendor-accounts'];
+  'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close','vendor-accounts','fabric-suppliers'];
 const JOBS=[
   {id:'owner-light',user:'afnan',theme:'light',pages:OWNER_PAGES},
   {id:'owner-dark',user:'afnan',theme:'dark',pages:['','dashboard','po-registry','notes','boards-all']},

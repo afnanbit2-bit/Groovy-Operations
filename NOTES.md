@@ -1933,3 +1933,20 @@
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
 ### Next
 - Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.
+
+# Fabric suppliers and the roll count (branch claude/project-thread-gfiqkz, on top of the vendor accounts branch, 31 Dec 2026, sw v603)
+### Goal
+- Accounts > Fabric suppliers for Afnan and Ammar, the worth of the fabric, moving and dead fabric, kg or metres in Fabric In, one physical count. Reference: docs/claude/fabric-suppliers.md. Test copy only.
+### Decisions (Afnan)
+- Opening balance; per kg and per metre; only Afnan enters costs, only Afnan and Ammar see them; dead = 60 days without moving; renews every 12 hours, Refresh reloads only its own part; one count of all rolls; Master Accounts and Inventory Intel stay as they are.
+- Ours: Ammar may record a payment; one credit per return and receipt; a void stays void and the next one gets `-2`; prices half typed are kept in memory only, with a warning on leaving; a reserved roll keeps its weight in the count.
+### Files
+- New: js/fabric-suppliers-core.js, js/fabric-suppliers.js, js/fabric-count.js, css/fabric-suppliers.css, rules-candidates/fabric-book.edits.json, tests fabric-suppliers-core, fabric-suppliers-screen, fabric-count, fabric-suppliers-seed.js, rules-emulator-fabric-book.js.
+- Changed: js/vendor-accounts.js (its frame serves a second page), js/vendor-accounts-core.js, js/vendor-accounts-data.js (a book parameter), js/shared.js (the Accounts menu is a list, its height follows), js/fabric.js (unit, Count tab, missing rolls), js/gatepass.js (`oneUnit` in `_fabInvUpsert`), ui-kit FabricInventory.tsx (label wording), netlify/functions/vendor-proof.js, ma-backup.js, three smoke files.
+### Gotchas
+- `roll.status` has a new value, `missing`: ask for `in_stock`, never "not issued".
+- "Correct fabric" makes new rolls, so their count is lost: count again.
+- The fabric rule needs `vbFile` and `vbTrace` of the vendor rule: that one goes first. Both unpublished, so tests/invariants.test.js fails on `vendor_book` and `fabric_book`.
+- Rules language: `keys()` is a List, it has no `union`; use `concat`.
+### Next
+- Afnan tries the test copy (project files, fabric-suppliers/test-copy). Then vendor accounts live, this rule's publish request, merge, Afnan sets up the suppliers, the count.

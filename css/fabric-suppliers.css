@@ -14,7 +14,7 @@
 .fsp-rolls ul{list-style:none}
 .fsp-rolls li{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.6fr) minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
 .fsp-rolls li:last-child{border-bottom:0}
-.fsp-rolls li span+span{text-align:end}
+.fsp-rolls li>span+span{text-align:end}
 .vna .fsp-hist{display:grid;gap:4px}
 .fsp-big{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
 .fsp-bar{height:8px;border-radius:99px;background:var(--muted);overflow:hidden}
@@ -24,10 +24,13 @@
 .fct-hand{display:grid;gap:12px;max-width:640px}
 .fct-list{list-style:none}
 .fct-list li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr) minmax(0,1.2fr);align-items:center;gap:6px 12px;padding:8px 16px;border-top:1px solid var(--border);font-size:14px;font-variant-numeric:tabular-nums}
-.fct-list li span:last-child{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.fct-list li>span:last-child{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px}
 .fct-list .vna-sub{white-space:normal}
 @container (max-width:560px){
   .fct-list li{grid-template-columns:minmax(0,1fr) auto}
-  .fct-list li span:last-child{grid-column:span 2;justify-content:flex-start}
+  .fct-list li>span:last-child{grid-column:span 2;justify-content:flex-start}
   .fsp-rolls li{gap:8px}
 }
+.fsp-do{overflow:hidden;background:var(--warning-soft)}
+.fsp-do .vna-note{padding-block:7px;border-radius:0}
+.fsp-do .vna-note+.vna-note{border-top:1px solid color-mix(in oklab,var(--warning-soft-foreground) 18%,transparent)}

@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-30
+updated: 2026-12-31
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -19,6 +19,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 - **Vendor accounts (Built on a branch, not live, 30 Dec).** Main menu Accounts, Vendors, for Afnan, Ammar and Mustafa: POs come in by themselves, prices are remembered per product, payments with proof (cash needs none), adjustments on a bill, Excel, a ledger and a set-up step for the owners. Store > Accounts leaves out the vendors that are set up. It stands alone; nothing of Master Accounts is touched. The database rule for it is a draft and goes out first.
+- **Fabric suppliers (Built on a branch, not live, 31 Dec).** Main menu Accounts, Fabric suppliers, for Afnan and Ammar: what came in, what went back, payments with proof, a balance from an opening day, and which fabric moves and which stands. Fabric In asks kg or metres, and Fabric Inventory has a Count tab for one physical count of all rolls. It sits on the vendor accounts branch, which goes out first. The database rule is a draft.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
@@ -26,6 +27,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - QC, garment dye, B-stock and warehouse logic.
 
 ## Decided
+- Fabric suppliers get proper accounts from an opening balance. Fabric is bought per kg and per metre. Only Afnan enters fabric costs, only Afnan and Ammar see them. Fabric that has not moved for 60 days is dead. The figures renew every 12 hours, and a refresh button reloads only its own part. All rolls are counted once at the start. (Afnan)
 - Finish the logic in today's code now, move screens to React later. (Afnan, 26 Dec)
 - New PO never refuses a product. Missing details are collected while the PO is made and saved to the Product Library. This replaces the earlier rule that a product must be approved first. (Afnan, 27 Dec)
 - Suggested POs and New PO are one screen. (Afnan, 27 Dec)
@@ -55,6 +57,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 None at the moment.
 
 ## Proposed
+- Fabric suppliers: Ammar may record a payment, everything else there is Afnan's. A roll not found twice is confirmed as missing by Afnan, Ammar or Mustafa. A reserved roll keeps its weight in the count.
 - Keep rules and calculations in plain `.js` files, apart from screen drawing, so they carry over when a screen moves.
 - Move a redesigned screen only once. PO Registry should not be the first to move, because it has just been redesigned.
 - "The current push session" means New PO, PO Registry and Cutting. All three went out in slate and are to change to Studio next, in one small change. This is how Afnan's Claude reads Afnan's answer; Afnan has not said it in those words.
@@ -73,9 +76,10 @@ None at the moment.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.
 - Ammar's 11 proposed additions to the PO and product screens. Asked, no answer yet.
 
-## Claims (30 Dec 2026)
+## Claims (31 Dec 2026)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
 - Vendor accounts: `js/vendor-accounts-core.js`, `js/vendor-accounts-data.js`, `js/vendor-accounts.js`, `css/vendor-accounts.css`, `js/store-accounts.js`, `netlify/functions/vendor-proof.js`. Nothing of Master Accounts is touched.
+- Fabric suppliers: `js/fabric-suppliers-core.js`, `js/fabric-suppliers.js`, `js/fabric-count.js`, `css/fabric-suppliers.css`, and small changes in `js/fabric.js`, `js/gatepass.js` (`_fabInvUpsert`), `js/shared.js` (menu) and one line of wording in `ui-kit/src/screens/FabricInventory.tsx`.
 - No other open claim. `index.html` and `sw.js` are claimed only at the moment of a merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 

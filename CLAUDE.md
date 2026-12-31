@@ -103,6 +103,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Mood Boards / Creative Hub / Notes | docs/claude/mood-boards.md | js/boards.js, js/notes.js |
 | Store Accounts + warehouse sales | docs/claude/store-accounts.md | js/store-accounts.js, js/warehouse-sales.js |
 | Vendor accounts (outside vendors: bills, payments, proof) | docs/claude/vendor-accounts.md | js/vendor-accounts*.js, vendor-proof.js, vendor_book |
+| Fabric suppliers (purchases, returns, payments, fabric worth), the roll count | docs/claude/fabric-suppliers.md | js/fabric-suppliers*.js, js/fabric-count.js, fabric_book, roll status 'missing' |
 | Master Accounts (M1, M2) | docs/claude/master-accounts.md | js/ma-core.js, js/master-accounts.js, ma_* rules |
 | Project Denim + PostEx freshness | docs/claude/project-denim.md | js/project-denim.js, PostEx sync/reconcile |
 | Marketing | docs/claude/marketing.md | js/marketing.js, creators, Paid PR, IG |

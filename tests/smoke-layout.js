@@ -5402,6 +5402,8 @@ const FRAGMENTS={
   },
   'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments']),
   'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','setup']),
+  'accounts, fabric suppliers — the overview, prices to enter, one supplier, the worth':()=>_fspFragment(['over','price','supplier','worth']),
+  'accounts, fabric suppliers — the dialogs, and the roll count':()=>_fspFragment(['fsup','fbuy','fback','fpay','fadj','frate','count']),
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
@@ -5409,6 +5411,21 @@ const FRAGMENTS={
     return Promise.resolve(html);
   }
 };
+
+/* Accounts > Fabric suppliers as Afnan sees it: a supplier with an opening balance and one priced receipt, a return waiting; and the Count tab with a roll on the scale. */
+async function _fspFragment(what){
+  const a=require('./fabric-suppliers-seed')('afnan'),out=[],put=(t,id,d)=>a.run(`_vna.dlg={type:'${t}',id:'${id}',d:Object.assign(_VNA_NEW.${t}('${id}'),${JSON.stringify(d||{})}),start:'',err:'',field:''}`);
+  await a.run('_fspOpen()');put('fsup','JR Trader',{name:'JR Traders',names:['JR Trader'],date:'2026-01-01',amount:'5000'});await a.run('_vnaSave()');put('fsup','Akhlaq',{date:'2026-01-01',amount:'0'});await a.run('_vnaSave()');
+  put('fbuy','FAB-004',{rate:'700'});await a.run('_vnaSave()');
+  const jr=a.run("fscSuppliers(_fsp.book).find(x=>x.name==='JR Traders').no"),of={fsup:'Daniyal Twill',fbuy:'FAB-002',fback:'R-mv1-FAB-001',fpay:jr,fadj:jr,frate:'drill__260gsm__olive'};
+  a.run(`_fsp.supplier='${jr}'`);
+  for(const w of what){
+    if(w==='count'){a.run("_vnaPg=_FCT_PG;document.querySelector=()=>null;_vna.dlg=null;_VNA_DO.fctgo('J3');_fct.open['jersey__220gsm__black']=true");out.push('<div class="vna-page">'+a.run('_fctHTML()')+'</div>');}
+    else if(of[w]){put(w,of[w]);a.run("_vna.dlg.err='Write the amount in rupees.'");out.push('<div class="vna-dlg" style="position:static;margin:16px 0">'+a.run('_vnaDlgHTML()')+'</div>');}
+    else out.push('<div class="vna-page">'+a.run(`_fsp.view='${w}';_fspHTML()`)+'</div>');
+  }
+  return{widths:[1900,1280,768,420],html:'<link rel="stylesheet" href="/css/grvy-studio.css"><link rel="stylesheet" href="/css/vendor-accounts.css"><link rel="stylesheet" href="/css/fabric-suppliers.css"><div class="grvy-studio vna">'+out.join('')+'</div>'};
+}
 
 /* Accounts > Vendors as Ammar sees it: a bill with an adjustment, a part payment, a line that needs a price. */
 async function _vnaFragment(what){
