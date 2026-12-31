@@ -1921,3 +1921,5 @@
 - Gotcha: Google does not read `a in b == c` from left to right. chk/expr.js printed such an expression without brackets; the emulator comparison caught it, `print` now always brackets, deepcheck.js refuses the form without them.
 - Gotcha: arguments and `let` values are evaluated before the call; the emulator passes a failure on as a value. squeeze only makes an expression that can fail an argument when the helper fails with it.
 - Gotcha: every helper call costs evaluated expressions (cap 1,000 per request). No helpers in code reachable from a path whose worst case is over 800; so a patch that pushes a path over 800 costs more bytes than its own text.
+- Proof on live 98f43525: deep check 720 path + method pairs equal (own parser and Google's); emulator, every request answered by both texts: 0 differences, every one of the 440 allow statements had an allowed case; the 40 emulator suites give the same results on both.
+- Not proven: that production counts evaluated expressions exactly as the emulator does.
