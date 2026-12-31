@@ -1,29 +1,34 @@
-// ── Roles, not names: the pure rules of the grant tool (step 2) ──────────
+// ── Roles, not names: the server's half of the rules ─────────────────────
 // Plain functions, no Firebase, no network, no clock of their own: tests/roles-server.test.js calls them directly.
-// The table (which role, who may give it) is js/roles-core.js. Records and order of writes: netlify/lib/roles-server.js.
-// Details: docs/claude/roles.md.
+// Whether a role may be given is decided by js/roles-give.js (rogCheck), the same file the screens ask; the table is
+// js/roles-core.js. Here is only what a screen cannot know: who the caller is by the live records, the claims, and how a
+// record ends. Records and order of writes: netlify/lib/roles-server.js. Details: docs/claude/roles.md.
 //
 // One assignment record (role_assignments/{id}):
-//   {role, code, employeeId, uid, from, to, givenBy, givenByEmployeeId, reason, closing, endedAt, endedBy, endReason}
-//   uid      null for a label (rolIsLabel): it opens nothing, needs no login and never reaches a token.
+//   {role, code, employeeId, uid, from, to, cover, givenBy, givenByEmployeeId, givenAt, reason, extendReason, requestId,
+//    closing, endedAt, endedBy, endReason, handTo}
+//   uid      null for a label (rolIsLabel): it opens nothing, needs no login and never reaches a token. null for any other
+//            role = pending: the person has no login yet. It is filled in when the sign-up is activated.
+//   from     may lie ahead: the clock (role-expiry) switches it on.
 //   to       null = no end date. A cover holds its future end date here. Ending a record sets it to that moment.
-//   closing  null, or {by, reason, at} while a removal is under way: it already counts as NOT held.
+//   cover    null, or {forEmployeeId}: stands in for the holder of a one-holder seat.
+//   requestId  the sign-up request it was given with, or null.
+//   closing  null, or {by, byEmployeeId, reason, at, how, handTo} while it is being ended: it already counts as NOT held.
 //   endedAt  null while the record is open. Set once, never cleared; a record is never deleted.
 'use strict';
 const ROL = require('../../js/roles-core.js');
+const GIVE = require('../../js/roles-give.js');
 const { OWNER_EMAILS } = require('./signup-core.js');
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const COVER_MAX_DAYS = 14;              // a longer cover needs an Owner
+const DAY_MS = GIVE.ROG_DAY_MS;
 const CLAIMS_MAX = 900;                 // same limit as buildClaims (Firebase refuses 1000)
-const REASON_MIN = 3, REASON_MAX = 300;
 
-const no = (status, error) => ({ ok: false, status, error });
+const no = (status, error, extra) => Object.assign({ ok: false, status, error }, extra);
+const STATUS = { unknown: 400, date: 400, closed: 403, right: 403, self: 403 };     // every other refusal of rogCheck is a 409
 
-// Anything unreadable in a record counts as not held.
+// Anything unreadable in a record counts as not held. A role that waits for a login or a later start is not held yet.
 function isActive(a, now) {
-  return !!a && !!ROL.rolByCode(a.code) && !a.closing && a.endedAt === null && typeof a.from === 'number' && a.from <= now
-    && (a.to === null || (typeof a.to === 'number' && a.to > now));
+  return !!a && !!ROL.rolByCode(a.code) && a.endedAt === null && a.to !== undefined && GIVE.rogState(a, now) === 'active';
 }
 // The codes that open something: rolCodes leaves labels out.
 function activeCodes(assignments, now) {
@@ -58,39 +63,33 @@ function isSelf(caller, target) {
     || (!!target.username && target.username === caller.username);
 }
 
-function cleanReason(v) {
-  const s = String(typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim();
-  return s.length >= REASON_MIN && s.length <= REASON_MAX ? s : null;
+const badReason = () => no(400, 'Write a reason (3 to 300 characters).');
+
+// open: every open record. target: {uid, employeeId, username, claims}; uid null = a label, or no login yet.
+// extra: ids of the other roles given in the same go. cover: null or {forEmployeeId, reason}, with `to` as its last day.
+// → {ok:true, from, to} as they are to be stored, or a refusal in the words of rogCheck.
+function decideGrant({ caller, open, target, code, from, to, cover, extra, reason, now, nameOf }) {
+  const row = ROL.rolByCode(code), me = callerStanding(caller, open, now);
+  if (cover && typeof to !== 'number') return no(400, 'A cover needs an end date.');
+  const start = typeof from === 'number' && from > now ? from : now;
+  const c = GIVE.rogCheck({
+    codes: me.codes, bootstrapOwner: me.bootstrap, self: isSelf(caller, target), role: row ? row.id : '',
+    target: { employeeId: target.employeeId, uid: target.uid, login: !!target.uid }, assignments: open, extra, from, to, now, nameOf,
+    cover: cover ? { forEmployeeId: cover.forEmployeeId, days: GIVE.rogDays(start, to), reason: cover.reason } : null
+  });
+  if (!c.ok) return no(STATUS[c.why] || 409, c.reason + '.', { why: c.why, useCover: c.useCover });
+  if (!GIVE.rogReason(reason)) return badReason();
+  if (!ROL.rolIsLabel(code)) {
+    const all = open.filter(a => a.employeeId === target.employeeId || (!!target.uid && a.uid === target.uid)).map(a => a.code)
+      .concat((extra || []).map(id => (ROL.rolById(id) || {}).code), code);
+    try { mergeRoleClaims(target.claims, all); } catch (_) { return no(409, 'This login cannot carry another role.'); }
+  }
+  return { ok: true, from: c.from, to: c.to };
 }
 
-// open: every open record. target: {uid, employeeId, username, claims}; for a label uid is null and claims undefined. to: null or epoch ms.
-function decideGrant({ caller, open, target, code, to, reason, now }) {
-  const row = ROL.rolByCode(code);
-  if (!row) return no(400, 'Unknown role.');
-  if (!row.grantable) return no(403, 'This role cannot be given yet.');
-  const me = callerStanding(caller, open, now), self = isSelf(caller, target);
-  if (!ROL.rolCanGrant(me.codes, code, { self: false })) return no(403, 'You may not give this role.');
-  if (!ROL.rolCanGrant(me.codes, code, { self })) return no(403, 'You may not give a role to yourself.');
-  if (!cleanReason(reason)) return no(400, 'Write a reason (' + REASON_MIN + ' to ' + REASON_MAX + ' characters).');
-  if (to !== null) {
-    if (typeof to !== 'number' || !Number.isFinite(to) || to <= now) return no(400, 'The end date must be in the future.');
-    // The last Owner must not run out by the clock.
-    if (code === 'own') return no(400, 'An Owner role has no end date.');
-    if (to - now > COVER_MAX_DAYS * DAY_MS && !ROL.rolHas(me.codes, 'own')) return no(403, 'A cover is at most ' + COVER_MAX_DAYS + ' days. An Owner can give a longer one.');
-  }
-  // Recording somebody else first would end the built-in standing of the one doing it.
-  if (me.bootstrap && code === 'own' && !self) return no(409, 'Record your own Owner role first.');
-  // A label belongs to the employee, everything else to a login.
-  const holder = a => (ROL.rolIsLabel(code) ? a.employeeId === target.employeeId : a.uid === target.uid);
-  if (open.some(a => a.code === code && holder(a) && isActive(a, now))) return no(409, 'This person already holds this role. End it first to change it.');
-  if (ROL.rolIsLabel(code)) return { ok: true };       // no conflict and no claims to look at
-  // By person, not only by login: two logins must not get around a forbidden pair.
-  const person = activeCodes(open.filter(a => a.uid === target.uid || a.employeeId === target.employeeId), now);
-  const clash = ROL.rolConflict(person.concat(code));
-  if (clash) return no(409, 'One person cannot hold both ' + clash.map(c => ROL.rolByCode(c).label).join(' and ') + '.');
-  const mine = activeCodes(open.filter(a => a.uid === target.uid), now);
-  try { mergeRoleClaims(target.claims, mine.concat(code)); } catch (_) { return no(409, 'This login cannot carry another role.'); }
-  return { ok: true };
+// Would no Owner be left without this record? Another record of the same person does not count.
+function isLastOwner(record, open, now) {
+  return record.code === 'own' && !open.some(a => a.code === 'own' && a.uid !== record.uid && a.employeeId !== record.employeeId && isActive(a, now));
 }
 
 // Not rolCanGrant: a role that is closed for granting must still be removable.
@@ -102,16 +101,16 @@ function decideRemove({ caller, open, record, targetUsername, reason, now }) {
   if (record.code === 'own') {
     if (self) return no(403, 'Only another Owner can end an Owner role.');
     // A removal already under way was checked when it began: it may always be finished.
-    if (!record.closing && !open.some(a => a.code === 'own' && a.uid !== record.uid && isActive(a, now))) return no(409, 'The last Owner cannot be removed.');
+    if (!record.closing && isLastOwner(record, open, now)) return no(409, 'The last Owner cannot be removed.');
   } else if (self && !ROL.rolHas(me.codes, 'own')) return no(403, 'You may not end your own role.');
-  if (!cleanReason(reason)) return no(400, 'Write a reason (' + REASON_MIN + ' to ' + REASON_MAX + ' characters).');
+  if (!GIVE.rogReason(reason)) return badReason();
   return { ok: true };
 }
 
 // The fields that end a record, or null when nothing is due.
 function endFields(a, now) {
   if (!a || a.endedAt !== null) return null;
-  if (a.closing) return { to: typeof a.to === 'number' ? Math.min(a.to, now) : now, closing: null, endedAt: now, endedBy: a.closing.by, endReason: a.closing.reason };
+  if (a.closing) return { to: typeof a.to === 'number' ? Math.min(a.to, now) : now, closing: null, endedAt: now, endedBy: a.closing.by, endReason: a.closing.reason, handTo: a.closing.handTo || null };
   if (typeof a.to === 'number' && a.to <= now) return { endedAt: now, endedBy: 'expiry', endReason: 'End date reached' };
   return null;
 }
@@ -122,4 +121,4 @@ function rolesEnabled(env) {
   return v === '1' || v === 'true';
 }
 
-module.exports = { DAY_MS, COVER_MAX_DAYS, CLAIMS_MAX, isActive, activeCodes, mergeRoleClaims, claimsSize, callerStanding, isSelf, cleanReason, decideGrant, decideRemove, endFields, rolesEnabled };
+module.exports = { DAY_MS, CLAIMS_MAX, isActive, activeCodes, mergeRoleClaims, claimsSize, callerStanding, isSelf, isLastOwner, decideGrant, decideRemove, endFields, rolesEnabled };

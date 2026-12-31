@@ -1,5 +1,5 @@
-/* Roles, not names, step 2: the grant tool. netlify/lib/roles-server-core.js (rules), netlify/lib/roles-server.js (records, claims and
-   their order), netlify/functions/role-grant.js and role-expiry.js, against the in-memory Firestore and Auth of tests/signup-stub.js.
+/* Roles, not names, steps 2 and 4: the grant tool. netlify/lib/roles-server-core.js (rules), netlify/lib/roles-server.js (records, claims and
+   their order), roles-people.js, roles-leaver.js, netlify/functions/role-grant.js and role-expiry.js, against the in-memory Firestore and Auth of tests/signup-stub.js.
    NOT run against live Firebase: that a real token carries `r` after a refresh, and Firestore's own locking of a query inside a
    transaction, are not proved here. The test people are made up. */
 'use strict';
@@ -10,6 +10,7 @@ const { suite, ROOT } = require('./harness');
 const stub = require('./signup-stub');
 const C = require('../netlify/lib/roles-server-core.js');
 const R = require('../js/roles-core.js');
+const G = require('../js/roles-give.js');
 const { OWNER_EMAILS, buildClaims, ROLE_TEMPLATES } = require('../netlify/lib/signup-core.js');
 const { QA_EMAIL, QA_UID } = require('../netlify/lib/bridge-core.js');
 
@@ -165,7 +166,9 @@ async function tool(s, use, logs) {
   w.env.seed('employees', 'E-out', { username: 'outside', status: 'active' }); w.login('U-out', 'outside@partner.test');
   w.login(QA_UID, QA_EMAIL); w.env.seed('employees', 'E-qa', { username: QA_EMAIL.split('@')[0], status: 'active' });
   s.eq('no employee, an unknown one, an inactive one', J([(await w.call('U-O1', { action: 'grant', role: 'qcc', reason: 'abc' })).http, (await w.grant('U-O1', 'qcc', 'nobody')).http, (await w.grant('U-O1', 'qcc', 'left')).http]), '[400,404,404]');
-  s.eq('no login', (await w.grant('U-O1', 'qcc', 'gone')).http, 404);
+  s.eq('a login that is named and does not exist', J([(await w.grant('U-O1', 'qcc', 'gone', { username: 'gone' })).http, (await w.grant('U-O1', 'qcc', 'gone', { uid: 'U-none' })).http]), '[404,404]');
+  w.env.seed('employees', 'E-old', { username: require('../netlify/lib/legacy-logins.js').LEGACY_LOGIN_USERNAMES[5], status: 'active' });
+  s.eq('a built-in username whose login is gone: no sign-up can ever make it', (await w.grant('U-O1', 'qcc', 'old')).http, 404);
   w.byUid['U-testd'].disabled = true;
   s.eq('a disabled login', (await w.grant('U-O1', 'qcc', 'testd')).http, 404);
   s.eq('somebody else\'s login, by uid and by username', J([(await w.grant('U-O1', 'qcc', 'testa', { uid: 'U-testb' })).http, (await w.grant('U-O1', 'qcc', 'testa', { username: 'testb' })).http]), '[409,409]');
@@ -238,19 +241,19 @@ async function tool(s, use, logs) {
 
   s.section('a cover and its end date');
   w = world(); w.owners(); w.hold('opm', 'U-testa');
-  s.eq('at most 14 days, unless an Owner gives it', J([(await w.grant('U-testa', 'ctl', 'testb', { to: Date.now() + 14 * DAY + 60000 })).http, (await w.grant('U-testa', 'ctl', 'testb', { to: Date.now() + 14 * DAY })).http, (await w.grant('U-O1', 'ctl', 'testc', { to: Date.now() + 40 * DAY })).http]), '[403,200,200]');
+  s.eq('at most 14 days, unless an Owner gives it', J([(await w.grant('U-testa', 'stl', 'testb', { to: G.rogDayEnd(Date.now() + 14 * DAY) + 1 })).http, (await w.grant('U-testa', 'stl', 'testb', { to: Date.now() + 14 * DAY })).http, (await w.grant('U-O1', 'stl', 'testc', { to: Date.now() + 40 * DAY })).http]), '[403,200,200]');
   await w.grant('U-O1', 'stk', 'testb');
-  s.eq('it works while it lasts', w.r('U-testb'), 'stk,ctl');
+  s.eq('it works while it lasts', w.r('U-testb'), 'stk,stl');
   clock = realNow() + 13 * DAY; await H.expiry();
-  s.eq('a day early nothing ends', w.r('U-testb'), 'stk,ctl');
+  s.eq('a day early nothing ends', w.r('U-testb'), 'stk,stl');
   clock = realNow() + 15 * DAY;
   s.eq('a cover past its end gives nothing even before the clock has run', J((await w.call('U-O1', { action: 'list' })).assignments.filter(a => a.uid === 'U-testb').map(a => a.state).sort()), J(['active', 'expired']));
   x = JSON.parse((await H.expiry()).body).report;
-  const cov = Object.keys(w.A()).find(k => w.A()[k].uid === 'U-testb' && w.A()[k].code === 'ctl');
-  s.ok('then the claims lose it, the record is ended and logged', w.r('U-testb') === 'stk' && w.r('U-testc') === 'ctl' && x.ended === 1 && w.A()[cov].endedBy === 'expiry' && w.A()[cov].to < clock && w.L()[cov + '-end'].action === 'expiry', J(x));
+  const cov = Object.keys(w.A()).find(k => w.A()[k].uid === 'U-testb' && w.A()[k].code === 'stl');
+  s.ok('then the claims lose it, the record is ended and logged', w.r('U-testb') === 'stk' && w.r('U-testc') === 'stl' && x.ended === 1 && w.A()[cov].endedBy === 'expiry' && w.A()[cov].to < clock && w.L()[cov + '-end'].action === 'expiry', J(x));
   const n = w.env.writes.length; await H.expiry();
   s.eq('a second run writes nothing', w.env.writes.length, n);
-  s.eq('it can be given again', (await w.grant('U-testa', 'ctl', 'testb')).http, 200);
+  s.eq('it can be given again', (await w.grant('U-testa', 'stl', 'testb')).http, 200);
   clock = null;
 
   s.section('a record that runs out while the clock is looking');
@@ -372,6 +375,8 @@ async function tool(s, use, logs) {
     s.ok('the person is read there, the records stay in the default one', x.http === 200 && !!w.A()[x.id] && !hr.writes.length);
   }
 
+  await require('./roles-step4.js')({ s, world, H, logs, setClock: t => { clock = t; }, realNow });
+
   s.ok('no address, token or reason is ever logged', logs.length > 0 && !logs.some(l => /@|Test reason|U-|E-/.test(l)), logs.length + ' lines');
   Date.now = realNow;
 }
@@ -391,16 +396,18 @@ function sources(s) {
       const near = code.slice(0, m.index), call = code.slice(m.index).match(/^setCustomUserClaims\(\s*[\w.]+,\s*([^;\n]+)\)/);
       const arg = call ? call[1].trim() : '';
       const merged = /^\w+$/.test(arg) && new RegExp('const ' + arg + ' = core\\.mergeRoleClaims\\(').test(near);
-      if (f !== SEED && !/^core\.buildClaims\(/.test(arg) && !merged) bad.push(f + ': ' + (arg || m[0]));
+      if (f !== SEED && !/^rolesCore\.mergeRoleClaims\(core\.buildClaims\(/.test(arg) && !merged) bad.push(f + ': ' + (arg || m[0]));
     }
   });
-  s.eq('claims are written only from buildClaims (a new login) or mergeRoleClaims', bad.join(' | ') || 'none', 'none');
+  s.eq('claims are written only through mergeRoleClaims, for a new login on top of buildClaims', bad.join(' | ') || 'none', 'none');
   s.eq('and only in these files', J(Array.from(new Set(writers)).sort()), J(['netlify/functions/signup-activate.js', 'netlify/lib/roles-server.js', SEED]));
-  s.ok('signup-activate writes claims only on the user it has just created', /createUser\([\s\S]{0,200}?setCustomUserClaims\(uid, core\.buildClaims\(/.test(read('netlify/functions/signup-activate.js')));
+  s.ok('signup-activate writes claims once, on the user it has just created', /createUser\([\s\S]{0,700}?setCustomUserClaims\(uid, rolesCore\.mergeRoleClaims\(core\.buildClaims\(/.test(read('netlify/functions/signup-activate.js')) && read('netlify/functions/signup-activate.js').split('setCustomUserClaims(').length === 2);
   const tokens = files.filter(f => f.startsWith('netlify/')).flatMap(f => read(f).replace(/^\s*\/\/.*$/gm, '').split('createCustomToken(').slice(1).map(t => t.slice(0, t.indexOf(')'))));
   s.ok('no custom token (act-as, passkey) carries r: an acting session has the roles of the person it acts as', tokens.length === 3 && !tokens.some(t => /\br\s*[:,}]/.test(t.replace(/actId: ref\.id/, ''))), J(tokens));
   const rules = ['firestore.rules'].concat(fs.readdirSync(ROOT).filter(f => /\.rules$/.test(f) && f !== 'firestore.rules'));
-  s.ok('no rule names the two collections and no catch-all reaches them: clients are refused', rules.every(f => { const t = read(f).replace(/\/\/.*$/gm, ''); return !/role_assignments|role_log/.test(t) && !/=\*\*\}/.test(t) && !/match \/\{(?!database\})[^}]*\}/.test(t); }), rules.join());
+  s.ok('no rule names the three collections and no catch-all reaches them: clients are refused', rules.every(f => { const t = read(f).replace(/\/\/.*$/gm, ''); return !/role_assignments|role_log|role_tasks/.test(t) && !/=\*\*\}/.test(t) && !/match \/\{(?!database\})[^}]*\}/.test(t); }), rules.join());
   s.ok('only the one module writes the records, and never deletes', files.filter(f => /role_assignments|role_log/.test(read(f).replace(/^\s*(\/\/|\*|\/\*).*$/gm, ''))).join() === 'netlify/lib/roles-server.js' && !/\.delete\(/.test(read('netlify/lib/roles-server.js')));
+  s.ok('the tasks likewise, and nothing about roles ever disables or deletes a login', files.filter(f => /['"]role_tasks['"]/.test(read(f))).join() === 'netlify/lib/roles-leaver.js' && ['netlify/lib/roles-server.js', 'netlify/lib/roles-people.js', 'netlify/lib/roles-leaver.js', 'netlify/functions/role-grant.js', 'netlify/functions/role-expiry.js'].every(f => !/updateUser|deleteUser|revokeRefreshTokens|\.delete\(/.test(read(f))));
+  s.ok('the server asks js/roles-give.js and keeps no rule of its own', /GIVE\.rogCheck\(/.test(read('netlify/lib/roles-server-core.js')) && files.filter(f => f.startsWith('netlify/') && /rolCanGrant\(|rolConflict\(/.test(read(f)) && !f.endsWith('hrm-roles.mjs')).join() === 'netlify/functions/role-grant.js');
   s.ok('netlify.toml runs the clock every 15 minutes', /\[functions\."role-expiry"\]\n  schedule = "\*\/15 \* \* \* \*"/.test(read('netlify.toml')));
 }
