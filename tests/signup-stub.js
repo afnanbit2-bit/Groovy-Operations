@@ -33,16 +33,19 @@ function make() {
     update: async u => { if (!(cols[c] && cols[c][id])) throw Object.assign(new Error('nf'), { code: 5 }); merge(c, id, u); },
     delete: async () => delDoc(c, id)
   });
+  const matches = (x, op, v) => (op === 'in' ? Array.isArray(v) && v.includes(x) : op === '>=' ? typeof x === typeof v && x >= v : op === '<=' ? typeof x === typeof v && x <= v : x === v);
   const query = (c, st) => {
     st = st || { f: [], ord: null, lim: Infinity };
     const q = {
       path: c,   // a query read in a transaction is watched by its whole collection
-      where: (fld, op, v) => query(c, { f: st.f.concat([[fld, v, op]]), ord: st.ord, lim: st.lim }),
+      where: (fld, op, v) => query(c, { f: st.f.concat([[fld, v, op || '==']]), ord: st.ord, lim: st.lim }),
       orderBy: (fld, dir) => query(c, { f: st.f, ord: [fld, dir || 'asc'], lim: st.lim }),
       limit: n => query(c, { f: st.f, ord: st.ord, lim: n }),
+      // aggregation: count() of the filtered documents (limit ignored, as Firestore does for a count without one)
+      count: () => ({ get: async () => ({ data: () => ({ count: Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => matches(cols[c][id][fl], op, v))).length }) }) }),
       get: async () => {
-        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => (op === '>=' ? typeof cols[c][id][fl] === typeof v && cols[c][id][fl] >= v : cols[c][id][fl] === v)));
-        if (st.ord) { const [fl, dir] = st.ord; ids.sort((a, b) => (cols[c][a][fl] - cols[c][b][fl]) * (dir === 'desc' ? -1 : 1)); }
+        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => matches(cols[c][id][fl], op, v)));
+        if (st.ord) { const [fl, dir] = st.ord; ids.sort((a, b) => { const x = cols[c][a][fl], y = cols[c][b][fl]; return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'desc' ? -1 : 1); }); }
         ids = ids.slice(0, st.lim);
         return { docs: ids.map(id => snapOf(c, id)), size: ids.length, empty: !ids.length };
       }

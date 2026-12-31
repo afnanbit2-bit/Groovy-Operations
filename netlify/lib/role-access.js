@@ -45,10 +45,22 @@ async function byRecords(admin, t, ...codes) {
   }
 }
 
+// The caller's role codes from a VERIFIED token, for a function that is open to every signed-in employee and only WIDENS what it shows by role
+// (the role dashboard). `email` is the caller's address as the function already resolved it (a passkey token carries none). Synchronous, token only:
+// no record is read. [] for an act-as session, the look-only test login, an outside address, no token; labels never count (rolCodes drops them).
+// It is not a gate: nothing here says yes or no to a request, so it is not in the table of tests/roles-access.test.js; its own cases are there too.
+function tokenCodes(t, email) {
+  const { QA_EMAIL, QA_UID } = require('./bridge-core.js');     // here, not at the top: bridge-core asks this file
+  if (!t || actas.isActing(t) || (t.uid || t.sub) === QA_UID) return [];
+  const e = lower(email);
+  if (!e.endsWith(DOMAIN) || e === QA_EMAIL) return [];
+  return ROL.rolCodes(t);
+}
+
 // Does this ACCOUNT hold the role? For a target, not a caller: `user` is a fresh Admin SDK user record, whose stored
 // claims are kept equal to the assignment records.
 function accountHas(user, code) {
   return ROL.rolHas(ROL.rolCodes(user && user.customClaims), code);
 }
 
-module.exports = { byToken, byRecords, accountHas };
+module.exports = { byToken, byRecords, accountHas, tokenCodes };

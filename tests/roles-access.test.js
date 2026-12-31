@@ -67,6 +67,7 @@ module.exports = async function () {
   try {
     await gates(s, e => { env = e; }, quiet);
     await targets(s, e => { env = e; }, quiet);
+    codesOfToken(s);
     sources(s);
   } finally {
     Module._load = orig; global.fetch = realFetch; console.log = ol; console.error = oe; console.warn = ow; fresh();
@@ -151,6 +152,19 @@ async function targets(s, use, quiet) {
   };
   const owner = await act({ r: ['own'] }), plain = await act({ r: ['str'] });
   s.ok('an Owner by role cannot be acted as, anybody else can', owner.http === 403 && /Owners cannot/.test(owner.body.error) && plain.http === 200, J([owner, plain.http]));
+}
+
+// tokenCodes: the codes of a verified token for a function that is open to everybody and only widens by role (netlify/lib/dash-scope.js). Not a gate.
+function codesOfToken(s) {
+  s.section('tokenCodes: the token\'s codes, with the same exclusions as the gates');
+  const { tokenCodes } = require('../netlify/lib/role-access.js');
+  const { QA_EMAIL, QA_UID } = require('../netlify/lib/bridge-core.js');
+  const t = (o) => Object.assign({ uid: 'U-testa', email: 'testa@groovy.op', r: ['own', 'bnd', 'zzz'] }, o);
+  s.eq('a staff login: its codes, no label, no made-up code', J(tokenCodes(t(), 'testa@groovy.op')), J(['own']));
+  s.eq('act-as: none', J(tokenCodes(t({ actAs: 'U-o', actAsExp: Date.now() + 6e4, actId: 'L' }), 'testa@groovy.op')), '[]');
+  s.eq('the test login by uid and by address: none', J([tokenCodes(t({ uid: QA_UID }), 'x@groovy.op'), tokenCodes(t(), QA_EMAIL)]), J([[], []]));
+  s.eq('an outside address, no address, a missing token: none', J([tokenCodes(t(), 'testa@example.com'), tokenCodes(t(), ''), tokenCodes(null, 'testa@groovy.op')]), J([[], [], []]));
+  s.eq('claims that are not a list: none', J([tokenCodes(t({ r: 'own' }), 'testa@groovy.op'), tokenCodes(t({ r: undefined }), 'testa@groovy.op')]), J([[], []]));
 }
 
 function sources(s) {
