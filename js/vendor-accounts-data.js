@@ -31,14 +31,16 @@ async function vadNews(x){
   return vacNews(was,vadData.book,x);
 }
 
-/* Saves one answer of the core with its touch, or several {col,id,data,was,merge} together: all or nothing, and only where the stored document is still the one the person saw. Returns the first document. */
+/* Saves one answer of the core with its touch, or several {col,id,data,was,merge} together: all or nothing (w.same: rows that must not have changed either), and only where the stored document is still the one the person saw. Returns the first document. */
 const _vadMark=d=>d?JSON.stringify([d.rev,d.status]):'';
 async function vadSave(w){
   if(w.error)throw new Error(w.error);
   if(!vadCanWrite())throw new Error('Only Afnan, Ammar and Mustafa record here.');
-  const writes=[].concat(w,w.touch||[]).map(x=>Object.assign({col:'vendor_book'},x,{ref:doc(db,x.col||'vendor_book',x.id)}));
+  const writes=[].concat(...[].concat(w).map(x=>[].concat(x,x.touch||[]))).map(x=>Object.assign({col:'vendor_book'},x,{ref:doc(db,x.col||'vendor_book',x.id)}));
   try{
     await runTransaction(db,async tx=>{
+      const same=await Promise.all((w.same||[]).map(d=>tx.get(doc(db,'vendor_book',d.no))));
+      if(same.some((s,i)=>_vadMark(s.exists()?s.data():null)!==_vadMark(w.same[i])))throw Object.assign(new Error('A bill on this invoice changed a moment ago. Press Update first, then pay.'),{stale:true});
       for(const x of writes){
         const now=await tx.get(x.ref),d=now.exists()?now.data():null;
         if(x.merge?!d:_vadMark(d)!==_vadMark(x.was))throw Object.assign(new Error('Somebody else changed this a moment ago. Look at it again, then save.'),{stale:true});
@@ -49,31 +51,30 @@ async function vadSave(w){
   if(vadData)writes.filter(x=>x.col==='vendor_book').forEach(x=>{const b=vadData.book,i=b.findIndex(d=>d.no===x.id);if(i<0)b.push(x.data);else b[i]=x.data;});
   return writes[0].data;
 }
-/* What needs no person, saved when one of the three opens the page: bills with a remembered price, and pieces after cutting. {saved: how many, failed:[{id,error}], ask: the changes that need a yes, see vacPieceEdits}
+/* What needs no person, saved when one of the three opens the page: bills with a remembered price, and pieces after cutting. {saved: how many, failed:[{id,error}]}
    The POs it is about are read again first (one read each): a page that is open since the morning may hold them as they were before cutting, and would take a bill back to the old pieces. */
 let _vadAutoRun=Promise.resolve();
-const _vadDue=()=>{const l=vadLines(),e=vacPieceEdits(l,vadMeta());return{ask:e.ask,save:vacAutoBills(l,vadMeta()).concat(e.save)};};
+const _vadDue=()=>{const l=vadLines();return vacAutoBills(l,vadMeta()).concat(vacPieceEdits(l,vadMeta()));};
 async function _vadFresh(keys){
   const old=allPOs.filter(p=>p&&p.fbKey&&keys.includes(vacPoKey(p.id)));
   (await Promise.all(old.map(p=>getDoc(doc(db,'pos',p.fbKey))))).map(_vadServer).forEach((d,i)=>{const at=allPOs.indexOf(old[i]);if(at>=0)allPOs.splice(at,1,...d.exists()?[Object.assign({},d.data(),{fbKey:old[i].fbKey})]:[]);});
 }
 function vadAuto(){   // one after the other: a run that was asked for while another is on sees what it left
   return _vadAutoRun=_vadAutoRun.catch(()=>{}).then(async()=>{
-    const out={saved:0,failed:[],ask:[]};let due=_vadDue();
-    if(vadCanWrite()&&due.save.length+due.ask.length){await _vadFresh(due.save.map(w=>w.data.po).concat(due.ask.map(x=>x.line.po)));due=_vadDue();}
-    out.ask=due.ask;
-    if(vadCanWrite())for(const w of due.save)try{await vadSave(w);out.saved++;}catch(x){if(!x.stale)out.failed.push({id:w.id,error:x.message});}   // stale: another phone saved the same
+    const out={saved:0,failed:[]};let due=_vadDue();
+    if(vadCanWrite()&&due.length){await _vadFresh(due.map(w=>w.data.po));due=_vadDue();}
+    if(vadCanWrite())for(const w of due)try{await vadSave(w);out.saved++;}catch(x){if(!x.stale)out.failed.push({id:w.id,error:x.message});}   // stale: another phone saved the same
     return out;
   });
 }
 
 /* ── Payments. The proof goes up first and the payment is saved with it: a failed upload saves nothing, and a file whose payment was not saved is private and on no payment, so nobody can open it.
-   vadPay(x,file): x as vacPayment takes it, without its line; file: the picked File, or null for cash. The same payment tried again keeps its number and its file, so it is saved once.
+   vadPay(x,file): x as vacPayment takes it, without its line; for an invoice x.bill is its number; file: the picked File, or null for cash. The same payment tried again keeps its number and its file, so it is saved once.
    The payment, or {error,field}, or nothing saved and {changed: what others did meanwhile, vacNews} or {ask: vacPayAsk}. x.sure: the person said yes to that. ── */
 let _vadTry=null;   // the payment being saved: {key, file, no, proof}
 async function vadPay(x,file){
   const key=JSON.stringify([x.vendor,x.amount,x.date,x.method,x.bill,x.note]),t=_vadTry&&_vadTry.key===key&&_vadTry.file===file?_vadTry:_vadTry={key,file,no:null,proof:null};
-  const make=()=>vacPayment(Object.assign({},x,{no:t.no,proof:t.proof,line:x.bill&&vadLines().find(l=>l.id===x.bill)}),vadMeta(),vadData.book),saved=()=>vadData.book.find(d=>d.no===t.no);
+  const make=()=>{const lines=vadLines(),inv=vadData.book.find(d=>d.no===x.bill&&d.kind==='invoice');return vacPayment(Object.assign({},x,{no:t.no,proof:t.proof,inv,lines,line:x.bill&&lines.find(l=>l.id===x.bill)}),vadMeta(),vadData.book);},saved=()=>vadData.book.find(d=>d.no===t.no);
   const changed=await vadNews(x);
   if(saved()){_vadTry=null;return saved();}   // the first press did save it
   if(changed.length)return{changed};
@@ -87,10 +88,25 @@ async function vadPay(x,file){
   _vadTry=null;
   return saved();
 }
+/* ── Invoices. Made on figures read a moment ago. When somebody else took the number or touched a bill in between, it is tried again on what is there now, so no number is given twice and no bill is on two. x as vinMake. ── */
+async function vadInvoice(x){
+  await vadNews(x);
+  for(let i=0;;i++){
+    const w=vinMake(x,vadMeta(),{book:vadData.book,lines:vadLines()});
+    if(w.error)return w;
+    try{return await vadSave(w);}catch(e){if(!e.stale||i>3)throw e;}
+  }
+}
+/* The new figures on an open invoice. */
+async function vadInvoiceUpdate(no){
+  await vadNews(vadData.book.find(d=>d.no===no));
+  const w=vinUpdate(vadData.book.find(d=>d.no===no),vadMeta(),{book:vadData.book,lines:vadLines()});
+  return w.error?w:vadSave(w);
+}
 /* Proof on a payment that is there, or another one in its place. The payment, or {error,field}. */
 async function vadProof(row,file){
   const u=await _vadUpload(file);if(u.error)return u;
-  const w=vacProof(row,u,vadMeta());
+  const w=vacProof(row,u,vadMeta(),vadData.book);
   return w.error?w:vadSave(w);
 }
 /* A big photo is made smaller first: 2,400 pixels on its long side are enough to read a slip. A picture that this browser cannot open goes up as it is. */

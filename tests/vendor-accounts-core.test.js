@@ -5,7 +5,7 @@ const J=v=>JSON.stringify(v);
 
 module.exports=async function(){
   const s=harness.suite('vendor-accounts-core');
-  const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js']});
+  const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js']});
   const eq=(n,a,b)=>s.eq(n,J(a),J(b));
   // Values cross into the app as JSON; `was` rows come back equal, not identical.
   const call=(fn,...a)=>{const r=app.run('JSON.stringify('+fn+'('+a.map(x=>x===undefined?'undefined':J(x)).join(',')+'))');return r===undefined?undefined:JSON.parse(r);};
@@ -78,17 +78,16 @@ module.exports=async function(){
     save(book,call('vacSetPrice',lines([p])[0],100,mus));
     const cut=po(1404,{cutQty:{S:118},cutAt:'2026-12-20'});
     let r=call('vacPieceEdits',lines([cut],book),mus);
-    eq('one traced change to save',[r.save.length,r.ask.length,r.save[0].data.amount,r.save[0].data.edits[0].reason,r.save[0].data.edits[0].before.pieces],[1,0,11800,'Cutting is final',120]);
+    eq('one traced change to save',[r.length,r[0].data.amount,r[0].data.edits[0].reason,r[0].data.edits[0].before.pieces],[1,11800,'Cutting is final',120]);
     eq('the line keeps the saved bill until then',lines([cut],book)[0].amount,12000);
     const l=lines([p],book)[0];
     save(book,call('vacPayment',{vendor:'asg',amount:12000,method:'cash',bill:l.id,line:l},own(1),book));
     r=call('vacPieceEdits',lines([cut],book),mus);
-    eq('paid above the new amount: a person is asked, nothing is saved by itself',[r.save.length,r.ask.length,r.ask[0].over],[0,1,200]);
-    const yes=call('vacSetPrice',r.ask[0].line,100,own(2),{reason:'The cut is final'});
-    eq('… the yes says how much is over',yes.over,200);
-    save(book,yes);
+    eq('paid above the new amount: nobody is asked, the reason says where it goes',[r.length,r[0].data.edits[0].reason],[1,'Cutting is final. ₨200 more was paid: it goes to the oldest bill, or stays paid ahead']);
+    save(book,r[0]);
+    eq('… listed as done by the app, not as a decision',[call('vacAppDid',book,'asg').map(x=>[x.row.po,x.edit.before.pieces,x.edit.after.pieces]),call('vacChecks',lines([cut],book),[],true)],[[['PO-1404',120,118]],[]]);
     eq('… which then shows as paid ahead, never lost',call('vacAccount',{book,lines:lines([cut],book),vendor:'asg'}).advance,200);
-    eq('done: nothing more to change',call('vacPieceEdits',lines([cut],book),mus),{save:[],ask:[]});
+    eq('done: nothing more to change',call('vacPieceEdits',lines([cut],book),mus),[]);
   }
 
   s.section('payments: one bill, or the oldest first');
@@ -175,7 +174,7 @@ module.exports=async function(){
     eq('… the adjustments, each with its PO, reason and who',sheet('Adjustments')[1],['2026-12-20','PO-001','Printing','Tee 1',-150,'Late','mustafa']);
     eq('… the ledger sheet closes on the same figure',last('Ledger'),['','Total','',1200,-150,700,1350]);
     eq('all vendors together',call('vacAccount',{lines:l,book,vendor:'',range:{}}).lines.length,3);
-    eq('… the POs sheet: bill, adjusted, to pay, and why',(r=>[r[9],r[10],r[11],r[r.length-1]])(x[1].rows.find(r=>r.includes('PO-001'))),[1200,-150,1050,call('maRsSigned',-150)+' Late']);
+    eq('… the POs sheet: bill, adjusted, to pay, and why',(r=>[r[9],r[10],r[11],r[r.length-2]])(x[1].rows.find(r=>r.includes('PO-001'))),[1200,-150,1050,call('maRsSigned',-150)+' Late']);
     const find=q=>call('vacSearch',l,q).map(y=>y.po);
     eq('search by number in any spelling',[find('po-001'),find('PO 3')],[['PO-001'],['PO-003']]);
     eq('… by words',find('nisa tee'),['PO-002']);
@@ -214,7 +213,7 @@ module.exports=async function(){
     save(book,call('vacSetPrice',L(),100,mus));
     save(book,call('vacAdjust',{line:L(),amount:-11900,note:'x'},mus));
     const r=call('vacPieceEdits',[L(po(1404,{cutQty:{S:118},cutAt:'2026-12-20'}))],mus);
-    eq('a cut that takes the bill below its adjustments waits for a person',[r.save.length,r.ask[0].over],[0,100]);
+    eq('a cut that takes the bill below its adjustments waits for a person',[r,call('vacChecks',[L(po(1404,{cutQty:{S:118},cutAt:'2026-12-20'}))],[]).map(x=>x.kind)],[[],['below']]);
     const orphan=book.concat([Object.assign({},rows(book)[1],{no:'VA-X',bill:'PO-9-printing',amount:70})]);
     eq('one whose bill is not there still counts, as in the owners’ books',[call('vacAccount',{book:orphan,lines:[],vendor:'asg',range:{}}).balance,call('vacAllocate',orphan,'asg').advance],[170,0]);
   }
@@ -243,7 +242,7 @@ module.exports=async function(){
     eq('… unless the person says so',call('vacPrice',book,'T','printing').rate,65);
     save(book,call('vacSetPrice',L(2),70,own(4),{reason:'Rush',once:true}));
     eq('a price for one bill hides nothing: the one before it is remembered',call('vacPrice',book,'T','printing').rate,65);
-    save(book,call('vacPieceEdits',[Object.assign(L(2),{pieces:100})],own(5)).save[0]);
+    save(book,call('vacPieceEdits',[Object.assign(L(2),{pieces:100})],own(5))[0]);
     eq('a change of pieces leaves that as it is',[rows(book).find(b=>b.no==='PO-002-printing').once,call('vacPrice',book,'T','printing').rate],[true,65]);
   }
 
@@ -265,9 +264,64 @@ module.exports=async function(){
     const n=call('vacMove',lines([po(9,{jobs:[{kind:'printing',vendor:'Star'}]})])[0],'feb','He did it',mus,VS);eq('a PO with a vendor nobody knows gets one',[n.data.vendor,n.data.status,n.data.hand,n.data.note],['feb','open',true,'He did it']);
   }
 
+  s.section('a product that gets its code later keeps its price');
+  {
+    const book=nb(),old=po(1,{code:'',name:'Tee'}),now=po(2,{code:'T1',name:'Tee'});save(book,call('vacSetPrice',lines([old],book)[0],40,mus));
+    eq('the price of the name is the price of the code',lines([now],book)[0].price.rate,40);
+    save(book,call('vacSetPrice',lines([now],book)[0],45,own(1)));eq('… and the newest counts for both',[call('vacPrice',book,'T1','printing','Tee').rate,call('vacPrice',book,'TEE','printing','Tee').rate],[45,45]);
+    eq('two codes with one name stay two products',lines([po(3,{code:'T2',name:'Tee'})],nb().concat(rows(book).find(b=>b.article==='T1')))[0].price,null);
+  }
+
+  s.section('invoices');
+  const invoice=n=>{   // n POs with a bill of 1,000 each, and an invoice of all of them
+    const book=nb(),pos=Array.from({length:n},(_,i)=>po(1+i,{qty:10,createdAt:'2026-12-'+String(1+i%20).padStart(2,'0')})),L=()=>lines(pos,book),put=w=>{const all=[].concat(w,w.touch||[]);if(w.error)throw new Error(w.error);all.forEach(x=>save(book,x));return w.data;};
+    L().forEach(l=>put(call('vacSetPrice',l,100,mus)));
+    const o=()=>({book,lines:L()}),make=(ids,x)=>call('vinMake',Object.assign({vendor:'asg',range:{from:'2026-12-01',to:'2026-12-31'},ids:ids||L().map(l=>l.id)},x),own(9),o());
+    const pay=(u,no,x)=>call('vacPayment',Object.assign({vendor:'asg',bill:no,inv:book.find(d=>d.no===no),lines:L(),method:'cash'},x),{by:u,at:AT+50},book);
+    return{book,pos,L,put,o,make,pay};
+  };
+  ['Asghar Printing','Febknit','Al Nisa Embroidery House','X'].forEach((n,i)=>eq('short name of '+n,call('vinCode',n),['AP','FEB','ANE','XX'][i]));
+  {
+    const x=invoice(3),{book,L,put,make,pay}=x;put(call('vacAdjust',{line:L()[2],amount:-200,note:'2 damaged'},mus));put(call('vacPayment',{vendor:'asg',amount:300,method:'cash'},own(1),book));
+    eq('all that is left, oldest first; a PO without a price is named',(p=>[p.lines.map(l=>[l.po,l.left]),p.left.map(l=>l.po)])(call('vinPick',lines(x.pos.concat(po(9)),book),'asg',{from:'',to:''})),[[['PO-001',500],['PO-002',1000],['PO-003',1000]],['PO-009']]);
+    eq('nothing ticked',make([]).error,'Tick at least one PO.');
+    const i1=put(make(['PO-001-printing','PO-002-printing']));
+    eq('number, state, total, and the bills hold it',[i1.no,i1.status,i1.amount,rows(book).filter(d=>d.inv==='AP-2612-001').length,i1.lines['PO-001-printing'].paid],['AP-2612-001','open',1500,2,300]);
+    eq('it is no money by itself',call('vacAccount',{book,lines:[],vendor:'asg'}).balance,2500);
+    eq('a bill is on one live invoice only',[call('vinPick',L(),'asg',{}).lines.map(l=>l.po),!!make(['PO-001-printing']).error],[['PO-003'],true]);
+    const i2=put(make(['PO-003-printing']));eq('the next number',i2.no,'AP-2612-002');put(call('vacVoid',i2,'Wrong dates',mus,book));eq('cancelled: its bill is free, the number is not used again',[call('vinPick',L(),'asg',{}).lines.map(l=>l.po),make(['PO-003-printing']).id],[['PO-003'],'AP-2612-003']);
+    eq('nothing changed yet',call('vinStale',i1,L()),[]);
+    put(call('vacSetPrice',L().find(l=>l.po==='PO-002'),110,mus,{reason:'New rate'}));
+    eq('a bill changed: it says so, and is not paid on old figures',[call('vinStale',i1,L()),/Press Update first/.test(pay('mustafa',i1.no).error)],[['PO-002-printing'],true]);
+    const up=put(call('vinUpdate',i1,mus,x.o()));eq('updated: version 2, the old figures stay in the history',[up.amount,call('vinVersion',up),up.edits[0].before.amount,call('vinStale',up,L())],[1600,2,1500,[]]);
+    const p=pay('mustafa',i1.no,{amount:5});eq('the payment is exactly what is due, whatever is typed',[p.data.amount,p.data.bill,p.touch.data.status,p.same.length],[1600,'AP-2612-001','paid',2]);put(p);
+    eq('its bills are paid and locked, the third is not',L().map(l=>[l.po,l.state,l.locked]),[['PO-003','unpaid',false],['PO-002','paid',true],['PO-001','paid',true]]);
+    eq('paid again',pay('mustafa',i1.no).error,'Invoice AP-2612-001 is paid already.');
+    const l=L()[2],inv=book.find(d=>d.no===i1.no),no=/^Paid on invoice AP-2612-001\. Only Afnan or Ammar/,old=book.find(d=>d.amount===300&&d.kind==='payment');
+    for(const [n,w] of [['price',call('vacSetPrice',l,1,mus,{reason:'x'})],['no charge',call('vacFree',l,'x',mus)],['date',call('vacSetDay',l,'2026-12-05','x',mus)],['another vendor',call('vacMove',l,'nis','x',mus,book)],['adjustment',call('vacAdjust',{line:l,amount:-1,note:'x'},mus)]])s.ok('Mustafa, locked: '+n,no.test(w.error),J(w));
+    for(const [n,w] of [['void',call('vacVoid',l.row,'x',mus,book)],['void of its payment',call('vacVoid',p.data,'x',mus,book)],['another proof',call('vacProof',p.data,file(),mus,book)],['cancel the adjustment of a locked bill',call('vacCanVoid',{kind:'adjust',status:'posted',bill:l.id},'mustafa',book)||{error:'paid invoice'}]])s.ok('Mustafa, locked: '+n,/paid invoice/.test(w.error),J(w));
+    eq('the paid invoice itself is not cancelled',call('vacCanVoid',inv,'afnan',book),false);
+    s.ok('a plain payment that paid a part of a locked bill is not voided by Mustafa',/paid invoice/.test(call('vacVoid',Object.assign({},old,{by:'mustafa'}),'x',mus,book).error));
+    put(call('vacVoid',old,'Typed twice',own(60),book));eq('… which an owner can: that money is then owed again',L().map(l=>[l.po,l.left]),[['PO-003',1000],['PO-002',0],['PO-001',300]]);
+    const cut=x.pos.map(q=>q.id==='PO-1'?Object.assign({},q,{cutAt:'x',cutQty:{S:9}}):q),C=()=>lines(cut,book);
+    eq('the cut never touches a locked bill: the owners decide',[call('vacPieceEdits',C(),mus),call('vacChecks',C(),[],false),call('vacChecks',C(),[],true).map(c=>[c.kind,c.line.po])],[[],[],[['locked','PO-001']]]);
+    eq('nothing was changed after it was paid',call('vinLater',inv,book.filter(d=>d!==old&&d.no!==old.no)),null);
+    put(call('vacKeep',C()[2],'Agreed',own(70)));eq('left as it is: decided, traced',[call('vacChecks',C(),[],true),book.find(d=>d.no==='PO-001-printing').edits.pop().reason],[[],'Agreed']);
+    put(call('vacSetPrice',L()[1],120,own(80),{reason:'Agreed later'}));eq('an owner can, the invoice stays as it was paid and names him',[book.find(d=>d.no===i1.no).amount,call('vinLater',inv,book).by,L()[1].left],[1600,'afnan',100]);
+    put(call('vacVoid',p.data,'Bounced',own(90),book));eq('its payment is void: the invoice is cancelled, the bills are open and free',[book.find(d=>d.no===i1.no).status,L().map(l=>l.locked),L()[1].left],['void',[false,false,false],1200]);
+  }
+  {
+    const x=invoice(4),i=x.put(x.make());x.put(call('vacVoid',x.L()[0].row,'Not done',mus,x.book));x.put(call('vacPayment',{vendor:'asg',amount:1000,method:'cash',bill:x.L()[3].id,line:x.L()[3]},mus,x.book));
+    const up=x.put(call('vinUpdate',i,mus,x.o()));eq('a void bill and a paid one go off it',Object.keys(up.lines).length,2);
+    x.put(x.pay('mustafa',i.no));eq('… and are not locked by it',x.L().map(l=>l.locked),[false,true,true,false]);
+    const pdf=app.run(`JSON.stringify(vinPdf(${J(x.book.find(d=>d.no===i.no))},{book:${J(x.book)},who:u=>u}))`),d=JSON.parse(pdf);
+    eq('the paper',[d.version.slice(0,9),d.range,d.count,d.total,d.rows[0].rate,d.sums],['Version 2','1 Dec to 31 Dec 2026',2,'Rs 2,000','100',[['Bills','Rs 2,000']]]);
+  }
+  eq('the dates in words',[{from:'2026-12-01',to:'2026-12-31'},{from:'2026-12-20',to:'2027-01-05'},{from:'',to:''},{from:'2026-12-01',to:''},{from:'2026-12-03',to:'2026-12-03'}].map(r=>call('vinDates',r)),['1 Dec to 31 Dec 2026','20 Dec 2026 to 5 Jan 2027','All dates','From 1 Dec 2026','3 Dec 2026']);
+
   s.section('nothing falls out of the page');
   {
-    const book=nb(),star=po(5,{jobs:[{kind:'printing',vendor:'Star Prints'}]}),chk=(pos,o)=>{const l=call('vacLines',Object.assign({pos,book},o));return call('vacChecks',l,call('vacPieceEdits',l,mus).ask,call('vacSetupPlan',{pos,book,stores:[],today:'2026-12-30'})).map(x=>[x.kind,x.line.po]);};
+    const book=nb(),star=po(5,{jobs:[{kind:'printing',vendor:'Star Prints'}]}),chk=(pos,o)=>{const l=call('vacLines',Object.assign({pos,book},o));return call('vacChecks',l,call('vacSetupPlan',{pos,book,stores:[],today:'2026-12-30'})).map(x=>[x.kind,x.line.po]);};
     eq('a vendor nobody knows is listed',chk([star]),[['vendor','PO-005']]);
     eq('… not one from before every account',chk([Object.assign({},star,{createdAt:'2026-11-01'})]),[]);
     const p=po(6,{ts:5});save(book,call('vacSetPrice',lines([p],book)[0],10,mus));
@@ -278,7 +332,7 @@ module.exports=async function(){
     eq('… paid in full: only its line says it',chk([Object.assign({},p,{poStatus:'cancelled'})]),[]);
     const hand=nb();save(hand,call('vacAddPo',{po:'1500',job:'printing',vendor:'asg',articleName:'Canvas bag',pieces:50,rate:20},mus,{pos:[],book:hand}));
     const app=po(1500,{ts:AT+9e5,qty:300}),same=po(1500,{ts:AT+9e5,name:'Canvas Bag',qty:60}),c=lines([app],hand)[0];
-    eq('the number of another product: a clash, nothing changes',[c.warn,c.pieces,c.articleName,c.app.pieces,call('vacPieceEdits',[c],mus)],['clash',50,'Canvas bag',300,{save:[],ask:[]}]);
+    eq('the number of another product: a clash, nothing changes',[c.warn,c.pieces,c.articleName,c.app.pieces,call('vacPieceEdits',[c],mus)],['clash',50,'Canvas bag',300,[]]);
     eq('the same product and vendor: the PO it was meant for',[lines([same],hand)[0].warn,lines([same],hand)[0].pieces],['',60]);
     eq('another vendor on the PO: a clash too',lines([po(1500,{ts:AT+9e5,name:'Canvas bag',jobs:[{kind:'printing',vendor:'Febknit'}]})],hand)[0].warn,'clash');
     const o={pos:[app],book:hand},y=call('vacClash',c,{how:'same'},own(1),o),z=call('vacClash',c,{how:'other',no:'1500-A'},own(1),o);

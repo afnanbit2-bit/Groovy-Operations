@@ -5401,7 +5401,8 @@ const FRAGMENTS={
     return Promise.resolve(wrap('owner - the drawer sections',secOwner)+wrap('store - the drawer sections',secStore)+wrap('Out now chip',chip)+wrap('settings tick boxes (with an error)','<div class="gpp-field">'+sett+'</div>'));
   },
   'accounts, vendors — the list, a vendor with its ledger, and its payments':()=>_vnaFragment(['list','pos','payments','late']),
-  'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','change','day','move','free','clash','ask','setup']),
+  'accounts, vendors — decisions, remembered prices, making an invoice, invoices':()=>_vnaFragment(['decide','did','prices','make','invoices','invoice','stale']),
+  'accounts, vendors — the dialogs and the set-up step':()=>_vnaFragment(['mark','adjust','add','hand','change','day','move','free','clash','again','payinv','keep','voidmany','movemany','setup']),
   'gate pass — dark summary panels':()=>{
     const app=loadApp({files:['js/gatepass.js'],currentPage:'gate-pass',
       session:{uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'}});
@@ -5420,12 +5421,17 @@ async function _vnaFragment(what){
   await app.run("vadSave(vacAddPo({po:'1500',job:'printing',vendor:'V-asg01',articleName:'Canvas tote with a long name',pieces:50,rate:20},vadMeta(),{pos:allPOs,book:vadData.book}))");
   app.run("allPOs.push(Object.assign({},allPOs[0],{id:'PO-1500',fbKey:'PO-1500',code:'T9',name:'Heavy Cotton Overshirt | Washed Black',ts:Date.now()+9e5}),Object.assign({},allPOs[0],{id:'PO-1501',fbKey:'PO-1501',jobs:[{kind:'printing',vendor:'Star Prints and Sons'}]}))");
   app.run("allPasses=[{id:'GP-1',poId:'PO-1404',gpType:'garments',gpReason:'process',purpose:'Printing',totalUnits:120,returnedQty:113,expectReturn:false,closedShort:true,ts:1,log:[{action:'close-short',damaged:4,missing:3}]}]");
-  app.run('_vnaCalc();_vna.price={};_vna.fresh="";_vna.checks=true');const out=[],dlg=(t,d,id=row,ask)=>'<div class="vna-dlg" style="position:static;margin:16px 0">'+app.run('_vna.dlg={type:"'+t+'",id:'+id+',d:Object.assign(_VNA_NEW.'+t+'('+id+'),'+JSON.stringify(d)+'),start:"",field:"",'+(ask?'err:"",ask:"Rs 2,500 on 31 Dec is there already, by Mustafa, saved 31 Dec at 14:05. Is this a second payment?"':'err:"Write the amount in rupees."')+'};_vnaDlgHTML()')+'</div>';
+  app.run('_vnaCalc();_vna.price={};_vna.fresh=""');const out=[],dlg=(t,d,id=row,ask)=>'<div class="vna-dlg" style="position:static;margin:16px 0">'+app.run('_vna.dlg={type:"'+t+'",id:'+id+',d:Object.assign(_VNA_NEW.'+t+'('+id+'),'+JSON.stringify(d)+'),start:"",field:"",many:'+(t.endsWith("many")?'["PO-1404-printing","PO-1500-printing"]':"null")+','+(ask?'err:"",ask:"Rs 2,500 on 31 Dec is there already, by Mustafa, saved 31 Dec at 14:05. Is this a second payment?"':'err:"Write the amount in rupees."')+'};_vnaDlgHTML()')+'</div>';
+  const inv=(await app.run("vadInvoice({vendor:'V-asg01',range:{from:'',to:''},ids:["+row+"]})")).no;
   for(const w of what){
     if(w==='setup'){await app.run('_vnaSetOpen()');out.push(page(app.run('_vnaHTML()')));}
     else if(w==='late')out.push(page(app.run("_vna.fail='The vendor accounts could not be read. Check the internet.';_vnaHTML()")));
-    else if(w==='list'||w==='pos'||w==='payments')out.push(page(app.run(`_vna.view='${w==='list'?'list':'vendor'}';_vna.tab='${w}';_vnaHTML()`)));
-    else if(w==='ask')out.push(dlg('pay',{amount:'2500',method:'cash'},"''",true));
+    else if(['list','pos','payments','prices','invoices'].includes(w))out.push(page(app.run(`_vna.view='${w==='list'?'list':'vendor'}';_vna.tab='${w}';_vnaHTML()`)));
+    else if(w==='decide'||w==='did'||w==='make')out.push(page(app.run(`Object.assign(_vna,{view:'${w==='make'?w:'decide'}',did:${w==='did'},dv:'',kind:'',tick:{'PO-1501-printing':true}});_vnaHTML()`)));
+    else if(w==='invoice'||w==='stale')out.push(page(app.run(`Object.assign(_vna,{view:'invoice',inv:'${inv}',lines:_vna.lines.map(l=>${w==='stale'}&&l.id===${row}?Object.assign({},l,{left:1}):l)});_vnaHTML()`)));
+    else if(w==='payinv')out.push(dlg(w,{method:'bank'},"'"+inv+"'"));
+    else if(w==='voidmany'||w==='movemany')out.push(dlg(w,{},"'cancelled'"));
+    else if(w==='again')out.push(dlg('pay',{amount:'2500',method:'cash'},"''",true));
     else if(w==='clash')out.push(dlg(w,{how:'other'},"'PO-1500-printing'"));
     else out.push(w==='hand'?dlg('add',{mode:'hand',po:'1200',pieces:'50',articleName:'Old bag'}):dlg(w,w==='mark'?{method:'bank'}:{}));
   }

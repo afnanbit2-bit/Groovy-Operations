@@ -11,7 +11,7 @@ module.exports=async function(){
     const db=clone(Object.assign({vendor_book:{'V-asghar':{kind:'vendor',no:'V-asghar',vendor:'V-asghar',date:'2026-01-01',amount:0,note:'',status:'posted',by:'afnan',ts:1,rev:1,edits:[],name:'Asghar Printing',names:[],stores:['s1']}},
       acct_vendors:{s1:{name:'Asghar Printing',moved:{day:'2026-01-01',at:5,by:'afnan'}},s4:{name:'Febknit'}}},seed)),reads=[],ctl={calls:[]};
     const snap=(c,id)=>({id,exists:()=>!!(db[c]||{})[id],data:()=>clone(db[c][id])});
-    const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-accounts-data.js'],session:{u,name:u,role:'x'},globals:{_acctLoaded:true,allPasses:[],
+    const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/vendor-accounts-data.js'],session:{u,name:u,role:'x'},globals:{_acctLoaded:true,allPasses:[],
       _maFn:async(n,b)=>{ctl.calls.push(n+' '+b.action);if(ctl.noFn)throw new Error('no server');return b.action==='url'?{url:'https://x.test/'+b.payment}:{publicId:'ma/'+String(ctl.calls.length%10).repeat(64),type:'authenticated',name:b.file.name,mime:b.file.type};},
       _maCloudUpload:async(sg,f)=>{ctl.calls.push('upload');if(ctl.noUp)throw new Error('no upload');return{public_id:sg.publicId,type:'authenticated',resource_type:'image',format:'jpg',bytes:f.size,version:1};},
       doc:(_d,c,id)=>({col:c,id}),collection:(_d,c)=>({col:c}),where:(f,op,v)=>({f,op,v}),query:(c,w)=>({col:c.col,w}),
@@ -35,7 +35,7 @@ module.exports=async function(){
     eq('a price saves the bill, and the page has it',[db.vendor_book['PO-1404-printing'].amount,app.run('vadLines()[0].state')],[6000,'unpaid']);
     app.run("allPOs.push({id:'PO-1405',flow:2,code:'T',name:'Tee',createdAt:allPOs[0].createdAt,qty:10,jobs:[{kind:'printing',vendor:'Asghar Printing'}]});allPOs[0].cutAt='x';allPOs[0].cutQty={S:118}");
     const [a,b]=await Promise.all([app.run('vadAuto()'),app.run('vadAuto()')]);
-    eq('opening the page saves the remembered price and the cut, once',[a.saved,b.saved,a.ask.length,db.vendor_book['PO-1405-printing'].amount,db.vendor_book['PO-1404-printing'].amount,db.vendor_book['PO-1404-printing'].edits[0].reason],[2,0,0,500,5900,'Cutting is final']);
+    eq('opening the page saves the remembered price and the cut, once',[a.saved,b.saved,db.vendor_book['PO-1405-printing'].amount,db.vendor_book['PO-1404-printing'].amount,db.vendor_book['PO-1404-printing'].edits[0].reason],[2,0,500,5900,'Cutting is final']);
     eq('… and then nothing more',(await app.run('vadAuto()')).saved,0);
     app.run("allPOs[0].fbKey='PO-1404';allPOs[0].cutQty={S:90}");db.pos={'PO-1404':JSON.parse(app.run("JSON.stringify(Object.assign({},allPOs[0],{cutQty:{S:118}}))"))};
     eq('an old open tab holds an old cut: the PO is read again, the bill stays',[(await app.run('vadAuto()')).saved,db.vendor_book['PO-1404-printing'].pieces],[0,118]);
@@ -43,6 +43,20 @@ module.exports=async function(){
     s.ok('somebody saved in between: refused, and read again',/Somebody else changed/.test(await fails(price(app,60)))&&app.run('vadData.book.find(b=>b.no==="PO-1404-printing").rev')===9);
     ctl.before=()=>{throw new Error('offline');};
     s.ok('a failed save says so',/offline/.test(await fails(price(app,60))));
+  }
+
+  s.section('invoices: two people at once');
+  {
+    const {app,db,ctl}=mk('mustafa'),make=()=>app.run("vadInvoice({vendor:'V-asghar',range:{from:'',to:''},ids:vinPick(vadLines(),'V-asghar',{}).lines.map(l=>l.id).slice(0,1)})");await app.run('vadLoad()');
+    app.run("allPOs.push(Object.assign({},allPOs[0],{id:'PO-1405'}))");await price(app,50);await app.run('vadAuto()');
+    const no=app.run("vinNo([],'Asghar Printing',vacToday())");
+    ctl.before=()=>{ctl.before=null;db.vendor_book[no]={kind:'invoice',no,vendor:'V-other',status:'open',lines:{},edits:[],rev:1,amount:1,by:'ammar',ts:1};};
+    const i=clone(await make());eq('the number was taken a moment ago: the next one is used',[i.no,db.vendor_book[no].by,Object.keys(i.lines).length],[no.slice(0,-1)+'2','ammar',1]);
+    const bill=Object.keys(i.lines)[0],pay=()=>app.run(`vadPay({vendor:'V-asghar',bill:'${i.no}',date:vacToday(),method:'cash',sure:true},null)`);
+    ctl.before=()=>{ctl.before=null;db.vendor_book[bill].rev++;db.vendor_book[bill].pieces=1;};
+    s.ok('a bill changes while it is being paid: refused',/Press Update first/.test(await fails(pay())));eq('… nothing is saved',[db.vendor_book[i.no].status,Object.values(db.vendor_book).filter(d=>d.kind==='payment').length],['open',0]);
+    s.ok('… and again until it is updated',/Press Update first/.test(clone(await pay()).error));
+    await app.run(`vadInvoiceUpdate('${i.no}')`);const p=clone(await pay());eq('updated, then paid: the payment and the invoice in one save',[db.vendor_book[i.no].status,db.vendor_book[i.no].payment===p.no,p.amount],['paid',true,db.vendor_book[i.no].amount]);
   }
 
   s.section('the app’s own saves run again and again');

@@ -115,6 +115,7 @@ const _PRINT_DOC_LABELS = {
   'mood-board': 'Mood Board',
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
+  'vendor-invoice': 'Vendor Invoice',
   'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
@@ -155,6 +156,7 @@ const _PRINT_URDU_DEFAULTS = {
   'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
+  'vendor-invoice': 'none',   // English only
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -579,7 +581,7 @@ function _renderFooter(doc, pageNum, totalPages) {
     doc.text(latin, R - urW, y, { align: 'right' });
   } else {
     // English-only — clean, no tofu, no trailing separator.
-    const latin = 'GROOVY · ' + dt + ' · Internal Use Only · Confidential';
+    const latin = 'GROOVY · ' + dt + (doc.__groovyOut === true ? '' : ' · Internal Use Only · Confidential');
     doc.text(latin, R, y, { align: 'right' });
   }
   return y;
@@ -2365,6 +2367,53 @@ function _renderDailyPerformance(doc, data) {
     retKnown ? 'Return rate:  ' + rate + '     ·     Net value:  Rs ' + _dpNum(dA - rA) : 'Return rate:  not recorded'
   ].forEach((l) => { doc.text(l, PRINT_LAYOUT.marginLeft, y); y += 15; });
   doc.__groovyY = y;
+}
+
+/* ── Vendor Invoice (type 'vendor-invoice'): several bills of one outside vendor on one paper. data: vinPdf (js/vendor-invoices.js), every figure as text; nothing is counted here.
+   A4 portrait, English, for a black and white printer: lines and bold type only, no fill. The table head comes again on every page; the total and the signatures stay together. ── */
+function _renderVendorInvoice(doc, d) {
+  const P = _pageBox(doc), L = P.marginLeft, W = P.contentWidth, R = L + W, bottom = P.pageHeight - P.marginBottom - 22, F = PRINT_FONTS, C = PRINT_COLORS;
+  const font = (bold, size, grey) => _setFont(doc, F.bodyRegular, bold ? 'bold' : 'normal', size, grey ? C.greyAccent : C.black);
+  const line = (y, w, x1, x2) => { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w); doc.line(x1 || L, y, x2 || R, y); };
+  const cut = (t, w, n) => { const l = doc.splitTextToSize(String(t || ''), w); return l.length > n ? l.slice(0, n - 1).concat(String(l[n - 1]).replace(/.{0,3}$/, '...')) : l; };
+  _renderHeader(doc, { documentType: 'Vendor Invoice', documentNumber: d.number, issuedDate: d.date, issuedBy: d.by });
+  let y = doc.__groovyY + 12;
+  if (d.version) { font(true, 9); doc.text(d.version, R, y, { align: 'right' }); }
+  [['Vendor', d.vendor, 0], ['Dates', d.range, 0.42], ['POs', String(d.count), 0.7]].forEach(([k, v, at]) => {
+    font(false, 9, true); doc.text(k, L + W * at, y);
+    font(true, 12); doc.text(cut(v, W * (at ? 0.28 : 0.42) - 8, 1)[0], L + W * at, y + 15);
+  });
+  y += 28;
+  if (d.stamp) {
+    font(true, 11); const t = cut(d.stamp, W - 20, 2);
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.5); doc.rect(L, y, W, 12 + t.length * 13, 'S');
+    t.forEach((s, i) => doc.text(s, L + 10, y + 16 + i * 13)); y += 24 + t.length * 13;
+  }
+  const cols = [62, 151, 42, 44, 58, 54, 52, 60], x = cols.reduce((l, w) => l.concat(l[l.length - 1] + w), [L]), heads = ['PO', 'Product', 'Pieces', 'Price', 'Bill', 'Adjusted', 'Paid', 'Due (Rs)'];
+  const put = (i, t, at) => i < 2 ? doc.text(t, x[i], at) : doc.text(t, x[i + 1], at, { align: 'right' });
+  const head = () => { font(true, 9); line(y, 1); heads.forEach((t, i) => put(i, t, y + 12)); y += 18; line(y, 1); };
+  const next = () => { doc.addPage(); y = P.marginTop + 8; font(true, 10); doc.text(d.number + '  ' + d.vendor, L, y); font(false, 9, true); doc.text('continued', R, y, { align: 'right' }); y += 10; };
+  const old = d.old ? 18 : 0, end = 30 + d.sums.length * 15 + 26 + old + 84;   // the last PO goes over with the total, which never stands alone on a page
+  head();
+  d.rows.forEach((r, i) => {
+    font(false, 10); const name = cut(r.name, cols[1] - 8, 2); font(false, 9);
+    const sub = [r.code, r.work].filter(Boolean).join(', '), notes = [].concat(...r.notes.map(t => cut(t, W - cols[0], 2))), h = 8 + name.length * 12 + 11 + notes.length * 11 + 3;
+    if (y + h + (i && i === d.rows.length - 1 ? end : 0) > bottom) { next(); head(); }
+    font(true, 10); put(0, r.po, y + 13); font(false, 10); name.forEach((t, i) => put(1, t, y + 13 + i * 12));
+    [r.pieces, r.rate, r.amount, r.adjust, r.paid].forEach((t, i) => t && put(i + 2, t, y + 13)); font(true, 10); put(7, r.due, y + 13);
+    font(false, 9, true); doc.text(r.date, L, y + 25); doc.text(cut(sub, cols[1] - 8, 1)[0], x[1], y + 13 + name.length * 12);
+    font(false, 9); notes.forEach((t, i) => doc.text(t, x[1], y + 13 + name.length * 12 + 11 + i * 11));
+    y += h; line(y, 0.4);
+  });
+  if (y + end > bottom) next();
+  y += 18; font(false, 10); doc.text(d.pieces + ' pieces on ' + d.count + (d.count === 1 ? ' PO' : ' POs'), L, y);
+  d.sums.forEach(([k, v]) => { font(false, 10); doc.text(k, R - 200, y); doc.text(v, R - 8, y, { align: 'right' }); y += 15; });
+  doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.5); doc.rect(R - 210, y - 6, 210, 26, 'S'); font(true, 13); doc.text('Total to pay', R - 200, y + 12); doc.text(d.total, R - 8, y + 12, { align: 'right' }); y += 26;
+  if (d.old) { font(false, 9); doc.text(d.old, R, y + 10, { align: 'right' }); y += old; }
+  y += 58;
+  [['For ' + d.vendor, L], ['For Groovy', L + W / 2 + 12]].forEach(([t, at]) => { line(y, 0.8, at, at + W / 2 - 12); font(false, 9); doc.text(cut(t, W / 2 - 90, 1)[0], at, y + 12); doc.text('Date', at + W / 2 - 80, y + 12); });
+  doc.__groovyY = y + 20;
+  doc.__groovyOut = true;   // it leaves the house: the footer does not say internal
 }
 
 /* ── Consumable Log variant ────────────────────────────────────────────────
@@ -4896,7 +4945,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'vendor-invoice', 'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -4912,6 +4961,7 @@ window.printDocument = async function (opts) {
     'mood-board': _renderMoodBoard,
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
+    'vendor-invoice': _renderVendorInvoice,
     'ma-ledger': _renderMaLedger,
     'ma-statement-party': _renderMaStatementParty,
     'ma-statement-holder': _renderMaStatementHolder,
