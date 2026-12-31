@@ -156,7 +156,7 @@ function rpgCoverAsk(b,seat,who,days,ext,now){
   return o;
 }
 function rpgLogVm(l){
-  return{rows:(l.rows||[]).map((r,i)=>({key:r.at+'-'+i,when:rpgDay(r.at),what:RPG_LOG_WORDS[r.what]||String(r.what||''),role:rpgLabel(r.role),person:r.name||'-',by:r.byName||'-',why:[r.reason,r.forName&&'For '+r.forName,r.handToName&&'Open work to '+r.handToName].filter(Boolean).map(x=>x.replace(/\.$/,'')).join('. ')})),more:!!l.more,loading:!!l.loading,error:l.error||'',first:!l.rows};
+  return{rows:(l.rows||[]).map((r,i)=>({key:r.at+'-'+i,when:rpgDay(r.at),what:r.what==='exit'&&!r.role?'Exit task done':RPG_LOG_WORDS[r.what]||String(r.what||''),role:rpgLabel(r.role),person:r.name||'-',by:r.byName||'-',why:[r.reason,r.forName&&'For '+r.forName,r.handToName&&'Open work to '+r.handToName].filter(Boolean).map(x=>x.replace(/\.$/,'')).join('. ')})),more:!!l.more,loading:!!l.loading,error:l.error||'',first:!l.rows};
 }
 /* Everything the screens draw. */
 function rpgVm(S,tabs,now){
@@ -206,7 +206,7 @@ async function _rpgSave(what,body,done){
   if(S!==_rpg)return{ok:false,error:r.error};
   if(r.status||r.code==='network'){S.loading=null;await rpgLoad();if(S.log)rpgLogLoad(true);}
   S.busy='';rpgPaint();
-  if(r.ok||half)showToast(half?r.error:done,half?'warn':false);
+  if(r.ok||half)showToast(half?'Saved. '+r.error:typeof done==='function'?done(r.data):done,half?'warn':false);
   return{ok:r.ok||half,error:r.error};
 }
 async function rpgLogLoad(fresh){
@@ -246,9 +246,8 @@ const rpgActions={
     const b=rpgMine().board,a=b.assignments.find(x=>x.id===id);
     if(!a)return Promise.resolve({ok:false,error:'This role is not held any more.'});
     if(!rogReason(reason))return Promise.resolve({ok:false,error:'Write a reason'});
-    const r=rolById(a.role),body={id,reason:rogReason(reason)};if(handTo)body.handTo=handTo;
-    const last=!a.cover&&r&&r.one&&!rogSeats(b.assignments.filter(x=>x.id!==id),rpgNow()).find(x=>x.role===a.role).holders.length;
-    return _rpgSave('remove',body,a.cover?'Cover ended.':rpgLabel(a.role)+' removed from '+rpgName(b,a.employeeId)+'.'+(last?' The seat is vacant: the owners are told.':''));
+    const body={id,reason:rogReason(reason)};if(handTo)body.handTo=handTo;
+    return _rpgSave('remove',body,d=>a.cover?'Cover ended.':rpgLabel(a.role)+' removed from '+rpgName(b,a.employeeId)+'.'+(d.vacant?' The seat is vacant: the owners are told.':''));
   },
   logMore:()=>rpgLogLoad(false),
   logRetry:()=>rpgLogLoad(!(_rpg.log&&_rpg.log.rows))

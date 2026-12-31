@@ -1991,3 +1991,13 @@
 - role_tasks is a third closed collection (default deny, no rules change). The app never disables a login: the task asks an owner to.
 - Everything still behind ROLES_ENABLED (off). Not run against live Firebase.
 - Gotcha: one-holder seats made ctl useless as "just any role" in tests; use stl or qcc.
+
+## Roles, not names: step 4, the Roles page (branch claude/roles-4b-screens, 31 Dec 2026, sw v616)
+- Page id `roles`, menu word "Roles" (side menu and More sheet). Tabs: people "Give or remove", cover "Cover", leaver "Leaver", log "Log". One per-user flag each (`Roles:people`, `Roles:cover`, `Roles:leaver`, `Roles:log`, plus `Roles:signup` for the portal), all off: no menu entry, no call, no banner.
+- `js/roles-page.js` (prefix rpg): model, calls, saving, banner. `ui-kit/src/screens/roles/` draws only. The rules are asked from `js/roles-give.js`; the server decides again.
+- Another tab: `rpgRegisterTab(id,{load,vm,actions})` from its own file, its screen in `roles/register.ts`, drawn inside `parts/Frame`.
+- Open work is counted read only from the lists the app has (`RPG_WORK`, one per one-holder seat). No list = "not known", nothing is forced.
+- The banner "Covering for B until date" asks `mine` at most every 10 minutes, and only with the person's own `Roles:cover` flag on. It uses the server's clock.
+- The look-only login sees every tab as an Owner would, all saving buttons off. Its write guard lets role-grant through only when address (`?look=`) and body name the same read.
+- `rpgMayGive` names the granting codes: change it with a `grantedBy` in `js/roles-core.js` (tests/kit-roles.test.js compares them).
+- Browser test: `dev/emulator/roles-screens.js` (no emulator, no Java: the real functions on an in-memory Firestore).
