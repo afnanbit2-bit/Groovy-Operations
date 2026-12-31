@@ -2001,3 +2001,10 @@
 - The look-only login sees every tab as an Owner would, all saving buttons off. Its write guard lets role-grant through only when address (`?look=`) and body name the same read.
 - `rpgMayGive` names the granting codes: change it with a `grantedBy` in `js/roles-core.js` (tests/kit-roles.test.js compares them).
 - Browser test: `dev/emulator/roles-screens.js` (no emulator, no Java: the real functions on an in-memory Firestore).
+## Roles, not names: step 4, roles at sign-up and at leaving (31 Dec 2026, sw v617)
+- Two flags in `KIT_PILOT_SCREENS`, both empty: `Roles:signup` (roles area in the HR portal's sign-up approval) and `Roles:leaver` (closing an exit asks role-grant `leaver`; Leaver tab on the Roles page and in the portal's Exits).
+- All decisions in js/roles-join-leave.js (rjl), drawing in ui-kit/src/screens/roles/RolesSignup.tsx and Leaver.tsx. Same files in the app and the portal.
+- The portal has no React: hrm-portal/src/lib/kit.ts loads /js/kit-mount.js from the same site and, only for a login the flag is on for, the roles files. It puts `session`, `auth`, `getDoc`, `doc`, `db`, `qaCanLook` on window for them. Flag off = one small request, no session for the kit, nothing else.
+- An approval with no role ticked sends no `roles` key. A close never waits for the roles call and is never undone by it.
+- Gotcha: `const`s of a classic script are not on window. What the portal calls must be a `function`.
+- Gotcha: a changed js/ file that the portal loads needs no portal build, but a changed ui-kit screen needs a kit build.

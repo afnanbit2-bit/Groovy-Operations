@@ -388,7 +388,7 @@ function hexitTick(id,key,done,note,opts){
 
 /* ───────────── the page ─────────────
    Built with createElement + textContent only: no staff-controlled text is ever put in a page as markup. */
-const _hexitUi={tab:'open',rows:null,unread:false,loading:false,busy:false,msg:'',msgErr:false,open:'',seq:0,
+const _hexitUi={tab:'open',rows:null,unread:false,loading:false,busy:false,msg:'',msgErr:false,open:'',seq:0,leaver:'',
   form:{empId:'',type:'resignation',noticeGivenDate:'',lastWorkingDay:'',reason:'',noticeNote:''},
   edit:{id:'',type:'resignation',noticeGivenDate:'',lastWorkingDay:'',reason:'',noticeNote:''},
   box:{id:'',action:'',note:''},tick:{id:'',key:'',note:''}};
@@ -473,7 +473,9 @@ function _hexitPaint(){
     b.addEventListener('click',()=>{u.tab=t[0];u.msg='';u.open='';_hexitPaint();});tabs.appendChild(b);
   });
   root.appendChild(tabs);
-  if(u.msg){const m=_hexitN('div',null,u.msg);m.style.cssText='margin-bottom:10px;font-weight:600;color:'+(u.msgErr?'var(--accent-danger)':'var(--accent-success)');root.appendChild(m);}
+  if(u.msg){const m=_hexitN('div',null,u.msg);m.style.cssText='margin-bottom:10px;font-weight:600;color:'+(u.msgErr?'var(--accent-danger)':'var(--accent-success)');
+    if(u.leaver&&rpgTabs().some(t=>t.id==='leaver')){const b=_hexitN('button','btn-outline btn-sm','Open the login task');b.style.marginLeft='8px';b.addEventListener('click',()=>rjlOpen(u.leaver));m.appendChild(b);}
+    root.appendChild(m);}else u.leaver='';
   if(u.tab==='new'){_hexitPaintNew(root,pol);return;}
   if(u.tab==='policy'){_hexitPaintPolicyCard(root,pol);return;}
   if(u.loading&&!u.rows){root.appendChild(gvLoaderNode('Loading'));return;}
@@ -605,7 +607,9 @@ function _hexitMoveBox(r){
   box.appendChild(_hexitTextarea(b.note,need?'Reason (required)':'Note (optional)',v=>{b.note=v;}));
   const foot=_hexitN('div');foot.style.cssText='display:flex;gap:8px;margin-top:8px';
   const go=_hexitN('button','btn-primary btn-sm',u.busy?'Saving…':'Confirm');go.disabled=u.busy;
-  go.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=b.action==='closed'?await hexitClose(r._id,b.note):await hexitMove(r._id,b.action,b.note);u.busy=false;u.msg=x.message;u.msgErr=!x.ok;if(x.ok)u.box={id:'',action:'',note:''};await hexitReload();});
+  go.addEventListener('click',async()=>{u.busy=true;_hexitPaint();const x=b.action==='closed'?await hexitClose(r._id,b.note):await hexitMove(r._id,b.action,b.note);u.busy=false;u.msg=x.message;u.msgErr=!x.ok;if(x.ok)u.box={id:'',action:'',note:''};
+    if(x.roles)x.roles.then(t=>{if(t&&u.msg===x.message){u.msg=x.message+' '+t.text;u.leaver=r.employeeId;_hexitPaint();}});
+    await hexitReload();});
   const no=_hexitN('button','btn-outline btn-sm','Cancel');no.addEventListener('click',()=>{u.box={id:'',action:'',note:''};_hexitPaint();});
   foot.appendChild(go);foot.appendChild(no);box.appendChild(foot);return box;
 }
@@ -1032,8 +1036,10 @@ function hexitCloseBuild(prev,note,by,byName,at,ctx){
 function hexitClose(id,note,opts){
   opts=Object.assign({},opts||{});
   opts.alsoInTx=async(tx,p,b)=>{tx.update(doc(db,'employees',p.employeeId),b.empPatch);};
-  return _hexitMutate(id,(p,c)=>hexitCloseBuild(p,note,session.u,session.name,hrmServerNow(),c),
+  const saved=_hexitMutate(id,(p,c)=>hexitCloseBuild(p,note,session.u,session.name,hrmServerNow(),c),
     {title:'Exit closed',words:(p)=>p.employeeName+' closed and made inactive (last working day '+p.lastWorkingDay+')',notifyTitle:'Exit closed',priority:'high',done:'Exit closed. The person is now inactive.'},opts);
+  if(typeof rjlOn!=='function'||!rjlOn())return saved;
+  return saved.then(r=>r.ok?Object.assign(r,{roles:rjlAfterClose(r.data.employeeId)}):r);   // js/roles-join-leave.js: asked only after the close is saved, not waited for
 }
 
 /* The REHIRE / PAYROLL guard. While the switch is ON, a payslip or payroll for an exited person is refused when (a) the pay period starts AFTER the last working day, or (b) a settlement is
