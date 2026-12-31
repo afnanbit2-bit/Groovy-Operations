@@ -1,5 +1,6 @@
 // Advances (js/hrm.js 4431-4760): who may do what, and the exact documents and patches each action writes. Pure: the store runs them inside a transaction.
 // hrm.js has no module.exports, so these are written from the original's text (cited per function) and tests/advances.test.ts checks every field.
+import { rolHas } from '@/auth/rolesTable'
 import { ADVANCE_PLANS } from './requests'
 import { advAsked, NOTE_MAX } from './workerRequests'
 export { advAsked } // ONE list of repayment plans for the worker's form and the staff form (js/hrm.js:4575-4578)
@@ -7,15 +8,16 @@ export const ADV_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // _canAppro
 export const ADV_OWNERS = ['afnan', 'ammar'] as const // _canApproveHRMOps: auto-approve own entries, clear active advances
 export const ADV_REASON_MAX = 300 // _HRM_REASON_MAX
 export type AdvStatus = 'pending' | 'approved' | 'rejected' | 'paid'
-export interface AdvActor { u: string; name: string }
+export interface AdvActor { u: string; name: string; codes?: readonly string[] }
 export interface AdvEmp { _id: string; name?: string; username?: string; advanceBalance?: number; advanceClears?: unknown[]; status?: string }
 export interface AdvRow {
   _id: string; id?: string; employeeId: string; employeeName: string; amount: number; wishAmount?: number; hrNote?: string; reason: string; requestedBy: string; requestedAt: number; status: AdvStatus
   approvedBy: string; approvedAt: number; rejectionReason: string; paidVia: string; paidOn: string; paidBy: string; notes: string; monthDeductionPlan: number; remainingBalance: number
   repaidAt?: number; editedAt?: number; editedBy?: string; editedByName?: string
 }
-export const canApproveAdvance = (u: string) => (ADV_APPROVERS as readonly string[]).includes(u)
-export const canAutoApprove = (u: string) => (ADV_OWNERS as readonly string[]).includes(u)
+// `codes` = the same person's roles
+export const canApproveAdvance = (u: string, codes: readonly string[] = []) => (ADV_APPROVERS as readonly string[]).includes(u) || rolHas(codes, 'own', 'opm')
+export const canAutoApprove = (u: string, codes: readonly string[] = []) => (ADV_OWNERS as readonly string[]).includes(u) || rolHas(codes, 'own')
 export const cleanReason = (s: unknown) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim() // _hrmCleanReason
 
 /** _hrmAdvanceRows: THE definition of an active advance, the employee's advanceBalance. */
@@ -39,7 +41,7 @@ export function buildRequest(emp: AdvEmp | null | undefined, input: NewAdvanceIn
   if (!(ADVANCE_PLANS as readonly number[]).includes(plan)) return { ok: false, error: 'Pick a repayment plan.' }
   if (!emp) return { ok: false, error: 'That employee could not be found.' }
   if (!isFinite(amount) || amount <= 0) return { ok: false, error: 'The amount must be more than 0.' }
-  const autoApprove = canAutoApprove(actor.u)
+  const autoApprove = canAutoApprove(actor.u, actor.codes)
   return {
     ok: true,
     autoApprove,

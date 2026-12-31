@@ -1970,3 +1970,10 @@
 - Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
+
+## Roles, not names: step 3, functions and HR portal (branch claude/roles-3-work-portal, 31 Dec 2026)
+- Every login check in netlify/ and hrm-portal/src is now "old list OR role". The old lists did not change. Which check takes which codes: docs/claude/roles.md.
+- Functions ask netlify/lib/role-access.js: `byToken` (the token) or `byRecords` (token and live records, for passwords, access, names, removals and Master Accounts).
+- Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
+- Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
+- Gotcha: the portal still picks its screens by the `role` claim, not by the codes.

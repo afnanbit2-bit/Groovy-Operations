@@ -804,10 +804,10 @@ async function http(action, event, deps) {
   try { caller = await admin.auth().verifyIdToken(body.idToken); } catch (e) { return json(401, { error: "Could not verify caller identity: sign in again and retry." }); }
   const blocked = require("./actas-core.js").actAsRefusal(caller);      // never from an owner's act-as session
   if (blocked) return json(blocked.status, { error: blocked.error });
-  const email = String(caller.email || "").toLowerCase();
-  // The QA account (email AND pinned uid) may call ping and nothing else; everyone else needs the allow-list.
+  let email = String(caller.email || "").toLowerCase();
+  // The QA account (email AND pinned uid) may call ping and nothing else; everyone else needs the allow-list or a role (the codes of the bridge_parcels read rule).
   const qaPing = action === "ping" && email === QA_EMAIL && caller.uid === QA_UID;
-  if (BRIDGE_USERS.indexOf(email) < 0 && !qaPing) return json(403, { error: "You are not allowed to use Bridge." });
+  if (BRIDGE_USERS.indexOf(email) < 0 && !qaPing && !(email = await require("./role-access.js").byToken(admin, caller, "own", "opm", "ffl", "csl"))) return json(403, { error: "You are not allowed to use Bridge." });
 
   let out;
   const secret = readConfig(d.env || process.env).token;

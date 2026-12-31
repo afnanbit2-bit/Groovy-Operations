@@ -43,7 +43,8 @@ function pepper() {
 
 // Owner only, decided from the caller's OWN verified ID token, exactly as
 // admin-reset-password.js does. A token minted for "act as" (plan s.13) is
-// refused: nothing here may be done while acting as someone.
+// refused: nothing here may be done while acting as someone. By role: an Owner in the live records (a removed Owner must not
+// go on letting people in). HR Approver is not here: these lists hold the owners alone.
 async function verifyOwner(admin, idToken) {
   if (!idToken || typeof idToken !== 'string') return null;
   let t;
@@ -54,7 +55,8 @@ async function verifyOwner(admin, idToken) {
   if (!email && t.uid) {
     try { email = String((await admin.auth().getUser(t.uid)).email || '').toLowerCase(); } catch (_) { return null; }
   }
-  if (core.OWNER_EMAILS.indexOf(email) < 0 || actas.isActing(t)) return null;
+  if (actas.isActing(t)) return null;
+  if (core.OWNER_EMAILS.indexOf(email) < 0 && !(email = await require('./role-access.js').byRecords(admin, t, 'own'))) return null;
   return { email, uid: t.uid };
 }
 

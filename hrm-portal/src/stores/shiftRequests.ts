@@ -26,7 +26,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
   const deptStore = useDepartmentsStore()
   const rows = ref<R.ShiftReq[]>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'denied' | 'error'>('idle')
-  const canAnswer = computed(() => who.isStaff.value && !who.readOnly.value && R.canAnswer(who.u.value))
+  const canAnswer = computed(() => who.isStaff.value && !who.readOnly.value && R.canAnswer(who.u.value, who.codes.value))
   const writeOn = computed(() => who.on('shiftRequestsWrite'))
   const people = computed(() => att.people.filter(isActiveEmployee))
   /** Every department the dialog offers (the Departments page's list: built-in, added by hand, and names found on people). */
@@ -105,7 +105,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
     if (pendingIds.value.has(id)) return fail('Already saving.')
     const prev = rows.value.find((r) => r._id === id) || null
     await ensureServerClock()
-    const d = R.decide(prev, action, who.u.value, who.name.value, serverNow(), note)
+    const d = R.decide(prev, action, who.u.value, who.name.value, serverNow(), note, who.codes.value)
     if ('error' in d) return fail(hrWords(d.error))
     // a paid payslip is final: an approval that changes the shift of a day inside one is refused (the same check corrections, leave and overtime make, from a fresh read of the payslips)
     if (action === 'approve') {
@@ -125,7 +125,7 @@ export const useShiftRequestsStore = defineStore('shiftRequests', () => {
       // the server's copy is checked INSIDE the background write: a request someone else already answered cannot be answered twice (the row then goes back)
       write: async () => {
         const cur = await store.value.get<Record<string, unknown>>('Shift Request', id).catch(() => null)
-        const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, serverNow(), note)
+        const sd = R.decide(cur ? storedRow<R.ShiftReq>('Shift Request', cur) : null, action, who.u.value, who.name.value, serverNow(), note, who.codes.value)
         if ('error' in sd) throw new Error(hrWords(sd.error))
         await store.value.updateStaff('Shift Request', id, sd.patch as unknown as Record<string, unknown>)
       },

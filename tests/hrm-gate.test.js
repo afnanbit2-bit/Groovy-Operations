@@ -312,6 +312,15 @@ module.exports=async function(){
   s.ok('WEB_API_KEY is the public apiKey in index.html\'s live firebase config',!!key&&key[1]===G.WEB_API_KEY);
   s.eq('the certificate URL is Google\'s securetoken set',G.GOOGLE_CERTS_URL,'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
 
+  // Role codes (claims.r) open nothing here: who gets into the portal, and as what, is decided as before.
+  {
+    const C=require('../js/roles-core.js').ROL_TABLE.map(x=>x.code),base=[{email:'testa@groovy.op'},{email:'testa@groovy.op',role:'worker'},{email:'testa@groovy.op',role:'manager'},{email:'afnan@groovy.op'},{}];
+    const role=c=>JSON.stringify(G.deriveRole(Object.assign({firebase:{sign_in_provider:'password'}},c),U.HRM_USER_ROLES)),bad=[];
+    base.forEach(b=>C.forEach(c=>{if(role(Object.assign({r:[c]},b))!==role(b))bad.push(c);}));
+    s.eq('a role code in the token changes no portal role, whichever code and whichever login',bad.join(),'');
+    s.eq('a login with codes and no role of its own is still not let in',role({email:'testa@groovy.op',r:C}),role({email:'testa@groovy.op'}));
+  }
+
   s.section('G7 hrm-session handler');
   const fn=require(path.join(ROOT,'netlify/functions/hrm-session.js'));
   const mkDeps=(env,extra)=>Object.assign({env:env,now:NOW,fetchKeys,limiter:G.createRateLimiter({max:30}),failLimiter:G.createRateLimiter({max:10})},extra||{});

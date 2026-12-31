@@ -59,11 +59,11 @@ export const useLeaveStore = defineStore('leave', () => {
   const isStaff = computed(() => session.role.value !== 'worker')
   /** The login name an approval is made under. A simulated session has no real one: it acts as the matching approver. */
   const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
-  const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveApprover(policy.value, actingAs.value))
+  const canDecide = computed(() => isStaff.value && !session.isQa.value && L.leaveApprover(policy.value, actingAs.value, session.codes.value))
   /** the login is rules-allowed to save a decision but an owner took them off the approvers list: said plainly on the screens */
-  const notListed = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value) && !L.approverListed(policy.value, actingAs.value))
+  const notListed = computed(() => isStaff.value && !session.isQa.value && L.leaveCan(actingAs.value, session.codes.value) && !L.approverListed(policy.value, actingAs.value, session.codes.value))
   /** listed as an approver but not one of the three logins the rules accept: sees no Reverse button, only a note */
-  const askAnother = computed(() => isStaff.value && !session.isQa.value && L.approverListed(policy.value, actingAs.value) && !L.leaveCan(actingAs.value))
+  const askAnother = computed(() => isStaff.value && !session.isQa.value && L.approverListed(policy.value, actingAs.value, session.codes.value) && !L.leaveCan(actingAs.value, session.codes.value))
   const holidayOf = computed(() => L.holidayFn(rawPolicy.value))
   const active = computed(() => state.value === 'on')
   const year = computed(() => L.leaveYearOf(today.value, policy.value.yearStart))
@@ -275,7 +275,7 @@ export const useLeaveStore = defineStore('leave', () => {
     const au = await autoCtx(empId)
     if (au && 'refuse' in au) return fail(au.refuse)
     await ensureServerClock()
-    const b = L.buildLeave(e, input, actingAs.value, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), ...(au || {}) })
+    const b = L.buildLeave(e, input, actingAs.value, session.name.value, serverNow(), { policy: policy.value, holidayOf: holidayOf.value, today: today.value, requests: theirs, join: joinOf(empId), codes: session.codes.value, ...(au || {}) })
     if ('error' in b) return fail(hrWords(b.error))
     try {
       const newId = await store.value.createDoc('Leave Application', b.data as unknown as Record<string, unknown>)
@@ -312,7 +312,7 @@ export const useLeaveStore = defineStore('leave', () => {
     }
     const au = action === 'approve' ? await autoCtx(prev.employeeId) : undefined
     if (au && 'refuse' in au) return fail(au.refuse)
-    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, join: joinOf(prev.employeeId), ...(au || {}) }
+    const ctx = { emp: emp(prev.employeeId) ?? { username: prev.employeeUsername }, policy: policy.value, requests: theirs, join: joinOf(prev.employeeId), codes: session.codes.value, ...(au || {}) }
     await ensureServerClock()
     const pre = L.decideLeave(prev, action, note, actingAs.value, session.name.value, serverNow(), ctx)
     if ('error' in pre) return fail(hrWords(pre.error))

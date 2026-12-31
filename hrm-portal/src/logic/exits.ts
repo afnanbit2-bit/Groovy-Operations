@@ -2,6 +2,7 @@
 /* Port of the pure parts of js/hrm-exit.js (policy, validation, builders, checklist, gratuity rule, close builder).
    Kept line-for-line so it can be diffed against the original; tests/exits.parity.test.ts compares both over many inputs.
    Phase 7 adds the settlement figures, prepare/approve builders, slip-conflict check and the pure payroll block. Not ported: the printed statement. */
+import { rolHas } from '@/auth/rolesTable'
 export const HEXIT_USERS=['afnan','ammar','mustafa'];
 export const HEXIT_TYPES=['resignation','termination','end_of_contract','other'];
 export const HEXIT_TYPE_LABEL={resignation:'Resignation',termination:'Termination',end_of_contract:'End of contract',other:'Other'};
@@ -20,7 +21,8 @@ export const HEXIT_CHECK=[
 export const HEXIT_REASON_MIN=5,HEXIT_REASON_MAX=300,HEXIT_NOTE_MIN=10,HEXIT_NOTE_MAX=300,HEXIT_ITEM_NOTE_MAX=200,HEXIT_AUDIT_MAX=80;
 export const HEXIT_POLICY_KEYS=['exitActive','exitNoticeDays','gratuityRule'];
 
-export function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}
+/* `codes` = the actor's roles (ctx.codes in the builds): the main app reads them from its session instead. */
+export function hexitCan(u,codes:readonly string[]=[]){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0||rolHas(codes,'own','opm','hra');}
 export function hexitTypeLabel(t){return HEXIT_TYPE_LABEL[t]||String(t||'');}
 export function hexitStatusLabel(s){return HEXIT_STATUS_LABEL[s]||String(s||'');}
 
@@ -135,7 +137,7 @@ function _hexitPushAudit(prev,row){
 /* The document for a NEW exit. Returns {data} or {error,errors}. `by` = the signed-in username. */
 export function hexitBuild(emp,input,by,byName,at,ctx){
   ctx=Object.assign({},ctx||{},{emp});
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can start an exit.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can start an exit.'};
   const v=hexitValidate(input,ctx);
   if(!v.ok)return{error:v.errors[0],errors:v.errors};
   const x=v.value,t=Number(at)||0;
@@ -159,7 +161,7 @@ function _hexitStamp(prev,patch,row,t){
 export function hexitEditBuild(prev,input,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to edit.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can change an exit.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can change an exit.'};
   if(prev.status!=='draft'&&prev.status!=='notice')return{error:'The details can only be changed while the exit is a draft or in its notice period (this one is '+hexitStatusLabel(prev.status)+').'};
   const v=hexitValidate(input,Object.assign({},ctx,{existing:null,emp:Object.assign({},ctx.emp||{},{status:'active',_id:prev.employeeId,name:prev.employeeName})}));
   if(!v.ok)return{error:v.errors[0],errors:v.errors};
@@ -174,7 +176,7 @@ export function hexitEditBuild(prev,input,by,byName,at,ctx){
 export function hexitStatusBuild(prev,to,note,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to move.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can change an exit.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can change an exit.'};
   if(HEXIT_STATUSES.indexOf(to)<0)return{error:'Unknown status.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
@@ -205,7 +207,7 @@ export function hexitStatusBuild(prev,to,note,by,byName,at,ctx){
 export function hexitTickBuild(prev,key,done,note,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to tick.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can clear an exit.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can clear an exit.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
   if(prev.status!=='notice'&&prev.status!=='clearance')return{error:'The checklist can be changed while the exit is in its notice period or clearance (this one is '+hexitStatusLabel(prev.status)+').'};
@@ -240,7 +242,7 @@ export function hexitChecklistDone(prev){
 export function hexitCloseBuild(prev,note,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to close.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can close an exit.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can close an exit.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
   if(prev.status!=='settled')return{error:'Only a settled exit can be closed (this one is '+hexitStatusLabel(prev.status)+').'};
@@ -414,7 +416,7 @@ export function hexitPayrollBlock(exitRow,period,pol){
 export function hexitPrepareBuild(prev,input,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to settle.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can prepare a settlement.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can prepare a settlement.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
   if(prev.status!=='clearance')return{error:'The settlement is prepared while the exit is in clearance (this one is '+hexitStatusLabel(prev.status)+').'};
@@ -442,7 +444,7 @@ export function hexitPrepareBuild(prev,input,by,byName,at,ctx){
 export function hexitApproveBuild(prev,note,by,byName,at,ctx){
   ctx=ctx||{};
   if(!prev||typeof prev!=='object'||HEXIT_STATUSES.indexOf(prev.status)<0)return{error:'There is nothing to approve.'};
-  if(!hexitCan(by))return{error:'Only Afnan, Ammar and Mustafa can approve a settlement.'};
+  if(!hexitCan(by,ctx&&ctx.codes))return{error:'Only Afnan, Ammar and Mustafa can approve a settlement.'};
   const pol=ctx.policy||hexitPolicy({});
   if(!pol.active)return{error:'Employee exit is switched off. An owner turns it on in Policy Engine (Employee Exit Active).'};
   if(prev.status!=='clearance')return{error:'A settlement is approved while the exit is in clearance (this one is '+hexitStatusLabel(prev.status)+').'};

@@ -19,6 +19,7 @@
 // BOARD_OWNER_EMAILS mirrors isBoardOwner() in firestore.rules and
 // BOARD_OWNERS in js/auth.js; tests/theboard.test.js fails if they drift.
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const { runSeed } = require("../../scripts/board-seed-plan.js");
 
 const BOARD_OWNER_EMAILS = ["ammar@groovy.op", "afnan@groovy.op"];
@@ -63,8 +64,8 @@ const handler = async function (event) {
   } catch {
     return json(401, { error: "Could not verify who you are — sign in again and retry." });
   }
-  const email = String(caller.email || "").toLowerCase();
-  if (!BOARD_OWNER_EMAILS.includes(email)) {
+  let email = String(caller.email || "").toLowerCase();
+  if (!BOARD_OWNER_EMAILS.includes(email) && !(email = await byToken(admin, caller, "own"))) {
     return json(403, { error: "Only a Board owner can run the seed." });
   }
 

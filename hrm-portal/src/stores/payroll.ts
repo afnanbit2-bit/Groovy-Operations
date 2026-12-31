@@ -34,7 +34,9 @@ export const usePayrollStore = defineStore('payroll', () => {
   const legacyRunsFailed = ref(false)
   const writeOn = computed(() => who.on('payrollWrite'))
   /** The main app's _canViewPayroll / _canManagePayslips: afnan, ammar, mustafa. Arfat (a manager) has no payroll access there either. */
-  const canView = computed(() => who.isOm.value)
+  const canView = computed(() => who.isOm.value || (who.isStaff.value && who.session.has('ppr', 'pck', 'pcl')))
+  /** isPayPrep() in the rules. A checker (pck) sees payroll and does not prepare or pay it. */
+  const canManage = computed(() => who.isOm.value || (who.isStaff.value && who.session.has('ppr', 'pcl')))
   const canProcess = computed(() => who.isOwner.value)
   const policy = computed(() => emps.policy as Row)
 
@@ -79,7 +81,7 @@ export const usePayrollStore = defineStore('payroll', () => {
   })
 
   const env = (): W.PayEnv => ({
-    store: store.value, u: who.u.value, name: who.name.value, canManage: who.isOm.value, canProcess: who.isOwner.value, writeOn: writeOn.value,
+    store: store.value, u: who.u.value, name: who.name.value, codes: who.codes.value, canManage: canManage.value, canProcess: who.isOwner.value, writeOn: writeOn.value,
     lists: () => ({ slips: slips.value, emps: empRows.value, policies: emps.policy as Row }),
     // js/payroll-individual.js:286 hexitPayrollGuard: a person with an exit is not paid after the last working day (Save and Recalculate; the main app checks nothing more on approve or pay)
     exitGuard: (empId, period) => useExitsStore().payrollGuard(empId, period as { periodStart: string; periodEnd: string }),
@@ -112,7 +114,7 @@ export const usePayrollStore = defineStore('payroll', () => {
   const approve = (id: string, expectedRev?: number) => wrap([id], () => W.approveSlip(env(), id, { expectedRev }))
   const unapprove = (id: string, expectedRev?: number) => wrap([id], () => W.unapproveSlip(env(), id, { expectedRev }))
   /** Afnan and Ammar only (W.canCheckPayslips); the writer also refuses the person who approved the slip. `seen` = the net pay on the screen. */
-  const canCheck = computed(() => W.canCheckPayslips(who.u.value))
+  const canCheck = computed(() => W.canCheckPayslips(who.u.value, who.codes.value))
   /** The login name the writers compare (the actor): in the dev simulation the owner is afnan, whatever the session's own username says. */
   const me = computed(() => who.u.value)
   const check = (id: string, expectedRev?: number, seenNet?: number) => wrap([id], () => W.checkSlip(env(), id, { expectedRev, seen: seenNet === undefined ? undefined : { netPayable: seenNet } }))
@@ -168,5 +170,5 @@ export const usePayrollStore = defineStore('payroll', () => {
   const draftStatus = (id: string) => W.draftStatus(env(), id)
   const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, canCheck, me, check, checkSelected, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
+  return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canManage, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, canCheck, me, check, checkSelected, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

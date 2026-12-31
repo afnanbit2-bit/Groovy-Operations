@@ -8,6 +8,7 @@
 // design, which is exactly why this only runs server-side, gated here.
 const admin = require("firebase-admin");
 const actas = require("../lib/actas-core.js");
+const { byRecords, accountHas } = require("../lib/role-access.js");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"]; // mirrors firestore.rules isOwner()
 
@@ -80,8 +81,10 @@ const handler = async function (event) {
   { const blocked = actas.actAsRefusal(caller); if (blocked) return json(blocked.status, { error: blocked.error }); }
   const callerEmail = String(caller.email || "").toLowerCase();
   const target = String(targetEmail).toLowerCase();
-  const callerIsOwner = OWNER_EMAILS.includes(callerEmail);
-  const callerIsResetAdmin = RESET_ADMIN_EMAILS.includes(callerEmail);
+  // By role: an Owner as the owners, an Operations Manager as RESET_ADMIN_EMAILS. Live records, not the token: a password
+  // set in the hour after a role was removed would outlast the removal.
+  const callerIsOwner = OWNER_EMAILS.includes(callerEmail) || !!(await byRecords(app, caller, "own"));
+  const callerIsResetAdmin = RESET_ADMIN_EMAILS.includes(callerEmail) || (!callerIsOwner && !!(await byRecords(app, caller, "opm")));
   if (!callerIsOwner && !callerIsResetAdmin) {
     return json(403, { error: "You are not allowed to reset another user's password." });
   }
@@ -91,6 +94,7 @@ const handler = async function (event) {
 
   try {
     const targetUser = await app.auth().getUserByEmail(target);
+    if (!callerIsOwner && accountHas(targetUser, "own")) return json(403, { error: "Only an owner can reset an owner's password." });
     await app.auth().updateUser(targetUser.uid, { password: newPassword });
     return json(200, { success: true });
   } catch (e) {
