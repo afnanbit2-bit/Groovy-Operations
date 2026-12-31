@@ -2,7 +2,7 @@
    The rules for giving, covering and ending a role: one copy, asked by the screens before they send and by the server
    before it saves (netlify/lib/roles-server-core.js). Plain classic script: NO import/export, no DOM, no database, no
    session, no clock (`now` is handed in, epoch ms). Everything is prefixed `rog` / `ROG`. Loaded after js/roles-core.js.
-   The portal's copy (hrm-portal/src/auth/rolesGive.ts) is GENERATED: npm run gen:roles there after any change.
+   The HR portal's copy is GENERATED: run the generator after any change here (which and how: docs/claude/roles.md).
    No person is named here: a caller that wants a name in an answer hands in `nameOf`. Details: docs/claude/roles.md.
 
    An ASSIGNMENT is a row of the server's `board` answer {id,role,employeeId,from,to,cover:null|{forEmployeeId},state} or a stored

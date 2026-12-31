@@ -6,10 +6,12 @@
 //   list        pending and recent requests, with HR's match flags
 //   add         {name, machineId, cnicLast6, mobile}: HR enters a pending request for a worker (same stored shape and
 //               match flags as the public signup-request, plus addedBy). Replies {request}.
-//   approve     {requestId, employeeId, username, role}: maps the request to
+//   approve     {requestId, employeeId, username, role, roles?}: maps the request to
 //               an employee, reserves the username, issues the activation
 //               code. Creates NO Auth user yet (signup-activate does).
-//   reject      {requestId, reason}
+//               roles: ids of js/roles-core.js. Checked and saved together with the approval, all or nothing; they wait for
+//               the activation. Refused while ROLES_ENABLED is off (docs/claude/roles.md).
+//   reject      {requestId, reason}: roles given with an earlier approval of it end too
 //   regenerate  {requestId}: a new code for an approved request (expired,
 //               locked, or lost); the old code dies.
 //
@@ -25,6 +27,9 @@
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
+const rolesCore = require('../lib/roles-server-core.js');
+const rolesStore = require('../lib/roles-server.js');
+const rolesPeople = require('../lib/roles-people.js');
 
 const COLL = 'signup_requests';
 const NAMES = 'signup_usernames';      // reservation: one doc per username, lowercase
@@ -93,7 +98,7 @@ const handler = async function (event) {
       case 'add': return await doAdd(admin, db, hdb, body, owner, now, pep);
       case 'approve': return await doApprove(admin, db, body, owner, now, pep);
       case 'username-available': return await doUsernameAvailable(admin, db, body);
-      case 'reject': return await doReject(db, body, owner, now);
+      case 'reject': return await doReject(admin, db, body, owner, now);
       case 'regenerate': return await doRegenerate(db, hdb, body, owner, now, pep);
       default: return fail(400, 'Unknown action.');
     }
@@ -218,6 +223,12 @@ async function doUsernameAvailable(admin, db, body) {
   return srv.json(200, { ok: true, available: true });
 }
 
+// The owner as the role rules know them: by the live records, so an owner login without a recorded Owner role gives nothing once one is recorded.
+async function roleCaller(admin, db, owner) {
+  const acct = await db.collection('user_accounts').doc(owner.uid).get();
+  return rolesPeople.callerOf(db, hrmFirestore(admin), await admin.auth().getUser(owner.uid), acct.exists ? acct.data() : null);
+}
+
 async function doApprove(admin, db, body, owner, now, pep) {
   const requestId = typeof body.requestId === 'string' ? body.requestId : '';
   const employeeId = typeof body.employeeId === 'string' ? body.employeeId : '';
@@ -227,6 +238,9 @@ async function doApprove(admin, db, body, owner, now, pep) {
   const uErr = core.usernameError(username);
   if (uErr) return fail(400, uErr);
   if (!Object.prototype.hasOwnProperty.call(core.ROLE_TEMPLATES, role)) return fail(400, 'That role cannot be given here.');
+  const roles = body.roles === undefined || body.roles === null ? [] : body.roles;
+  if (!Array.isArray(roles) || roles.length > 40 || !roles.every(r => typeof r === 'string')) return fail(400, 'Unknown role.');
+  if (roles.length && !rolesCore.rolesEnabled()) return fail(503, 'Roles are not switched on yet. Approve without them.');
 
   const reqRef = db.collection(COLL).doc(requestId);
   const reqSnap = await reqRef.get();
@@ -271,6 +285,11 @@ async function doApprove(admin, db, body, owner, now, pep) {
     return fail(409, 'That username is taken.');
   }
 
+  const ask = roles.length ? {
+    caller: await roleCaller(admin, db, owner), target: { uid: null, employeeId, username, claims: core.buildClaims(role, employeeId, k40) }, roles: Array.from(new Set(roles)),
+    reason: 'Sign-up approval', requestId, action: 'signup', nameOf: await rolesPeople.holderNames(db, hrmFirestore(admin), roles)
+  } : null;
+
   const issued = await issueCode(db, pep, now);
   const nameRef = db.collection(NAMES).doc(username);
   const outcome = await db.runTransaction(async tx => {
@@ -278,21 +297,25 @@ async function doApprove(admin, db, body, owner, now, pep) {
     if (!r.exists || r.data().status !== 'pending') return 'decided';
     const n = await tx.get(nameRef);
     if (n.exists) return 'taken';
+    const plan = ask ? await rolesStore.planGrants(tx, db, ask) : null;
+    if (plan && !plan.ok) return plan;
     tx.set(nameRef, { requestId, employeeId, createdAt: now });
     tx.update(reqRef, Object.assign({
       status: 'approved', employeeId, employeeName: emp.name || '', k40Id: k40,
       username, role, decidedBy: owner.email, decidedAt: now
     }, issued.fields));
+    if (plan) plan.write();
     return 'ok';
   });
+  if (typeof outcome === 'object') return fail(outcome.status, (outcome.role ? rolesPeople.label(outcome.role) + ': ' : '') + outcome.error);
   if (outcome === 'decided') return fail(409, 'That request was already decided.');
   if (outcome === 'taken') return fail(409, 'That username is taken.');
   return srv.json(200, Object.assign({
     ok: true, code: issued.code, username, expiresAt: issued.fields.expiresAt, requestId, sendTo: core.sendToHint(emp)
-  }, linkState === 'conflict' ? { usernameConflict: true, warning: 'This employee record already has a different username (' + String(emp.username).trim() + '). It will NOT be changed; the new login is linked by the employee id instead. Fix the record by hand if it is wrong.' } : {}));
+  }, ask ? { roles: ask.roles } : {}, linkState === 'conflict' ? { usernameConflict: true, warning: 'This employee record already has a different username (' + String(emp.username).trim() + '). It will NOT be changed; the new login is linked by the employee id instead. Fix the record by hand if it is wrong.' } : {}));
 }
 
-async function doReject(db, body, owner, now) {
+async function doReject(admin, db, body, owner, now) {
   const requestId = typeof body.requestId === 'string' ? body.requestId : '';
   const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
   if (!requestId) return fail(400, 'Choose a request.');
@@ -311,6 +334,8 @@ async function doReject(db, body, owner, now) {
   });
   if (out === 'missing') return fail(404, 'Request not found.');
   if (out === 'decided') return fail(409, 'That request was already decided.');
+  // The request is rejected whatever happens here: role-expiry ends the roles of a rejected request too.
+  if (rolesCore.rolesEnabled()) await rolesPeople.quietly('reject', async () => rolesStore.endRequest(admin, db, requestId, owner.uid, (await roleCaller(admin, db, owner)).employeeIds[0] || '', 'Sign-up rejected'));
   return srv.json(200, { ok: true });
 }
 

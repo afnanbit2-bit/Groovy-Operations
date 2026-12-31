@@ -5,12 +5,12 @@ Access belongs to a **role** a person holds, not to a username. Three separate t
 reason). Code asks "does this login hold role X" and never names anybody.
 
 Status (step 3): the grant function is **switched off**, so no token carries a code yet. In the app, the server functions and the HR portal every access
-check by name reads "on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything. There is no
-screen for granting.
+check by name reads "on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything.
+Step 4 adds what the role screens ask of the server (below); each screen has its own switch, off.
 
 ## The table: `js/roles-core.js`
 
-The one source. id (long, stored in records), code (three letters, in the token), label, kind, who may grant it, and `grantable`. Read it there; it is
+The one source. id (long, stored in records), code (three letters, in the token), label, kind, group and hint (for the screens), `one` (one holder at a time), who may grant it, and `grantable`. Read it there; it is
 not copied here so it cannot drift. In short:
 
 - An **Owner** (`own`) grants any role. The **Operations Manager** (`opm`) grants floor and department roles, HR Approver and the labels; never
@@ -24,7 +24,7 @@ not copied here so it cannot drift. In short:
 - `grantable:false`: the rules still fence these logins by address. A code on another login would not carry that fence, so the tool refuses them until
   their own step.
 
-Copies are generated: `netlify/lib/hrm-roles.mjs` (ES modules and the edge gate) and `hrm-portal/src/auth/rolesTable.ts` (the portal). After any change:
+Copies are generated: `netlify/lib/hrm-roles.mjs` (ES modules and the edge gate) and `hrm-portal/src/auth/rolesTable.ts` (the portal, with `rolesGive.ts`). After any change:
 `cd hrm-portal && npm run gen:roles`, commit the result. CommonJS functions `require('../../js/roles-core.js')`, as `netlify/lib/ma-server.js` does with
 `ma-core.js`. `design/policy/policy.js` keeps its own short list for loan approval (it reads the live user document, not the token);
 `tests/roles-copies.test.js` ties its names to the codes.
@@ -33,7 +33,7 @@ Copies are generated: `netlify/lib/hrm-roles.mjs` (ES modules and the edge gate)
 
 Claim `r`: an array of codes, beside the older `role`, `empId`, `k40`. The `role` claim keeps its old meaning. Firebase replaces the whole claim set on a
 write, so a login that exists gets its roles only through `mergeRoleClaims` (`netlify/lib/roles-server-core.js`), which keeps every other key.
-`tests/roles-server.test.js` fails if any code writes claims another way (a brand-new sign-up login uses `buildClaims`).
+`tests/roles-server.test.js` fails if any code writes claims another way (a brand-new sign-up login merges them onto `buildClaims`).
 
 Budget: 900 bytes for all claims (Firebase refuses 1000). All codes at once (labels never go in), with the longest sign-up role, a 20-character employee id and a 6-digit
 machine id, stay under 250.
@@ -63,39 +63,74 @@ refused too, as caller and as holder.
 - Not changed: checks on `session.role`, `canPO`, `canFabric` and `stages`. A role given to a login with another base role opens the check but not
   always the menu or page around it.
 
+## Giving a role: `js/roles-give.js`
+
+One copy of the rules, asked by the screens before they send and by the server before it saves (`decideGrant` calls `rogCheck`). What each function takes and
+answers is at the head of the file. The portal's copy `hrm-portal/src/auth/rolesGive.ts` is generated with the table's. In short:
+
+- `rogCheck` in this order: already held, may the giver give it, to oneself, a forbidden pair, one holder at a time, then the dates.
+- **By person, not by login.** A role that starts later or waits for a login counts for the pair and for the seat; one being removed does not.
+- **One holder at a time** (`one` in the table): Operations Manager, QC Manager, Cutting Lead, Store Manager, Primary Printing Vendor. A second person is
+  refused until the first is removed, except as a **cover**.
+- **A cover** needs a holder who works now, one cover a seat, and an end: up to 14 days, longer only by an Owner with a written reason. It ends with that day in
+  Pakistan. When the holder's own role ends, the cover runs on to its date: the seat is vacant and somebody still does the work.
+- Any other end date: the same 14 days after the start, unless an Owner sets it. An Owner role has none.
+- States (`rogState`): `active`, `scheduled` (starts later), `pending` (no login yet), `ending` (a removal under way), `expired`.
+
 ## Records (Firestore, default database)
 
-`role_assignments/{id}`: `role, code, employeeId, uid, from, to, givenBy, givenByEmployeeId, reason, closing, endedAt, endedBy, endReason`. Never deleted.
-`uid` is null for a label. `to` is null without an end date; a cover holds its future end date; ending a role sets it. `closing` marks a removal under way (already not held).
-`role_log/{id}`: append-only, `<assignment>-grant` and `<assignment>-end` (`grant`, `removal`, `expiry`). Refusals are not logged.
+`role_assignments/{id}`: `role, code, employeeId, uid, from, to, cover, givenBy, givenByEmployeeId, givenAt, reason, extendReason, requestId, closing, endedAt,
+endedBy, endReason, handTo`. Never deleted. `uid` is null for a label, and for a role that waits for a login. `to` is null without an end date; ending a role
+sets it. `cover` is null or `{forEmployeeId}`. `closing` marks an end under way (already not held).
+`role_log/{id}`: append-only, `<assignment>-grant` (`grant`, `signup`), `<assignment>-end` (`removal`, `expiry`, `exit`), `<task>-done`. Refusals are not logged.
+`role_tasks/{id}`: the owner's task to disable a leaver's login by hand: `kind, employeeId, name, username, steps, createdAt, leftAt, doneAt, doneBy`.
 
-Written only by the functions. `firestore.rules` names neither, so every client is refused (default deny). Do not add a match block without a decision.
+Written only by the functions. `firestore.rules` names none of the three, so every client is refused (default deny). Do not add a match block without a decision.
 
 ## The functions
 
-`netlify/functions/role-grant.js`, POST `{action, idToken, ...}`:
+`netlify/functions/role-grant.js`, POST `{action, idToken, ...}`. Dates are epoch ms. A refusal is `{ok:false, error}`.
 
 | action | fields | who |
 |---|---|---|
-| `list` | | anyone who may grant something; sees the roles they may grant (an Owner: all) |
-| `grant` | `role` (id or code), `employeeId`, `reason`, optional `username` or `uid`, optional `to` (epoch ms) | per the table |
-| `remove` | `id`, `reason` | per the table |
+| `board` | | whoever may grant something: staff list (id, name, title, department, login, active: nothing else) and every open role |
+| `log` | optional `before`, `limit` (50, at most 200) | the same readers. For the next page hand in the `at` of the last row |
+| `mine` | | any staff login: its own roles, for the banner of somebody who covers |
+| `list` | | whoever may grant something; sees the roles they may grant (an Owner: all) |
+| `grant` | `role` (id or code), `employeeId`, `reason`, optional `from`, `to`, `cover:{forEmployeeId}`, `extendReason`, `username` or `uid` | per the table |
+| `remove` | `id`, `reason`, optional `handTo` (an employee; kept on the record and in the log, no business record is rewritten) | per the table |
 | `resync` | optional `uid` | Owner |
+| `leaver` | `employeeId` | any staff login: the employee must BE inactive, so the caller decides nothing. Only a reader of the board is told what ended |
+| `tasks`, `task` | `id`, `step` 0 to 3 or `'done'` (all four must be ticked), `done` | Owner |
 
-- A label is recorded on the employee alone: only `employeeId` is read, `uid` stays null, no claims are touched. Everyone else needs a login.
-- The login must be the employee's: `user_accounts/{uid}.employeeId`, or for a built-in login the employee record's `username`. Disabled, missing and
-  outside logins are refused.
-- An end date must be in the future, at most 14 days ahead unless an Owner grants it. An Owner role has none.
+- **The look-only test login** reads `board` (marked `look:true`), `log`, `tasks` and `mine`; every other action is refused. An act-as session is refused everything.
+- A label is recorded on the employee alone: `uid` stays null, no claims are touched.
+- The login must be the employee's: `user_accounts/{uid}.employeeId`, or for a built-in login the employee record's `username`. Disabled and outside logins are
+  refused. An employee who has no login at all gets the role as `pending`.
 - **First use.** While no Owner is recorded, the built-in owner logins count as Owner. The first Owner to record is oneself; from then on only recorded
-  Owners count, so record the second Owner straight away. If every recorded Owner has lost their login, end those records by hand in the Firestore
-  console (set `endedAt` to a number): the built-in owner logins count again.
+  Owners count, so record the second Owner straight away. An Owner role that is pending or starts later does not count yet. If every recorded Owner has lost their
+  login, end those records by hand in the Firestore console (set `endedAt` to a number): the built-in owner logins count again.
 - **Order of writes.** Grant: record and log, then the claims. Removal: the record is marked `closing`, the claims lose the code, then the record is
   ended and logged. Expiry: claims, then the record. A failure in between leaves less access than recorded, never more. Claims are always recomputed from
   the records and looked at again after a write, so two grants at once keep both codes.
 - A 502 with `recorded:true` means the second half is still to come: `role-expiry` repairs it within 15 minutes, or `resync` does it now.
 
-`netlify/functions/role-expiry.js` runs every 15 minutes (`netlify.toml`): ends what is past its end date, finishes half removals, makes claims equal to
-records. So a cover ends at most 15 minutes plus one token refresh after its date.
+**Sign-up.** `signup-admin` `approve` takes `roles:[ids]` (Owners only, as all of that function). Every role is checked and saved in the transaction of the approval: all
+or nothing. They are pending, with one log line each. `signup-activate` puts the new uid on them and writes the claims once, with their codes. If that fails the account
+is made without them and the clock adds them; if the account fails they go back to waiting. A rejected request ends them; so does the clock 14 days after a
+code ran out unused. While roles are switched off `roles` is refused and the rest works as before.
+
+**A leaver** (`netlify/lib/roles-leaver.js`): every open role of an inactive employee ends, seats become vacant, the owners get a bell and one task with the four steps of
+`rogLeaverSteps`. The app never disables a login. The last Owner's role stays and is reported. A record with the same username as an active employee is taken for a
+duplicate that was put away, not for a leaver. Somebody who comes back gets nothing back; an open task then says `returned:true`.
+
+**Bells** (`netlify/lib/roles-people.js`): rows of `hrm_notifications` by username, one for each piece of news (fixed ids, never written twice). Vacant seat, leaver, last
+Owner: the built-in owner logins and every recorded Owner. A cover: both people. A bell says what happened; the details stay
+in the task. A bell that fails undoes nothing; the clock tries again for a day.
+
+`netlify/functions/role-expiry.js` runs every 15 minutes (`netlify.toml`): ends the roles of whoever became inactive (each inactive employee with an open role, and whoever left
+in the last 7 days), attaches or ends pending roles, switches on what starts now, ends what is past its end date, finishes half removals, makes claims equal to
+records, sends missed bells. So a cover ends at most 15 minutes plus one token refresh after its date.
 
 **Switch: `ROLES_ENABLED`** (Netlify environment). On only when `1` or `true`; then redeploy. Unset: `role-grant` answers 503 and `role-expiry` does nothing.
 Switching off later also stops expiry: codes already in tokens stay.
@@ -187,5 +222,5 @@ node tools/roles/compare.js --people <file> [--accounts <file>] --roles-only    
 Next, in the rules first: a Payroll Checker (`pck`) sees payroll but cannot save the check of a payslip, so `_canCheckPayslips` (app) and `canCheckPayslips` (portal) take `own` alone.
 The code joins both when the rules allow that one write.
 
-Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access`, `roles-beside-names`, `roles-compare` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
+Tests: `roles-core`, `roles-give`, `roles-server` (with `tests/roles-step4.js`), `roles-copies`, `roles-access`, `roles-beside-names`, `roles-compare` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
 `roles.access.test.ts`.
