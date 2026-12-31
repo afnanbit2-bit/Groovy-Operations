@@ -2,6 +2,7 @@
 // Home per role (mock screens-a). Greeting and live clock, KPI cards, important-notice banner, Announcements, Reports (3 tiles), Needs your decision,
 // Quickies. Every number comes from a store that has loaded; where the data is not available to this person
 // or cannot be read, the card shows a dash and says why, never an invented figure.
+import HolidayReminder from '@/components/HolidayReminder.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/Icon.vue'
@@ -169,6 +170,7 @@ async function gotIt(id?: string) {
       <div class="sa-clk"><b>{{ clock || '-:-- --' }}</b>Live time</div>
     </div>
 
+    <HolidayReminder v-if="staff" />
     <div v-for="n in a.banners" :key="n._id" class="bn red ag-hb" role="alert" data-testid="important-banner">
       <Icon name="bell" :size="16" /><span><b>{{ n.title }}.</b> {{ n.body }}</span>
       <button v-if="!session.isQa.value" class="btn out sm" type="button" data-testid="banner-got-it" @click="gotIt(n._id)">Got it</button>

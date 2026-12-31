@@ -82,5 +82,33 @@ module.exports=async function(){
   s.eq('garment dye back: at QC, next nothing more outside',J([place(B(DYE,'back'),Q)[0],place(B(DYE,'back'),Q)[2]]),J(['qc',null]));
   const fin=(w,l)=>{d.a.ctx.__p=Object.assign(OLD(CUT),JSON.parse(d.run('JSON.stringify(pwoFields(__x[0],__x[1],1000,"mustafa"))',OLD(CUT),w)));d.a.ctx.__l=l||[];return d.run("JSON.stringify(poPrintFinal(__p,[],__l,true,{now:1,by:'x'}).jobs)");};
   s.eq('final PO: sent before, with and without a number',J([fin(B(PR,'out','GP-9')),fin(B(PR,'back')),fin(NONE)]),J([J([['Printing','Asghar Printing','GP-9','Before the app','Not back yet']]),J([['Printing','Asghar Printing','No number','Before the app','Back']]),'[]']));
+  s.section('the POs that were updated on 30 Dec 2026, in the shape they have now');
+  // typed here, not made by pwoFields: the records on the server must go on working whatever the writer does later
+  const W0={printing:false,embroidery:false,sublimation:false,dye:false},C0={embroidery:false,printing:false,washing:false},SET={
+    none:{jobs:[],work:W0,jobCopies:C0,embellishment:{required:false,recipeId:null,recipeStatus:'missing'}},
+    print:{jobs:[{kind:'printing',vendor:'Asghar Printing'}],work:Object.assign({},W0,{printing:true}),jobCopies:Object.assign({},C0,{printing:true})},
+    emb:{jobs:[{kind:'embroidery',vendor:'Nisa Embroidery'}],work:Object.assign({},W0,{embroidery:true}),jobCopies:Object.assign({},C0,{embroidery:true})},
+    dye:{jobs:[],work:Object.assign({},W0,{dye:true}),jobCopies:Object.assign({},C0,{washing:true}),embellishment:{required:false}}},left=(k,w,p)=>({jobsBefore:{[k]:{was:w,pass:p||'',at:Date.UTC(2026,11,30,11),by:'afnan'}}});
+  const up=async(o,who)=>{const x=await boot(Object.assign({},o),{who:who||'mustafa',extra:['js/po-outside.js','js/por-core.js','js/ph-mod-cutting.js']});x.run("var PROCESS_TYPES={};_plibImg=u=>u||'';_posLoadAt=Date.now();_posLoadFailed=[];");return x;};
+  const draw=async x=>{x.run("phkRender(document.getElementById('main-content'))");await new Promise(r=>setTimeout(r,10));return x.host().textContent;};
+  let x=await up(SET.none),t=await draw(x);s.ok('none: a row in Cutting without a job, and no panel above it',/PO-120/.test(t)&&!/Printing|Embroidery|older POs/i.test(t),t.slice(0,300));
+  const lines=y=>y.run('JSON.stringify(_ponOldLines(allPOs[0]))');s.ok('its sheet says None',lines(x).includes('["Extra work","None"]'));
+  for(const[k,v]of[['print','Printing · Asghar Printing'],['emb','Embroidery · Nisa Embroidery']]){
+    x=await up(SET[k],'kashif');t=await draw(x);s.ok(k+', not cut: the job is on its row in Cutting and on its sheet',t.includes(v.replace(' · ',''))||t.includes(v),t.slice(0,300));s.ok('and the sheet names the vendor',lines(x).includes(v.split(' · ')[1]),lines(x));
+    x.a.ctx.__in=K.GOOD;let q=await x.j("poeSaveEntry('PO-120',{input:__in,expectedRev:0})");q=await x.j("poeMakeLive('PO-120',{expectedRev:1})");const l=x.f.keys('gatepasses/').map(y=>x.f.store.get(y)).filter(p=>p.gpType==='garments');
+    s.ok('Kashif confirms the cut: one pass to that vendor with the cut pieces',q.ok&&l.length===1&&l[0].dest===v.split(' · ')[1]&&l[0].poId==='PO-120'&&l[0].totalUnits===100,J(q.error||l));
+    x.a.ctx.__p=x.doc();x.a.ctx.__l=l;s.ok('and no second one is offered',x.run('vgpDueNow(__p,__l)===null&&vgpUndone(__p,__l).length===0'));
+  }
+  x=await up(SET.none,'kashif');x.a.ctx.__in=K.GOOD;await x.j("poeSaveEntry('PO-120',{input:__in,expectedRev:0})");r=await x.j("poeMakeLive('PO-120',{expectedRev:1})");s.ok('none: the cut is confirmed and no vendor pass is made',r.ok&&!r.vendorPass&&x.f.keys('gatepasses/').length===1);
+  const look=async(o,passes)=>{const y=await up(Object.assign({},CUT,o));y.a.ctx.__p=Object.assign(y.doc(),{fbKey:'PO-120'});y.a.ctx.__l=passes||[];return JSON.parse(y.run("JSON.stringify((function(){const f=porFull(__p,porIndex({passes:[],bundles:[],marks:[],jobs:[],recon:[]}),{now:Date.UTC(2026,11,31)});return[!!vgpDueNow(__p,__l),vgpQcWhy(__p,__l,null)==='',vgpQcWhy(__p,__l,5,0)==='',f.mile.id,f.next&&f.next.id];})())"));};
+  s.eq('cut, none: no pass, QC can receive and close',J(await look(SET.none)),J([false,true,true,'cut','stitching']));
+  s.eq('cut, not sent yet: the pass is offered',J(await look(SET.print)),J([true,true,true,'cut','printing']));
+  s.eq('cut, sent and back: no pass, QC goes on, stitching is next',J(await look(Object.assign({},SET.print,left('printing','back')))),J([false,true,true,'cut','stitching']));
+  s.eq('cut, sent and not back: no pass, QC receives and does not close, at printing',J(await look(Object.assign({},SET.print,left('printing','out','GP-9')))),J([false,false,true,'printing','stitching']));
+  s.eq('garment dye, sent and back',J((await look(Object.assign({packingReceipts:[{receiptId:'r1',size:'S',qty:50,ts:'2026-12-12T09:00:00.000Z'}]},SET.dye,left('dye','back')))).slice(0,4)),J([false,true,true,'qc']));
+  r=await (x=await up(Object.assign({},CUT,SET.print,left('printing','out')))).save(B(PR,'back'));s.ok('a sent one is said to be back by hand',r.ok&&x.doc().jobsBefore.printing.was==='back');
+  s.section('a PO the list left as it was');
+  x=await up({code:'OTHER 1'});r=await x.save(PR);s.ok('another product code: its outside work can be said by hand',r.ok&&x.doc().jobs.length===1);
+  x=await up(Object.assign({},CUT,{code:'OTHER 1'}));r=await x.save(NONE);s.ok('also none, on a cut one',r.ok&&x.doc().jobs.length===0);
   return s;
 };
