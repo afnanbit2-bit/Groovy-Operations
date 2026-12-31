@@ -1,6 +1,7 @@
 // The Overtime manager screen's own logic: rupees per day (the same rate as payroll's otSummary), the Week / 15 days / Month windows, the pay-run lock (logic and the
 // write path), the ruler's minute snapping and the History action.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { createPinia, setActivePinia } from 'pinia'
 import * as O from '@/logic/overtime'
 import * as S from '@/logic/shifts'
@@ -10,6 +11,8 @@ import { devFixtureAdapter } from '@/data/devFixtures'
 import { devAttendanceSource } from '@/data/devAttendance'
 import type { FakeAdapter } from '@/data/fakeAdapter'
 import { useOvertimeStore } from '@/stores/overtime'
+
+pinMidMonthDay()
 
 const POL = { overtimeActive: true, overtimeFrom: '2026-12-01', shiftTemplatesActive: true, otCountFrom: 'afterThreshold', workingDaysPerMonth: 26 }
 const pol = S.shiftPolicy(POL)
