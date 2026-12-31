@@ -189,3 +189,6 @@ The code joins both when the rules allow that one write.
 
 Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access`, `roles-beside-names`, `roles-compare` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
 `roles.access.test.ts`.
+
+## Dashboard money blocks (1 Jan 2027)
+`role-access.js liveCodes(admin, token)` = the live assignment codes of a login (null if unreadable); `byRecords` uses it, and so does `dash-summary` for the loans and payroll blocks of a caller who holds them by a role. `isLookOnly(token, email)` = the pinned test login. Neither is a gate. Details: docs/claude/dashboard-scope.md.

@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { EyeOff, Target } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
-import { dayLine, greeting, hiddenText, scopeLabel, tierLabel, viewFor } from '@/logic/dashboard.js'
+import { approveOn, dayLine, greeting, hiddenText, isLookOnly, scopeLabel, tierLabel, viewFor } from '@/logic/dashboard.js'
 import { DashCtx, NotAvailable } from './dashboard/parts'
-import { CuttingView, DesignView, FulfilView, HelperView, OpsView, OwnerView, QcView, SalesView, StaffView, StoreView, SupportView, TeamView } from './dashboard/views'
+import { CuttingView, DesignView, FulfilView, HelperView, MoneyExtra, OpsView, OwnerView, QcView, SalesView, StaffView, StoreView, SupportView, TeamView } from './dashboard/views'
 import type { DashAction, DashModel } from './dashboard/types'
 
 // The role dashboard: a read-only VIEW of the dash-summary response (docs/claude/dashboard-scope.md). It draws the view the response's
@@ -16,7 +16,7 @@ type SendApprove = (body: unknown) => Promise<{ status: number | null; body: unk
 // loanApprove (default off) switches the loan Approve button on, for rows whose response carries `approve`; sendApprove posts to the command, onRefresh reads the list again.
 export default function Dashboard({ model, onAction, defaultNotes = false, loanApprove = false, sendApprove, onRefresh }: { model: DashModel; onAction?: (a: DashAction) => void; defaultNotes?: boolean; loanApprove?: boolean; sendApprove?: SendApprove; onRefresh?: () => void }) {
   const [notes, setNotes] = useState(defaultNotes)
-  const ctx = useMemo(() => ({ notes, onAction: onAction || (() => {}), loan: { enabled: loanApprove === true && typeof sendApprove === 'function', send: sendApprove, refresh: onRefresh } }), [notes, onAction, loanApprove, sendApprove, onRefresh])
+  const ctx = useMemo(() => ({ notes, onAction: onAction || (() => {}), loan: { enabled: approveOn(model, loanApprove, typeof sendApprove === 'function'), send: sendApprove, refresh: onRefresh } }), [notes, onAction, loanApprove, sendApprove, onRefresh, model])
   if (!model || !model.scope) {
     return <div data-testid="kit-dashboard" className="@container mx-auto max-w-3xl p-1 text-foreground"><NotAvailable why="The dashboard could not be loaded." /></div>
   }
@@ -31,6 +31,7 @@ export default function Dashboard({ model, onAction, defaultNotes = false, loanA
             <h2 className="text-xl font-semibold tracking-tight">{greeting(model.generatedAt, name)}</h2>
             <p className="text-sm text-muted-foreground">{dayLine(model.generatedAt, model.me?.designation)}</p>
           </div>
+          {isLookOnly(model) ? <Badge variant="outline" className="h-auto whitespace-normal text-start" data-testid="look-only">Look only: nothing here can be saved or approved</Badge> : null}
           <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground"><Switch size="sm" checked={notes} onCheckedChange={setNotes} aria-label="Review notes" data-testid="notes-switch" />Review notes</label>
         </div>
         {notes ? (
@@ -39,7 +40,7 @@ export default function Dashboard({ model, onAction, defaultNotes = false, loanA
             <div className="flex items-start gap-2 text-xs text-muted-foreground"><EyeOff aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="min-w-0"><b className="font-medium text-foreground">Hidden from you:</b> {hiddenText(view)}</span></div>
           </div>
         ) : null}
-        <div key={view} className="flex min-w-0 flex-col gap-4"><View model={model} /></div>
+        <div key={view} className="flex min-w-0 flex-col gap-4"><View model={model} />{view !== 'owner' && view !== 'ops' ? <MoneyExtra model={model} /> : null}</div>
       </div>
     </DashCtx.Provider>
   )

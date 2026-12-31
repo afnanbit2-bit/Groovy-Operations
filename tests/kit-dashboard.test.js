@@ -23,6 +23,7 @@ function boot(o) {
     currentPage: 'dashboard',
     auth: { currentUser: o.noUser ? null : { getIdToken: async () => 'TOKEN' } },
     kitEnabled: () => o.kit !== false,
+    qaCanLook: o.qa === undefined ? undefined : () => o.qa,   // the shared look-only check (js/shared.js); absent = not defined
     kitMount: (h, n, p, fb) => { calls.mount.push({ n, p, fb }); return Promise.resolve(true); },
     fetch: o.fetchImpl ? async (u, init) => { calls.fetch.push({ u, init }); return o.fetchImpl(u, init); } : async (u, init) => { calls.fetch.push({ u, init }); if (o.fetchFail) throw new Error('net'); return { ok: o.status ? o.status === 200 : true, status: o.status || 200, json: async () => o.body || { scope: { template: 'owner' } } }; },
   };
@@ -234,5 +235,32 @@ module.exports = async function () {
     s.eq('a 200 that is not a clear OK is not a success', [L.approveOutcome(200, { ok: true }).kind, L.approveOutcome(200, null).kind, L.approveOutcome(200, { ok: false, outcome: 'OK' }).kind], ['other', 'other', 'other']);
     s.ok('no message holds an em dash', Object.values(L.APPROVE_TEXT).every(t => !/\u2014|\u2013/.test(t)));
     s.eq('the confirm line', L.approveConfirmText({ who: 'Rahim Demo', approve: { amount: 60000 } }), 'Approve PKR 60,000 for Rahim Demo?'); }
+  s.section('10 the look-only test login: the shared check opens the screen, the view is Review-only');
+  { const body = { scope: { template: 'owner', lookOnly: true }, generatedAt: 'x' };
+    const w = boot({ session: { u: 'qa-demo' }, qa: true, body }); const taken = w.ctx.dashKitShow(w.m, w.drawOld); await tick();
+    s.eq('the look-only login opens the kit dashboard with the pilot list EMPTY (qaCanLook is the check)', [taken, w.calls.fetch.length, w.calls.mount.length], [true, 1, 1]);
+    s.eq('still the empty list in the file: its name is in no list', [/const DASHK_PILOT_USERS = \[\];/.test(read('js/dash-kit.js')), /qa-demo|claude@|'claude'/.test(read('js/dash-kit.js'))], [true, false]);
+    const w2 = boot({ session: { u: 'qa-demo' }, qa: false }); s.eq('qaCanLook false: the page stays on the old dashboard', [w2.ctx.dashKitShow(w2.m, w2.drawOld), w2.calls.fetch.length], [false, 0]);
+    const w3 = boot({ session: { u: 'qa-demo' } }); s.eq('no qaCanLook function at all: same, nothing changes', w3.ctx.dashKitShow(w3.m, w3.drawOld), false);
+    const w4 = boot({ session: { u: 'qa-demo' }, qa: true, kit: false }); s.eq('the kit\'s own switch off still wins', w4.ctx.dashKitShow(w4.m, w4.drawOld), false);
+    const w5 = boot({ session: { u: 'qa-demo' }, qa: true, approve: true, body }); w5.ctx.dashKitShow(w5.m, w5.drawOld); await tick();
+    s.eq('even with the Approve switch on, the look-only login is handed no approve props', Object.keys(w5.calls.mount[0].p).sort(), ['model', 'onAction']);
+    const w6 = boot({ pilot: ['afnan'], qa: false, approve: true, body: { scope: { template: 'owner' }, generatedAt: 'x' } }); w6.ctx.dashKitShow(w6.m, w6.drawOld); await tick();
+    s.eq('a normal pilot user with the switch on still gets them', w6.calls.mount[0].p.loanApprove, true);
+    s.eq('isLookOnly reads scope.lookOnly (exactly true)', [L.isLookOnly({ scope: { lookOnly: true } }), L.isLookOnly({ scope: { lookOnly: 'true' } }), L.isLookOnly({ scope: {} }), L.isLookOnly(null)], [true, false, false, false]);
+    s.eq('approveOn: switch, a send function and not look-only', [L.approveOn({ scope: {} }, true, true), L.approveOn({ scope: { lookOnly: true } }, true, true), L.approveOn({ scope: {} }, false, true), L.approveOn({ scope: {} }, true, false), L.approveOn({ scope: {} }, 'yes', true)], [true, false, false, false, false]);
+    const dash = read('ui-kit/src/screens/Dashboard.tsx');
+    s.ok('the screen computes the Approve switch through approveOn(model, ...) and shows a "Look only" badge', /enabled: approveOn\(model, loanApprove, typeof sendApprove === 'function'\)/.test(dash) && /data-testid="look-only"/.test(dash));
+    const hr = read('ui-kit/src/screens/dashboard/hr.tsx');
+    s.ok('Approve is drawn only through loan.enabled (so never for the look-only view): no other path to the Approve component', (hr.match(/<LoanApprove /g) || []).length === 1 && /canApprove\(r\) && loan\.enabled \? <LoanApprove/.test(hr)); }
+
+  s.section('11 money blocks on every view (by role, drawn under the view)');
+  { const views = read('ui-kit/src/screens/dashboard/views.tsx'), dash = read('ui-kit/src/screens/Dashboard.tsx');
+    s.ok('MoneyExtra draws the loans and payroll blocks only when the response holds them, and Dashboard adds it under every view but the owner and ops views (they have their own)', /export function MoneyExtra/.test(views) && /if \(!model\.loans && !model\.payroll\) return null/.test(views) && /view !== 'owner' && view !== 'ops' \? <MoneyExtra model=\{model\} \/> : null/.test(dash));
+    // the function's answer for every template and every money cap combination is something the screen can draw: loans / payroll keys present exactly with their cap
+    const raw = { scope: { template: 'x' }, loans: { advances: { count: 1 }, loans: { count: 0 }, loanRequests: { count: 2 } }, payroll: { unavailable: true }, requests: { leave: { count: 1 } } };
+    const combos = [{}, { canSeeLoans: true }, { canSeePayroll: true }, { canSeeLoans: true, canSeePayroll: true }];
+    const okAll = ['owner', 'ops', 'head', 'lead', 'staff', 'helper', 'self'].every(t => combos.every(c => { const m = dsc.shape(t, raw, c); return ('loans' in m) === !!c.canSeeLoans && ('payroll' in m) === !!c.canSeePayroll && L.requestRows(m).filter(r => ['advances', 'loans', 'loanRequests'].includes(r.key)).length === (c.canSeeLoans ? 3 : 0); }));
+    s.ok('every template x every money cap: the blocks and the three loan rows are there exactly with the cap', okAll); }
   return s;
 };

@@ -27,6 +27,18 @@ function PayrollBlock({ model, who, className }: V & { who: 'owner' | 'ops'; cla
   return <Block id="payroll" title="Payroll countdown" desc={who === 'ops' ? 'January cycle, you prepare and clear it' : 'January cycle'} prov="payroll totals, only for people who already have this access" className={className}>{t.state === 'ok' ? <Empty text="Payroll totals are not drawn in this phase." /> : <NotAvailable why={t.state === 'unavailable' && model.payroll.why ? t.why : 'Payroll amounts are not read yet.'} />}</Block>
 }
 
+/** The money blocks a role grants on any view (the HR Approver alone, a payroll role on a staff or head scope): drawn under the view, never instead of it. The owner and ops views carry their own. */
+export function MoneyExtra({ model }: V) {
+  if (!model.loans && !model.payroll) return null
+  const e = ext(model)
+  return (
+    <div className="grid min-w-0 gap-4 @3xl:grid-cols-2" data-testid="money-extra">
+      {model.loans ? <RequestsBlock model={model} ext={e} types={['advances', 'loans', 'loanRequests']} title="Loans and advances" desc="Waiting for a decision, the whole company" /> : null}
+      <PayrollBlock model={model} who="owner" />
+    </div>
+  )
+}
+
 function CourierBlock({ model, className }: V & { className?: string }) {
   const c = courierView(model.tiles?.courier)
   if (c.state !== 'ok') return <Pending title="Courier" why={c.why} className={className} prov="existing courier reports" />
@@ -53,8 +65,8 @@ export function OwnerView({ model }: V) {
   return (
     <>
       <div className={stretchGrid}>
-        <Col span="@3xl:col-span-7"><RequestsBlock model={model} ext={e} title="Needs your decision" desc="Approve or decline. Newest first inside each type." /><AttendanceArea ext={e} className="flex-1" /></Col>
-        <Col span="@3xl:col-span-5"><PayrollBlock model={model} who="owner" /><FactoryNow model={model} className="flex-1" /></Col>
+        <Col span="@3xl:col-span-7"><RequestsBlock model={model} ext={e} title="Needs your decision" desc="Approve or decline. Newest first inside each type." className="flex-1" /></Col>
+        <Col span="@3xl:col-span-5"><PayrollBlock model={model} who="owner" /><FactoryNow model={model} /><AttendanceArea ext={e} className="flex-1" /></Col>
       </div>
       <div className={stretchGrid}><PoStages model={model} className="@3xl:col-span-6" /><OrdersBlock model={model} ext={e} className="@3xl:col-span-6" /></div>
       <div className={grid12}><QcTile model={model} ext={e} className="@3xl:col-span-6" /><CourierBlock model={model} className="@3xl:col-span-6" /></div>

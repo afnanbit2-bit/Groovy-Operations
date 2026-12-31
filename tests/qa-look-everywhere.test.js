@@ -40,6 +40,7 @@ const NAV_ELSEWHERE={
 const GATE_PROBES={
   'qc-dept':'(()=>{const a=qcdAccess();return !!a&&a.tabs.length>0;})()',
   'prod-ops':'_phUiCanSee()',
+  'dashboard':'dashKitLook()===true&&dashKitOn()',   // the kit Dashboard takes the page for QA (the shared look-only check); the old page is the fallback
   'project-denim':'pdCanSee()',
   'hrm-leave':'hleaveCanManage()',
   'hrm-exits':'hexitCanManage()',
