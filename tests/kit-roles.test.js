@@ -107,7 +107,7 @@ module.exports=async function(){
   }
 
   s.section('6 saving');
-  { let ans=b=>({status:200,body:b.action==='board'?board():{ok:true,id:'n'}});const w=world({flags:FLAGS,answer:b=>ans(b)});await w.open();
+  { let ans=b=>({status:200,body:b.action==='board'?board():{ok:true,id:'n',vacant:b.id==='a2'}});const w=world({flags:FLAGS,answer:b=>ans(b)});await w.open();
     const act=(f,...a)=>w.last().props.actions[f](...a),sent=()=>w.calls.filter(c=>!/look=/.test(c[0]));
     const two=[act('give','e4','qc_checker','2026-06-10','2026-06-12','  New   hand '),act('give','e4','qc_checker','2026-06-10','','New hand')];
     s.eq('a double click: one save, the second is told to wait',J((await Promise.all(two)).map(r=>[r.ok,r.error])),J([[true,''],[false,'Still saving. Wait a moment.']]));
@@ -117,11 +117,12 @@ module.exports=async function(){
     await act('cover','cutting_lead','e3','3','');s.eq('a cover',J(sent()[1][1]),J({role:'cutting_lead',employeeId:'e3',to:give.rogDayEnd(NOW+3*DAY),cover:{forEmployeeId:'e2'},reason:'Cover, 3 days',action:'grant',idToken:'tok'}));
     await act('remove','a2','Moved','e3');s.eq('a remove with a hand-over',J(sent()[2][1]),J({id:'a2',reason:'Moved',handTo:'e3',action:'remove',idToken:'tok'}));
     s.ok('the last holder leaves: the message says the seat is vacant',/vacant/.test(w.toasts[w.toasts.length-1][0]));
+    await act('remove','a3','Moved','');s.ok('and says nothing of it otherwise',!/vacant/.test(w.toasts[w.toasts.length-1][0]));
     ans=b=>b.action==='board'?{status:200,body:board()}:{status:409,body:{ok:false,error:'Already holds this role'}};let n=w.calls.length;
     s.eq('409: the words of the server, and the list is read again',J([await act('give','e4','packing','2026-06-10','','Again'),w.calls.slice(n).map(c=>c[1].action)]),J([{ok:false,error:'Already holds this role'},['grant','board']]));
     ans=b=>b.action==='board'?{status:200,body:board()}:'down';s.ok('no answer: it may or may not be saved',/may or may not be saved/.test((await act('give','e4','packing','2026-06-10','','Again')).error));
     ans=b=>b.action==='board'?{status:200,body:board()}:{status:502,body:{ok:false,recorded:true,error:'Written down. It is finished within 15 minutes.'}};
-    s.ok('written down, the rest follows: that is a save, with a warning',(await act('give','e4','packing','2026-06-10','','Again')).ok&&w.toasts[w.toasts.length-1][1]==='warn');
+    s.ok('written down, the rest follows: that is a save, with a warning',(await act('give','e4','packing','2026-06-10','','Again')).ok&&/^Saved\. Written down/.test(w.toasts[w.toasts.length-1][0])&&w.toasts[w.toasts.length-1][1]==='warn');
     w.g.navigator.onLine=false;n=w.calls.length;s.ok('offline: nothing is sent',/offline/.test((await act('give','e4','packing','2026-06-10','','Again')).error)&&w.calls.length===n);
   }
 
@@ -146,11 +147,12 @@ module.exports=async function(){
 
   s.section('9 the log');
   { const rows=n=>Array.from({length:n},(_,i)=>({at:NOW-i*DAY,what:'given',role:'packing',name:'Test C',byName:'Test A',reason:'r'+i}));
-    const w=world({flags:['Roles:log'],answer:b=>({status:200,body:b.action==='board'?board():b.before?{ok:true,rows:[{at:NOW-90*DAY,what:'cover-ended',role:'cutting_lead',name:'Test C',byName:'Automatic',reason:'End date.',forName:'Test B',handToName:'Test D'}],more:false}:{ok:true,rows:rows(50),more:true}})});
+    const w=world({flags:['Roles:log'],answer:b=>({status:200,body:b.action==='board'?board():b.before?{ok:true,rows:[{at:NOW-90*DAY,what:'cover-ended',role:'cutting_lead',name:'Test C',byName:'Automatic',reason:'End date.',forName:'Test B',handToName:'Test D'},{at:NOW-91*DAY,what:'exit',role:'',name:'Test B',byName:'Test A',reason:'Done'}],more:false}:{ok:true,rows:rows(50),more:true}})});
     await w.open();const b=w.last().props.vm.body;s.eq('a first part, and more',J([b.rows.length,b.more,b.rows[0].when,b.rows[0].what]),J([50,true,'10 Jun 2026','Given']));
     w.last().props.actions.logMore();await w.settle();const l=w.last().props.vm.body;
     s.eq('the next part starts before the last row',w.calls[w.calls.length-1][1].before,NOW-49*DAY);
-    s.eq('added below, with who was covered and who got the work',J([l.rows.length,l.more,l.rows[50].what,l.rows[50].why]),J([51,false,'Cover ended','End date. For Test B. Open work to Test D']));
+    s.eq('added below, with who was covered and who got the work',J([l.rows.length,l.more,l.rows[50].what,l.rows[50].why]),J([52,false,'Cover ended','End date. For Test B. Open work to Test D']));
+    s.eq('a finished owner task has no role',J([l.rows[51].what,l.rows[51].role,l.rows[51].person]),J(['Exit task done','-','Test B']));
   }
 
   s.section('10 the banner of the covering person');

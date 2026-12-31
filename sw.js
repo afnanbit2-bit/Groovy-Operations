@@ -178,7 +178,6 @@ const PRECACHE_URLS = [
   '/js/po-outside.js',
   '/js/po-suggest.js',
   '/js/kit-mount.js',
-  '/js/roles-give.js',
   '/js/roles-page.js',
   '/js/app-shell.js',
   '/assets/icons/icon-192.png',

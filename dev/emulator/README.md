@@ -21,6 +21,7 @@ node dev/emulator/bugs-screen.js       # the Bug Tracker (Bugs tab) as fake owne
 node dev/emulator/courier-screen.js    # Courier Performance reads (Analytics, Record Day view, Log) as fake owner, manager, worker; fingerprints that nothing is written
 node dev/emulator/postex-screen.js     # PostEx Overview and Return rate; the sync function URL is answered locally (202) and counted; shared helpers in kit-lib.js, data in courier-seed.js
 node dev/emulator/order-lookup-screen.js [--no-scale] [--only 1280-light]   # the Order Lookup screen: made-up PostEx parcels, holds and named orders (EMULATOR only), then a 16,800-orders-past-due scale run
+node dev/emulator/roles-screens.js     # the Roles page (give, remove, cover, log). Needs NO emulator and no Java: it serves the app itself and runs the real role-grant function on an in-memory Firestore
 ```
 
 To look at a screen by hand (emulator running and seeded, kit built): `node dev/emulator/serve.js`, open `http://localhost:8000/?env=emulator`, sign in

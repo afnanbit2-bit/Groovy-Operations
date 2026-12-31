@@ -1,19 +1,20 @@
 'use strict';
 /* dev/emulator/roles-screens.js: browser test of the Roles page (js/roles-page.js, ui-kit/src/screens/roles/). NO Firebase emulator and no Java: the real
    index.html, css, scripts and kit are served from the repo, only the Firebase module script is swapped for a stand-in, and /.netlify/functions/role-grant is
-   answered here by a small in-memory server that asks the REAL rules (js/roles-core.js, js/roles-give.js) about made-up people. Every outside request
-   is blocked (isolation.js).
+   answered here by the REAL function on an in-memory Firestore with made-up people. Every outside request is blocked (isolation.js).
      (cd ui-kit && npm ci && npm run build)
      CHROME_BIN=<chrome> node dev/emulator/roles-screens.js [--only 1280-light] [--shots DIR] [--results FILE]
-   Another screen of the Roles family reuses it: const R = require('./roles-screens'); R.start({actions}) serves, R.open(w, base, login, flags) signs in. */
+   Another screen of the Roles family reuses it: const R = require('./roles-screens'); R.start() serves, R.open(w, base, login, flags) signs in. */
 const fs = require('fs');
 const http = require('http');
+const Module = require('module');
 const os = require('os');
 const path = require('path');
 const kit = require('./kit-lib');
 const ROOT = path.join(__dirname, '..', '..');
 const ROL = require('../../js/roles-core.js');
-const ROG = require('../../js/roles-give.js');
+const stub = require('../../tests/signup-stub.js');
+const { QA_EMAIL, QA_UID } = require('../../netlify/lib/bridge-core.js');
 const DAY = 86400000;
 const { expect, arg } = kit;
 
@@ -27,56 +28,47 @@ const LOGINS = {
   coverer: { u: 'testcover', name: 'Person Echo', title: 'QC Ops', role: 'manager', r: ['qcc'], emp: 'e5' },
   qa: { u: 'claude', name: 'Claude (QA)', title: 'QA', role: 'owner', qa: true, r: [], emp: '' }
 };
-const byUser = u => Object.values(LOGINS).find(x => x.u === u);
-
-function company(extra) {
-  const S = { skew: 0, calls: [], fail: null, delay: 0, n: 0, log: [], assignments: [], people: PEOPLE.map(p => ({ employeeId: p[0], name: p[1], title: p[2], department: p[3], login: !!p[4], active: true })) };
-  S.now = () => Date.now() + S.skew;
-  const name = id => (S.people.find(p => p.employeeId === id) || {}).name;
-  const add = (role, employeeId, days, o) => { const a = Object.assign({ id: 'a' + (++S.n), role, employeeId, from: S.now() - days * DAY, to: null, cover: null, state: 'active', reason: 'Set up', givenByName: 'Person Alfa' }, o); S.assignments.push(a); return a; };
-  const note = (what, a, by, reason, at, handTo) => S.log.unshift({ at: at || S.now(), what, role: a.role, employeeId: a.employeeId, name: name(a.employeeId), byName: by, reason, forName: a.cover ? name(a.cover.forEmployeeId) : '', handToName: handTo ? name(handTo) : '' });
-  S.reset = () => {
-    Object.assign(S, { skew: 0, calls: [], fail: null, delay: 0, n: 0, log: [], assignments: [] });
-    add('owner', 'e1', 400); add('operations_manager', 'e2', 400); add('cutting_lead', 'e3', 300); add('qc_manager', 'e4', 30); add('qc_checker', 'e5', 30); add('stock_receiver', 'e6', 3); add('store_manager', 'e7', 330); add('packing', 'e8', 30);
-    add('stitching_lead', 'e5', -4, { state: 'scheduled' }); add('facilities_staff', 'f0', 10); add('support_agent', 'f1', 2, { state: 'pending' });
-    for (let i = 0; i < 70; i++) note(i % 3 ? 'given' : 'removed', { role: i % 2 ? 'qc_checker' : 'packing', employeeId: 'f' + (i % 60) }, 'Person Alfa', 'Season change, part ' + (70 - i), S.now() - (74 - i) * DAY);
-    note('given', { role: 'stock_receiver', employeeId: 'e6' }, 'Person Bravo', 'Took over receiving', S.now() - 3 * DAY);
-  };
-  // What role-expiry does on the real server: an end that has passed is written down and the record is closed.
-  const sweep = () => { const now = S.now(); S.assignments = S.assignments.filter(a => { if (a.to === null || a.to > now) return true; note(a.cover ? 'cover-ended' : 'expired', a, 'Automatic', 'End date reached, switched off automatically', a.to); return false; }); };
-  const no = (status, error) => ({ status, body: { ok: false, error } }), yes = body => ({ status: 200, body: Object.assign({ ok: true }, body) });
-  S.answer = (body, who) => {
-    if (!who) return no(401, 'Sign in again and retry.');
-    sweep();
-    const now = S.now(), mine = S.assignments.filter(a => a.employeeId === who.emp && ROG.rogState(a, now) === 'active');
-    const codes = ROL.ROL_TABLE.filter(r => mine.some(a => a.role === r.id) && r.kind !== 'label').map(r => r.code), isOwner = codes.includes('own'), look = who.qa === true;
-    if (body.action === 'mine') return yes({ now, assignments: S.assignments.filter(a => a.employeeId === who.emp).map(a => ({ id: a.id, role: a.role, from: a.from, to: a.to, state: ROG.rogState(a, now), cover: a.cover ? { forEmployeeId: a.cover.forEmployeeId, forName: name(a.cover.forEmployeeId) } : null })) });
-    if (!look && !ROL.ROL_TABLE.some(r => r.grantedBy.some(c => codes.includes(c)))) return no(403, 'Not allowed.');
-    if (look && !['board', 'log', 'tasks'].includes(body.action)) return no(403, 'Not allowed.');
-    switch (body.action) {
-      case 'board': return yes({ now, look, me: { employeeIds: who.emp ? [who.emp] : [], codes, bootstrap: false, isOwner }, people: S.people, assignments: S.assignments });
-      case 'log': { const l = S.log.filter(r => !body.before || r.at < body.before), k = Math.min(body.limit || 50, 100); return yes({ rows: l.slice(0, k), more: l.length > k }); }
-      case 'grant': {
-        if (!ROG.rogReason(body.reason)) return no(400, 'Write a reason.');
-        const p = S.people.find(x => x.employeeId === body.employeeId && x.active); if (!p) return no(404, 'No active employee with that id.');
-        const c = ROG.rogCheck({ codes, self: body.employeeId === who.emp, role: body.role, target: { employeeId: body.employeeId, login: p.login }, assignments: S.assignments, from: body.from, to: body.to, now, nameOf: name, cover: body.cover ? { forEmployeeId: body.cover.forEmployeeId, days: ROG.rogDays(now, body.to), reason: body.extendReason } : null });
-        if (!c.ok) return no(c.why === 'right' || c.why === 'self' ? 403 : c.why === 'date' ? 400 : 409, c.reason);
-        const label = ROL.rolById(body.role).kind === 'label';
-        const a = add(body.role, body.employeeId, 0, { from: c.from, to: c.to, cover: body.cover ? { forEmployeeId: body.cover.forEmployeeId } : null, state: !p.login && !label ? 'pending' : c.from > now ? 'scheduled' : 'active', reason: body.reason, givenByName: who.name });
-        note(body.cover ? 'cover' : 'given', a, who.name, body.reason + (body.extendReason ? ' (longer: ' + body.extendReason + ')' : ''));
-        return yes({ id: a.id });
-      }
-      case 'remove': {
-        const a = S.assignments.find(x => x.id === body.id); if (!a) return no(404, 'This role is not held any more.');
-        if (!ROL.rolCanGrant(codes, ROL.rolById(a.role).code, { self: a.employeeId === who.emp })) return no(403, 'You may not end this role.');
-        if (a.role === 'owner' && S.assignments.filter(x => x.role === 'owner').length < 2) return no(409, 'The last Owner cannot be removed.');
-        if (!ROG.rogReason(body.reason)) return no(400, 'Write a reason.');
-        S.assignments = S.assignments.filter(x => x !== a);
-        note(a.cover ? 'cover-ended' : 'removed', a, who.name, body.reason, 0, body.handTo);
-        return yes({ id: a.id });
-      }
-      default: return extra && extra[body.action] ? extra[body.action](S, body, { who, codes, isOwner, look, now, add, note, name, no, yes }) : no(400, 'Unknown action.');
+/* The company in the in-memory Firestore and Auth of tests/signup-stub.js, asked through the real netlify/functions/role-grant.js and role-expiry.js.
+   S.skew moves the server's clock, S.clock() is one run of the 15-minute clock, S.off = the switch is off, S.fail = an answer that never got to the function. */
+function company() {
+  const S = { calls: [] }, load = Module._load;
+  let env = null, turn = Promise.resolve();
+  const real = Date.now;
+  // One call at a time, with the stub as firebase-admin and the moved clock. Nothing in here waits for the outside, so the rest of the test keeps its own clock.
+  const inside = f => (turn = turn.catch(() => {}).then(async () => {
+    const keep = [process.env.ROLES_ENABLED, process.env.FIREBASE_SERVICE_ACCOUNT, console.error, console.log], at = real() + S.skew;
+    Module._load = function (r) { return r === 'firebase-admin' ? env.fake : load.apply(this, arguments); };
+    process.env.ROLES_ENABLED = S.off ? '' : '1'; process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test"}'; console.error = console.log = () => {}; Date.now = () => at;
+    try { return await f(); } finally {
+      Module._load = load; Date.now = real; console.error = keep[2]; console.log = keep[3];
+      ['ROLES_ENABLED', 'FIREBASE_SERVICE_ACCOUNT'].forEach((k, i) => { if (keep[i] === undefined) delete process.env[k]; else process.env[k] = keep[i]; });
     }
+  }));
+  S.now = () => real() + S.skew;
+  S.clock = () => inside(() => require('../../netlify/functions/role-expiry.js').handler({}));
+  S.answer = body => inside(async () => { const r = await require('../../netlify/functions/role-grant.js').handler({ httpMethod: 'POST', headers: {}, body: JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; });
+  // An open role, as a grant leaves it. days: how long ago it started.
+  S.hold = (role, employeeId, days, o) => {
+    const uid = PEOPLE.find(p => p[0] === employeeId)[4] && ROL.rolById(role).kind !== 'label' ? 'U-' + employeeId : null, id = 'r' + (++S.n), from = S.now() - days * DAY;
+    env.seed('role_assignments', id, Object.assign({ role, code: ROL.rolById(role).code, uid, employeeId, from, to: null, cover: null, reason: 'Set up', givenBy: 'U-e1', givenByEmployeeId: 'e1', givenAt: from, closing: null, endedAt: null, endedBy: null, endReason: null }, o));
+  };
+  S.failClaims = on => { env.authFail = on ? 'claims' : null; };
+  S.emptyLog = () => { env.cols.role_log = {}; };
+  S.reset = () => {
+    env = stub.make(); S.env = env; Object.assign(S, { skew: 0, calls: [], fail: null, off: false, delay: 0, n: 0 });
+    const byUid = {}, login = (uid, email, claims) => { byUid[uid] = env.users[email] = { uid, email, disabled: false }; env.claims[uid] = claims; };
+    env.auth.getUser = async uid => { if (!byUid[uid]) throw Object.assign(new Error('nf'), { code: 'auth/user-not-found' }); return Object.assign({}, byUid[uid], { customClaims: env.claims[uid] }); };
+    PEOPLE.forEach(([id, name, designation, department, has]) => {
+      const username = has ? (Object.values(LOGINS).find(l => l.emp === id) || { u: 'test' + id }).u : '';
+      env.seed('employees', id, { name, designation, department, username, status: 'active' });
+      if (has) { login('U-' + id, username + '@groovy.op', { role: 'worker', empId: id }); env.seed('user_accounts', 'U-' + id, { username, employeeId: id, role: 'worker', status: 'active' }); }
+    });
+    login(QA_UID, QA_EMAIL, {});
+    Object.values(LOGINS).forEach(l => { env.tokens['test-token:' + l.u] = l.qa ? { uid: QA_UID, email: QA_EMAIL } : { uid: 'U-' + l.emp, email: l.u + '@groovy.op' }; });
+    [['owner', 'e1', 400], ['operations_manager', 'e2', 400], ['cutting_lead', 'e3', 300], ['qc_manager', 'e4', 30], ['qc_checker', 'e5', 30], ['stock_receiver', 'e6', 3], ['store_manager', 'e7', 330], ['packing', 'e8', 30], ['stitching_lead', 'e5', -4], ['facilities_staff', 'f0', 10], ['support_agent', 'f1', 2]].forEach(a => S.hold(...a));
+    const line = (i, days, action, role, employeeId, byEmployeeId, reason) => env.seed('role_log', 'l' + i, { at: S.now() - days * DAY, action, assignmentId: 'x' + i, role, code: ROL.rolById(role).code, employeeId, uid: null, to: null, cover: null, handTo: null, by: 'U-' + byEmployeeId, byEmployeeId, reason });
+    for (let i = 1; i <= 70; i++) line(i, 4 + i, i % 3 ? 'grant' : 'remove', i % 2 ? 'qc_checker' : 'packing', 'f' + (i % 60), 'e1', 'Season change, part ' + i);
+    line(0, 3, 'grant', 'stock_receiver', 'e6', 'e2', 'Took over receiving');
   };
   S.reset();
   return S;
@@ -96,16 +88,16 @@ const STAND_IN = `<script>(function(){
   window.fsList=function(c){return Promise.resolve((window.__seed&&window.__seed[c])||[]);};
   if(typeof window.__bootApp==='function')window.__bootApp();
 })();</script>`;
-function start(o) {
-  const S = company(o && o.actions);
+function start() {
+  const S = company();
   const srv = http.createServer((req, res) => {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
     if (url === '/version.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"build":"test"}'); }
     if (url === '/.netlify/functions/role-grant') {
-      let t = ''; req.on('data', d => { t += d; }); req.on('end', () => {
-        const body = JSON.parse(t || '{}'), who = byUser(String(body.idToken || '').replace('test-token:', ''));
-        S.calls.push(Object.assign({}, body, { idToken: undefined, by: who && who.u }));
-        const f = S.fail, r = f ? { status: f.status, body: { ok: false, error: f.error } } : S.answer(body, who);
+      let t = ''; req.on('data', d => { t += d; }); req.on('end', async () => {
+        const body = JSON.parse(t || '{}'), f = S.fail;
+        S.calls.push(Object.assign({}, body, { idToken: undefined }));
+        const r = f ? { status: f.status, body: { ok: false, error: f.error } } : await S.answer(body);
         setTimeout(() => { res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body)); }, S.delay);
       });
       return;
@@ -160,7 +152,7 @@ async function run() {
     const cancel = async () => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.waitForSelector('[data-testid$=-dialog]', { state: 'detached' }); };
     const closed = id => page.waitForSelector('[data-testid=' + id + ']', { state: 'detached' });
     const reads = text => page.waitForFunction(t => document.getElementById('rpg-host').innerText.includes(t), text);
-    const remove = () => page.locator('button[data-testid^=remove-a]:visible').first().click();
+    const remove = () => page.locator('button[aria-label^="Remove "]:visible').first().click();
     const errorsOf = what => { const e = w.errors.filter(x => !/ERR_BLOCKED_BY_CLIENT|ERR_NAME_NOT_RESOLVED|ERR_FAILED/.test(x)); w.errors.length = 0; expect(!e.length, what + ': ' + e.join(' | ')); };
     const sent = a => S.calls.filter(c => c.action === a);
     const fits = async () => { const o = await page.evaluate(() => { const d = document.documentElement, h = document.getElementById('rpg-host'); return [d.scrollWidth - d.clientWidth, h ? h.scrollWidth - h.clientWidth : 0]; }); expect(o[0] <= 0 && o[1] <= 0, 'overflow ' + o); };
@@ -199,14 +191,14 @@ async function run() {
 
     /* States */
     await step('S1 loading, then the list', async () => { await fresh('owner', ALL); S.delay = 1200; await page.evaluate(() => showPage('roles')); await $('loading').waitFor(); await shot('state-loading'); S.delay = 0; await page.waitForSelector(k + '[data-state=ready]'); });
-    await step('S2 not switched on yet (503)', async () => { await fresh('owner', ALL); S.fail = { status: 503, error: 'Roles are not switched on yet.' }; await page.evaluate(() => showPage('roles')); await $('off').waitFor(); await fits(); await shot('state-off'); });
+    await step('S2 not switched on yet (503)', async () => { await fresh('owner', ALL); S.off = true; await page.evaluate(() => showPage('roles')); await $('off').waitFor(); await fits(); await shot('state-off'); });
     await step('S3 an error, then Try again', async () => { await fresh('owner', ALL); S.fail = { status: 500, error: 'Something went wrong. Try again.' }; await page.evaluate(() => showPage('roles')); await $('failed').waitFor(); await fits(); await shot('state-error'); S.fail = null; await $('retry').click(); await page.waitForSelector(k + '[data-state=ready]'); });
     await step('S4 offline: the save says so, nothing is sent', async () => {
       await fresh('owner', ALL, 'people'); await pick('rpg-person', 'Worker Number 02'); await $('add').click(); await select('role', 'Packing Team'); await page.locator('#rpg-why').fill('Season help');
       await w.iso.context.setOffline(true); let t; try { await $('give').click(); await $('refused').waitFor(); t = await $('refused').innerText(); await shot('state-offline'); } finally { await w.iso.context.setOffline(false); }
       expect(/offline/i.test(t) && !sent('grant').length, t); await cancel();
     });
-    await step('S5 an empty log', async () => { S.log = []; await go('log'); await $('refresh').click(); await $('log-empty').waitFor(); });
+    await step('S5 an empty log', async () => { S.emptyLog(); await go('log'); await $('refresh').click(); await $('log-empty').waitFor(); });
 
     /* Part 2: every flow */
     await step('G1 give a role: the table and the log show it', async () => {
@@ -221,14 +213,18 @@ async function run() {
     });
     await step('G3 no login yet: the role waits', async () => { await pick('rpg-person', 'Person India'); await $('add').click(); await select('role', 'Packing Team'); expect(/waits as pending/.test(await $('check-ok').innerText()), 'words'); await page.locator('#rpg-why').fill('New joiner'); await $('give').click(); await closed('add-dialog'); await reads('Waits for the first sign-in'); await shot('people-pending'); });
     await step('G4 a double click gives once', async () => { const n = sent('grant').length; await pick('rpg-person', 'Worker Number 06'); await $('add').click(); await select('role', 'QC Checker'); await page.locator('#rpg-why').fill('Extra hands'); S.delay = 400; await $('give').dblclick(); await closed('add-dialog'); S.delay = 0; expect(sent('grant').length === n + 1, sent('grant').length - n + ' sent'); });
+    await step('G5 written down, the token could not be changed (502): it is shown as saved, once', async () => {
+      const n = sent('grant').length; S.failClaims(true); await pick('rpg-person', 'Person Golf'); await $('add').click(); await select('role', 'QC Checker'); await page.locator('#rpg-why').fill('Second pair of eyes'); await $('give').click(); await closed('add-dialog'); S.failClaims(false);
+      expect(/^Saved\. The role is recorded/.test(await page.locator('#toast').innerText()), await page.locator('#toast').innerText()); await reads('QC Checker'); expect(sent('grant').length === n + 1, 'sent again'); w.errors.length = 0;
+    });
     await step('R1 refusals: held already, the payroll pair', async () => {
-      await $('add').click(); await select('role', 'QC Checker'); expect(/Already holds this role/.test(await $('check-has').innerText()), 'has');
+      await pick('rpg-person', 'Worker Number 06'); await $('add').click(); await select('role', 'QC Checker'); expect(/Already holds this role/.test(await $('check-has').innerText()), 'has');
       await select('role', 'Payroll Preparer'); await page.locator('#rpg-why').fill('Pay run'); await $('give').click(); await closed('add-dialog');
       await $('add').click(); await select('role', 'Payroll Checker'); expect(/cannot be both/.test(await $('check-no').innerText()) && await $('give').isDisabled(), 'pair'); await cancel(); errorsOf('refusals');
     });
     await step('R2 somebody else was first (409): the words are shown, the list is read again', async () => {
       await pick('rpg-person', 'Worker Number 07'); await $('add').click(); await select('role', 'Packing Team'); await page.locator('#rpg-why').fill('Second table');
-      S.assignments.push({ id: 'azz', role: 'packing', employeeId: 'f6', from: S.now(), to: null, cover: null, state: 'active' }); const n = sent('board').length;
+      S.hold('packing', 'f6', 0); const n = sent('board').length;
       await $('give').click(); await $('refused').waitFor(); expect(/Already holds this role/.test(await $('refused').innerText()), 'words'); expect(sent('board').length > n, 'the list was not read again'); await dialogFits('add-dialog'); await shot('stale'); await cancel(); await reads('Packing Team'); w.errors.length = 0;
     });
     await step('O1 one-holder block, Use Cover, Start cover', async () => {
@@ -237,8 +233,8 @@ async function run() {
       await reads('Person Echo is covering until ' + ends); await reads('Covering for Person Charlie until ' + ends); await fits(); await shot('cover-running'); errorsOf('cover'); await go('people'); expect(/Person Echo covering until/.test(await $('seats').innerText()), 'seat row'); await shot('people-cover');
     });
     await step('O2 the cover ends by itself when its last day is over', async () => {
-      const n = sent('board').length; S.skew = 6 * DAY; await page.clock.fastForward(6 * DAY); S.skew = 6 * DAY; await page.waitForFunction(() => !/covering until/.test(document.getElementById('rpg-host').innerText)); expect(sent('board').length > n, 'the list was not read again');
-      expect(/Person Charlie/.test(await $('seats').innerText()), 'the holder is gone'); await go('log'); await $('refresh').click(); await reads('Cover ended'); await reads('switched off automatically'); await shot('log-cover-ended');
+      const n = sent('board').length; S.skew = 6 * DAY; await S.clock(); await page.clock.fastForward(6 * DAY); await page.waitForFunction(() => !/covering until/.test(document.getElementById('rpg-host').innerText)); expect(sent('board').length > n, 'the list was not read again');
+      expect(/Person Charlie/.test(await $('seats').innerText()), 'the holder is gone'); await go('log'); await $('refresh').click(); await reads('Cover ended'); await reads('Automatic'); await shot('log-cover-ended');
     });
     await step('O3 a longer cover needs an owner and a reason', async () => { await go('cover'); await pick('rpg-cover', 'Person Golf'); await page.locator('#rpg-days').fill('20'); expect(await $('start-cover').isDisabled(), 'open without a reason'); await page.locator('#rpg-ext').fill('Long leave'); await $('start-cover').click(); await $('running').waitFor(); expect(sent('grant').slice(-1)[0].extendReason === 'Long leave', 'extendReason'); });
     await step('O4 End cover now, with a reason', async () => { await $('end-cover').click(); await dialogFits('remove-dialog'); await shot('end-cover'); expect(await $('remove-go').isDisabled(), 'no reason'); await page.locator('#rpg-why').fill('Back early'); await $('remove-go').click(); await $('start-cover').waitFor(); });
@@ -260,16 +256,16 @@ async function run() {
       await go('cover'); await pick('rpg-cover', 'Person Echo'); await page.locator('#rpg-days').fill('15'); expect(/Only an owner can extend/.test(await $('over').innerText()) && await $('start-cover').isDisabled(), 'extension'); errorsOf('ops');
     });
     await step('W2 the covering person sees the banner, on the pages of that seat only', async () => {
-      await fresh('coverer', { 'Roles:cover': true }); S.assignments.push({ id: 'cv', role: 'store_manager', employeeId: 'e5', from: S.now() - DAY, to: S.now() + 3 * DAY, cover: { forEmployeeId: 'e7' }, state: 'active' });
+      await fresh('coverer', { 'Roles:cover': true }); S.hold('store_manager', 'e5', 1, { to: S.now() + 3 * DAY, cover: { forEmployeeId: 'e7' } });
       await open(w, server.base, 'coverer', { 'Roles:cover': true }, SEED); await page.evaluate(() => showPage('store-inventory')); const b = page.locator('#rpg-cover-banner'); await b.waitFor({ state: 'visible' }); expect(/^Covering for Person Golf until \d/.test(await b.innerText()), await b.innerText()); await fits(); await T.shot(w, 'banner-' + vp + '-' + theme);
       await page.evaluate(() => showPage('profile')); expect(!(await b.isVisible()), 'on the profile page'); expect(!(await page.evaluate(() => !!document.getElementById('nav-roles'))), 'a menu entry for somebody who gives nothing'); expect(!sent('board').length, 'the board was read');
       S.skew = 4 * DAY; await page.clock.fastForward(4 * DAY); await page.evaluate(() => showPage('store-inventory')); await page.waitForTimeout(200); expect(!(await b.isVisible()), 'after its end');
     });
     await step('W3 the test login looks at every tab and can save nothing', async () => {
-      await fresh('qa', {}, 'people'); await $('look').waitFor(); expect(await $('add').isDisabled(), 'Add'); expect(await page.evaluate(() => { const l = [...document.querySelectorAll('button[data-testid^=remove-a]')]; return l.length > 0 && l.every(b => b.disabled); }), 'Remove'); await shot('look-only');
+      await fresh('qa', {}, 'people'); await $('look').waitFor(); expect(await $('add').isDisabled(), 'Add'); expect(await page.evaluate(() => { const l = [...document.querySelectorAll('button[aria-label^="Remove "]')]; return l.length > 0 && l.every(b => b.disabled); }), 'Remove'); await shot('look-only');
       await go('cover'); await pick('rpg-cover', 'Person Echo'); expect(await $('start-cover').isDisabled(), 'Start cover'); await go('log'); await $('log-more').waitFor();
       const r = await page.evaluate(async () => { const a = await rpgActions.give('f3', 'packing', rpgIso(rpgNow()), '', 'Try it'), b = await fetch('/.netlify/functions/role-grant', { method: 'POST', body: JSON.stringify({ action: 'grant', idToken: 'test-token:claude' }) }); return [a.ok, b.status]; });
-      expect(r.join() === 'false,403' && !sent('grant').length, r + ' ' + sent('grant').length); expect(S.answer({ action: 'grant', role: 'packing', employeeId: 'f3', reason: 'Try it' }, LOGINS.qa).status === 403, 'server');
+      expect(r.join() === 'false,403' && !sent('grant').length, r + ' ' + sent('grant').length); expect((await S.answer({ action: 'grant', idToken: 'test-token:claude', role: 'packing', employeeId: 'f3', reason: 'Try it' })).status === 403, 'server');
     });
     await step('K1 keyboard: the dialog keeps the focus, closes with Escape and gives it back; every control has a name', async () => {
       await fresh('owner', ALL, 'people'); await $('add').focus(); await page.keyboard.press('Enter'); await $('add-dialog').waitFor();
@@ -281,7 +277,7 @@ async function run() {
   }
   server.close();
   const rows = T.rows, fail = rows.filter(r => !r.ok), slow = rows.filter(r => r.slow), file = arg('results') || path.join(out, 'results.md');
-  fs.writeFileSync(file, ['# Roles page: browser test', '', 'Real Chrome, the real index.html, css, scripts and kit. Firebase and the role-grant function are stand-ins with made-up people; the rules are the real js/roles-core.js and js/roles-give.js.',
+  fs.writeFileSync(file, ['# Roles page: browser test', '', 'Real Chrome, the real index.html, css, scripts and kit. Firebase is a stand-in with made-up people; role-grant and role-expiry are the real functions on an in-memory Firestore.',
     'Run ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC, ' + Math.round((Date.now() - t0) / 1000) + ' s. Outside addresses asked for and blocked: ' + outside.length + '.', '',
     '**' + (rows.length - fail.length) + ' passed, ' + fail.length + ' failed, ' + slow.length + ' steps over 2 seconds.** A step is a whole flow with its page loads and clicks, not one screen.', '', '| Result | Width | Theme | Step | ms | Note |', '|---|---|---|---|---|---|']
     .concat(rows.map(r => '| ' + (r.ok ? 'PASS' : 'FAIL') + ' | ' + r.vp + ' | ' + r.theme + ' | ' + r.name.replace(/\|/g, '/') + ' | ' + r.ms + ' | ' + String(r.note || '').replace(/\|/g, '/') + ' |')).join('\n') + '\n');
