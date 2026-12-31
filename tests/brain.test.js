@@ -69,7 +69,9 @@ module.exports=async function(){
 
     s.section('upload then serve: round trip, owners only');
     {
-      const st={tokens:TOKENS};const up=loadFn('netlify/functions/brain-upload.js',st);const br=loadFn('netlify/functions/brain.js',st);
+      const {QA_EMAIL,QA_UID}=require('../netlify/lib/bridge-core.js');
+      const TK=Object.assign({t_qa:{uid:QA_UID,email:QA_EMAIL},t_qa_other:{uid:'someone-else',email:QA_EMAIL}},TOKENS);
+      const st={tokens:TK};const up=loadFn('netlify/functions/brain-upload.js',st);const br=loadFn('netlify/functions/brain.js',st);
       const big=PAGE.replace('const D="x"','const D="'+require('crypto').randomBytes(700000).toString('base64')+'"');
       const r=await run(up,post(body(big)),5000);
       s.eq('upload 200',r.status,200);
@@ -83,11 +85,13 @@ module.exports=async function(){
       s.eq('Afnan: 200',a.status,200);
       s.eq('… the exact page, byte for byte',a.raw,big);
       s.ok('… served as html, no-store, noindex',/text\/html/.test(a.headers['Content-Type'])&&a.headers['Cache-Control']==='no-store'&&/noindex/.test(a.headers['X-Robots-Tag']));
+      s.eq('the QA test login (email and uid both pinned): 200, read only',(await run(br,get('t_qa'))).status,200);
+      s.eq('the QA email on another uid: refused',(await run(br,get('t_qa_other'))).status,403);
       s.eq('Ammar: 200',(await run(br,get('t_ammar'))).status,200);
       const no=await run(br,get(null));
       s.eq('no token: 401',no.status,401);
       s.ok('… and not one byte of the page in the refusal',no.raw.indexOf('const D')<0);
-      for(const t of ['t_mustafa','t_raees','t_noemail','t_ammar_mixed','t_afnan_caps','garbage']){
+      for(const t of ['t_mustafa','t_raees','t_noemail','t_ammar_mixed','t_afnan_caps','t_qa_other','garbage']){
         const x=await run(br,get(t));
         s.ok(t+': refused with no page',(x.status===403||x.status===401)&&x.raw.indexOf('const D')<0,x.status);
       }

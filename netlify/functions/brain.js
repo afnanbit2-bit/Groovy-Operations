@@ -2,11 +2,13 @@
 //   GET /.netlify/functions/brain      Authorization: Bearer <Firebase ID token>
 // The page itself (the map of how this app is built) is NOT in the public repo and NOT in the public site. The
 // build workflow stores it in the private Firestore collection `brain_pages` (Admin SDK only; client access is
-// closed by the default-deny rule), and this function hands it to the two owners and nobody else. Without a
+// closed by the default-deny rule), and this function hands it to the two owners and the look-only test login, nobody else. Without a
 // valid owner token the answer is 401 or 403 and no byte of the page.
 'use strict';
 const zlib = require('zlib');
 const lib = require('../lib/ma-server.js');
+// The look-only test account (email AND uid pinned, the same pin bridge-core uses). This function only ever reads.
+const { QA_EMAIL, QA_UID } = require('../lib/bridge-core.js');
 
 const COLLECTION = 'brain_pages';
 const SAFE = {
@@ -23,7 +25,8 @@ async function who(event, app) {
   try { decoded = await app.auth().verifyIdToken(token, true); }
   catch (e) { return { error: lib.fail(401, 'auth', 'Could not verify who you are. Sign in again.', SAFE) }; }
   const email = decoded && typeof decoded.email === 'string' ? decoded.email : '';
-  if (lib.MA_OWNER_EMAILS.indexOf(email) < 0) return { error: lib.fail(403, 'forbidden', 'This page is for the two owners only.', SAFE) };
+  const qa = email === QA_EMAIL && decoded.uid === QA_UID;
+  if (!qa && lib.MA_OWNER_EMAILS.indexOf(email) < 0) return { error: lib.fail(403, 'forbidden', 'This page is for the owners, and the look-only test login.', SAFE) };
   return { email };
 }
 

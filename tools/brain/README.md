@@ -1,6 +1,6 @@
 # GRVY's Operating Brain
 
-A 3D map of how GRVY Ops is built: every file, function and Firestore collection as a point, grouped into departments, with the calls between them as lines. Open it at `/brain/` after signing in to GRVY Ops (the two owners only).
+A 3D map of how GRVY Ops is built: every file, function and Firestore collection as a point, grouped into departments, with the calls between them as lines. Open it at `/brain/` after signing in to GRVY Ops (the two owners, and the look-only test login).
 
 ## How it stays current and private
 
@@ -44,4 +44,4 @@ Needs Python 3.12 with that install on the PATH (so `graphify` resolves). It rea
 
 - CI smoke runs on macOS and Windows runners, which have no real GPU. A pass there is a floor. Smoothness on a person's own PC still needs one look: open `chrome://gpu` and check hardware acceleration is on. The page shows a hint when it detects software rendering.
 - Signing in protects the page from casual access. The content is derived from a public repo, so it holds nothing that is not already public.
-- The QA test login is not let in (owners only), unlike other pages.
+- The QA test login is let in (look-only: the function only reads; email and uid must both match the pin used by bridge-core).

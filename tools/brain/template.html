@@ -15,11 +15,11 @@ input,select,button{font:16px "Space Grotesk",sans-serif;color:#eef1ff;backgroun
 #x{position:absolute;right:8px;top:8px;width:44px;padding:0;border:0;background:none}
 #tip{position:fixed;left:0;top:0;pointer-events:none;background:#0b0e20f0;border-radius:8px;padding:5px 10px;font-size:14px;max-width:280px;overflow-wrap:anywhere}#tip[hidden]{display:none}
 .cinema header,.cinema #ui,.cinema #info,.cinema #tip{display:none}
-#behind,#slow{position:fixed;left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));background:#2a1d05f2;border:1px solid #8a6a1f;color:#ffe2a0;border-radius:12px;padding:8px 14px;font-size:14px;z-index:5}#behind{top:64px}#slow{bottom:84px}#behind[hidden],#slow[hidden]{display:none}.cinema #behind,.cinema #slow{display:none}
+#behind,#slow{position:static;margin-top:8px;max-width:min(560px,calc(100vw - 32px));background:#2a1d05f2;border:1px solid #8a6a1f;color:#ffe2a0;border-radius:12px;padding:8px 14px;font-size:14px;z-index:5}#behind[hidden],#slow[hidden]{display:none}.cinema #behind,.cinema #slow{display:none}
 @media(max-width:600px){header,#ui{left:16px}#ui{right:16px;bottom:16px;gap:8px}h1{font-size:24px}#ui input,#ui select{flex:1 1 130px;width:auto}#ui button{flex:1 1 auto}#info{right:16px;top:auto;bottom:130px;max-height:40vh}#tags span{font-size:13px}}
 </style></head><body>
 <canvas id="c" aria-label="3D map of the code, coloured by department"></canvas><div id="tags" aria-hidden="true"></div>
-<header><h1>GRVY's Operating Brain</h1><p id="count"></p><p id="built">Built __BUILD__</p></header>
+<header><h1>GRVY's Operating Brain</h1><p id="count"></p><p id="built">Built __BUILD__</p><div id="behind" hidden role="status"></div><div id="slow" hidden role="status"></div></header>
 <div id="info" hidden><button id="x" aria-label="Close">✕</button><h2 id="it"></h2><p id="ip"></p><ul id="il"></ul></div><div id="tip" hidden></div>
 <div id="ui"><input id="q" type="search" placeholder="Find anything" aria-label="Find a function, file or collection"><select id="d" aria-label="Department"><option value="-1">All departments</option></select><button id="spin" aria-pressed="true">Pause</button><button id="cin">Cinema mode</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -83,8 +83,7 @@ eye.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pit
 const used=[];for(const i of order){v.copy(cen[i]).project(C);const s=tag[i],x=(v.x+1)/2*vw,y=(1-v.y)/2*vh,w=s.offsetWidth/2+6;let show=v.z<1&&sel<0&&(dept<0||dept==i)&&x>w&&x<vw-w&&y>90&&y<vh-90&&U.grow.value>.7;if(show&&used.some(u=>Math.abs(u[0]-x)<u[2]+w&&Math.abs(u[1]-y)<22))show=false;if(show){used.push([x,y,w]);s.style.transform=`translate(${x-w+6}px,${y-11}px)`}s.style.opacity=show?1:0}
 if(hx&&++n%4==0){const i=hit(...hx),t=$('tip');t.hidden=i<0;if(i>=0){t.textContent=D.names[i];t.style.transform=`translate(${Math.min(hx[0]+14,vw-290)}px,${Math.min(hx[1]+14,vh-60)}px)`}}
 requestAnimationFrame(frame)};requestAnimationFrame(frame);
-}</script><div id="behind" hidden role="status"></div><div id="slow" hidden role="status"></div>
-<script>
+}</script><script>
 /* Added for the Operating Brain: (1) says so when the live app is newer than this build, (2) says so when the browser is drawing in software. */
 (()=>{const BUILT='__COMMIT__',AT=Number('__BUILT_AT__')||0;
 fetch('/version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{

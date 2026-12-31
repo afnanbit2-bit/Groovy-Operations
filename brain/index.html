@@ -37,7 +37,7 @@ onAuthStateChanged(auth,async user=>{
   try{
     const tok=await user.getIdToken();
     const r=await fetch('/.netlify/functions/brain',{headers:{Authorization:'Bearer '+tok},cache:'no-store'});
-    if(r.status===403){done=false;say('This page is for the two owners only.','<a href="/">Back to GRVY Ops</a>');return;}
+    if(r.status===403){done=false;say('This page is for the owners only.','<a href="/">Back to GRVY Ops</a>');return;}
     if(r.status===404){say('No map has been built yet. The first build is on its way.');return;}
     if(!r.ok){say('The map could not be loaded ('+r.status+'). Try again in a minute.','<a href="">Try again</a>');return;}
     const html=await r.text();
