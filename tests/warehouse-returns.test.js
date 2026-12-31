@@ -393,7 +393,7 @@ async function checks(src,pdSrc,skipSlow){
     o['auto default: a device switched OFF stays two-step']=E2.R('_wrtAuto()')===false&&E2.rs()==='ready'&&E2.hook.commits===0;
   });
   await sec('fast-trips',async()=>{
-    const L=35,trips=async(E,fn)=>{const t0=Date.now();await fn();return(Date.now()-t0)/L;};
+    const L=120,trips=async(E,fn)=>{const t0=Date.now();await fn();return(Date.now()-t0)/L;};
     const E=await env({autoDefault:true});await E.mount();const n=lat(E,L);
     const i=E.input();i.value=CN_ORD;
     const t=await trips(E,async()=>{E.dom.dispatch(i,'keydown',{key:'Enter'});await until(()=>E.rs()==='saved');});
