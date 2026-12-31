@@ -154,7 +154,7 @@ module.exports=async function(){
     const IX=read('index.html'),SW=read('sw.js');
     for(const f of ['po-registry','por-screens'])s.ok('js/'+f+'.js is loaded once and precached once',IX.split('/js/'+f+'.js?v=').length===2&&SW.split("'/js/"+f+".js'").length===2);
     s.ok('the screens come after the parts they use',['po-registry','po-track','po-marks'].every(f=>IX.indexOf('/js/'+f+'.js?v=')<IX.indexOf('/js/por-screens.js?v=')));
-    for(const [f,re] of [['po-registry',/^(por|_por|POR_)/],['por-screens',/^(prs|_prs|PRS_|_PRS_)/]]){const src=read('js/'+f+'.js'),names=[];src.replace(/^(?:async )?(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)/gm,(x,n)=>names.push(n));
+    for(const [f,re] of [['po-registry',/^(por|_por|POR_)/],['por-screens',/^(prs|_prs|PRS_|_PRS_|_prgKit)/]]){const src=read('js/'+f+'.js'),names=[];src.replace(/^(?:async )?(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)/gm,(x,n)=>names.push(n));
       s.ok(f+': every top-level name has its prefix, none is written again on window',names.length>10&&names.every(n=>re.test(n))&&!names.some(n=>new RegExp('window\\.'+n+'\\s*=').test(src)),J(names.filter(n=>!re.test(n))));}
     s.ok('the screens write nothing themselves',!/updateDoc|setDoc|addDoc|deleteDoc|runTransaction/.test(read('js/por-screens.js')+read('js/po-registry.js')));
     const src=read('js/por-screens.js'),acts=new Set([...src.matchAll(/_prsBtn\('(\w+)'/g)].map(m=>m[1])),a=boot({});

@@ -222,15 +222,21 @@ function _prsInner(){
 const _prsMainHTML=D=>_prs.view==='old'?_prsOldHTML(D):_prs.view==='place'?_prsPlaceHTML(D):_prsFloorHTML(D);
 function _prsTry(){try{return _prsInner();}catch(e){console.warn('[por-screens] could not draw:',e);return'<main><h1>This screen could not be drawn</h1><p>Reload the app. Nothing is lost.</p></main>';}}
 // The whole box as a string: js/shared.js and Production Ops put it where they want it.
-function prsHTML(){_porRestore();_prsMenu(false);setTimeout(prsAfter,0);return`<div id="prs" class="prs">${_prsTry()}</div>`;}
+function prsHTML(){
+  _porRestore();_prsMenu(false);setTimeout(prsAfter,0);
+  if(_prgKitWant())return'<div id="prs"><p>Opening the PO Registry.</p></div>';       // the new look: no .prs class, so none of today\'s styles reach it (see "the new look" below)
+  return`<div id="prs" class="prs">${_prsTry()}</div>`;
+}
 function prsAfter(){
-  if(!_prsRoot())return;
+  if(!_prsRoot()){_prgKitDrop();return;}
+  if(_prgKitWant()&&!_prgKitHere(_prsRoot()))_prgKitPlace(_prsRoot());
   _porSideEnsure();const po=_prs.view==='po'&&_prs.more&&_prsPo();if(po){_prsMore=po;poMoreAfter(po);}
   if(potWaiting().some(x=>!x.bad))potSend();
 }
 // Draws again in place. The focus stays where it was.
 function prsDraw(){
-  const r=typeof document==='undefined'?null:_prsRoot();if(!r)return;
+  const r=typeof document==='undefined'?null:_prsRoot();if(!r){_prgKitDrop();return;}
+  if(_prgKitWant()||_prgKit){if(_prgKitHere(r)){_prgKit.draw();return;}if(_prgKitWant()){_prgKitPlace(r);return;}}
   const o=document.activeElement,id=o&&r.contains(o)?o.id:'',at=id&&typeof o.selectionStart==='number'?[o.selectionStart,o.selectionEnd]:null;
   const photo=r.querySelector('.photo'),more=r.querySelector('.moreb');
   r.innerHTML=_prsTry();
@@ -277,6 +283,7 @@ function _prsRangePaint(){
 function _prsDay(d){
   const f=_porOf(_prsPo());if(!d||d>_prsToday()||d<potMinDay(f))return;
   _prs.day=d;_prs.err='';
+  if(_prgKit){prsDraw();return;}
   _prsRoot().querySelectorAll('[data-do="day"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===d)));
   const i=document.getElementById('prs-day');if(i&&i.value!==d)i.value=d;document.getElementById('prs-save').textContent=_prsSaveText();
 }
@@ -327,16 +334,145 @@ const _PRS_DO={
   view:v=>{_porState.view=v;_porState.shown=POR_PAGE;_porSave();prsDraw();},older:()=>{_porState.shown+=POR_PAGE;prsDraw();},
   refresh:()=>porRefresh(),excel:()=>porExportXlsx()
 };
+/* ══ the new look (ui-kit, screen 'PORegistry') ══════════════════════════════════════════════════════════════════════════════════════════════
+   Off for everyone: kitEnabled('PORegistry'), js/kit-mount.js. Today's state (_prs, _porState) and every action above stay as they are: the new screen only DRAWS what they say.
+   The model below (_prgKitVm) hands the screen plain rows and words; the counts, groups and filters are ui-kit/src/logic/po-registry.js (same rules as prsGroups, prsTabs, prsWalk).
+   Every press the screen sends goes to _prgKitPress, which calls the same _PRS_DO function the old button called. "More" on a PO is today's own HTML (poMoreHTML: the holds, notes,
+   the approve buttons of other modules), put in once and left alone. When the kit does not load, is slow or fails, today's screens are drawn (and stay for the rest of the visit). ── */
+let _prgKit=null,_prgKitFell=false;
+const _prgKitWant=()=>!_prgKitFell&&typeof kitEnabled==='function'&&kitEnabled('PORegistry');
+const _prgKitHere=r=>!!_prgKit&&_prgKit.host.isConnected&&_prgKit.host.parentNode===r;
+function _prgKitDrop(){if(_prgKit){const h=_prgKit.host;_prgKit=null;try{kitUnmount(h);}catch(e){}}}
+function _prgKitFall(why){
+  console.warn('[por-screens] new look: '+why+'; today\'s screens are drawn');
+  _prgKitDrop();_prgKitFell=true;
+  const r=_prsRoot();if(r){r.classList.add('prs');prsDraw();}
+}
+function _prgKitPlace(r){
+  _prgKitDrop();
+  const K=_prgKit={host:document.createElement('div'),subs:new Set(),snap:null,moreSeq:0,moreFor:null,moreHtml:'',pics:new Map()};
+  K.draw=()=>{
+    if(_prgKit!==K)return;
+    if(!K.host.isConnected){_prgKitDrop();return;}
+    try{K.snap=_prgKitVm(K);}catch(e){_prgKitFall('model error '+(e&&e.message||e));return;}
+    K.subs.forEach(f=>f());
+    if(_prs.view==='po'&&_prs.more&&!K.fresh)setTimeout(_porDetailRepaint,0);
+    K.fresh=false;
+  };
+  r.classList.remove('prs');r.innerHTML='';r.appendChild(K.host);
+  try{K.snap=_prgKitVm(K);}catch(e){_prgKitFall('model error '+(e&&e.message||e));return;}
+  kitMount(K.host,'PORegistry',{store:{get:()=>K.snap,subscribe:f=>{K.subs.add(f);return()=>K.subs.delete(f);}},actions:{press:_prgKitPress,find:_prgKitFind}},()=>{if(_prgKit===K)_prgKitFall('the kit did not load');},'PORegistry');
+}
+const _prgKitRow=f=>({fb:f.fb,id:f.id,name:f.name||'',mile:f.mile.id,stuck:f.stuck||'',days:f.days,pieces:porPieces(f),priority:f.priority||'',cap:_prsCap(f)});
+// The picture of a PO as a list of addresses to try in order (porImageHTML's chain), and what stands in when there is none.
+function _prgKitPic(K,f,head){
+  const k=f.fb+(head?':h':''),had=K.pics.get(k);if(had&&had.po===f.po)return had.v;
+  const P=f.po||{},chain=_porImgChain(P,head?'head':'tile'),code=String(P.code||'').trim(),name=String(P.name||'').trim(),id=String(P.id||P.fbKey||'');
+  const v={chain:chain,code:code||id,alt:code&&name?code+', '+name:(code||name||id),none:head?'No photo of '+(code||id)+' yet':'No photo'};
+  K.pics.set(k,{po:f.po,v:v});return v;
+}
+function _prgKitFound(){
+  const q=_prs.q.trim();if(!q)return null;
+  const r=prsFind(porBuild(),q),live=r.live.slice(0,6),old=r.old.slice(0,Math.max(3,6-live.length));
+  return{live:live.map(f=>({fb:f.fb,id:f.id,n:f.name||f.code,w:f.mile.label+', '+_prsDays(f.days).toLowerCase()})),old:old.map(f=>({fb:f.fb,id:f.id,n:f.name||f.code,w:_prsOldWord(f)})),left:r.live.length+r.old.length-live.length-old.length};
+}
+function _prgKitWaiting(){
+  const l=potWaiting(),n=l.filter(x=>!x.bad).length;if(!l.length)return null;
+  return{n:n,bad:l.filter(x=>x.bad).map(x=>({id:x.id,n:x.n,id2:_porEsc(x.id),say:x.bad+' You said '+porMileLabel(x.to)+', '+_prsDayOf(x.day)+'.'}))};
+}
+function _prgKitDates(D){
+  const R=_prs.range,t=_prsToday();
+  return{open:_prs.dates,label:_prsDateLabel(),on:!!R,bys:_PRS_BY.map(x=>({k:x[0],t:x[1],on:(R?R.by:'made')===x[0]})),spans:prsSpans(t).map(x=>({t:x[0],v:x[1]+' '+x[2],on:!!R&&R.from===x[1]&&R.to===x[2]})),
+    from:R?R.from:'',to:R?R.to:'',max:t,maxFrom:R?R.to:t,n:_porCount(D.L.length,'PO')};
+}
+function _prgKitRange(D){
+  const R=_prs.range;if(!R)return null;
+  const n=by=>D.all.filter(f=>prsIn(f,R,by)).length;
+  return{head:_prsDateLabel()+': '+_porCount(D.L.length,'live PO'),made:n('made'),cut:n('cut'),qc:n('qc'),out:D.all.filter(_prsIsStuck).length-D.L.filter(_prsIsStuck).length};
+}
+function _prgKitOldRow(K,f){
+  const S=f.steps||porSteps(f,Date.now()),said={done:'done',now:'now',missed:'not told',todo:'to come'},r=f.mark.row,mk=r&&r.lastNote;
+  return{fb:f.fb,id:f.id,name:f.name||'No name',by:[f.code,f.creator,f.createdDay?'made '+_porDayShort(f.createdDay):''].filter(Boolean).join(' · '),
+    badges:_porBadgeList(f).map(x=>({tone:x[0],t:x[1],title:x[2]})),
+    last:mk?'Note: '+r.lastNote+' ('+_pomWhen({byName:r.lastNoteBy,at:r.lastNoteAt})+(r.noteCount>1?', '+_porCount(r.noteCount,'note'):'')+')':'',
+    place:f.place,steps:S.map(x=>({state:x.state,ask:x.id==='cut'})),stepsSay:S.map(x=>x.label+(x.sure?'':'?')+': '+said[x.state]).join(', '),say:_porSay(f),
+    next:f.next?{label:f.next.label+(f.next.sure||!f.next.id?'':'?'),why:f.next.why}:null,
+    pcs:[f.cut!==null?_porNum(f.cut)+' cut':_porNum(f.ordered)+' ordered',f.cut!==null&&f.ordered!==null?'of '+_porNum(f.ordered)+' ordered':'',f.qc.rec>0?'QC received '+_porNum(f.qc.rec):''].filter(Boolean),
+    days:f.live&&f.days!==null?(f.days?_porCount(f.days,'day'):'Today'):'',here:!!(f.live&&f.days),stuck:f.live&&f.stuck?(f.stuck==='stuck'?'Stuck':'Waiting long'):'',stuckTone:f.stuck==='stuck'?'stuck':'wait',pic:_prgKitPic(K,f)};
+}
+function _prgKitOld(K,D){
+  const S=_porState,rows=porSelect(D.m,S),more=rows.length-S.shown;
+  return{count:D.m.old.length,sort:S.sort,sorts:POR_SORTS.map(o=>({id:o.id,t:o.label})),views:POR_VIEWS.map(v=>({id:v.id,t:v.label,n:D.m.counts[v.id],on:S.view===v.id})),
+    rows:rows.slice(0,S.shown).map(f=>_prgKitOldRow(K,f)),total:rows.length,more:more>0?{n:Math.min(POR_PAGE,more),left:more}:null};
+}
+function _prgKitMoves(f){
+  const S=_prs,w=potWaitOf(f.fb),t=_prsToday(),y=porDay(Date.now()-86400000),min=potMinDay(f);
+  if(w&&!w.bad)return{kind:'wait',say:'You said '+porMileLabel(w.to)+', '+_prsDayOf(w.day)+'. It is on this device and not sent yet.',n:w.n};
+  if(typeof poCanCreateNow!=='function'||!poCanCreateNow())return null;
+  const no=potWhyNot(f.po);if(no)return{kind:'no',text:no};
+  return{kind:'pick',bad:w?w.bad+' You said '+porMileLabel(w.to)+', '+_prsDayOf(w.day)+'. Say it again if it is still right.':'',
+    places:POR_MOVE_TO.filter(id=>id!==f.mile.id).map(id=>{const who=f.due.vendor&&f.due.vendor[id]||(PRS_ASK[id]||{}).who||'',nx=f.live&&f.next&&f.next.id===id?f.next.sure?'next':'likely next':'';return{id:id,t:porMileLabel(id),s:[who,nx].filter(Boolean).join(', '),on:S.pick===id};}),
+    pick:S.pick,days:S.pick?[['Today',t],['Yesterday',y]].map(x=>({t:x[0],v:x[1],on:S.day===x[1],off:!!min&&x[1]<min})):[],day:S.day,min:min,max:t,save:_prsSaveText(),busy:_prsBusy,err:S.err};
+}
+function _prgKitPo(K){
+  const S=_prs,po=_prsPo(),n=S.list.length,step={i:S.i,n:n};
+  if(!po)return{missing:true,step:step};
+  const f=_porOf(po),m=f.mile,art=f.article,A=PRS_ASK[m.id],Q=f.qc;
+  const tags=[f.priority==='urgent'?'Urgent':f.priority==='high'?'High':'',f.held?'On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:''):''].filter(Boolean).join(', ');
+  const trail=porSteps(f,Date.now()).filter(x=>x.state==='done'&&x.days>0).map(x=>x.label+' '+_porCount(x.days,'day')).join(', ');
+  const fl=f.flow&&f.flow.state,enter=(fl==='draft'||fl==='in_progress')&&!(typeof poCanCreateNow==='function'&&poCanCreateNow())&&Array.isArray(session.stages)&&session.stages.indexOf('cutting')>=0&&typeof window.poeOpen==='function';
+  _prsSeen=potSeen(po);
+  let more=null;
+  if(S.more){
+    if(K.moreFor!==po||_prsMore!==po){K.moreSeq++;K.moreFor=po;K.moreHtml=_prsMoreHTML(po);_prsMore=po;K.fresh=true;}
+    more={seq:K.moreSeq,html:K.moreHtml};
+  }
+  return{fb:po.fbKey,step:step,id:f.id,code:f.code,tags:tags,name:f.name||'No name',written:art.written||'',notInShopify:!!(f.live&&art.missing),
+    age:f.live?_prsDays(f.days):_prsOldWord(f),tone:f.live?f.stuck==='stuck'?'stuck':f.stuck?'wait':'':'',where:_prsWhere(f),vendor:f.vendor?_porVendorText(f):'',
+    ask:f.held?'Nobody, it is on hold':f.stuck&&A?A.ask+': '+_prsQ(A,'it'):'Nothing to ask yet',next:_prsNextText(f),
+    pieces:f.cut!==null?_porNum(f.cut)+' cut of '+_porNum(f.ordered)+(Q.rec>0?'. '+_porQcOf(f):''):_porNum(f.ordered)+' ordered, no cut entered',
+    moves:_prgKitMoves(f),entry:enter?po.fbKey:'',trail:trail?'Before this: '+trail:'',more:S.more,moreBox:more,pic:_prgKitPic(K,f,true),scan:true};
+}
+function _prgKitVm(K){
+  const S=_prs,st=_porPosState(),inPage=_prsInPage(),pic=fb=>{const f=K.facts&&K.facts.get(fb);return f?_prgKitPic(K,f):{chain:[],code:'',alt:'',none:'No photo'};};
+  const base={inPage:inPage,view:S.view,q:S.q,wait:_prgKitWaiting(),pic:pic,restricted:porRestricted(),mode:st};
+  if(st==='ok'&&S.view==='po'&&!porRestricted())return Object.assign(base,{mode:'ok',found:_prgKitFound(),po:_prgKitPo(K)});
+  if(base.restricted||st!=='ok')return Object.assign(base,{mode:base.restricted?'restricted':st});
+  const D=_prsLive(),nar=_prsNar(),vm=Object.assign(base,{mode:'ok',found:_prgKitFound(),dates:S.view==='old'?null:_prgKitDates(D),range:S.view==='old'?null:_prgKitRange(D),
+    notes:_porNotes().map(n=>({tone:n[0],t:n[1]})),at:_porAtText(),running:!!_porFresh.run,newPo:!!(typeof session!=='undefined'&&session&&session.canPO),total:D.m.total,narrow:nar,ranged:!!S.range});
+  if(S.view==='old'){vm.old=_prgKitOld(K,D);vm.excel=vm.old.total;return vm;}
+  K.facts=new Map(D.L.map(f=>[f.fb,f]));
+  Object.assign(vm,{rows:D.L.map(_prgKitRow),ask:PRS_ASK,labels:Object.keys(PRS_ASK).reduce((o,id)=>{o[id]=porMileLabel(id);return o;},{}),place:S.place,chip:S.chip,page:S.page});
+  vm.excel=S.view==='place'?_prsAt(D).length:D.L.length;
+  return vm;
+}
+function _prgKitFind(q){_prs.q=String(q==null?'':q).slice(0,80);prsDraw();}
+// One press of the screen = one press of today's button. d: {do, v, list, at}
+function _prgKitPress(d){
+  const k=d&&d.do,v=d&&d.v;if(!k)return;
+  if(_prsBusy&&/^(save|to|day|step|drop)$/.test(k))return;
+  if(k==='outside'){if(_prs.dates&&!d.date){_prs.dates=false;return prsDraw();}if(_prs.q&&!d.scan){_prs.q='';prsDraw();}return;}
+  if(k==='moreReady'){const po=_prs.view==='po'&&_prs.more&&_prsPo();if(po&&_prgKit&&String(_prgKit.moreSeq)===String(d.v)&&_prsRoot())poMoreAfter(po);return;}
+  if(k==='retry'){if(typeof window.porRetry==='function')window.porRetry();return;}
+  if(k==='page'){_prs.page=Math.max(0,(d.at||0)+ +v);return prsDraw();}
+  if(k==='sort'){_porState.sort=v;_porState.shown=POR_PAGE;_porSave();return prsDraw();}
+  if(k==='dfrom'||k==='dto'){                                                      // a date typed in the open box (today's change handler)
+    const t=_prsToday(),R=_prs.range;if(!v||v>t||v<'2020-01-01')return;
+    _prsRange(k==='dfrom'?{from:v,to:R&&R.to>=v?R.to:t}:{to:v,from:R&&R.from<=v?R.from:v});return prsDraw();
+  }
+  const fn=_PRS_DO[k];if(typeof fn==='function')fn(v,{dataset:{list:d.list}});
+}
+
 if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('click',e=>{
     if(document.body.classList.contains('prs-menu')&&(!_prsRoot()||!e.target.closest('#sidebar,.topbar,#kit-shell')))return _prsMenu(false);
-    const r=_prsRoot();if(!r||!r.contains(e.target))return;
+    const r=_prsRoot();if(!r||!r.contains(e.target)||_prgKit)return;                  // the new look closes its own boxes (_prgKitPress "outside")
     const b=e.target.closest('[data-do]');
     if(b&&!b.disabled&&!(_prsBusy&&/^(save|to|day|step|drop)$/.test(b.dataset.do)))return _PRS_DO[b.dataset.do](b.dataset.v,b);
     if(_prs.dates&&!e.target.closest('.prs-date')){_prs.dates=false;return prsDraw();}
     if(_prs.q&&!e.target.closest('.prs-scan')){_prs.q='';prsDraw();}
   });
-  document.addEventListener('input',e=>{if(e.target.id==='prs-q'){_prs.q=e.target.value.slice(0,80);document.getElementById('prs-found').innerHTML=_prsFoundHTML();}});
+  document.addEventListener('input',e=>{if(e.target.id==='prs-q'){_prs.q=e.target.value.slice(0,80);const fd=document.getElementById('prs-found');if(fd)fd.innerHTML=_prsFoundHTML();}});
   document.addEventListener('change',e=>{
     const id=e.target.id,v=e.target.value,t=typeof porDay==='function'?_prsToday():'';
     if(id==='prs-day')return _prsDay(v);
