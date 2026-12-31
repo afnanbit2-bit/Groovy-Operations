@@ -263,7 +263,7 @@ async function _vnaSetOpen(here){
   _vnaCalc();_vnaPaint();
 }
 function _vnaSetHTML(){
-  const S=_vna.set,head=_vnaHead('Set up the vendors','Once for each vendor. Only Afnan and Ammar do this.');
+  const S=_vna.set||{load:true},head=_vnaHead('Set up the vendors','Once for each vendor. Only Afnan and Ammar do this.');
   if(S.fail)return head+`<div class="vna-card vna-pad vna-stop" role="alert"><p>${_vnaEsc(S.fail)}</p>${_vnaB('setup','','Try again')}</div>`;
   if(S.load)return head+'<div class="vna-card vna-pad vna-wait" role="status" aria-label="Reading the store accounts"><i></i><i></i><i></i></div>';
   return head+'<div class="vna-card vna-pad vna-small"><p>From the day you choose, the POs of the vendor come here. Before that day everything stays in the store book, and you can still look at it.</p><p>A vendor that is set up leaves Store &gt; Accounts for everyone. The cash of the store does not change.</p></div>'

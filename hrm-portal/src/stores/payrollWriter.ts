@@ -9,6 +9,7 @@
 //   save / recalculate a draft   js/payroll-individual.js _pindSave (not the approve branch): saveDraft, recalculateDraft below. The attendance comes from logic/attendance.ts through env.readSpan.
 // NOT here (and why, DECISIONS.md P7): a PIECE draft or approval (it re-reads the gate passes and rates with the piece model), and a draft or approval when overtime counts for its period (the
 // approvals of each day are re-read). Those stay in GRVY Ops, HRM, Payroll; the writer refuses them with a sentence that says so, and never guesses.
+import { payHoldText } from '@/logic/holidays'
 import type { ScopedStore, DocTx } from '@/data/scope'
 import { isDenied } from '@/data/types'
 import { pp, pc, pi, pm } from '@/logic/payAny'
@@ -419,6 +420,9 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       if (st.stale) return refusal('stale-draft', STALE_TEXT(st.changed), { short: 'inputs changed since the draft — recalculate it' })
     }
     const patch = await env.store.transactStaff(async (tx) => {
+      // _pindHolidayHold: no approval while a holiday of the period is still expected. Read here, so one confirmed or moved a second ago counts.
+      const hold = payHoldText(((await tx.get('Policy', 'main')) as Row | null)?.holidays, period.periodStart, period.periodEnd)
+      if (hold) throw _pindErr('holiday-expected', hold)
       const sn = (await tx.get('Payslip Record', slipId)) as Row | null
       const e = (await tx.get('Employee Record', empId)) as Row | null
       if (!sn) throw _pindErr('missing', 'This payslip no longer exists. Reload the page.')

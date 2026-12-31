@@ -8,6 +8,8 @@ import { computed, ref, onMounted, watch } from 'vue'
 import Dialog from './Dialog.vue'
 import { usePayrollStore } from '@/stores/payroll'
 import { useToast } from '@/composables'
+import { useEmployeesStore } from '@/stores/employees'
+import { payHoldText } from '@/logic/holidays'
 import { fromStored } from '@/data/registry'
 import { slipView, slipCapNote, pkr, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
@@ -22,6 +24,7 @@ import LoaderLogo from '@/components/LoaderLogo.vue'
 const props = defineProps<{ slipId: string; empId?: string; periodStart?: string }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 const ps = usePayrollStore()
+const emps = useEmployeesStore()
 const toast = useToast()
 const session = useSession()
 const isStaff = computed(() => session.role.value !== 'worker') // a worker sees HR, never the approver's name
@@ -190,6 +193,8 @@ async function approve() {
   }
   return act(ps.approve(curId.value, Number(s.value?.rev) || 0))
 }
+/** Why Approve is off: a holiday of this period is still expected. The writer checks it again when Approve is pressed. */
+const holidayHold = computed(() => (ps.canView && s.value && (state.value === 'draft' || unsaved.value) ? payHoldText(emps.policy?.holidays, String(s.value.periodStart), String(s.value.periodEnd)) : ''))
 // ---- the second check (Afnan or Ammar look at an approved slip before it can be paid) ----
 /** An approved slip with no valid check (not checked, or the net moved since): Mustafa may still pay it, but only with a typed reason, which is kept on the slip. */
 const unchecked = computed(() => state.value === 'approved' && payUnchecked(s.value))
@@ -281,6 +286,7 @@ function startPay() {
       <p v-if="isStaff && ps.canView && state === 'approved'" class="muted" style="margin: 0; font-size: 12.5px" role="status" data-testid="check-note"><span v-if="checked">Checked against net pay {{ pkr(Number(s.checkedNet)) }}. If any figure changes, the check is cleared.</span><span v-else>Waiting for a check. Afnan or Ammar should check these figures before this slip is paid.<template v-if="s.approvedByName"> Prepared by {{ staffLabel(s.approvedByName, isStaff) }}.</template></span></p>
       <div v-if="attWarn" class="bn amber" role="status" data-testid="att-warning"><span>{{ attWarn }}</span></div>
       <div v-if="notes.length" class="bn amber" role="status" data-testid="pay-notes"><span>{{ notes.join(' ') }}</span></div>
+      <div v-if="holidayHold" class="bn red" role="alert" data-testid="holiday-hold"><span>{{ holidayHold }} <RouterLink to="/holidays">Open Holidays</RouterLink></span></div>
       <div v-if="err" class="bn red" role="alert" data-testid="slip-error"><span>{{ err }}</span></div>
       <div v-if="paying" class="sc-pf" data-testid="pay-form">
         <div v-if="loanVar && !(loanTaken > 0)" class="bn amber" style="grid-column: 1 / -1" role="status" data-testid="pay-loan-none"><span>No loan installment was entered: nothing will be taken from the loan.</span></div>
@@ -290,7 +296,7 @@ function startPay() {
         <div v-if="unchecked" class="kf" style="grid-column: 1 / -1"><label for="pf-why">Reason for paying without a check</label><textarea id="pf-why" v-model="form.why" class="inp" maxlength="200" rows="2" placeholder="Why is it paid now?" data-testid="nocheck-reason"></textarea></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off || (unchecked && !whyOk)" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
+      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" :approve-why="holidayHold" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
     </div>
     <template #footer>
       <div class="pf-grp">

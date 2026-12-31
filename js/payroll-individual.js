@@ -360,6 +360,7 @@ async function _pindSave(empId,periodStart,input,opts){
   if(approve&&ot&&ot.unread)return _pindNo('ot-unread',PIND_OT_UNREAD_TEXT);
 
   const out=await runTransaction(hdb,async tx=>{
+    if(approve)await _pindHolidayHold(tx,period);
     const tSnap=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const ovSnaps=[];for(const id of ovIds)ovSnaps.push(await tx.get(doc(db,'payslips',id)));
@@ -425,6 +426,15 @@ async function _pindSave(empId,periodStart,input,opts){
   return{ok:true,code:'ok',message:approve?'Saved and approved.':'Saved.',id:targetId,rev:out.doc.rev,status:out.doc.status,created:out.created,slip:out.doc};
 }
 
+/* No approval while a holiday of the period is still expected (it follows the moon and nobody has confirmed the date). Read inside the
+   transaction, so a holiday confirmed or moved a second ago counts; a list that cannot be read stops the approval. */
+async function _pindHolidayHold(tx,period){
+  if(typeof hshiftPayHoldText!=='function')return;
+  const sn=await tx.get(doc(db,'hrm_policies','main'));
+  const why=hshiftPayHoldText(sn.exists()?sn.data().holidays:null,period.periodStart,period.periodEnd);
+  if(why)throw _pindErr('holiday-expected',why);
+}
+
 // ── approve / unapprove ─────────────────────────────────────────────────────────────────────────────────────────────────
 async function pindApprove(slipId,opts){
   try{return await _pindApprove(slipId,opts||{});}
@@ -461,6 +471,7 @@ async function _pindApprove(slipId,opts){
   const otNow=mem.payType==='piece'?null:await pindOtPrepare(emp0,period,_payTodayPkt());
   if(otNow&&otNow.unread)throw _pindErr('ot-unread',PIND_OT_UNREAD_TEXT);
   const patch=await runTransaction(hdb,async tx=>{
+    await _pindHolidayHold(tx,period);
     const sn=await tx.get(ref);
     const eSnap=await tx.get(empRef);
     const pieceCur=piece?await pindPieceTxRead(tx,piece):null;

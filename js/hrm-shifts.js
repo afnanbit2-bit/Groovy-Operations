@@ -156,21 +156,75 @@ function _hshiftOtPolicy(p,invalid){
 const HSHIFT_HOLIDAY_MAX=60;
 const HSHIFT_HOLIDAY_NAME_MAX=60;
 function _hshiftHolName(n){return typeof n==='string'?n.trim().replace(/\s+/g,' '):'';}
-// -> {list:[{date,name}] sorted by day, bad:[text]} from whatever is stored
+/* A holiday that follows the moon carries a mark (30 Dec 2026): status 'expected' (saved before the moon was sighted) or 'confirmed'. A row without
+   one counts as confirmed. One row per day, so a holiday of several days is that many rows with one name; code that does not know the mark still
+   reads every day as a holiday. Two holidays can share a day only when one of them follows the moon (a moon date can land on a fixed one). */
+const HSHIFT_HOL_STATUS=['expected','confirmed'];
+function _hshiftHolRow(date,name,status){const r={date,name};if(HSHIFT_HOL_STATUS.indexOf(status)>=0)r.status=status;return r;}
+function _hshiftHolClash(list,row){
+  return list.some(h=>h.date===row.date&&(h.name.toLowerCase()===row.name.toLowerCase()||(!h.status&&!row.status)));
+}
+const _hshiftHolSort=(a,b)=>a.date<b.date?-1:(a.date>b.date?1:0);
+// -> {list:[{date,name,status?}] sorted by day, bad:[text]} from whatever is stored
 function _hshiftHolidayList(raw,bad){
   const out=[];
   if(raw===undefined||raw===null)return out;
   if(!Array.isArray(raw)){bad.push('holidays');return out;}
-  const seen={};
   raw.forEach((x,i)=>{
     const ok=x&&typeof x==='object'&&!Array.isArray(x)&&_hshiftIsDay(x.date);
     const name=ok?_hshiftHolName(x.name):'';
-    if(!ok||!name||name.length>HSHIFT_HOLIDAY_NAME_MAX||Object.prototype.hasOwnProperty.call(seen,x.date)||out.length>=HSHIFT_HOLIDAY_MAX){bad.push('holidays['+i+']');return;}
-    seen[x.date]=true;
-    out.push({date:x.date,name});
+    const row=ok?_hshiftHolRow(x.date,name,x.status):null;
+    if(!ok||!name||name.length>HSHIFT_HOLIDAY_NAME_MAX||_hshiftHolClash(out,row)||out.length>=HSHIFT_HOLIDAY_MAX){bad.push('holidays['+i+']');return;}
+    out.push(row);
   });
-  out.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
+  out.sort(_hshiftHolSort);
   return out;
+}
+/* The holidays as people know them: days in a row with one name are one holiday. -> [{name,date (first day),days,status}] by first day.
+   status: 'expected' while any of its days is, 'confirmed' when it was marked so, '' for a fixed date. */
+function hshiftHolidayGroups(list){
+  const out=[];
+  (list||[]).forEach(h=>{
+    const g=out.find(x=>x.name.toLowerCase()===h.name.toLowerCase()&&_hshiftHolAdd(x.date,x.days)===h.date);
+    if(g){g.days++;if(h.status==='expected'||!g.status)g.status=h.status||g.status;}
+    else out.push({name:h.name,date:h.date,days:1,status:h.status||''});
+  });
+  return out;
+}
+function _hshiftHolAdd(d,n){const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);}
+function hshiftHolidaySpan(g){return hshiftDayWords(g.date)+(g.days>1?' to '+hshiftDayWords(_hshiftHolAdd(g.date,g.days-1)):'');}
+/* The holidays still expected with a day between two days, inclusive. `raw` is what hrm_policies/main.holidays holds. */
+function hshiftExpectedIn(raw,from,to){
+  return hshiftHolidayGroups(_hshiftHolidayList(raw,[])).filter(g=>g.status==='expected'&&g.date<=to&&_hshiftHolAdd(g.date,g.days-1)>=from);
+}
+/* Why a pay period cannot be approved yet, or ''. */
+function hshiftPayHoldText(raw,from,to){
+  const e=hshiftExpectedIn(raw,from,to);
+  if(!e.length)return'';
+  return"This period can't be approved yet: "+e.map(g=>g.name+' ('+hshiftHolidaySpan(g)+')').join(' and ')+(e.length===1?' is':' are')+' still expected. Confirm '+(e.length===1?'it':'them')+' in Holidays first.';
+}
+/* The expected holidays to confirm now: from 5 days before the first day until somebody confirms, also after the day has passed. */
+function hshiftHolidaysDue(raw,today){
+  return hshiftHolidayGroups(_hshiftHolidayList(raw,[])).filter(g=>g.status==='expected'&&_hshiftHolAdd(g.date,-5)<=today);
+}
+/* What everyone is told after a save. null: nothing that follows the moon changed, so the plain summary goes out as before. '': only expected dates were
+   added, nobody is told yet. Otherwise what was confirmed, moved, removed or added for certain. */
+function hshiftHolidayNotice(oldList,newList){
+  const key=g=>g.name.toLowerCase()+'|'+g.date.slice(0,4),same=(a,b)=>a.date===b.date&&a.days===b.days&&a.status===b.status&&a.name===b.name;
+  const o=hshiftHolidayGroups(oldList),n=hshiftHolidayGroups(newList);
+  const gone=o.filter(a=>!n.some(b=>same(a,b))),came=n.filter(b=>!o.some(a=>same(a,b)));
+  if(!gone.concat(came).some(g=>g.status))return null;
+  const bits=[];
+  came.forEach(b=>{
+    const i=gone.findIndex(a=>key(a)===key(b)),a=i>=0?gone.splice(i,1)[0]:null,span=hshiftHolidaySpan(b),st=b.status==='expected'?', still expected':(b.status?', confirmed':'');
+    if(!a){if(b.status!=='expected')bits.push(b.name+' added, '+span);return;}
+    if(a.date!==b.date)bits.push(b.name+' moved to '+span+st);
+    else if(a.status==='expected'&&b.status!=='expected')bits.push(b.name+' confirmed, '+span);
+    else if(b.status==='expected'&&a.status!=='expected')bits.push(b.name+' is expected again, '+span);
+    else bits.push(b.name+' is now '+span+st);
+  });
+  gone.forEach(a=>bits.push(a.name+' removed, was '+hshiftHolidaySpan(a)));
+  return bits.join('. ');
 }
 
 /* ───────────── Department defaults from the Departments page (settings/hrm_departments {names, shifts?, custom?}) ─────────────
@@ -209,7 +263,7 @@ function hshiftPolicy(policies){
   const invalid=[];
   const holidays=_hshiftHolidayList(p.holidays,invalid);
   const holidayMap=Object.create(null);
-  holidays.forEach(h=>{holidayMap[h.date]=h.name;});
+  holidays.forEach(h=>{const w=h.name+(h.status==='expected'?' (expected)':'');holidayMap[h.date]=holidayMap[h.date]?holidayMap[h.date]+' and '+w:w;});
   const rawT=p.shiftTemplates&&typeof p.shiftTemplates==='object'&&!Array.isArray(p.shiftTemplates)?p.shiftTemplates:{};
   const templates={};
   HSHIFT_TEMPLATE_ORDER.forEach(k=>{templates[k]=_hshiftNormTpl(rawT[k],HSHIFT_DEFAULT_TEMPLATES[k],invalid,k);});
@@ -953,12 +1007,12 @@ function hshiftValidateTemplates(input){
 }
 
 /* A holiday save is strict where the read is forgiving: every row must be valid or the whole save is refused with the reason.
-   `input` is [{date,name}] (blank rows already left out). Returns {ok,value:[{date,name}] sorted by day,errors}. */
+   `input` is [{date,name,status?}] (blank rows already left out). Returns {ok,value:[{date,name,status?}] sorted by day,errors}. */
 function hshiftValidateHolidays(input){
   const errors=[];
   if(!Array.isArray(input))return{ok:false,errors:['Holidays must be a list.']};
   if(input.length>HSHIFT_HOLIDAY_MAX)errors.push('At most '+HSHIFT_HOLIDAY_MAX+' holidays can be saved.');
-  const seen={},out=[];
+  const out=[];
   input.forEach((x,i)=>{
     const row='Holiday '+(i+1)+': ';
     if(!x||typeof x!=='object'||Array.isArray(x)){errors.push(row+'not valid.');return;}
@@ -969,12 +1023,12 @@ function hshiftValidateHolidays(input){
     if(!name){errors.push(row+'give it a name.');bad=true;}
     else if(name.length>HSHIFT_HOLIDAY_NAME_MAX){errors.push(row+'the name can be at most '+HSHIFT_HOLIDAY_NAME_MAX+' characters.');bad=true;}
     if(bad)return;
-    if(Object.prototype.hasOwnProperty.call(seen,date)){errors.push(row+hshiftDayWords(date)+' is already on the list.');return;}
-    seen[date]=true;
-    out.push({date,name});
+    const r=_hshiftHolRow(date,name,x.status);
+    if(_hshiftHolClash(out,r)){errors.push(row+hshiftDayWords(date)+' is already on the list.');return;}
+    out.push(r);
   });
   if(errors.length)return{ok:false,errors};
-  out.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
+  out.sort(_hshiftHolSort);
   return{ok:true,value:out,errors:[]};
 }
 
@@ -1089,14 +1143,27 @@ function hshiftSectionHTML(){
   ${typeof hshiftOutCardHTML==='function'?hshiftOutCardHTML():''}`;
 }
 
+/* The reminder HR and the owners see on the dashboard, the payroll page and the Policy Engine. Only an owner can save the list, so a manager is told who to ask. */
+function hshiftHolidayReminderHTML(){
+  if(typeof session==='undefined'||!session||(session.role!=='owner'&&session.role!=='manager'))return'';
+  const due=hshiftHolidaysDue((_hshiftLoadedPolicies()||{}).holidays,typeof _payTodayPkt==='function'?_payTodayPkt():new Date(Date.now()+18e6).toISOString().slice(0,10));
+  if(!due.length)return'';
+  const can=typeof _canEditPolicy==='function'&&_canEditPolicy();
+  return`<div class="card hs-hol-due" role="status" style="padding:14px;margin-bottom:12px;background:var(--accent-warning-soft);border:1px solid var(--accent-warning);font-size:14px">
+    <div style="font-weight:700">Confirm ${due.length===1?'a holiday date':'the holiday dates'}: ${_hshiftEsc(due.map(g=>g.name+', '+hshiftHolidaySpan(g)).join('; '))}</div>
+    <div style="margin-top:4px">${due.length===1?'It is':'They are'} still expected, depending on the moon. Payslips for ${due.length===1?'that period':'those periods'} can't be approved until ${due.length===1?'it is':'they are'} confirmed. ${can?'Confirm or move it in Holidays in the HR portal, or on the Policy Engine page.':'Ask Afnan or Ammar to confirm.'}</div>
+  </div>`;
+}
+
 /* Phase 4: the public holiday list on the Policy Engine page. Rows are numbered (hs-hol-d-N, hs-hol-n-N); Remove empties and hides a row, Add appends
    one, Save reads every numbered row and ignores a row with nothing in it. */
 let _hshiftHolRows=0;
-function _hshiftHolRowHTML(i,date,name,dis){
+function _hshiftHolRowHTML(i,date,name,dis,status){
   const inp='style="padding:6px;border:1px solid var(--border);border-radius:6px;font-weight:600"';
   return`<div id="hs-hol-row-${i}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
     <input type="date" id="hs-hol-d-${i}" value="${_hshiftEsc(date)}" aria-label="Holiday date" ${dis} ${inp}>
     <input type="text" id="hs-hol-n-${i}" value="${_hshiftEsc(name)}" maxlength="${HSHIFT_HOLIDAY_NAME_MAX}" placeholder="Name of the holiday" aria-label="Holiday name" ${dis} style="flex:1;min-width:180px;padding:6px;border:1px solid var(--border);border-radius:6px">
+    <select id="hs-hol-s-${i}" aria-label="Is the date certain?" ${dis} ${inp}><option value="${status?'confirmed':''}">Confirmed</option><option value="expected" ${status==='expected'?'selected':''}>Expected, depends on moon sighting</option></select>
     ${dis?'':`<button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftHolidayRemove(${i})">Remove</button>`}
   </div>`;
 }
@@ -1104,18 +1171,18 @@ function hshiftHolidayCardHTML(){
   const pol=hshiftPolicy(_hshiftLoadedPolicies());
   const canEdit=typeof _canEditPolicy==='function'?_canEditPolicy():false;
   const dis=canEdit?'':'disabled';
-  const rows=pol.holidays.map(h=>({date:h.date,name:h.name}));
+  const rows=pol.holidays.map(h=>({date:h.date,name:h.name,status:h.status}));
   if(canEdit){rows.push({date:'',name:''});rows.push({date:'',name:''});}
   _hshiftHolRows=rows.length;
   const bad=pol.invalid.filter(x=>/^holidays/.test(x));
   const status=!pol.active
     ?'Shift templates are off, so this list is not used yet. When they are switched on, a listed day is a public holiday.'
     :(pol.from?'Used for days from '+_hshiftEsc(hshiftDayWords(pol.from))+'.':'Used for every day.');
-  return`<div class="card" id="hs-holidays" style="padding:14px;margin-bottom:10px">
+  return`${hshiftHolidayReminderHTML()}<div class="card" id="hs-holidays" style="padding:14px;margin-bottom:10px">
     <div style="font-weight:600;font-size:15px">Public holidays (${pol.holidays.length})</div>
-    <div style="font-size:13px;color:var(--muted);margin-top:2px">${status} On a holiday nobody is marked absent or late, nothing is deducted, and anyone who works gets overtime that needs approval. No dates are filled in for you: some holidays depend on the moon and change every year, so add each one when it is confirmed.</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:2px">${status} On a holiday nobody is marked absent or late, nothing is deducted, and anyone who works gets overtime that needs approval. No dates are filled in for you. A date that depends on the moon can be saved as Expected: it counts as a holiday, and that pay period can't be approved until it is confirmed.</div>
     ${bad.length?`<div style="margin-top:6px;font-size:13px;color:var(--accent-warning)">${bad.length} saved ${bad.length===1?'row was':'rows were'} not readable and ${bad.length===1?'is':'are'} ignored: ${_hshiftEsc(bad.join(', '))}.</div>`:''}
-    <div id="hs-hol-list">${rows.map((r,i)=>_hshiftHolRowHTML(i,r.date,r.name,dis)).join('')}</div>
+    <div id="hs-hol-list">${rows.map((r,i)=>_hshiftHolRowHTML(i,r.date,r.name,dis,r.status)).join('')}</div>
     ${canEdit?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftHolidayAdd()">Add a holiday</button><button class="btn-outline" style="font-size:13px;padding:6px 12px" onclick="window.hshiftSaveHolidays()">Save holidays</button></div>`:''}
   </div>`;
 }
@@ -1125,7 +1192,7 @@ function _hshiftReadHolidayForm(){
   for(let i=0;i<_hshiftHolRows;i++){
     const date=g('hs-hol-d-'+i).trim(),name=g('hs-hol-n-'+i).trim();
     if(!date&&!name)continue;
-    out.push({date,name});
+    out.push(_hshiftHolRow(date,name,g('hs-hol-s-'+i)));
   }
   return out;
 }
@@ -1193,14 +1260,14 @@ if(typeof window!=='undefined'){
     if(typeof _canEditPolicy!=='function'||!_canEditPolicy())return showToast('Owners only.',true);
     const parsed=hshiftValidateHolidays(_hshiftReadHolidayForm());
     if(!parsed.ok)return showToast(parsed.errors[0],true);
-    const oldList=hshiftPolicy(_hshiftLoadedPolicies()).holidays.map(h=>({date:h.date,name:h.name}));
+    const oldList=hshiftPolicy(_hshiftLoadedPolicies()).holidays.map(h=>_hshiftHolRow(h.date,h.name,h.status));
     const newList=parsed.value;
     if(JSON.stringify(oldList)===JSON.stringify(newList))return showToast('No change.');
-    const summary=hshiftHolidaySummary(oldList,newList);
-    const reason=prompt(`${summary}?\n\nThis will notify all employees. Reason:`,'');
+    const notice=hshiftHolidayNotice(oldList,newList),summary=notice||hshiftHolidaySummary(oldList,newList);
+    const reason=prompt(`${summary}?\n\n${notice===''?'Employees are told once a date is confirmed or moved.':'This will notify all employees.'} Reason:`,'');
     if(!reason||!reason.trim())return;
     try{
-      await _persistPolicyChange('holidays',oldList,newList,reason.trim(),{summary});
+      await _persistPolicyChange('holidays',oldList,newList,reason.trim(),{summary,quiet:notice===''});
       showToast('Holidays saved');
       if(typeof currentPage!=='undefined'&&currentPage==='hrm-policy'){const m=document.getElementById('main-content');if(m)m.innerHTML=renderPolicyEnginePage();}
     }catch(e){showToast('Save failed: '+e.message,true);}
@@ -1364,7 +1431,7 @@ function hshiftHolidayMonthNote(monthKey){
   const last=new Date(Date.UTC(Number(m[1]),Number(m[2]),0)).getUTCDate();
   const list=hshiftHolidaysIn(hshiftPolicy(_hshiftLoadedPolicies()),monthKey+'-01',monthKey+'-'+String(last).padStart(2,'0'));
   if(!list.length)return'';
-  return`<div style="font-size:13px;color:var(--muted);margin-bottom:8px">&#9670; Public holidays this month: ${list.map(h=>_hshiftEsc(hshiftDayWords(h.date)+' '+h.name)).join('; ')}. They are not counted as absences, lates or early leaves.</div>`;
+  return`<div style="font-size:13px;color:var(--muted);margin-bottom:8px">&#9670; Public holidays this month: ${list.map(h=>_hshiftEsc(hshiftDayWords(h.date)+' '+h.name+(h.status==='expected'?' (expected)':''))).join('; ')}. They are not counted as absences, lates or early leaves.</div>`;
 }
 function hshiftFactChips(f){
   if(!f||!f.judged)return'';
@@ -1406,7 +1473,7 @@ function hshiftDeptSelectHTML(stored,id,esc){
 if(typeof module!=='undefined'&&module.exports){
   module.exports={HSHIFT_DEPARTMENTS,HSHIFT_TEMPLATE_ORDER,HSHIFT_DEFAULT_TEMPLATES,HSHIFT_COMPANY_START,HSHIFT_COMPANY_END,HSHIFT_COMPANY_GRACE,
     hshiftPolicy,hshiftDeptGroups,hshiftSetDeptDoc,hshiftLoadDepartments,hshiftActiveOn,hshiftMatchDept,hshiftResolve,resolveShift,hshiftLateCutoff,hshiftLateCount,hshiftUnassigned,
-    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,HSHIFT_HOLIDAY_MAX,HSHIFT_HOLIDAY_NAME_MAX,hshiftHolidayOf,hshiftHolidayOn,hshiftHolidaysIn,hshiftValidateHolidays,hshiftHolidaySummary,hshiftDayWords,
+    hshiftValidateTemplates,hshiftTime12,hshiftSectionHTML,hshiftDeptSelectHTML,HSHIFT_HOLIDAY_MAX,HSHIFT_HOLIDAY_NAME_MAX,hshiftHolidayOf,hshiftHolidayOn,hshiftHolidaysIn,hshiftValidateHolidays,hshiftHolidaySummary,hshiftDayWords,hshiftHolidayGroups,hshiftHolidaySpan,hshiftExpectedIn,hshiftPayHoldText,hshiftHolidayNotice,hshiftHolidaysDue,
     HSHIFT_MIN_STAY_MIN,HSHIFT_EXCUSE_KINDS,HSHIFT_EXCUSE_REASONS,HSHIFT_EXCUSE_USERS,HSHIFT_EXCUSE_UNDO_USERS,HSHIFT_POLICY_KEYS,
     hshiftPunchShape,hshiftDayFacts,hshiftDeductsOn,hshiftTallyNew,hshiftTallyDay,hshiftPoliciesFor,hshiftEarlyMissingEq,
     HSHIFT_OT_DEFAULTS,HSHIFT_OT_USERS,HSHIFT_OT_KINDS,hshiftGradeRank,hshiftOtActiveOn,hshiftOtEligible,hshiftExemptFromDeductions,hshiftOtNoGrade,hshiftPaidMinutes,hshiftComputeOt,hshiftOtFor,hshiftOtTallyDay,hshiftOtApprovalMap,hshiftOtSummary,hshiftOtSig,hshiftOtHM,hshiftOtApprovalId,hshiftOtApprovalBuild,hshiftOtApprovalRow,hshiftLoadOtApprovals,

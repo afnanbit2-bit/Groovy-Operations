@@ -27,7 +27,7 @@ module.exports=async function(){
   {
     const a=mk('mustafa',{bare:true});await a.app.run('_vnaOpen()');s.ok('Mustafa: who does it, no button',/Afnan or Ammar sets this up first/.test(page(a))&&!/data-a="setup"/.test(page(a)));
     const b=mk('afnan',{bare:true});await b.app.run('_vnaOpen()');s.ok('Afnan: the button',/Set up the four vendors/.test(page(b)));eq('nothing is saved by itself',[a.ctl.saves,b.ctl.saves],[undefined,undefined]);
-    await b.app.run('_vnaSetOpen()');const h=plain(page(b));s.ok('the four, and what the store owes',['Asghar Printing','Nisa Embroidery','Aqib Sublimation','Febknit','The store owes Rs 800 today'].every(x=>h.includes(x)),h);
+    b.app.run("_vna.view='setup'");s.ok('the set-up while it is read',/Reading the store accounts/.test(page(b)));b.app.run("_vna.view='list'");await b.app.run('_vnaSetOpen()');const h=plain(page(b));s.ok('the four, and what the store owes',['Asghar Printing','Nisa Embroidery','Aqib Sublimation','Febknit','The store owes Rs 800 today'].every(x=>h.includes(x)),h);
     b.app.run("_vna.set.d.dye.opening='abc'");await b.app.run("_vnaSetSave('dye')");eq('letters are refused at the box',[b.app.run('_vna.set.err.dye.field'),b.ctl.saves],['opening',undefined]);
     b.app.run("_vna.set.d.dye.opening='800'");await b.app.run("_vnaSetSave('dye')");s.ok('one is set up, the others wait',b.app.run('vacVendors(vadData.book).length')===1&&(plain(page(b)).match(/Not set up/g)||[]).length===3);
     const typed=(j,f,v)=>b.app.run(`_vnaTyped({dataset:{f:'set.${j}.${f}'},value:'${v}'})`),box=j=>b.app.run(`_vna.set.d.${j}.opening`);

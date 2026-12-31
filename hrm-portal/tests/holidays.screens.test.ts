@@ -20,16 +20,18 @@ afterEach(() => vi.restoreAllMocks())
 const adapter = () => devFixtureAdapter({ holidays: true })
 
 describe('Holidays: read for everyone', () => {
-  it.each(['owner', 'manager', 'worker'] as const)('%s sees the year tabs, the table with source badges and the effect line', async (role) => {
+  it.each(['owner', 'manager', 'worker'] as const)('%s sees the year tabs, the list with its status and the effect line', async (role) => {
     await boot({ role, path: '/holidays', adapter: adapter() })
     await settle()
     expect(q('[data-testid="holidays"]')).toBeTruthy()
     expect(qa('[data-tab]').length).toBeGreaterThanOrEqual(2)
     qa('[data-tab="2026"]')[0].click()
     await settle()
-    expect(qa('[data-testid="holiday-table"] tbody tr')).toHaveLength(10)
-    expect(qa('[data-testid="holiday-table"] [data-source]').every((e) => e.textContent === 'Confirmed by HR')).toBe(true)
-    expect(q('[data-testid="holiday-table"]')!.textContent).toContain('Moon sighting')
+    expect(qa('[data-testid="holiday-table"] [data-date]')).toHaveLength(10)
+    // saved before the mark existed: confirmed, never expected
+    expect(q('[data-testid="holiday-table"]')!.textContent).not.toContain('Expected')
+    expect(q('[data-testid="holiday-table"]')!.textContent).toContain('Confirmed')
+    expect(q('[data-testid="holiday-table"]')!.textContent).toContain('Fixed date')
     expect(q('[data-testid="attribution"]')!.textContent).toMatch(/ISC/)
     expect(q('[data-testid="attribution"]')!.textContent).toMatch(/CC BY-SA 4\.0/)
     expect(errors).toEqual([])
@@ -82,7 +84,7 @@ describe('Holidays: read for everyone', () => {
 })
 
 describe('Holidays: owner suggests, confirms, saves', () => {
-  it('suggest 2027, moon rows flagged and Save blocked until each is confirmed or shifted, then save writes the main app shape', async () => {
+  it('suggest 2027: moon rows are Expected and Save works at once; the main app shape is written', async () => {
     const f = adapter()
     await boot({ role: 'owner', path: '/holidays', adapter: f })
     await settle()
@@ -94,34 +96,26 @@ describe('Holidays: owner suggests, confirms, saves', () => {
     expect(d).toBeTruthy()
     const moonRows = qa('[data-row][data-moon="1"]')
     expect(moonRows.length).toBe(4)
-    expect(qa('[data-moon-flag]')).toHaveLength(4)
-    expect(qa('[data-moon-flag]')[0].textContent).toBe('Date depends on moon sighting: HR confirms')
+    expect(moonRows.every((r) => r.querySelector('[data-expected]')!.getAttribute('aria-pressed') === 'true')).toBe(true)
     expect(qa('[data-row] [data-source]').some((e) => e.textContent === 'Suggested')).toBe(true)
     const save = q('[data-testid="save"]') as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    expect(q('[data-testid="pending"]')!.textContent).toMatch(/4 moon-dependent dates are still to confirm/)
-    // confirm every moon row; Mawlid is moved a day (it shares 14 Aug with Independence Day)
-    for (const r of moonRows) {
-      const mawlid = /Mawlid/.test((r.querySelector('input') as HTMLInputElement).value)
-      ;(r.querySelector(mawlid ? '[data-shift="1"]' : '[data-confirm]') as HTMLButtonElement).click()
-      await settle(2)
-    }
-    expect(qa('[data-moon-flag]')).toHaveLength(0)
-    expect((q('[data-testid="save"]') as HTMLButtonElement).disabled).toBe(false)
+    expect(save.disabled).toBe(false)
+    expect(q('[data-testid="why-save"]')).toBeNull()
     q('[data-testid="save"]')!.click()
     await settle()
     // dialog asks for the reason
-    expect(q('[data-testid="summary"]')!.textContent).toContain('Public holidays changed: added')
+    expect(q('[data-testid="summary"]')!.textContent).toContain('Pakistan Day added')
     ;(q('#hol-reason') as HTMLTextAreaElement).value = 'Holidays for 2027.'
     q('#hol-reason')!.dispatchEvent(new Event('input'))
     q('[data-testid="save-ok"]')!.click()
     await settle(8)
     const w = (f as any).calls.filter((c: any) => c.op === 'update' || c.op === 'set')
-    expect(w.map((c: any) => c.collection)).toEqual(['hrm_policies', 'hrm_public', 'policy_change_log', 'hrm_notifications']) // the shared copy a worker reads follows the policy write
+    expect(w.map((c: any) => c.collection)).toEqual(['hrm_policies', 'hrm_public', 'hrm_policy_public', 'policy_change_log', 'hrm_notifications']) // the two copies a worker reads follow the policy write
     const saved = w[0].data.holidays as Array<{ date: string; name: string }>
     expect(saved.filter((h) => h.date.startsWith('2026'))).toHaveLength(10) // other years untouched
     expect(saved.filter((h) => h.date.startsWith('2027')).length).toBeGreaterThanOrEqual(11)
-    expect(saved.every((h) => Object.keys(h).sort().join() === 'date,name')).toBe(true)
+    expect(saved.filter((h) => h.date.startsWith('2026')).every((h) => Object.keys(h).sort().join() === 'date,name')).toBe(true)
+    expect(saved.filter((h) => (h as any).status === 'expected')).toHaveLength(9) // Eid 3 + 3, Ashura 2, Mawlid 1
     expect(saved.find((h) => /Mawlid/.test(h.name) && h.date.startsWith('2027'))!.date).toBe('2027-08-15')
     expect(q('[data-testid="draft"]')).toBeNull()
     expect(errors).toEqual([])
@@ -133,6 +127,10 @@ describe('Holidays: owner suggests, confirms, saves', () => {
     q('[data-testid="add-holiday"]')!.click()
     await settle()
     expect(qa('[data-row] [data-source]').pop()!.textContent).toBe('Added by hand')
+    const row = qa('[data-row]').pop()!
+    expect([...row.querySelectorAll('.hol-seg button')].map((b) => b.textContent)).toEqual(['Expected', 'Confirmed'])
+    expect((q('[data-testid="save"]') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('[data-testid="why-save"]')!.textContent).toBe('Nothing has changed yet.') // greyed out, and it says why
     q('[data-testid="discard"]')!.click()
     await settle()
     expect(q('[data-testid="draft"]')).toBeNull()
@@ -226,5 +224,56 @@ describe('Holidays: a worker reads the shared copy', () => {
     await boot({ role: 'worker', path: '/holidays', adapter: f })
     await settle()
     expect(q('[data-testid="needs-rules"]')).toBeNull()
+  })
+})
+
+describe('Holidays: expected dates', () => {
+  const near = (n: number) => new Date(Date.now() + (5 + 24 * n) * 3600000).toISOString().slice(0, 10)
+  const withEid = async (n: number) => {
+    const list = [0, 1, 2].map((i) => ({ date: near(n + i), name: 'Eid al-Fitr', status: 'expected' }))
+    const f = adapter()
+    await f.update('hrm_policies', 'main', { holidays: list })
+    await f.set('hrm_public', 'holidays', { holidays: list, updatedAt: 1, updatedBy: 'Afnan' }, { merge: false })
+    return f
+  }
+  const year = async (n: number) => { qa(`[data-tab="${near(n).slice(0, 4)}"]`)[0].click(); await settle() }
+  it('a worker sees it marked in English and Urdu, with no buttons and no reminder', async () => {
+    await boot({ role: 'worker', path: '/holidays', adapter: await withEid(3) })
+    await settle()
+    await year(3)
+    const t = q('[data-testid="holiday-table"]')!
+    expect(t.textContent).toContain('Expected, depends on moon sighting')
+    expect(t.querySelector('[lang="ur"]')!.textContent).toBe('متوقع، چاند نظر آنے پر منحصر ہے')
+    expect(t.querySelectorAll('button')).toHaveLength(0)
+    expect(q('[data-testid="holiday-due"]')).toBeNull()
+  })
+  it('HR and the owners are reminded on Home from 5 days before, and also after it has passed; not earlier', async () => {
+    for (const [role, n, want] of [['owner', 5, 1], ['manager', 5, 1], ['owner', -20, 1], ['owner', 6, 0]] as const) {
+      await boot({ role, path: '/', adapter: await withEid(n) })
+      await settle(10)
+      expect(qa('[data-testid="holiday-due"]'), role + ' ' + n).toHaveLength(want)
+    }
+  })
+  it('an owner moves it a day and confirms it, on the saved list', async () => {
+    await boot({ role: 'owner', path: '/holidays', adapter: await withEid(3) })
+    await settle()
+    await year(3)
+    q('[data-shift="1"]')!.click()
+    await settle(2)
+    expect(qa('[data-testid="hol-ask"] [data-go]').map((b) => b.textContent)).toEqual(['Move, still expected', 'Move and confirm', 'Cancel'])
+    q('[data-go="expected"]')!.click()
+    await settle(8)
+    await year(4)
+    expect(qa(`[data-date="${near(4)}"]`)).toHaveLength(1)
+    expect(qa(`[data-date="${near(3)}"]`)).toHaveLength(0)
+    expect(q('[data-testid="holiday-due"]')).toBeTruthy() // still expected, so still reminded
+    q('[data-confirm]')!.click()
+    await settle(2)
+    q('[data-go="confirmed"]')!.click()
+    await settle(8)
+    expect(q('[data-testid="holiday-due"]')).toBeNull()
+    expect(q('[data-testid="holiday-table"]')!.textContent).not.toContain('Expected')
+    expect(qa('.hol-log').length).toBe(2)
+    expect(errors).toEqual([])
   })
 })
