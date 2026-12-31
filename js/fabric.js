@@ -47,11 +47,11 @@ function _fabBusyEnd(){_fabBusy=false;clearTimeout(_fabBusyTimer);_fabShowBusy(f
 
 // The tabs that ENTER data. A view-only account (the CSR Team Lead) sees the
 // rest; asking for one of these lands on Stock instead.
-const _FAB_WRITE_TABS=['fabricin','issue','drawstring','returns'];
+const _FAB_WRITE_TABS=['fabricin','issue','drawstring','returns'];   // Count (js/fabric-count.js) opens look-only for them
 function _fabReadOnly(){return typeof isCsrLead==='function'&&isCsrLead();}
 function renderFabricPage(){
   const tabs=[['stock','Stock'],['fabricin','Fabric In'],['issue','Issue'],['registry','Issue Registry'],
-    ['drawstring','Drawstrings'],['returns','Returns'],['reports','Reports'],['log','Log']]
+    ['drawstring','Drawstrings'],['returns','Returns'],['count','Count'],['reports','Reports'],['log','Log']]
     .filter(([k])=>!(_fabReadOnly()&&_FAB_WRITE_TABS.includes(k)));
   return`<div class="page-head"><div class="page-title">Fabric Inventory</div>${_fabReadOnly()?'<div class="page-sub">View only</div>':''}</div>
   <div class="gp-tabs">
@@ -66,7 +66,7 @@ window.switchFabTab=function(tab){
     tab='stock';
   }
   fabActiveTab=tab;
-  ['stock','fabricin','issue','registry','drawstring','returns','reports','log'].forEach(t=>{
+  ['stock','fabricin','issue','registry','drawstring','returns','count','reports','log'].forEach(t=>{
     const b=document.getElementById('fabtab-'+t);
     if(b)b.classList.toggle('active',t===tab);
   });
@@ -102,6 +102,7 @@ window.switchFabTab=function(tab){
     el.innerHTML=renderFabricReturnsTab();
     _fabFocusScan('fab-sret-scan');
   }
+  else if(tab==='count')fctRender(el);
   else if(tab==='reports'){
     el.innerHTML=renderFabricReportsTab();
   }
@@ -228,7 +229,8 @@ function _fabKpiTile(label,value,accent){
   </div>`;
 }
 
-// Rolls whose physical label weight is now stale (partially used) — the reprint worklist.
+// Rolls whose physical label weight is now stale (partially used, or weighed again at the count) — the reprint worklist.
+const _fabLabelWas=r=>r.originalWeight||r.count&&r.count.was||r.weight||0;
 function _fabRelabelRolls(){
   const out=[];
   allFabricInventory.forEach(s=>(s.rolls||[]).forEach(r=>{if(r.labelStale&&(r.status||'in_stock')==='in_stock')out.push({stock:s,roll:r});}));
@@ -241,14 +243,14 @@ function _fabRelabelBannerHtml(){
   return`<div style="border:2px solid var(--accent-warning);background:var(--accent-warning-soft);border-radius:12px;padding:14px 16px;margin-bottom:14px">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
       <span style="font-size:17px">⚠️</span>
-      <span style="font-weight:800;color:var(--accent-warning);font-size:15px;letter-spacing:.01em">${list.length} roll${list.length===1?'':'s'} partially used — REPRINT LABEL with the new weight</span>
+      <span style="font-weight:800;color:var(--accent-warning);font-size:15px;letter-spacing:.01em">${list.length} roll${list.length===1?' has':'s have'} a new weight: REPRINT THE LABEL</span>
     </div>
-    <div style="font-size:13px;color:var(--accent-warning);margin-bottom:11px">These rolls were cut for a PO and now weigh less than their printed label. The barcode is unchanged — just reprint so the weight on the sticker matches.</div>
+    <div style="font-size:13px;color:var(--accent-warning);margin-bottom:11px">These rolls were cut for a PO, or weighed again at the count, so the weight on the sticker is wrong. The barcode is unchanged, just reprint it.</div>
     <div style="display:flex;flex-direction:column;gap:6px">
       ${list.map(({stock,roll})=>`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--accent-warning);border-radius:8px;padding:8px 10px">
         <span style="font-weight:700;letter-spacing:.04em;font-size:13.5px">${_gpEsc(roll.rollCode)}</span>
         <span style="font-size:13px;color:var(--muted)">${_gpEsc(stock.fabType||'')} ${stock.gsm||0}g ${_gpEsc(stock.color||'')}</span>
-        <span style="font-size:13.5px"><b>${roll.weight||0}</b> ${_gpEsc(roll.unit||stock.unit||'kg')} <span style="color:var(--muted);font-size:12px">now · was ${roll.originalWeight||roll.weight||0}</span></span>
+        <span style="font-size:13.5px"><b>${roll.weight||0}</b> ${_gpEsc(roll.unit||stock.unit||'kg')} <span style="color:var(--muted);font-size:12px">now · was ${_fabLabelWas(roll)}</span></span>
         <button onclick="window.fabReprintRoll('${_gpEsc(stock._id)}','${_gpEsc(roll.rollCode)}')" style="margin-left:auto;padding:6px 13px;border:none;border-radius:7px;background:#b45309;color:#fff;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">🖨 Reprint label</button>
       </div>`).join('')}
     </div>
@@ -480,6 +482,7 @@ function _fabRollDetail(r){
   if(st==='reserved')bits.push(`Reserved for ${_gpEsc(r.reservedPO||'—')}${r.reservedAt?` · ${d(r.reservedAt)}`:''}`);
   if(st==='issued')bits.push(`Issued${r.issuedPO?` for PO ${_gpEsc(r.issuedPO)}`:''}${r.issuedTo?` to ${_gpEsc(r.issuedTo)}`:''}${r.issuedAt?` · ${d(r.issuedAt)}`:''}${r.issuedBy?` · by ${_gpEsc(r.issuedBy)}`:''}`);
   if(st==='returned_supplier'){const sup=_fabRollSupplier(r);bits.push(`Returned to ${sup?_gpEsc(sup):'supplier'}${r.returnReason?` — ${_gpEsc(r.returnReason)}`:''}${r.returnedToSupplierAt?` · ${d(r.returnedToSupplierAt)}`:''}`);}
+  if(st==='missing')bits.push(`Not found at the roll count, confirmed by ${_gpEsc(r.missingBy||'')} · ${d(r.missingAt)}`);
   if(st==='in_stock'&&r.returnedAt)bits.push(`Returned to stock ${d(r.returnedAt)}`);
   const u=r.unit||'kg';
   // Partially-used roll: same roll, now lighter. Show what's left and the full
@@ -611,6 +614,8 @@ async function _fabInFloorNow(){
 function _fabUnitForSupplier(supplier){
   return(supplier||'').toLowerCase().includes('daniyal twill')?'m':'kg';
 }
+// kg or metres of the entry on the screen: what the person picked, else the usual one of the supplier.
+function _fabInUnit(){return document.getElementById('fab-unit')?.value||_fabUnitForSupplier(document.getElementById('fab-supplier')?.value);}
 
 function renderFabricInTab(){
   const today=_fabToday();
@@ -639,7 +644,8 @@ function renderFabricInTab(){
     </div>
   </div>
   <div class="card">
-    <div class="card-title">Fabric rolls <span id="fab-unit-label" style="font-weight:400;color:var(--muted);font-size:12px">(kg)</span></div>
+    <div class="card-title">Fabric rolls</div>
+    <div class="field" style="max-width:220px"><label for="fab-unit">Measured in *</label><select id="fab-unit" onchange="this.dataset.picked='1';window.updateFabUnit()"><option value="kg">Kg</option><option value="m">Metres</option></select></div>
     <div id="fab-rolls-body"></div>
     <button onclick="window.addFabRoll()" style="width:100%;padding:9px;background:none;border:none;font-size:13px;color:var(--muted);cursor:pointer;border-top:1px solid var(--border);font-family:inherit;margin-top:4px">+ Add roll</button>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:10px 14px;background:var(--dark);border-radius:8px">
@@ -660,11 +666,9 @@ window.setFabSupplier=function(v){
 };
 
 window.updateFabUnit=function(){
-  const supplier=(document.getElementById('fab-supplier')?.value||'').trim();
-  const isDaniyal=supplier.toLowerCase().includes('daniyal twill');
-  const unit=isDaniyal?'m':'kg';
-  const lbl=document.getElementById('fab-unit-label');
-  if(lbl)lbl.textContent=isDaniyal?'(meters)':'(kg)';
+  const sel=document.getElementById('fab-unit');
+  if(sel&&!sel.dataset.picked)sel.value=_fabUnitForSupplier(document.getElementById('fab-supplier')?.value);   // prefilled, until somebody picks
+  const unit=_fabInUnit();
   document.querySelectorAll('.fab-roll-unit').forEach(el=>el.textContent=unit);
   window.fabRecalc();
 };
@@ -706,8 +710,7 @@ window.addFabRoll=function(){
   const fabCode=document.getElementById('fab-code')?.value||'';
   const i=document.querySelectorAll('#fab-rolls-body .roll-row').length+1;
   const rollCode=fabCode?`${fabCode}-R${String(i).padStart(2,'0')}`:`R-${String(fabRollIdx).padStart(3,'0')}`;
-  const supplier=(document.getElementById('fab-supplier')?.value||'').trim();
-  const unit=_fabUnitForSupplier(supplier);
+  const unit=_fabInUnit();
   const defaultGsm=parseInt(document.getElementById('fab-gsm')?.value)||'';
   const id='fabroll-'+fabRollIdx;
   const body=document.getElementById('fab-rolls-body');
@@ -751,11 +754,8 @@ window.fabRecalc=function(){
     const inp=row.querySelector('input[type=number]');
     total+=parseFloat(inp?.value)||0;
   });
-  const supplier=(document.getElementById('fab-supplier')?.value||'').trim();
-  const isDaniyal=supplier.toLowerCase().includes('daniyal twill');
-  const unit=isDaniyal?'m':'kg';
   const el=document.getElementById('fab-total-weight');
-  if(el)el.textContent=total.toFixed(2)+' '+unit;
+  if(el)el.textContent=total.toFixed(2)+' '+_fabInUnit();
 };
 
 window.onFabRollQC=function(checkbox){
@@ -771,7 +771,9 @@ window.submitFabricIn=async function(){
   const color=(document.getElementById('fab-color')?.value||'').trim();
   const notes=(document.getElementById('fab-notes')?.value||'').trim();
   if(!supplier||!fabType||!gsm||!color){showToast('Supplier, fabric type, GSM and color are required.',true);return;}
-  const unit=_fabUnitForSupplier(supplier);
+  const unit=_fabInUnit();
+  const clash=_fabUnitClash(allFabricInventory.find(x=>x._id===_fabInvKey(fabType,gsm,color)),unit);
+  if(clash){showToast(clash,true);return;}
   // Collect rows first (weight/gsm/qc). Roll CODES are assigned AFTER the atomic
   // lot is reserved, so they always match the final fabCode and never collide.
   const rows=[...document.querySelectorAll('#fab-rolls-body .roll-row')].map(row=>({
@@ -791,7 +793,7 @@ window.submitFabricIn=async function(){
     // The same entry pressed again (a lost answer, a slow save, a second press) is the SAME receipt: it keeps the lot it was given, so
     // its roll codes are the same. If that receipt is already on file nothing is added again; if it is not, the inventory's own
     // "this roll code is already used" check still refuses a second copy. A changed entry is a new receipt.
-    const intent={supplier,date,fabType,gsm,color,notes,rows};
+    const intent={supplier,date,fabType,gsm,color,notes,unit,rows};
     const attempt=ssAttempt(_fabInAttempts,intent);
     let fabCode=_fabInPlanned[attempt];
     if(fabCode){
@@ -826,7 +828,7 @@ window.submitFabricIn=async function(){
     const buildReceipt=(n,fabId)=>({id:fabId,fabCode,ts,supplier,date,fabType,gsm,color,receivedBy:session.name,notes,unit,totalWeight,rollsCount:rolls.length,rolls});
     // Receipt doc + inventory + movement + the counter commit in ONE transaction.
     // (sourceId, and so each roll's sourceFabId, is the minted FAB id.)
-    const done=await _fabInvUpsert({fabType,gsm,color,unit,addRolls:rolls.map(r=>({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm,unit:r.unit})),sourceCol:'fabricin',note:`Receipt from ${supplier}`,mintDoc:{field:'fabricin',collection:'fabricin',floor,idFor:_fabInIdFor,build:buildReceipt}});
+    const done=await _fabInvUpsert({fabType,gsm,color,unit,oneUnit:true,addRolls:rolls.map(r=>({rollCode:r.rollCode,weight:r.weight,gsm:r.gsm,unit:r.unit})),sourceCol:'fabricin',note:`Receipt from ${supplier}`,mintDoc:{field:'fabricin',collection:'fabricin',floor,idFor:_fabInIdFor,build:buildReceipt}});
     const payload=done.minted.record,fabId=done.minted.id;
     allFabricIn.unshift(payload);
     delete _fabInPlanned[attempt];ssAttemptDone(_fabInAttempts,intent);
@@ -1493,7 +1495,7 @@ window._fabDoCorrect=async function(oldKey){
     const newRolls=movable.map((r,i)=>({rollCode:`${base}-${lot}-R${String(i+1).padStart(2,'0')}`,weight:r.weight,gsm:newGsm,unit,sourceFabId:r.sourceFabId}));
     const codeMap={};movable.forEach((r,i)=>{codeMap[r.rollCode]=newRolls[i].rollCode;});
     // 1) add corrected rolls to the NEW combo, 2) remove old codes from OLD combo.
-    await _fabInvUpsert({fabType:newType,gsm:newGsm,color:newColor,unit,addRolls:newRolls,note:`Corrected from ${s.fabType} ${s.gsm}gsm ${s.color}`,sourceCol:'fabric_inventory',sourceId:newKey});
+    await _fabInvUpsert({fabType:newType,gsm:newGsm,color:newColor,unit,oneUnit:true,addRolls:newRolls,note:`Corrected from ${s.fabType} ${s.gsm}gsm ${s.color}`,sourceCol:'fabric_inventory',sourceId:newKey});
     try{
       await _fabInvUpsert({fabType:s.fabType,gsm:s.gsm,color:s.color,unit,deleteRollCodes:movable.map(r=>r.rollCode),note:`Corrected to ${newColor}`,sourceCol:'fabric_inventory',sourceId:oldKey});
     }catch(e){ showToast('Corrected rolls added, but couldn’t remove the old ones — delete the old entry manually.',true); }
@@ -2521,6 +2523,7 @@ function _fabRibAdd(code){
   const rc=roll.rollCode,st=roll.status||'in_stock';
   if(st==='issued'){showToast(rc+' is already issued.',true);return;}
   if(st==='returned_supplier'){showToast(rc+' was returned to supplier.',true);return;}
+  if(st==='missing'){showToast(rc+' was not found at the roll count. Press Found on it in the Count tab first.',true);return;}
   if(_fabRibRolls.some(r=>r.rollCode===rc)){showToast(rc+' already selected.',true);return;}
   if(_fabRibKey&&_fabRibKey!==stock._id){showToast('All rib must be from one rib fabric. Clear to switch.',true);return;}
   _fabRibKey=stock._id;_fabRibRolls.push({rollCode:rc,weight:roll.weight||0,status:st});
@@ -2646,6 +2649,7 @@ function _fabIssueAdd(code){
   const st=roll.status||'in_stock';
   if(st==='issued'){showToast(rc+' is already issued.',true);return;}
   if(st==='returned_supplier'){showToast(rc+' was returned to supplier.',true);return;}
+  if(st==='missing'){showToast(rc+' was not found at the roll count. Press Found on it in the Count tab first.',true);return;}
   if(_fabIssueRolls.some(r=>r.rollCode===rc)){showToast(rc+' already selected.',true);return;}
   const po=document.getElementById('fab-iss-po')?.value||'';
   // Hard gates (must explicitly confirm) instead of silent "issuing anyway".
@@ -3339,7 +3343,7 @@ function _fabKitModel(view){
   const needStocks=view==='stock'||view==='reports';
   return{view,loading,readOnly:_fabReadOnly(),
     stocks:needStocks?_fabKitStocks():[],movs:_fabKitMovs(),used:view==='reports'?_fabUsedByPO():[],
-    relabel:view==='stock'?_fabRelabelRolls().map(({stock,roll})=>({stockId:stock._id,rollCode:roll.rollCode||'',fabric:`${stock.fabType||''} ${stock.gsm||0}g ${stock.color||''}`,weight:roll.weight||0,was:roll.originalWeight||roll.weight||0,unit:roll.unit||stock.unit||'kg'})):[],
+    relabel:view==='stock'?_fabRelabelRolls().map(({stock,roll})=>({stockId:stock._id,rollCode:roll.rollCode||'',fabric:`${stock.fabType||''} ${stock.gsm||0}g ${stock.color||''}`,weight:roll.weight||0,was:_fabLabelWas(roll),unit:roll.unit||stock.unit||'kg'})):[],
     invError:_fabKitErr('fabric_inventory'),movError:_fabKitErr('fabric_movements'),rcptError:view==='stock'?_fabKitErr('fabricin'):null,
     initial:{view:_fabInvView,filter:_fabInvFilter,cat:_fabInvCatFilter,q:_fabInvSearchQ,period:_fabRptPeriod,date:_fabRptDate,action:_fabLogAction,lq:_fabLogQ,today:_fabToday()},
     now:Date.now()};

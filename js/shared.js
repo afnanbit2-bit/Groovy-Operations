@@ -1018,18 +1018,19 @@ function _maNavSectionHTML(){
     </div>`;
 }
 
-// ── Accounts ▸ Vendors (30 Dec 2026): the outside vendors, for Afnan, Ammar and Mustafa (vnaCanSee, js/vendor-accounts.js, loads after this file: typeof, fails closed) ──
-const _vnaNavCan=()=>typeof vnaCanSee==='function'&&vnaCanSee();
+// ── Accounts (30 Dec 2026): Vendors for Afnan, Ammar and Mustafa (vnaCanSee, js/vendor-accounts.js), Fabric suppliers for Afnan and Ammar (fspCanSee, js/fabric-suppliers.js). Both load after this file: typeof, fails closed ──
+const _vnaNavItems=()=>[['vendor-accounts','Vendors',typeof vnaCanSee==='function'&&vnaCanSee()],['fabric-suppliers','Fabric suppliers',typeof fspCanSee==='function'&&fspCanSee()]].filter(x=>x[2]);
 function _vnaNavSectionHTML(){
-  if(!_vnaNavCan())return'';
-  const open=currentPage==='vendor-accounts';
+  const items=_vnaNavItems(),h=items.length*48;
+  if(!h)return'';
+  const open=items.some(x=>x[0]===currentPage);
   return`
     <div class="nav-divider"></div>
     <div class="nav-item" id="nav-vna-toggle" onclick="window.toggleVendorNav()" style="display:flex;justify-content:space-between;align-items:center">
       <span>Accounts</span><span id="vna-nav-arrow" style="font-size:11px;transition:transform .2s">${open?'▾':'▸'}</span>
     </div>
-    <div id="vna-subnav" data-h="48" style="overflow:hidden;transition:max-height .2s;max-height:${open?'48px':'0px'}">
-      <div class="nav-item" id="nav-vendor-accounts" onclick="window.showPage('vendor-accounts')" style="padding-left:22px;font-size:13px">Vendors</div>
+    <div id="vna-subnav" data-h="${h}" style="overflow:hidden;transition:max-height .2s;max-height:${open?h:0}px">
+      ${items.map(([id,name])=>`<div class="nav-item" id="nav-${id}" onclick="window.showPage('${id}')" style="padding-left:22px;font-size:13px">${name}</div>`).join('')}
     </div>`;
 }
 
@@ -1496,7 +1497,7 @@ function _updateMobNavActive(pageId){
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
     'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
-    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more','vendor-accounts':'more',
+    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more','vendor-accounts':'more','fabric-suppliers':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
     // The Board: on the owner/manager phone nav it lives behind More; the
     // designer has direct buttons, which _updateMobNavActive matches first.
@@ -1539,7 +1540,7 @@ window.toggleVendorNav=function(){
   const sub=document.getElementById('vna-subnav'),arrow=document.getElementById('vna-nav-arrow');
   if(!sub)return;
   const open=sub.style.maxHeight!=='0px';
-  sub.style.maxHeight=open?'0px':'48px';
+  sub.style.maxHeight=open?'0px':sub.dataset.h+'px';
   if(arrow)arrow.textContent=open?'▸':'▾';
 };
 window.toggleMaNav=function(){
@@ -1649,7 +1650,7 @@ window.openMoreSheet=function(){
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});   // Support order lookup (flagged)
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
-  if(_vnaNavCan())items.push({iconName:'money',label:'Accounts, Vendors',pageId:'vendor-accounts'});
+  _vnaNavItems().forEach(([pageId,name])=>items.push({iconName:'money',label:'Accounts, '+name,pageId}));
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
   if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
@@ -1803,7 +1804,7 @@ window.showPage=async function(id){
     const arrow=document.getElementById('ma-nav-arrow');
     if(sub&&sub.style.maxHeight==='0px'){sub.style.maxHeight=((sub.dataset&&sub.dataset.h)||300)+'px';if(arrow)arrow.textContent='▾';}
   }
-  if(id==='vendor-accounts'&&(document.getElementById('vna-subnav')||{style:{}}).style.maxHeight==='0px')window.toggleVendorNav();
+  if((id==='vendor-accounts'||id==='fabric-suppliers')&&(document.getElementById('vna-subnav')||{style:{}}).style.maxHeight==='0px')window.toggleVendorNav();
   if(id.startsWith('mkt-')){
     const sub=document.getElementById('sales-subnav');
     const arrow=document.getElementById('sales-nav-arrow');
@@ -1844,6 +1845,7 @@ function renderPage(id){
   else if(id==='packing')m.innerHTML=renderPacking();
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
   else if(id==='vendor-accounts'){if(typeof vnaRenderPage==='function')vnaRenderPage(m);else m.textContent='';}   // Accounts > Vendors (js/vendor-accounts.js)
+  else if(id==='fabric-suppliers'){if(typeof fspRenderPage==='function')fspRenderPage(m);else m.textContent='';}   // Accounts > Fabric suppliers (js/fabric-suppliers.js)
   else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
@@ -1959,6 +1961,7 @@ const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
   'vendor-accounts':'Accounts, Vendors',
+  'fabric-suppliers':'Accounts, Fabric suppliers',
   'dashboard':'Dashboard',
   'po-create':'New PO',
   'po-registry':'PO Registry',

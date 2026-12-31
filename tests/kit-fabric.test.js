@@ -162,7 +162,7 @@ module.exports = async function () {
     s.eq('tile Partial', tile(html, 'Partial'), tot.partialRolls ? String(tot.partialRolls) : '—');
     s.ok('the room has alerts, empties, partial and reserved rolls, so every tile above was a real number', tot.alerts > 3 && tot.out > 1 && tot.partialRolls > 3 && tot.reservedKg > 0 && L.vendorMap(m.stocks).map.Unknown);
     s.eq('the reprint worklist equals today\'s banner', m.relabel.map(r => r.rollCode).sort().join(), rx(/<span style="font-weight:700;letter-spacing:\.04em;font-size:13\.5px">([^<]*)<\/span>/g, html).sort().join());
-    s.ok('...and today\'s headline count is the model\'s', +/(\d+) rolls? partially used/.exec(html)[1] === m.relabel.length && m.relabel.length > 1);
+    s.ok('...and today\'s headline count is the model\'s', +/(\d+) rolls? ha(?:s|ve) a new weight/.exec(html)[1] === m.relabel.length && m.relabel.length > 1);
     s.ok('vendor names: a receipt with a blank supplier, and a roll whose receipt is missing, both read Unknown', !!L.vendorMap(m.stocks).map.Unknown && !L.vendorMap(m.stocks).map['']);
   }
 
@@ -224,6 +224,9 @@ module.exports = async function () {
   s.section('5 flag off: today\'s three tabs, byte for byte against the committed file');
   { let base = null;
     try { base = cp.execSync('git show ' + BASE_COMMIT + ':js/fabric.js', { cwd: ROOT, maxBuffer: 20e6 }).toString(); } catch (e) { base = null; }
+    /* Changed on purpose since (31 Dec 2026): the label banner also speaks of rolls weighed again at the count. */
+    if (base) base = base.replace("partially used \u2014 REPRINT LABEL with the new weight", '').replace("${list.length===1?'':'s'} </span>", "${list.length===1?' has':'s have'} a new weight: REPRINT THE LABEL</span>")
+      .replace("These rolls were cut for a PO and now weigh less than their printed label. The barcode is unchanged \u2014 just reprint so the weight on the sticker matches.", 'These rolls were cut for a PO, or weighed again at the count, so the weight on the sticker is wrong. The barcode is unchanged, just reprint it.');
     if (!base) s.ok('(skipped: the base commit is not in this checkout)', true);
     else {
       const render = (src, asNew) => {

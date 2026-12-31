@@ -1795,7 +1795,13 @@ window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 //                        reserveRollCodes / releaseRollCodes are the other fabrics of ONE hold, taken in the
 //                        same transaction (before this the second bucket was silently ignored)
 // Refusals are thrown as the usual fabric/rolls-unavailable error naming every roll, nothing is written.
+//   oneUnit              addRolls: refused when the fabric still has rolls in the other unit (the
+//                        fabric key holds no unit, and kg and metres are never added together)
 const FAB_ROLLS_UNAVAILABLE='fabric/rolls-unavailable';
+function _fabUnitClash(stock,unit){
+  const u=_fabUnitNorm(unit);
+  return stock&&(stock.rolls||[]).some(r=>['in_stock','reserved'].includes(r.status||'in_stock')&&Number(r.weight)>0&&_fabUnitNorm(r.unit||stock.unit)!==u)?`${stock.fabType} ${stock.gsm} gsm ${stock.color} is kept in ${u==='m'?'kg':'metres'}, and its rolls are still here. Receive it in ${u==='m'?'kg':'metres'} too.`:'';
+}
 function _fabInvError(verb,items,why){
   const codes=items.map(i=>i.code);
   const list=items.map(i=>i.why?`${i.code} (${i.why})`:i.code).join(', ');
@@ -1821,7 +1827,7 @@ function _fabFindDraw(r,gpId,d){
 function _fabDrawRestored(r,gpId,d){
   return (Array.isArray(r&&r.drawsRestored)?r.drawsRestored:[]).some(x=>x&&x.gp===gpId&&(d.weight==null||Math.abs((parseFloat(x.weight)||0)-d.weight)<=0.005));
 }
-async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDuplicateRolls,requirePresent,requireRolls,keepSourceId,txReads,txWrites,strictReserve,strictRelease,requireReservedFor,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
+async function _fabInvUpsert({fabType,gsm,color,unit,oneUnit,addRolls,addRollsFn,allowDuplicateRolls,requirePresent,requireRolls,keepSourceId,txReads,txWrites,strictReserve,strictRelease,requireReservedFor,removeRollCodes,partialUse,relabelRollCodes,deleteRollCodes,refusePartlyUsed,editRolls,reserveRollCodes,reservePO,releaseRollCodes,returnRollCodes,returnPartial,supplierReturnRollCodes,restockRollCodes,restockDraws,moreBuckets,mintDoc,tolerateMissing,reason,note:_noteIn,sourceCol,sourceId:_srcIn,extraWrites,extraDeletes}){
   const key=_fabInvKey(fabType,gsm,color);
   const invRef=doc(db,'fabric_inventory',key);
   const movRef=doc(collection(db,'fabric_movements'));  // stable id across tx retries
@@ -1890,6 +1896,7 @@ async function _fabInvUpsert({fabType,gsm,color,unit,addRolls,addRollsFn,allowDu
     const exWork=[];
     const findRoll=(rc,statuses)=>rolls.find(r=>r.rollCode===rc&&statuses.includes(r.status||'in_stock'));
     if(Array.isArray(addList)){
+      if(oneUnit){const clash=_fabUnitClash(snap.data(),unit);if(clash)throw new Error(clash+' Nothing was saved.');}
       // A roll code names ONE roll. Adding a code the bucket already holds used to create a
       // second roll with the same code (and a second label); it is refused now, by name.
       if(!allowDuplicateRolls){

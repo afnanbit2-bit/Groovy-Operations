@@ -1,0 +1,33 @@
+/* Accounts > Fabric suppliers (js/fabric-suppliers.js) and the Count tab of Fabric Inventory (js/fabric-count.js): what css/vendor-accounts.css does not have. Colours only from css/grvy-studio.css. */
+.fsp-tiles{display:flex;flex-wrap:wrap;gap:1px;overflow:hidden;background:var(--border)}
+.fsp-tile{flex:1 1 170px;display:flex;flex-direction:column;padding:12px 16px;border:0;border-radius:0;background:var(--card);text-align:start}
+.fsp-tile span,.fsp-tile small{color:var(--muted-foreground);font-size:13px;line-height:1.4}
+.fsp-tile b{font-size:19px;line-height:1.35;font-variant-numeric:tabular-nums}
+.fsp-tile.lead b{color:var(--brand-text)}
+.vna button.fsp-tile{cursor:pointer}
+.vna button.fsp-tile:hover{background:var(--muted)}
+.vna button.fsp-tile:focus-visible{outline-offset:-3px}
+.vna-chip.fsp-dead{background:var(--destructive-soft);color:var(--destructive-soft-foreground)}
+.vna .fsp-in{padding:0;min-height:24px;border:0;background:none;color:var(--brand-text);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.fsp-ticks{display:grid;gap:6px;max-height:230px;padding:3px;overflow-y:auto}
+.vna-t .fsp-rolls td{padding:10px 16px 14px;background:color-mix(in oklab,var(--muted) 45%,transparent)}
+.fsp-rolls ul{list-style:none}
+.fsp-rolls li{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.6fr) minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+.fsp-rolls li:last-child{border-bottom:0}
+.fsp-rolls li span+span{text-align:end}
+.vna .fsp-hist{display:grid;gap:4px}
+.fsp-big{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.fsp-bar{height:8px;border-radius:99px;background:var(--muted);overflow:hidden}
+.fsp-bar i{display:block;height:100%;background:var(--brand)}
+#fab-tab-content .vna{background:none}
+#fab-tab-content .vna .vna-page{padding:0 0 80px}
+.fct-hand{display:grid;gap:12px;max-width:640px}
+.fct-list{list-style:none}
+.fct-list li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr) minmax(0,1.2fr);align-items:center;gap:6px 12px;padding:8px 16px;border-top:1px solid var(--border);font-size:14px;font-variant-numeric:tabular-nums}
+.fct-list li span:last-child{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.fct-list .vna-sub{white-space:normal}
+@container (max-width:560px){
+  .fct-list li{grid-template-columns:minmax(0,1fr) auto}
+  .fct-list li span:last-child{grid-column:span 2;justify-content:flex-start}
+  .fsp-rolls li{gap:8px}
+}

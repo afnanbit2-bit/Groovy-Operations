@@ -6,7 +6,8 @@
 //   sign  {file:{name,type,size}}   → the upload address and its signed fields. The name (ma/<64 hex>) is minted here. The file goes up BEFORE the
 //                                     payment is saved, so a payment that needs proof is never without it. If the payment is then not saved, the file
 //                                     stays private and on no payment, so `url` never opens it, for anyone.
-//   url   {payment:'VP-…', file:{publicId,format,type}, download?} → a link, only for a file that is on that payment, now or in its history.
+//   url   {payment:'VP-…', file:{publicId,format,type}, book?, download?} → a link, only for a file that is on that payment, now or in its history.
+//         book: 'vendor_book' (the default), or 'fabric_book' (js/fabric-suppliers.js), which is for Afnan and Ammar only: Mustafa is refused.
 // Private or nothing: without the two Cloudinary keys it refuses, whatever MA_ALLOW_PUBLIC_ATTACH says.
 'use strict';
 const lib = require('../lib/ma-server.js');
@@ -28,7 +29,7 @@ async function handle(event, nowMs) {
   if (!cfg.signed) return lib.fail(503, 'not_configured', 'Proof cannot be stored yet: the file storage keys are not set in Netlify. Tell Afnan or Ammar.');
   try {
     if (body.action === 'sign') return sign(cfg, body, nowMs);
-    if (body.action === 'url') return await url(boot.app, cfg, body, nowMs);
+    if (body.action === 'url') return await url(boot.app, cfg, body, nowMs, who.email);
     return lib.fail(400, 'action', 'Unknown action.');
   } catch (e) {
     console.error('[vendor-proof]', body.action, (e && e.stack) || e);
@@ -47,10 +48,13 @@ function sign(cfg, body, nowMs) {
   return lib.json(200, { publicId, type: 'authenticated', name: f.name, mime: f.mime, bytes: f.bytes, fields, uploadUrl: lib.CLOUDINARY_API + encodeURIComponent(cfg.cloudName) + '/image/upload' });
 }
 
-async function url(app, cfg, body, nowMs) {
+async function url(app, cfg, body, nowMs, email) {
+  const book = body.book === undefined ? 'vendor_book' : body.book;
+  if (['vendor_book', 'fabric_book'].indexOf(book) < 0) return lib.fail(400, 'book', 'Unknown accounts.');
+  if (book === 'fabric_book' && lib.MA_OWNER_EMAILS.indexOf(email) < 0) return lib.fail(403, 'forbidden', 'Fabric accounts are for Afnan and Ammar only.');
   const id = String(body.payment || ''), a = lib.assetRef(body.file);
   if (a.code || !/^VP-[0-9]{6}-[0-9A-Z]{6}$/.test(id)) return lib.fail(400, 'file', 'Name the payment and its file.');
-  const snap = await app.firestore().collection('vendor_book').doc(id).get(), p = snap.exists ? snap.data() : {};
+  const snap = await app.firestore().collection(book).doc(id).get(), p = snap.exists ? snap.data() : {};
   const own = [p.proof].concat((p.edits || []).map(e => e.before && e.before.proof)).some(f => f && f.publicId === a.ref.publicId && f.format === a.ref.format);
   if (p.kind !== 'payment' || !own) return lib.fail(403, 'forbidden', 'That file is not on this payment.');
   const out = lib.deliveryUrl(cfg, Object.assign(a.ref, { type: 'authenticated' }), nowMs, { attachment: body.download === true });

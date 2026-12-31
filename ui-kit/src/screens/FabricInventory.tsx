@@ -220,7 +220,7 @@ function Stock({ vm, actions }: { vm: FabVm; actions: Actions }) {
       </div>
       {vm.relabel.length ? (
         <Card size="sm" data-testid="fab-relabel" className="bg-warning-soft text-warning-soft-foreground">
-          <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><TriangleAlert aria-hidden className="size-4" />{vm.relabel.length} roll{vm.relabel.length === 1 ? '' : 's'} partly used: reprint the label with the new weight</CardTitle><CardDescription className="text-warning-soft-foreground">These rolls were cut for a PO and now weigh less than their printed label. The barcode is unchanged.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><TriangleAlert aria-hidden className="size-4" />{vm.relabel.length} roll{vm.relabel.length === 1 ? ' has' : 's have'} a new weight: reprint the label</CardTitle><CardDescription className="text-warning-soft-foreground">These rolls were cut for a PO, or weighed again at the count, so the weight on the label is wrong. The barcode is unchanged.</CardDescription></CardHeader>
           <CardContent>
             {vm.relabel.slice(0, 8).map(r => (
               <div key={r.stockId + r.rollCode} data-testid="fab-relabel-row" className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 py-2 text-sm">
