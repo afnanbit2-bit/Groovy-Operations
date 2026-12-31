@@ -852,10 +852,12 @@ function _poeNotes(po){
   added.forEach(function(n){const p=_poeE('div','poe-note-t poe-note-add');p.appendChild(_poeE('b','',n.byName+', '+_poeFmtDue(n.at)+': '));p.appendChild(document.createTextNode(n.text));d.appendChild(p);});
   return d;
 }
+// who started the entry, for the cut heading (one place, so today's screen and the new look say the same)
+function _poeStartedBy(po){return po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';}
 // ── the cut block: 1 fabric, 2 master, 3 sizes ──
 function _poeCutBlock(po,st,edit,wc){
   const blk=_poeE('section','poe-cut');
-  const by=po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
+  const by=_poeStartedBy(po);
   blk.appendChild(_poeTE('div','poe-cut-head','poe.cut_head',{by:by}));
 
   const a=_poeE('div','poe-sec');a.appendChild(_poeSecTitle('1','poe.fabric_used'));
@@ -1434,7 +1436,7 @@ function _pcuKitVm(name){
   if(name==='CuttingSheet')return Object.assign(base,_pcuKitSheet(po,st,on));
   const wc=_poeWorkingCheck(),chk=wc.chk,T=chk.totals,w=_poe.w,bk=_poeBuckets(),A=function(key,params){return _pcuKitD(key,params).toString();};
   const ordered=function(s){return Number(po.sizes&&po.sizes[s])||0;};
-  const by=po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
+  const by=_poeStartedBy(po);
   const byDay=w.days.length>0;
   const keys=Object.keys(bk).filter(function(k){return _poeAvailable(bk[k]).length>0;}).sort();
   const fs2=fs||{};
