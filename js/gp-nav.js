@@ -31,6 +31,9 @@ function _gpnEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
 function _gpnSid(id) { return String(id == null ? '' : id).replace(/[^A-Za-z0-9_-]/g, ''); }
 function _gpnMe() { try { return (typeof session !== 'undefined' && session && session.u) ? String(session.u).trim().toLowerCase() : ''; } catch (e) { return ''; } }
 function _gpnPasses() { return (typeof allPasses !== 'undefined' && Array.isArray(allPasses)) ? allPasses : []; }
+/* The number of passes on file, voided ones included: the "All passes" tab's count AND the list's "N matches of M" (js/gatepass.js _gpRegRender) both
+   read it, so the tab and the list can never differ (a voided pass stays on the list, with its Void status, so it stays findable). */
+function gpnAllCount() { return _gpnPasses().length; }
 function _gpnReturns() { return (typeof allReturns !== 'undefined' && Array.isArray(allReturns)) ? allReturns : []; }
 function _gpnToday() { return typeof gplTodayPkt === 'function' ? gplTodayPkt() : new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10); }
 function _gpnT(fn, ms) { const t = setTimeout(fn, ms); if (t && typeof t === 'object' && typeof t.unref === 'function') t.unref(); return t; }
@@ -293,7 +296,7 @@ function gpnPaintTabs() {
       }
     }
     const a = document.getElementById('gpn-count-all');
-    if (a) a.textContent = (ls.state === 'ok' && _gpnPasses().length) ? String(_gpnPasses().filter(p => p && !p.voided).length) : '';
+    if (a) a.textContent = (ls.state === 'ok' && gpnAllCount()) ? String(gpnAllCount()) : '';
   } catch (e) { /* silent */ }
 }
 // Called by js/gp-load.js (after a background read) and by js/gatepass.js (after a manage action).
