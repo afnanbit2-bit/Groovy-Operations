@@ -1984,7 +1984,12 @@
 - Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
 - Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).
 
-# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v615)
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
+
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v616)
 ### Goal
 - One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
 ### Decisions

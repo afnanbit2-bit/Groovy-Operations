@@ -54,7 +54,7 @@ async function _posRunLoads(jobs){
   const failed=[];
   settled.forEach((r,i)=>{
     if(r.status==='fulfilled'){
-      jobs[i].cached=!!(r.value&&r.value.metadata&&r.value.metadata.fromCache);   // the device answered, not the server: js/fabric-suppliers.js counts no money from it
+      jobs[i].cached=!!(r.value&&r.value.metadata&&r.value.metadata.fromCache);   // the device answered, not the server: js/vendor-accounts-data.js counts no money from it
       try{jobs[i].apply(r.value);}catch(e){console.warn('[loadData] could not apply '+jobs[i].name+':',e);}
     }else{
       failed.push({job:jobs[i],err:r.reason});
@@ -368,6 +368,23 @@ function poAsk(message,o){
   });
 }
 
+// poAskHold: poAsk for something that cannot be undone. With the kit on (key 'HoldConfirm') the answer is a one-second hold, or two presses, with
+// `subject` (the PO number) beside the button. Kit off, slow or broken: poAsk, as before. Same answer: {ok:true,value:''} or null, exactly once.
+function poAskHold(message,o){
+  o=o||{};
+  const old=function(){return poAsk(message,{ok:o.ok,no:o.no,danger:true});};
+  if(typeof kitMount!=='function'||typeof kitEnabled!=='function'||!kitEnabled('HoldConfirm')||typeof document==='undefined'||!document.body)return old();
+  if(document.getElementById('po-dlg'))return Promise.resolve(null);   // one dialog at a time
+  return new Promise(function(resolve){
+    const host=document.createElement('div');host.id='po-dlg';document.body.appendChild(host);
+    let done=false;
+    const off=function(){if(done)return false;done=true;kitUnmount(host);host.remove();return true;};
+    const at=String(message||'').indexOf('?')+1,text=String(message||'');
+    const vm={title:at?text.slice(0,at):text,body:at?text.slice(at).trim():'',action:o.ok||'OK',subject:String(o.subject||''),cancel:o.no||'Cancel'};
+    kitMount(host,'HoldConfirm',{vm:vm,onAnswer:function(yes){if(off())resolve(yes===true?{ok:true,value:''}:null);}},function(){if(off())old().then(resolve);},'HoldConfirm');
+  });
+}
+
 // Release a RESERVED reserve order into production. Manager-only. Fabric
 // coverage is optional (warn-only): if nothing is reserved, confirm first.
 // Sets poStatus → in_production and currentStage → cutting (Uzaib's queue).
@@ -590,6 +607,7 @@ window.deletePO=async function(fbKey,poId){
   // Look BEFORE anything is changed — not even the fabric restock below runs
   // for a PO that is about to be refused.
   if(poIsV2(po)&&_poCutSaved(po)){showToast(_poCutWhy(po,poId).replace(/cancelled/g,'deleted'),true);return;}
+  if(typeof kitPrepare==='function')kitPrepare('HoldConfirm');
   const res=await _poLinkedRecords(po);let trail=false;                      // trail: a draft of New PO with a store request nobody gave anything out for. It goes with the PO
   if(typeof ponTrail==='function')try{trail=await ponTrail(po);}catch(e){res.failed.push('po_issue_requests');}
   if(trail&&res.counts.trim===1){res.counts.trim=0;res.total--;}
@@ -606,7 +624,7 @@ window.deletePO=async function(fbKey,poId){
     return;
   }
   const held=_poReservedFabric(poId);
-  if(!await poAsk(`Delete PO ${poId}? Cannot be undone.${held.rolls?`\n\n${held.rolls} fabric roll(s) held for it go back in stock at their saved weight: ${held.codes.join(', ')}. If cloth was already cut from any of them, do not delete.`:''}`,{ok:'Delete PO',danger:true}))return;
+  if(!await poAskHold(`Delete PO ${poId}? Cannot be undone.${held.rolls?`\n\n${held.rolls} fabric roll(s) held for it go back in stock at their saved weight: ${held.codes.join(', ')}. If cloth was already cut from any of them, do not delete.`:''}`,{ok:'Delete PO',subject:poId}))return;
   try{
     // Before the PO is gone. If the rolls cannot go back it throws, and the PO is not deleted.
     let restockNote='';

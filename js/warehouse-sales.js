@@ -825,12 +825,7 @@ function _whsFormHTML(){
   const names=[...whsCustomers(whSales).values()].filter(Boolean);
   return `<div class="whs-form">
     <div class="whs-h">The bill *</div>
-    <div class="whs-billrow">
-      <label for="whs-bill-cam" class="acct-photo-btn">📷 Take a photo</label>
-      <input id="whs-bill-cam" type="file" accept="image/*" capture="environment" style="display:none" onchange="window.whsBillPicked(this)">
-      <label for="whs-bill-file" class="acct-photo-btn">📄 Upload a photo or PDF</label>
-      <input id="whs-bill-file" type="file" accept="image/*,application/pdf,.pdf" style="display:none" onchange="window.whsBillPicked(this)">
-    </div>
+    <div class="whs-billrow" id="whs-billrow">${_whsBillRowHTML()}</div>
     <div id="whs-bill-st" class="whs-billst">${_whsBillStatusHTML()}</div>
 
     <div class="form-grid whs-grid">
@@ -869,6 +864,28 @@ function _whsFormHTML(){
     <div id="whs-sum" class="whs-sum">${_whsSummaryHTML()}</div>
   </div>`;
 }
+function _whsBillRowHTML(){
+  return `<label for="whs-bill-cam" class="acct-photo-btn">📷 Take a photo</label>
+      <input id="whs-bill-cam" type="file" accept="image/*" capture="environment" style="display:none" onchange="window.whsBillPicked(this)">
+      <label for="whs-bill-file" class="acct-photo-btn">📄 Upload a photo or PDF</label>
+      <input id="whs-bill-file" type="file" accept="image/*,application/pdf,.pdf" style="display:none" onchange="window.whsBillPicked(this)">`;
+}
+// The kit's drop area in place of the two buttons (key 'BillDrop'). It hands the file to whsBillPicked, which checks and uploads it as before; the status line
+// below stays today's. The area is emptied when there is no bill any more (`round`), so it never names a file that is not attached.
+let _whsDropHost=null,_whsDropRound=0,_whsDropHas=false;   // Has: the area names a file
+function _whsMountDrop(){
+  _whsDropHost=null;_whsDropHas=false;
+  const row=document.getElementById('whs-billrow');
+  if(!row||typeof kitMount!=='function'||typeof kitEnabled!=='function'||!kitEnabled('BillDrop'))return;
+  row.classList.remove('whs-billrow');row.innerHTML='<div class="whs-muted">Loading…</div>';
+  _whsDropHost=row.firstElementChild;_whsDropHost.style.background='transparent';_whsDrawDrop();
+}
+function _whsDrawDrop(){
+  const host=_whsDropHost,row=host&&host.parentNode;if(!row)return;
+  kitMount(host,'BillDrop',{vm:{accept:'image/*,application/pdf,.pdf',maxSize:WHS_MAX_UPLOAD_MB*1024*1024,round:_whsDropRound},
+    actions:{pick:f=>{_whsDropHas=true;return window.whsBillPicked({files:[f],value:''});},clear:()=>{_whsDropHas=false;window.whsBillClear();}}},
+  ()=>{if(_whsDropHost===host)_whsDropHost=null;if(typeof kitUnmount==='function')kitUnmount(host);row.classList.add('whs-billrow');row.innerHTML=_whsBillRowHTML();},'BillDrop');
+}
 // fromId: a VOIDED sale to record again — the correction for a bill that
 // was entered wrong. The form opens holding everything the voided entry
 // held (bill, customer, articles, payment), so only what was wrong needs
@@ -896,6 +913,7 @@ window.whsNewSale=function(fromId){
   _whsModal(again?'Record '+_whsEsc(from._id)+' again':'Record a customer purchase',_whsFormHTML(),
     `<button class="btn-outline" onclick="window.whsModalClose()">Cancel</button><button class="btn-primary" id="whs-save" onclick="window.whsSaveSale()">Save sale</button>`,
     {sticky:true,width:760});
+  _whsMountDrop();
   if(again){
     const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v==null?'':String(v);};
     set('whs-order',from.orderNo||from._id);set('whs-date',from.date);
@@ -958,7 +976,10 @@ function _whsBillStatusHTML(){
   if(b.kind==='pdf')return `<span class="whs-ok">✓ PDF attached</span> <span class="whs-muted">${_whsEsc(b.name||'')}</span> · ${view} · <button type="button" class="acct-link" onclick="window.whsBillClear()">remove</button>`;
   return `<span class="whs-billthumb"><img src="${_whsEsc(_whsThumbUrl(b.url))}" alt="The bill" onerror="this.style.display='none'"></span><span class="whs-ok">✓ Photo attached</span> · ${view} · <button type="button" class="acct-link" onclick="window.whsBillClear()">remove</button>`;
 }
-function _whsPaintBill(){const st=document.getElementById('whs-bill-st');if(st)st.innerHTML=_whsBillStatusHTML();}
+function _whsPaintBill(){
+  const st=document.getElementById('whs-bill-st');if(st)st.innerHTML=_whsBillStatusHTML();
+  if(_whsDropHas&&_whsDraft&&!_whsDraft.bill&&!_whsDraft.uploading){_whsDropHas=false;_whsDropRound++;_whsDrawDrop();}
+}
 async function _whsUpload(file){
   if(typeof FormData==='undefined')throw new Error('This browser cannot upload files.');
   const fd=new FormData();
