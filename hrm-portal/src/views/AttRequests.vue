@@ -114,7 +114,7 @@ function open(row: AttRequest, action: 'approve' | 'reject') {
               <td data-label="Day">{{ whenText(r.day) }}</td><td data-label="What happened">{{ r.reason }}</td><td data-label="Fix">{{ attFixText(r) }}</td>
               <td data-label="Status"><span class="pill" :class="THEME[r.status]">{{ LABEL[r.status] }}</span></td>
               <td data-label="Actions" class="kt-act">
-                <span v-if="r.status === 'waiting' && !session.isQa.value && actor.isOm.value && r.employeeUsername !== actor.u.value" class="krow">
+                <span v-if="r.status === 'waiting' && !session.isQa.value && actor.isHr.value && r.employeeUsername !== actor.u.value" class="krow">
                   <button class="btn pri sm" type="button" data-act="approve" @click="open(r, 'approve')">Approve</button>
                   <button class="btn out sm" type="button" data-act="reject" @click="open(r, 'reject')">Reject</button>
                 </span>

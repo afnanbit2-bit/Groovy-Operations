@@ -2,6 +2,7 @@
 // Afnan, Ammar or Mustafa approves or rejects it. An APPROVED request changes that person's shift for those days only, and the late, early leave,
 // missing punch-out and overtime maths then use the new shift (js/hrm-shifts.js hshiftRequestFor, ported in logic/shifts.ts requestFor).
 // This file is the pure half: validation, the stored shape, the decision patch and the words. No I/O, no clock (the caller passes `now`).
+import { rolHas } from '@/auth/rolesTable'
 import * as S from './shifts'
 import { fmtDate } from './format'
 import { stamp } from './dates'
@@ -77,7 +78,7 @@ export interface ReqPerson {
   [k: string]: unknown
 }
 
-export const canAnswer = (login: string): boolean => REQUEST_APPROVERS.includes(login)
+export const canAnswer = (login: string, codes: readonly string[] = []): boolean => REQUEST_APPROVERS.includes(login) || rolHas(codes, 'own', 'opm', 'hra')
 
 export interface CustomBits {
   customStart?: unknown
@@ -210,9 +211,9 @@ export interface DecisionPatch {
   decisionNote: string
 }
 /** The patch an approve or reject writes. Only a waiting request can be answered. Never touches any other field. */
-export function decide(prev: Pick<ShiftReq, 'status'> | null | undefined, action: 'approve' | 'reject', by: string, byName: string, now: number, note: unknown): { patch: DecisionPatch } | { error: string } {
+export function decide(prev: Pick<ShiftReq, 'status'> | null | undefined, action: 'approve' | 'reject', by: string, byName: string, now: number, note: unknown, codes: readonly string[] = []): { patch: DecisionPatch } | { error: string } {
   if (!prev) return { error: 'That request could not be found. Refresh the page.' }
-  if (!canAnswer(by)) return { error: 'Only Afnan, Ammar and Mustafa can answer shift requests.' }
+  if (!canAnswer(by, codes)) return { error: 'Only Afnan, Ammar and Mustafa can answer shift requests.' }
   if (prev.status !== 'waiting') return { error: 'That request was already answered. Refresh the page.' }
   const n = String(note ?? '').trim()
   if (n.length > NOTE_MAX) return { error: `The note can be at most ${NOTE_MAX} characters (now ${n.length}).` }

@@ -1970,3 +1970,9 @@
 - The checks and their codes: tests/role-checks-table.js (one row each, tested with every code). Reusable to compare two versions login by login.
 - ui-kit/src/logic/ma-core.js is a generated copy: after a change in js/ma-core.js run `node ui-kit/scripts/sync-ma-core.mjs`.
 - Next, before a role is given to a login with another base role: the menus and page scopes that ask session.role, canPO, canFabric, stages.
+## Roles, not names: step 3, functions and HR portal (branch claude/roles-3-work-portal, 31 Dec 2026)
+- Every login check in netlify/ and hrm-portal/src is now "old list OR role". The old lists did not change. Which check takes which codes: docs/claude/roles.md.
+- Functions ask netlify/lib/role-access.js: `byToken` (the token) or `byRecords` (token and live records, for passwords, access, names, removals and Master Accounts).
+- Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
+- Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
+- Gotcha: the portal still picks its screens by the `role` claim, not by the codes.

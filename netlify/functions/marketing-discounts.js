@@ -21,6 +21,7 @@
 // Policy is FIXED, per the spec — not a per-dispatch setting: 10% off, every
 // product, any buyer, once per customer, ends 20 days after creation.
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const { runRollup } = require("./marketing-code-rollup.js");
 
 const SHOPIFY_API_VERSION = "2026-04";
@@ -232,7 +233,7 @@ const handler = async function (event) {
   try { caller = await admin.auth().verifyIdToken(idToken); }
   catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
   const email = String(caller.email || "").toLowerCase();
-  if (!MARKETING_EMAILS.includes(email)) return json(403, { error: "Your account does not have Marketing access." });
+  if (!MARKETING_EMAILS.includes(email) && !(await byToken(admin, caller, "own", "col"))) return json(403, { error: "Your account does not have Marketing access." });
 
   try {
     if (action === "status") return await actionStatus();

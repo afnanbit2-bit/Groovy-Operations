@@ -2,6 +2,7 @@
 // Every function below has the original's name in its comment and a parity test (tests/leave.parity.test.ts) that loads the ORIGINAL
 // file and runs both on the same inputs. Days are Karachi calendar days as plain YYYY-MM-DD text: no device clock, no time zone maths.
 
+import { rolHas } from '@/auth/rolesTable'
 import { memoBy } from './dayMemo'
 import { holidayClash, holidayLabel, holidayRow, type Holiday } from './shifts'
 export const LEAVE_APPROVERS = ['afnan', 'ammar', 'mustafa'] as const // HLEAVE_USERS = firestore.rules isHrmExcuser(), by email local part
@@ -83,9 +84,9 @@ export interface LeavePolicy {
 /** shown to a listed approver the Firestore rules will not accept (leave_adjustments and leave decisions are create/update only for afnan, ammar, mustafa) */
 export const ASK_REVERSE = 'Ask HR to reverse.'
 export const NOT_LISTED = 'You are not on the list of people who approve leave. An owner can add you in Policy, Leave.'
-/** hleaveCan */
-export function leaveCan(u: unknown): boolean {
-  return (LEAVE_APPROVERS as readonly string[]).indexOf(String(u == null ? '' : u)) >= 0
+/** hleaveCan. `codes` = that person's roles, here and in the two below (ctx.codes in the builds). */
+export function leaveCan(u: unknown, codes: readonly string[] = []): boolean {
+  return (LEAVE_APPROVERS as readonly string[]).indexOf(String(u == null ? '' : u)) >= 0 || rolHas(codes, 'own', 'opm', 'hra')
 }
 /** hleaveTypeLabel */
 export function leaveTypeLabel(t: unknown): string {
@@ -164,14 +165,14 @@ export function approversOf(v: unknown): string[] {
   return out.length ? out : APPROVERS_DEFAULT.slice()
 }
 /** Is this login on the approvers list? ('owners' covers afnan and ammar.) The Firestore rules still only let afnan, ammar and mustafa SAVE a decision, see leaveCan. */
-export function approverListed(pol: LeavePolicy | null | undefined, u: unknown): boolean {
+export function approverListed(pol: LeavePolicy | null | undefined, u: unknown, codes: readonly string[] = []): boolean {
   const name = String(u == null ? '' : u).toLowerCase()
   const list = pol && Array.isArray(pol.approvers) ? pol.approvers : (APPROVERS_DEFAULT as string[])
-  return list.indexOf(name) >= 0 || (list.indexOf('owners') >= 0 && (OWNER_LOGINS as readonly string[]).indexOf(name) >= 0)
+  return list.indexOf(name) >= 0 || (list.indexOf('owners') >= 0 && ((OWNER_LOGINS as readonly string[]).indexOf(name) >= 0 || rolHas(codes, 'own')))
 }
 /** May this login decide leave and reverse absences? Rules-allowed (afnan, ammar, mustafa) AND on the list. */
-export function leaveApprover(pol: LeavePolicy | null | undefined, u: unknown): boolean {
-  return leaveCan(u) && approverListed(pol, u)
+export function leaveApprover(pol: LeavePolicy | null | undefined, u: unknown, codes: readonly string[] = []): boolean {
+  return leaveCan(u, codes) && approverListed(pol, u, codes)
 }
 
 // ---- the leave year ---------------------------------------------------------------------------------------------------
@@ -579,6 +580,8 @@ export interface EmpLike {
   username?: string
 }
 export interface ValidateCtx {
+  /** the approver's role codes */
+  codes?: readonly string[]
   emp?: EmpLike | null
   policy?: LeavePolicy
   holidayOf?: (d: string) => string
@@ -660,8 +663,8 @@ export type BuildResult = { data: Omit<LeaveRow, '_id'>; skipped: CountResult['s
  */
 export function buildLeave(emp: EmpLike, input: LeaveInput, by: string, byName: string, at: number, ctx: ValidateCtx = {}): BuildResult {
   const c2 = { ...ctx, emp }
-  if (!leaveCan(by)) return { error: 'Only Afnan, Ammar and Mustafa can enter leave.' }
-  if (!approverListed(ctx.policy, by)) return { error: NOT_LISTED }
+  if (!leaveCan(by, ctx.codes)) return { error: 'Only Afnan, Ammar and Mustafa can enter leave.' }
+  if (!approverListed(ctx.policy, by, ctx.codes)) return { error: NOT_LISTED }
   const v = validateLeave(input, c2)
   if (!v.ok) return { error: v.errors[0], errors: v.errors }
   const x = v.value
@@ -702,6 +705,7 @@ export interface DecideCtx {
   requests?: RowLike[]
   absences?: Absence[]
   adjustments?: AdjustmentLike[]
+  codes?: readonly string[]
 }
 /**
  * hleaveDecideBuild: approve (pending only; never your own request; a paid type must fit the balance and have an allowance set),
@@ -709,8 +713,8 @@ export interface DecideCtx {
  */
 export function decideLeave(prev: LeaveRow | null | undefined, action: string, note: unknown, by: string, byName: string, at: number, ctx: DecideCtx = {}): { data: Omit<LeaveRow, '_id'> } | { error: string } {
   if (!prev || typeof prev !== 'object' || (LEAVE_STATUSES as readonly string[]).indexOf(prev.status) < 0) return { error: 'There is nothing to decide.' }
-  if (!leaveCan(by)) return { error: 'Only Afnan, Ammar and Mustafa can decide leave.' }
-  if (!approverListed(ctx.policy, by)) return { error: NOT_LISTED }
+  if (!leaveCan(by, ctx.codes)) return { error: 'Only Afnan, Ammar and Mustafa can decide leave.' }
+  if (!approverListed(ctx.policy, by, ctx.codes)) return { error: NOT_LISTED }
   const n = clean(note)
   const to = ({ approve: 'approved', reject: 'rejected', cancel: 'cancelled' } as Record<string, LeaveStatus>)[action]
   if (!to) return { error: 'Unknown action.' }

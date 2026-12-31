@@ -34,7 +34,7 @@ export const useHolidaysStore = defineStore('holidays', () => {
   /** a worker: false = the shared copy does not exist yet (nobody has opened or saved the holidays as an owner since it was introduced) */
   const shared = ref(true)
   const isStaff = computed(() => session.role.value !== 'worker')
-  const isOwner = computed(() => isStaff.value && !session.isQa.value && (POLICY_EDITORS as readonly string[]).includes(att.actingAs))
+  const isOwner = computed(() => isStaff.value && !session.isQa.value && ((POLICY_EDITORS as readonly string[]).includes(att.actingAs) || session.has('own')))
   const writeOn = computed(() => featureOn('holidaysWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const rawPolicy = computed(() => (isStaff.value ? att.rawPolicy : workerRaw.value))
   /** The list as the main app reads it. */
