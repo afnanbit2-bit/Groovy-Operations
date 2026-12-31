@@ -324,21 +324,21 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 @media(max-width:600px){.wb .wb-in{font-size:16px}}
 
 /* ── the suggestions (js/po-suggest.js) ── */
-#spo{padding-bottom:20px}
+#spo:where(.wb *){padding-bottom:20px}
 .spo-head,.spo-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 20px 0}
 .wb .spo-head h1{font-size:25px}
 .spo-bar{padding-top:18px;padding-bottom:8px}
 .wb .spo-bar h2{font-size:17px}
 .spo-bar>div{display:flex;flex-wrap:wrap;gap:6px}
 .wb .spo-bar .wb-btn{min-height:38px;padding:0 14px}
-.wb #spo-pause{min-width:78px}
+.wb #spo-pause:where(.wb *){min-width:78px}
 .spo-find{display:flex;gap:10px;padding:12px 20px 0}
 .wb .spo-find .wb-in{flex:1;min-height:52px;padding-left:46px;font-size:17px;appearance:none;background:var(--wb-panel) no-repeat 15px 50%/20px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a8187' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l5 5'/%3E%3C/svg%3E")}
 .wb .spo-find .wb-btn{flex:none;min-height:52px}
 .wb .spo-find [aria-pressed="true"]{background:var(--wb-key);border-color:var(--wb-key);color:var(--wb-onkey)}
-#spo-mode .wb-note{margin:12px 20px 0;font-size:15px}
-#spo .wb-notes>*{align-content:center}
-#spo .wb-notes{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));margin:12px 20px 0}
+#spo-mode:where(.wb *) .wb-note{margin:12px 20px 0;font-size:15px}
+#spo:where(.wb *) .wb-notes>*{align-content:center}
+#spo:where(.wb *) .wb-notes{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));margin:12px 20px 0}
 .spo-vp{overflow:clip;contain:paint;touch-action:pan-y}
 .spo-vp.still{overflow-x:auto;overflow-y:hidden;touch-action:auto;scrollbar-width:thin}
 .spo-track{display:flex;width:max-content;padding:3px 0 3px 20px;will-change:transform}
@@ -352,7 +352,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .spo-card .nm b{font-size:15px}
 .spo-card .why{display:flex;gap:8px;align-self:start;color:var(--wb-bad)}
 .spo-card .why b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
-#spo .why .wb-dot{margin-top:5px}.spo-card .wb-dot.red::after{animation:none}
+#spo:where(.wb *) .why .wb-dot{margin-top:5px}.spo-card .wb-dot.red::after{animation:none}
 .spo-set .again{flex:none;display:grid;place-content:center;width:80px;margin-right:12px;text-align:center;font-size:13px;color:var(--wb-mute);border-inline:2px dashed var(--wb-edge)}
 .again b{font-size:20px;color:var(--wb-ink)}
 .spo-pc{grid-column:1/-1;font-weight:600}
@@ -380,7 +380,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .spo-go::after{content:"";position:absolute;inset:0}
 .wb .spo-go:focus-visible{outline:0}.spo-go:focus-visible::after{outline:2px solid var(--wb-key);outline-offset:-3px}
 .spo-row .why{display:flex;gap:9px}
-#spo .wb-dot.red::after{animation-play-state:paused}#spo .wb-dot.red.live::after{animation-play-state:running}   /* the late ring moves only while it is on the screen */
+#spo:where(.wb *) .wb-dot.red::after{animation-play-state:paused}#spo:where(.wb *) .wb-dot.red.live::after{animation-play-state:running}   /* the late ring moves only while it is on the screen */
 .spo-row .c{font-size:14px}.spo-row .c>small{display:none}
 .spo-z{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;line-height:1.3}
 .spo-z :is(td,th){padding:2px 1px;text-align:center;font-weight:400}
@@ -391,23 +391,23 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 .spo-z .out{color:var(--wb-bad);font-weight:700}
 .spo-z .mk>*{border-top:1px solid var(--wb-line);font-weight:700}
 .spo-none{padding:16px 20px!important}.wb .spo-none .wb-btn{margin-top:10px}
-#spo-more{margin:14px 20px 0}
+#spo-more:where(.wb *){margin:14px 20px 0}
 .spo-skel{display:grid;gap:1px;margin-top:18px}
 .spo-skel i{height:76px;background:var(--wb-panel);animation:spo-wait 1.4s ease-in-out infinite alternate}
 @keyframes spo-wait{to{background:var(--wb-soft)}}
 /* beside the form */
-[data-view="form"] #spo{position:sticky;top:calc(var(--wb-top) + var(--wb-head));display:flex;flex-direction:column;height:calc(100dvh - var(--wb-top) - var(--wb-head));padding:0;background:var(--wb-bg);border-right:1px solid var(--wb-line)}
-[data-view="form"] :is(.spo-head,#spo-notes,#spo-train,#pon-rest,#pon-owed,#spo-smp){display:none}
+[data-view="form"] #spo:where(.wb *){position:sticky;top:calc(var(--wb-top) + var(--wb-head));display:flex;flex-direction:column;height:calc(100dvh - var(--wb-top) - var(--wb-head));padding:0;background:var(--wb-bg);border-right:1px solid var(--wb-line)}
+[data-view="form"] :is(.spo-head,#spo-notes:where(.wb *),#spo-train:where(.wb *),#pon-rest:where(.wb *),#pon-owed:where(.wb *),#spo-smp:where(.wb *)){display:none}
 [data-view="form"] .spo-find{padding:12px 12px 0}
 [data-view="form"] .spo-find .wb-in{min-height:42px;padding:0 6px 0 36px;font-size:14px;background-position:11px 50%;background-size:16px}
-[data-view="form"] #spo-mode .wb-note{margin:10px 12px 0;font-size:14px}
-[data-view="form"] #spo-list{flex:1;min-height:0;margin-top:10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-top:1px solid var(--wb-line)}
+[data-view="form"] #spo-mode:where(.wb *) .wb-note{margin:10px 12px 0;font-size:14px}
+[data-view="form"] #spo-list:where(.wb *){flex:1;min-height:0;margin-top:10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-top:1px solid var(--wb-line)}
 [data-view="form"] .spo-bar{position:sticky;top:0;z-index:2;padding:8px 12px;background:var(--wb-bg)}
 [data-view="form"] .wb .spo-bar h2,[data-view="form"] .spo-bar h2{font-size:14px}
 .spo-sel{display:flex;flex:1;align-items:center;gap:9px;font-size:14px;color:var(--wb-mute)}
 .wb .spo-sel .wb-in{flex:1;min-height:36px;padding:0 8px;font-size:14px;font-weight:600}
 [data-view="form"] .spo-grp{padding:12px;font-size:13px}
-[data-view="form"] #spo-more{width:calc(100% - 24px);margin:12px 12px 70px;padding:0 6px;font-size:14px}
+[data-view="form"] #spo-more:where(.wb *){width:calc(100% - 24px);margin:12px 12px 70px;padding:0 6px;font-size:14px}
 [data-view="form"] .spo-none{padding:12px!important;font-size:14px}
 .spo-slim{position:relative}
 .wb .spo-slim .spo-go{display:grid;grid-template-columns:22px 38px minmax(0,1fr) auto;gap:0 8px;align-items:end;padding:7px 12px 7px 10px;font-size:14px;line-height:1.3}
@@ -432,9 +432,9 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .pon-head .pon-rail{flex:1 0 100%;padding:0}
   [data-view="form"] .pon-body{display:grid;grid-template-columns:minmax(0,1fr)}
   .pon-form>.pon-col:last-child{height:auto;max-height:calc(100dvh - var(--wb-top) - 135px)}
-  [data-view="form"] :is(#spo,.pon-main){grid-area:1/1}
-  [data-view="form"] #spo{z-index:15;width:min(340px,92%);border-right:1px solid var(--wb-edge);box-shadow:12px 0 30px #0003;visibility:hidden;opacity:0;translate:-20px 0;transition:opacity var(--wb-fast) var(--wb-ease),translate var(--wb-fast) var(--wb-ease),visibility 0s var(--wb-fast)}
-  [data-view="form"].is-out #spo{visibility:visible;opacity:1;translate:0 0;transition-delay:0s}
+  [data-view="form"] :is(#spo:where(.wb *),.pon-main){grid-area:1/1}
+  [data-view="form"] #spo:where(.wb *){z-index:15;width:min(340px,92%);border-right:1px solid var(--wb-edge);box-shadow:12px 0 30px #0003;visibility:hidden;opacity:0;translate:-20px 0;transition:opacity var(--wb-fast) var(--wb-ease),translate var(--wb-fast) var(--wb-ease),visibility 0s var(--wb-fast)}
+  [data-view="form"].is-out #spo:where(.wb *){visibility:visible;opacity:1;translate:0 0;transition-delay:0s}
 }
 @container wb (max-width:1119px){   /* the numbers stand under the reason */
   .spo-lh{display:none}
@@ -446,7 +446,7 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
   .spo-row:not(.nonum)>:is(.rk,.wb-pic){grid-row:1/3}
 }
 @container wb (max-width:739px){
-  .spo-head,.spo-bar{padding-inline:14px}#spo .wb-notes{margin-inline:14px}.spo-find{padding-inline:14px}
+  .spo-head,.spo-bar{padding-inline:14px}#spo:where(.wb *) .wb-notes{margin-inline:14px}.spo-find{padding-inline:14px}
   .wb .spo-find .wb-in{padding-left:42px;padding-right:6px;font-size:16px}
   .wb .spo-rows{display:grid;gap:10px;padding:0 14px;background:none;border:0}
   .spo-row,.spo-row.nonum{grid-template-columns:52px minmax(0,1fr);gap:8px 12px;padding:12px;background:var(--wb-panel);border:1px solid var(--wb-line);border-radius:10px}
@@ -458,20 +458,20 @@ html[data-theme="dark"] .wb{--wb-bg:#1c1f22;--wb-panel:#24282c;--wb-soft:#30363b
 }
 @media(min-width:1700px){
   .wb .spo-head h1{font-size:30px}.wb .spo-bar h2{font-size:20px}
-  .spo-head,.spo-bar,.spo-find{padding-inline:28px}#spo .wb-notes,#spo-mode .wb-note,.wb .pon-rest{margin-inline:28px}
+  .spo-head,.spo-bar,.spo-find{padding-inline:28px}#spo:where(.wb *) .wb-notes,#spo-mode:where(.wb *) .wb-note,.wb .pon-rest{margin-inline:28px}
   .wb .spo-find .wb-in{min-height:60px;font-size:20px;padding-left:54px;background-size:23px}.wb .spo-find .wb-btn{min-height:60px;padding:0 24px}
   .wb-fresh,.wb .spo-flt button,.spo-lh,.spo-row small,.spo-z thead th,.spo-z tr>:first-child{font-size:15.5px}
   .spo-lh,.spo-row{padding-inline:28px;gap:0 22px;grid-template-columns:48px 58px minmax(150px,1fr) minmax(200px,1.35fr) 400px 420px}
   .spo-row{min-height:88px;font-size:18px}.spo-row .wb-pic{width:58px;height:70px}.spo-row :is(.nm,.why) b,.spo-row .rk{font-size:18px}
   .spo-row .c,.spo-z{font-size:17px}.spo-z tr>:first-child{width:58px}.spo-z tr>:last-child{width:66px}
   .wb .spo-card{width:400px;font-size:16px}.spo-card .wb-pic{width:58px;height:70px}.wb .spo-card :is(.nm,.why) b{font-size:18px}.spo-card .rk{font-size:24px}
-  #spo .why .wb-dot{margin-top:8px}#spo-more{margin-inline:28px}
+  #spo:where(.wb *) .why .wb-dot{margin-top:8px}#spo-more:where(.wb *){margin-inline:28px}
   [data-view="form"] .pon-body{grid-template-columns:360px minmax(0,1fr)}
   .pon-form{grid-template-columns:minmax(0,1fr) 340px}
   [data-view="form"] .spo-find .wb-in{min-height:46px;font-size:16px;padding-left:40px;background-size:18px}
   .wb .spo-slim .spo-go{grid-template-columns:28px 44px minmax(0,1fr) auto;font-size:16px}.spo-slim .wb-pic{width:44px;height:54px}.spo-slim small,.spo-slim .rk{font-size:14.5px}
 }
-@media(prefers-reduced-motion:reduce){.spo-track{will-change:auto}.spo-skel i{animation:none}#spo{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.spo-track{will-change:auto}.spo-skel i{animation:none}#spo:where(.wb *){transition:none!important}}
 
 /* ── the PO Registry: three screens (js/por-screens.js). Colours, sizes and breakpoints of Afnan's design of 28 Dec 2026. The breakpoints follow the box, not the window ── */
 .prs{--prs-bg:#f1efea;--prs-panel:#fbfaf7;--prs-soft:#e5e5e1;--prs-line:#cfcdc6;--prs-ink:#272b2f;--prs-mute:#565c62;--prs-key:#43566a;--prs-onkey:#fff;--prs-bad:#b3202c;--prs-amb:#7d5200;
@@ -723,7 +723,9 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .pon-kit>#pon-form{min-width:0;height:100%;outline:0}
 .pon-kit:not([data-view="form"]) .pon-wait{display:none}
 .pon-wait{margin:0;padding:24px 18px;font-size:15px}
-.pon-kit[data-view="form"]>.wb{position:fixed;inset-block:52px 0;z-index:300;width:min(360px,92vw);overflow:hidden;visibility:hidden;opacity:0;translate:-20px 0;box-shadow:12px 0 30px #0003;transition:opacity 250ms,translate 250ms,visibility 0s 250ms}
-.pon-kit[data-view="form"].is-out>.wb{visibility:visible;opacity:1;translate:0 0;transition-delay:0s}
+.pon-kit[data-view="form"]>:is(.wb,#spo){position:fixed;inset-block:52px 0;z-index:300;width:min(360px,92vw);overflow:hidden;visibility:hidden;opacity:0;translate:-20px 0;box-shadow:12px 0 30px #0003;transition:opacity 250ms,translate 250ms,visibility 0s 250ms}
+.pon-kit[data-view="form"].is-out>:is(.wb,#spo){visibility:visible;opacity:1;translate:0 0;transition-delay:0s}
 .pon-kit[data-view="form"].is-out::before{content:"";position:fixed;inset:52px 0 0;z-index:299;background:#0006}
-.pon-kit[data-view="form"] #spo{position:static;width:auto;height:calc(100dvh - 52px);box-shadow:none;border-right:0;transition:none}
+.pon-kit[data-view="form"] .wb #spo{position:static;width:auto;height:calc(100dvh - 52px);box-shadow:none;border-right:0;transition:none}
+.spo-kit{min-width:0}.spo-kit>div{height:100%}
+@media(prefers-reduced-motion:reduce){.pon-kit>:is(.wb,#spo){transition:none!important}}
