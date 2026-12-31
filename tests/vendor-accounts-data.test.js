@@ -11,15 +11,17 @@ module.exports=async function(){
     const db=clone(Object.assign({vendor_book:{'V-asghar':{kind:'vendor',no:'V-asghar',vendor:'V-asghar',date:'2026-01-01',amount:0,note:'',status:'posted',by:'afnan',ts:1,rev:1,edits:[],name:'Asghar Printing',names:[],stores:['s1']}},
       acct_vendors:{s1:{name:'Asghar Printing',moved:{day:'2026-01-01',at:5,by:'afnan'}},s4:{name:'Febknit'}}},seed)),reads=[],ctl={calls:[]};
     const snap=(c,id)=>({id,exists:()=>!!(db[c]||{})[id],data:()=>clone(db[c][id])});
-    const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/vendor-accounts-data.js'],session:{u,name:u,role:'x'},globals:{_acctLoaded:true,allPasses:[],
+    const app=harness.loadApp({files:['js/store-accounts.js','js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/vendor-accounts-data.js'],session:{u,name:u,role:'x'},globals:{allPasses:[],
       _maFn:async(n,b)=>{ctl.calls.push(n+' '+b.action);if(ctl.noFn)throw new Error('no server');return b.action==='url'?{url:'https://x.test/'+b.payment}:{publicId:'ma/'+String(ctl.calls.length%10).repeat(64),type:'authenticated',name:b.file.name,mime:b.file.type};},
       _maCloudUpload:async(sg,f)=>{ctl.calls.push('upload');if(ctl.noUp)throw new Error('no upload');return{public_id:sg.publicId,type:'authenticated',resource_type:'image',format:'jpg',bytes:f.size,version:1};},
       doc:(_d,c,id)=>({col:c,id}),collection:(_d,c)=>({col:c}),where:(f,op,v)=>({f,op,v}),query:(c,w)=>({col:c.col,w}),
       getDocs:async q=>{reads.push(q.col+(q.w?'?'+q.w.f:''));return{metadata:{fromCache:!!ctl.off},docs:Object.keys(db[q.col]||{}).filter(id=>!q.w||(q.w.op==='>'?db[q.col][id][q.w.f]>q.w.v:db[q.col][id][q.w.f]===q.w.v)).map(id=>snap(q.col,id))};},
       getDoc:async r=>reads.push(r.col+'/'+r.id)&&Object.assign(snap(r.col,r.id),{metadata:{fromCache:!!ctl.off}}),
       runTransaction:async(_d,fn)=>{if(ctl.before)ctl.before();const ops=[];await fn({get:async r=>snap(r.col,r.id),set:(r,d,o)=>ops.push([r,clone(d),o])});ops.forEach(([r,d,o])=>{db[r.col]=db[r.col]||{};db[r.col][r.id]=Object.assign({},o&&o.merge?db[r.col][r.id]:{},d);});if(ctl.after)ctl.after();},
+    }});
+    Object.assign(app.ctx,{   // in place of the real ones of js/store-accounts.js, which is loaded for its two lists of people
       acctStoreVendors:async()=>[{id:'s1',name:'Asghar Printing',balance:0,moved:db.acct_vendors.s1.moved},{id:'s4',name:'Febknit',balance:800,moved:null}],
-      fsQueryWhere:async(c,f,v)=>[{c,f,v}],acctStoreBook:(rows,at)=>({rows,at})}});
+      fsQueryWhere:async(c,f,v)=>[{c,f,v}],acctStoreBook:(rows,at)=>({rows,at})});app.run('_acctLoaded=true');
     app.setPos=l=>app.run('allPOs='+J(l));
     app.setPos([{id:'PO-1404',flow:2,code:'T',name:'Tee',createdAt:today,qty:120,jobs:[{kind:'printing',vendor:'Asghar Printing'}]}]);
     return{app,db,reads,ctl};

@@ -141,6 +141,7 @@ function _canViewCash(){return _acctCanView();}
 // name, the contact and the gate passes. What such a login may not see is taken OUT of acctVendors, acctEntries and
 // acctCloses as soon as it is read, so every list, total, search, form and export leaves it out by itself.
 // This is the app only: firestore.rules still let any signed-in login read acct_entries and acct_vendors.
+// The same three keep Accounts > Vendors (js/vendor-accounts*.js), where the rule vbWho() and netlify/functions/vendor-proof.js hold them too.
 const ACCT_OUTSIDE_USERS=['afnan','ammar','mustafa'];
 const _ACCT_OUT_WAIT_MS=8000;     // the page waits this long for the gate passes that say who does outside work
 function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u)||typeof qaCanLook==='function'&&qaCanLook();}   // the test login looks; its saves are refused

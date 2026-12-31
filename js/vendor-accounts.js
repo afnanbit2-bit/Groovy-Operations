@@ -9,7 +9,7 @@ const VNA_PAGE='vendor-accounts',_VNA_KEEP=300000,_VNA_MORE=50;
 const _vna={view:'list',vendor:'',tab:'pos',range:{key:'all',from:'',to:''},q:'',only:'',help:false,n:_VNA_MORE,ln:_VNA_MORE,inv:'',dv:'',kind:'',did:false,tick:{},off:{},dopen:false,lines:[],plan:[],price:{},perr:{},menu:'',fresh:'',more:false,dlg:null,busy:'',at:0,load:'',fail:'',autoFail:[],old:{},set:null,lib:{}};
 const _vnaQa=()=>typeof qaCanLook==='function'&&qaCanLook();
 const vnaCanSee=()=>vadCanWrite()||_vnaQa();
-const _vnaOwner=()=>!!session&&['afnan','ammar'].includes(session.u)||_vnaQa();   // the ledger and the set-up step
+const _vnaOwner=()=>_acctIsSuper()||_vnaQa();   // the ledger and the set-up step
 
 /* ── words ── */
 const _vnaEsc=s=>String(s===undefined||s===null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');

@@ -11,7 +11,7 @@
 'use strict';
 const lib = require('../lib/ma-server.js');
 
-const PEOPLE = lib.MA_OWNER_EMAILS.concat('mustafa@groovy.op');   // vbWho() in the rules, vadCanWrite() in js/vendor-accounts-data.js
+const PEOPLE = lib.MA_OWNER_EMAILS.concat('mustafa@groovy.op');   // vbWho() in the rules, ACCT_OUTSIDE_USERS in js/store-accounts.js: tests/vendor-proof.test.js holds the three equal
 const MAX = 10 * 1024 * 1024;                                      // VAC_PROOF_MAX in js/vendor-accounts-core.js
 
 async function handle(event, nowMs) {
