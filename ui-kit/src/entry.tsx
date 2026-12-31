@@ -1,4 +1,7 @@
+import * as React from 'react'
 import { Component, type ReactNode } from 'react'
+import * as ReactDOM from 'react-dom'
+import * as jsxRuntime from 'react/jsx-runtime'
 import { createRoot, type Root } from 'react-dom/client'
 import './index.css'
 import type { KitGroup, KitScreens, KitWarm } from '@/screens/registry-types'
@@ -32,6 +35,8 @@ class Guard extends Component<{ onError?: (e: unknown) => void; children: ReactN
 
 export const version = __KIT_VERSION__
 export const screens = Object.keys(SCREENS)
+// The React this script holds, for the second script (kitcharts-*.js, vite.charts.config.ts): it must use THIS React, not its own copy, or hooks and context break.
+export const __shared = { react: React, 'react-dom': ReactDOM, 'react/jsx-runtime': jsxRuntime }
 
 export function mount(host: HTMLElement, screen: string, props?: Record<string, unknown>, onError?: (e: unknown) => void) {
   const Screen = SCREENS[screen]
