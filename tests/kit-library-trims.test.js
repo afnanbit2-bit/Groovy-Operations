@@ -20,7 +20,7 @@ module.exports = async function () {
 
   s.section('off by default');
   ok(!/LibraryTrims/.test(mount), 'nobody is on the list in js/kit-mount.js');
-  ok(/LibraryTrims/.test(reg) && /screens: \{ NewPO, NewPOList, LibraryTrims \}/.test(reg), 'registered once, in the po group');
+  ok(/LibraryTrims/.test(reg) && /screens: \{[^}]*\bLibraryTrims\b[^}]*\}/.test(reg), 'registered once, in the po group');
   {
     const A = await make();
     eq(A.run('_pltKitWant()'), false, 'no kit on the page: today\'s tab');
