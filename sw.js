@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v611';
+const CACHE_VERSION = 'v612';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -38,6 +38,7 @@ const PRECACHE_URLS = [
   '/js/hrm-db.js',
   '/js/shared.js',
   '/js/print-engine.js',
+  '/js/roles-core.js',
   '/js/auth.js',
   '/js/actas.js',
   '/js/pos.js',
