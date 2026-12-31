@@ -39,6 +39,7 @@ const PRECACHE_URLS = [
   '/js/shared.js',
   '/js/print-engine.js',
   '/js/roles-core.js',
+  '/js/roles-give.js',
   '/js/auth.js',
   '/js/actas.js',
   '/js/pos.js',
