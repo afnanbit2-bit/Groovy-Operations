@@ -56,6 +56,7 @@ async function checks(S){
   o['missing: with no cost a product has none, its profit is not known and it is in no total']=m.P('GH901','p.uc===null&&p.gp===null&&p.left1===null&&p.tie===null')&&m.R('_stkmC().T.gp')===0&&m.R('_stkmC().T.noGpN')>0&&/data-src="missing"/.test(m.R('(window.stkmGrid("open",4),_stkmRowsHtml())'))&&!/data-src="typed"/.test(m.R('_stkmRowsHtml()'));
   // ── nearest row wins ──
   m.type(cat,'tot','900');await m.tick();
+  o['the pieces to make are those of Make next, whole layers, also the careful ones']=m.R('(()=>{const l=_stkmC().P.filter(p=>p.doMake),I=p=>stkpPcs(stkPlanNow().by.get(p.id));return l.length>0&&l.every(p=>I(p).fit&&p.make===I(p).n&&p.care===I(p).care);})()');
   const whole=m.P('GH901','[p.uc,p.cN.make.whole,p.ucSrc]');
   for(const[l,v]of[['sti','300'],['trm','40'],['pkg','20']])m.type(hood,l,v);await m.tick();
   const part=m.P('GH901','[p.uc,p.cN.make.whole,p.cN.k,p.cN.n]');          // fabric is still missing on the kind: the legs are not complete, the whole cost above stays

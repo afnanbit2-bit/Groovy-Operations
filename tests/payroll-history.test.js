@@ -949,5 +949,27 @@ module.exports=async function(){
     s.ok('"use strict"-free classic script: no import/export',!/^\s*(import|export)\b/m.test(src));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  s.section('History: the "Paid without a check" chip lists slips paid with a reason (owners and Mustafa only)');
+  try{
+    const NC={paidWithoutCheck:true,paidWithoutCheckReason:'Both owners away on pay day',paidWithoutCheckBy:'mustafa',paidWithoutCheckByName:'Manager One',paidWithoutCheckAt:Date.UTC(2026,11,16,9,0,0)};
+    const slips=[PAID('e1',NC),PAID('e2'),SL('e2',{periodStart:'2026-11-01',periodEnd:'2026-11-30',periodLabel:'November 2026',month:'2026-11',cycle:'monthly'})];
+    for(const [nm,u] of [['Mustafa',MANAGER],['an owner',OWNER]]){
+      const x=mkApp({session:u,slips:slips.map(clone)});const h=host(x);x.F.phistRender(h);
+      s.eq(nm+': three rows before the chip',rowsOf(x,h).length,3);
+      s.eq(nm+': the paid-with-reason row carries the amber tag and the reason, who and when (under the person, so a phone sees it)',x.dom.byClass(h,'phist-nocheck').length+'|'+x.dom.byClass(h,'phist-nocheck-why').map(n=>n.textContent).join(),'1|Both owners away on pay day · by Manager One on 16/12/2026');
+      const chip=x.dom.find('phist-f-nocheck');
+      s.eq(nm+': the chip counts them and starts unpressed',[chip.textContent,chip.getAttribute('aria-pressed')].join('|'),'Paid without a check (1)|false');
+      x.dom.click(chip);
+      s.eq(nm+': pressed, only that slip is listed',[rowsOf(x,h).length,(cellsOf(x,rowsOf(x,h)[0])[0].indexOf('Employee A')===0?'Employee A':'?'),x.dom.find('phist-f-nocheck').getAttribute('aria-pressed')].join('|'),'1|Employee A|true');
+      x.dom.click(x.dom.find('phist-f-nocheck'));
+      s.eq(nm+': pressed again, all three are back',rowsOf(x,h).length,3);
+    }
+    const none=mkApp({session:MANAGER,slips:[PAID('e1')]});const hn=host(none);none.F.phistRender(hn);
+    none.dom.click(none.dom.find('phist-f-nocheck'));
+    s.ok('no such slip: the list says no payslips match, never a blank',/No payslips match these filters/.test(hn.textContent));
+    const wk=mkApp({session:WORKER,slips:slips.map(clone)});const hw=host(wk);wk.F.phistRender(hw);
+    s.ok('a worker sees nothing of it (no rows, no chip, no reason)',rowsOf(wk,hw).length===0&&!wk.dom.find('phist-f-nocheck')&&hw.textContent.indexOf('Both owners away')<0);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   return s;
 };

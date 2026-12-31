@@ -7,7 +7,10 @@
   # is served at /hrm/ (see the /hrm/* redirect below). node_modules is removed afterwards so the install is not
   # published with the site (publish is the repo root). A failing portal build fails the deploy on purpose: a
   # silently missing /hrm/ would fall through to the main app's catch-all. Runs on Node 20 (NODE_VERSION below).
-  command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && (node ../scripts/minify-site.mjs || echo 'minify-site stopped: files served as they are') && rm -rf node_modules"
+  # The UI kit (ui-kit/, React + Vite) is built last, after the final rm, into ./kit/ (served at /kit/). It sits OUTSIDE the
+  # minify step's || so a failing kit build fails the deploy, and after it so the minifier never touches the kit bundle.
+  # Vite 8 needs Node 20.19+ (NODE_VERSION "20" resolves to the latest 20.x).
+  command = "node scripts/write-version.mjs && cd hrm-portal && npm ci --no-audit --no-fund && npm run build && (node ../scripts/minify-site.mjs || echo 'minify-site stopped: files served as they are') && rm -rf node_modules && cd ../ui-kit && npm ci --no-audit --no-fund && npm run build && rm -rf node_modules"
 
 # Global — every context (production, deploy previews, branch deploys) builds
 # the same way. Scoped to production only, previews ran on a different Node
@@ -16,6 +19,8 @@
 [build.environment]
   NODE_VERSION = "20"
   SECRETS_SCAN_SMART_DETECTION_ENABLED = "false"
+  # BRIDGE_CLIENT_ID is a public client id, not a secret. Never add BRIDGE_API_TOKEN here.
+  SECRETS_SCAN_OMIT_KEYS = "BRIDGE_CLIENT_ID"
 
 [functions]
   directory = "netlify/functions"
@@ -63,6 +68,11 @@
 # netlify/lib/postex-reconcile.js. Report: postex_sync_meta/reconcile_report.
 [functions."postex-reconcile-background"]
   schedule = "0 4 * * *"
+
+# Every 30 minutes - Bridge courier (oyeah.pk) status poll (no webhooks). Background function. DRY unless BRIDGE_SYNC_WRITE=live
+# (a counts-only summary goes to the function log). See netlify/lib/bridge-core.js, docs/claude/bridge-courier.md.
+[functions."bridge-sync-background"]
+  schedule = "*/30 * * * *"
 
 # Every 6 hours (:50, after the 4-hourly PostEx and order syncs) - Project Denim partner-safe projection (project_denim_ledger + project_denim_stock; netlify/lib/denim-ledger-core.js).
 # Background function (15-min budget). DRY unless DENIM_LEDGER_WRITE=1 (nothing is written, a counts-only report goes to shopify_sync_meta/denim_ledger). The owners' on-demand twin is denim-ledger-sync-now-background.
@@ -208,6 +218,19 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# UI kit (ui-kit/, built into /kit/). manifest.json names the current hashed files, so it is revalidated on every load;
+# the hashed kit-*.js/css never change at a URL. sw.js never caches /kit/. Listed in this order: the exact path is more
+# specific than /kit/*, and Netlify applies both, so manifest.json is repeated below /kit/* to win on Cache-Control.
+[[headers]]
+  for = "/kit/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/kit/manifest.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
 # The owners' stock page (stock/, not linked anywhere): not inside another site's frame, no address given to other sites,
 # file types taken as sent. No CSP yet: it is not tested with the page.
 [[headers]]
@@ -243,6 +266,13 @@
 # The code map (code-map/graph.json, ~18 MB, for Claude sessions) is committed but must never be served.
 [[redirects]]
   from = "/code-map/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+# The builders' plans (plans/*.md) are committed to the public repo for the builders, not for the site.
+[[redirects]]
+  from = "/plans/*"
   to = "/404.html"
   status = 404
   force = true

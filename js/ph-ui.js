@@ -2,24 +2,24 @@
    Production Ops — the UI SHELL (12 Oct 2026).  Page id `prod-ops`.
 
    What this file is: the full-window takeover (top bar, left tab rail, bottom
-   dock on a phone), the TAB REGISTRY, the one data load on open, and the
+   dock on a phone), the TAB REGISTRY, the data load of the OPEN tab, and the
    honest states (skeleton / error card with Retry). It writes NOTHING to
    Firestore: the only reads are js/ph-data.js's phLoadAll().
 
-   What it is not: the modules. Every tab in PH_TABS renders a clearly labelled
-   placeholder today; later steps REPLACE a tab's `render` and touch nothing else.
+   What it is not: the modules. Each tab in PH_TABS gets its `render` from its own file.
 
    HOW TO ADD OR REPLACE A TAB (the whole extension point):
      1. from your own file (loaded after this one):
-          phRegisterTab('queue',{render:function(host,ctx){ ...build into host... }});
+          phRegisterTab('monitor',{render:function(host,ctx){ ...build into host... }});
         An unknown id appends a new tab; a known id patches that entry (render, label,
-        short, roles). Or edit the entry in PH_TABS below.
+        short, roles, stages). Or edit the entry in PH_TABS below. `stages` = the js/ph-data.js lists
+        read before the tab is drawn; a tab without them is drawn at once and reads its own.
      2. `render(host,ctx)` receives an EMPTY element it owns, and a ctx:
           ctx.user         username          ctx.canManage / ctx.readOnly
           ctx.status       {loading, failed:[{name,label,text}], allOk, stages:[...]}
           ctx.get(stage)   = phGet(stage): rows is null unless the read SUCCEEDED
           ctx.el(tag,cls,text,kids) / ctx.clear(node)   safe DOM builders
-          ctx.repaint()    redraw this tab        ctx.reload()  re-read everything
+          ctx.repaint()    redraw this tab        ctx.reload()  re-read this tab's lists
         Build with ctx.el / textContent only. NEVER put stored text into innerHTML.
      3. `roles` is a function(username) -> boolean (default: the whole audience).
         The tab list, the rail, the hash and the render path ALL ask it.
@@ -54,7 +54,7 @@ function _phUiCanManage(u){return typeof phCanManage==='function'&&phCanManage(_
 // The top-bar chip. Managers see none (hidden). The cutting floor (Kashif) is NOT view-only: he enters PO
 // drafts and records cuts, so the chip says what his account does; it still cannot plan or change settings.
 const PH_CHIP_FLOOR='Data entry & cutting';   // chip text; its Urdu pair is shell.chip_floor
-const PH_CHIP_FLOOR_TITLE='This account enters PO drafts and checks fabric on Today\'s Cutting. The cut itself is recorded on the PO page (the classic cutting screen). Planning, Calendar and settings are for the managers.';
+const PH_CHIP_FLOOR_TITLE='This account enters the cut and makes the PO live. The other tabs are for the managers.';
 function phChipFor(u){
   const w=_phUiUser(u);
   if(_phUiCanManage(w))return{show:false,text:'',title:''};
@@ -65,26 +65,23 @@ const PH_ROLE_ALL=function(u){return _phUiCanSee(u);};   // the Production Ops l
 const PH_ROLE_MANAGE=function(u){return _phUiCanManage(u);}; // afnan, ammar, mustafa
 
 /* ── the tab registry: ONE constant ────────────────────────────────────── */
-// {id, label, short (rail monogram), render(host,ctx), roles(username)}. The floor user (Uzaib / Kashif) sees
-// ONLY Overview, PO Queue (his PO data entry: drafts) and Today's Cutting; the other six are managers'. Order is the rail's order.
+// {id, label, short (rail monogram), stages, render(host,ctx), roles(username)}. Cutting is first, so it is where everybody lands. The cutting floor
+// (Uzaib / Kashif) sees Cutting, PO Registry and Fabric Inventory; the rest are the managers'. Order is the rail's order.
 const PH_TABS=[
-  {id:'overview',label:'Overview',lkey:'shell.tab_overview',     short:'Ov',roles:PH_ROLE_ALL,   render:_phRenderOverview},
-  {id:'queue',   label:'PO Queue',lkey:'shell.tab_queue',     short:'PQ',roles:PH_ROLE_ALL,   render:_phPlaceholder({title:phI18nD('shell.tab_queue'),      blurb:phI18nD('shell.ph_queue_blurb'),stages:['drafts'],list:_phUiNames('drafts','fbKey')})},
-  {id:'calendar',label:'Calendar',     short:'Ca',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Calendar',      blurb:'Planned cutting by day against capacity and skip days.',stages:['jobs','settings']})},
-  {id:'cutting', label:"Today's Cutting",lkey:'shell.tab_cutting',short:'TC',roles:PH_ROLE_ALL, render:_phPlaceholder({title:phI18nD('shell.tab_cutting'),blurb:phI18nD('shell.ph_cutting_blurb'),stages:['jobs','masters'],list:_phUiNames('masters','name')})},
-  {id:'monitor', label:'Monitor',      short:'Mo',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Monitor',       blurb:'Pipeline, units afloat, delays and alerts.',stages:['jobs','drafts']})},
-  {id:'reports', label:'Reports',      short:'Re',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Reports',       blurb:'Cutting by day, week and master; consumption and gross variance; export.',stages:['jobs','standards']})},
-  {id:'masters', label:'Masters',      short:'Ma',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Masters',       blurb:'The cutting masters register (add, rename, retire).',stages:['masters'],list:_phUiNames('masters','name')})},
-  {id:'standards',label:'Standards',   short:'St',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Standards',     blurb:'The current consumption standard per article code.',stages:['standards'],list:_phUiNames('standards','fbKey')})},
-  {id:'settings',label:'Settings',     short:'Se',roles:PH_ROLE_MANAGE,render:_phPlaceholder({title:'Settings',      blurb:'Capacity, skip days, tolerances and the PC-only switch.',stages:['settings']})}
+  {id:'cutting',  label:'Cutting',  lkey:'shell.tab_cutting',short:'Cu',roles:PH_ROLE_ALL,stages:[]},
+  {id:'monitor',  label:'Monitor',  short:'Mo',roles:PH_ROLE_MANAGE,stages:['jobs','settings','marks']},
+  {id:'reports',  label:'Reports',  short:'Re',roles:PH_ROLE_MANAGE,stages:['standards','masters','settings']},
+  {id:'masters',  label:'Masters',  short:'Ma',roles:PH_ROLE_MANAGE,stages:['masters','standards','jobs','settings']},
+  {id:'standards',label:'Standards',short:'St',roles:PH_ROLE_MANAGE,stages:['standards']},
+  {id:'settings', label:'Settings', short:'Se',roles:PH_ROLE_MANAGE,stages:['settings']}
 ];
 // Replace or add a tab from another file. Patches only the keys given; the audience gate is never skipped.
 function phRegisterTab(id,patch){
   if(typeof id!=='string'||!id||!patch||typeof patch!=='object')return false;
   const t=PH_TABS.filter(function(x){return x.id===id;})[0];
-  if(t){['label','lkey','short','render','roles'].forEach(function(k){if(patch[k]!==undefined)t[k]=patch[k];});return true;}
+  if(t){['label','lkey','short','render','roles','stages'].forEach(function(k){if(patch[k]!==undefined)t[k]=patch[k];});return true;}
   if(typeof patch.render!=='function'||!/^[A-Za-z0-9_-]+$/.test(id))return false;
-  PH_TABS.push({id:id,label:String(patch.label||id),lkey:typeof patch.lkey==='string'?patch.lkey:undefined,short:String(patch.short||id.slice(0,2)),render:patch.render,roles:typeof patch.roles==='function'?patch.roles:PH_ROLE_MANAGE});
+  PH_TABS.push({id:id,label:String(patch.label||id),lkey:typeof patch.lkey==='string'?patch.lkey:undefined,stages:patch.stages||[],short:String(patch.short||id.slice(0,2)),render:patch.render,roles:typeof patch.roles==='function'?patch.roles:PH_ROLE_MANAGE});
   return true;
 }
 // A tab is visible to a person when they are on the audience AND the tab's own predicate says so.
@@ -94,16 +91,8 @@ function _phUiTabAllowed(t,u){
   try{return typeof t.roles==='function'?t.roles(_phUiUser(u))===true:_phUiCanManage(u);}catch(e){return false;}
 }
 function phTabsFor(u){return PH_TABS.filter(function(t){return _phUiTabAllowed(t,u);});}
-// WP10: the cutting floor (Kashif, login uzaib) lands on Today's Cutting - that is his job - and his Overview is a short "today" view.
-// Managers keep Overview (the first tab) as the default. Anyone else on the audience gets the first tab they may open.
-function phDefaultTab(u){
-  const l=phTabsFor(u);
-  if(!l.length)return null;
-  if(!_phUiCanManage(u)){
-    for(let i=0;i<l.length;i++)if(l[i].id==='cutting')return l[i];
-  }
-  return l[0];
-}
+// The first tab this person may open: Cutting for everybody on the audience.
+function phDefaultTab(u){return phTabsFor(u)[0]||null;}
 // The tab to show for an id: that tab when this person may have it, else their default. null = no tabs at all.
 function phResolveTab(id,u){
   const l=phTabsFor(u);
@@ -125,21 +114,6 @@ function phEl(tag,cls,text,kids){
   if(kids)for(let i=0;i<kids.length;i++)if(kids[i])n.appendChild(kids[i]);
   return n;
 }
-// Production Ops monitors new-style POs only (flow 2). ONE honest line for the older ones: how many (never when the PO read failed, never 0)
-// and a way to the PO Registry, which still lists them. n === null means the list was not read: no line.
-function phLegacyNote(n){
-  if(typeof n!=='number'||!(n>0))return null;
-  const w=phEl('div','ph-legacy-note');
-  w.setAttribute('data-ph-legacy',String(n));
-  w.appendChild(phEl('p','ph-note ph-legacy-text',n===1?phI18nD('legacy.line_one'):phI18nD('legacy.line',{n:n})));
-  const b=phEl('button','ph-btn ph-legacy-btn',phI18nD('legacy.btn'));b.setAttribute('type','button');
-  b.addEventListener('click',function(){
-    try{if(typeof _phTkLeave==='function')_phTkLeave();}catch(e){}
-    if(typeof showPage==='function')showPage('po-registry');
-  });
-  w.appendChild(b);
-  return w;
-}
 function phClear(n){while(n&&n.firstChild)n.removeChild(n.firstChild);return n;}
 function _phUiBtn(cls,text,onclick,attrs){
   const b=phEl('button',cls,text);b.setAttribute('type','button');
@@ -148,38 +122,28 @@ function _phUiBtn(cls,text,onclick,attrs){
   return b;
 }
 
-/* ── the one data load ─────────────────────────────────────────────────── */
-let _phUiState='idle';        // idle | loading | done
-let _phUiLoadP=null;
-// Never rejects. Reads every stage through phLoadAll (cached stages are not re-read; a stage that failed IS
-// re-read, which is what Retry and re-opening the page mean). Repaints the banner and panel when it settles.
+/* ── the data of the open tab ─────────────────────────────────────────── */
+let _phUiReads=0;             // reads running now
+function _phUiStages(){const t=phResolveTab(_phUiTab);return(t&&t.stages)||[];}
+// Never rejects. Reads the open tab's lists through phLoadAll (one that was read is not read again; one that FAILED is, which is what
+// Retry and opening the tab again mean) and draws the tab when they settle, if it is still the open one.
 function phUiLoad(opts){
-  if(_phUiLoadP)return _phUiLoadP;
-  const o=opts||{};
-  _phUiState='loading';
-  _phUiPaintData();
-  let first;
-  try{
-    first=typeof phLoadAll==='function'?phLoadAll({force:!!o.force,only:o.only}):Promise.resolve({ok:false});
-  }catch(e){first=Promise.resolve({ok:false});}
-  const p=Promise.resolve(first).catch(function(){return{ok:false};}).then(function(r){
-    _phUiLoadP=null;_phUiState='done';
-    try{_phUiPaintData();}catch(e){}
-    return r;
-  });
-  _phUiLoadP=p;
-  return p;
+  const o=opts||{},tab=_phUiTab,only=o.only||_phUiStages();
+  if(!only.length||typeof phLoadAll!=='function'){_phUiPaintData();return Promise.resolve({ok:!only.length});}
+  _phUiReads++;_phUiPaintData();
+  return phLoadAll({force:!!o.force,only:only}).then(function(r){_phUiReads--;if(tab===_phUiTab)_phUiPaintData();return r;});
 }
-// The truth about the load, computed from the data layer's own per-stage state at paint time.
+// The truth about the open tab's lists, from the data layer's own per-stage state at paint time.
 function phUiStatus(){
-  const out={loading:_phUiState!=='done',failed:[],allOk:false,stages:[]};
-  if(typeof phLoadState!=='function'||typeof PH_STAGE_IDS==='undefined'||typeof PH_COLLECTIONS==='undefined'){
+  const out={loading:false,failed:[],allOk:false,stages:[]};
+  if(typeof phLoadState!=='function'||typeof PH_COLLECTIONS==='undefined'){
     out.failed.push({name:'js/ph-data.js',label:'Production Ops data layer',text:'js/ph-data.js did not load - refresh the page.',key:'shell.data_layer_missing'});
-    out.loading=false;return out;
+    return out;
   }
-  PH_STAGE_IDS.forEach(function(s){
+  _phUiStages().forEach(function(s){
     const st=phLoadState(s)||{state:'idle'};const c=PH_COLLECTIONS[s];
     const row={stage:s,name:c.col,label:c.label,state:st.state,n:st.n,truncated:!!st.truncated,doc:!!c.doc,text:null};
+    if(st.state!=='ok'&&(st.state==='idle'||_phUiReads))out.loading=true;
     if(st.state==='error'){
       row.text=typeof phErrText==='function'?phErrText(s,st.err):c.col+': read failed.';
       out.failed.push({stage:s,name:c.col,label:c.label,text:row.text});
@@ -207,20 +171,6 @@ function _phUiCtx(tab){
     reload:function(){return phUiLoad({force:true});}
   };
 }
-function _phUiCard(title,kids){
-  const c=phEl('section','ph-card');
-  if(title)c.appendChild(phEl('h3','ph-card-title',title));
-  (kids||[]).forEach(function(k){if(k)c.appendChild(k);});
-  return c;
-}
-function _phUiHead(title,blurb,ctx){
-  const h=phEl('header','ph-head');
-  const row=phEl('div','ph-head-row',null,[phEl('h2','ph-title',title)]);
-  if(phViewChipOn(ctx))row.appendChild(phEl('span','ph-chip ph-chip-view',phI18nD('shell.view_only')));
-  h.appendChild(row);
-  if(blurb)h.appendChild(phEl('p','ph-blurb',blurb));
-  return h;
-}
 function _phUiSkeleton(){
   const w=phEl('div','ph-skelwrap');w.setAttribute('aria-busy','true');w.setAttribute('role','status');w.setAttribute('aria-label',phI18nAttr(phI18nD('shell.loading')));
   ['ph-skel-t','ph-skel-a','ph-skel-b','ph-skel-b'].forEach(function(c){w.appendChild(phEl('div','gv-skel ph-skel '+c));});
@@ -232,65 +182,6 @@ function _phUiError(title,msg){
   c.appendChild(phEl('p','ph-note',msg));
   return c;
 }
-// One line about one stage, from the data layer. A failed or unread stage says so and NEVER prints a number.
-function _phUiStageLine(row){
-  const li=phEl('li','ph-line');
-  li.appendChild(phEl('span','ph-line-name',row.label));
-  li.appendChild(phEl('code','ph-code',row.name));
-  let chip,txt;
-  if(row.state==='ok'){
-    chip=phEl('span','ph-chip ph-chip-ok',phI18nD('shell.chip_loaded'));
-    txt=row.doc?(row.n?phI18nD('shell.saved'):phI18nD('shell.none_saved_defaults')):phI18nD(row.n===1?'shell.record_one':'shell.record_many',{n:row.n});
-  }else if(row.state==='error'){
-    chip=phEl('span','ph-chip ph-chip-bad',phI18nD('shell.chip_failed'));txt=row.text?_phUiErrText(row):phI18nD('shell.read_failed');
-  }else{
-    chip=phEl('span','ph-chip ph-chip-wait',phI18nD('shell.chip_loading'));txt=phI18nD('shell.not_loaded_yet');
-  }
-  li.appendChild(chip);
-  li.appendChild(phEl('span','ph-line-txt',txt));
-  return li;
-}
-function _phRenderOverview(host,ctx){
-  host.appendChild(_phUiHead(phI18nD('shell.tab_overview'),phI18nD('shell.overview_blurb'),ctx));
-  const ul=phEl('ul','ph-lines');
-  ctx.status.stages.forEach(function(r){ul.appendChild(_phUiStageLine(r));});
-  if(!ctx.status.stages.length)ctx.status.failed.forEach(function(f){ul.appendChild(_phUiStageLine({label:f.label,name:f.name,state:'error',text:f.text}));});
-  host.appendChild(_phUiCard(phI18nD('shell.data_read_open'),[ul]));
-  const tabs=phTabsFor(ctx.user);
-  const tl=phEl('ul','ph-lines');
-  tabs.forEach(function(t){tl.appendChild(phEl('li','ph-line',null,[phEl('span','ph-line-name',t.lkey?phI18nD(t.lkey):t.label),phEl('span','ph-line-txt',t.id===ctx.tab.id?phI18nD('shell.you_are_here'):phI18nD('shell.placeholder_until_built'))]));});
-  host.appendChild(_phUiCard(phI18nD('shell.tabs_you_can_open'),[tl]));
-  if(ctx.readOnly)host.appendChild(phEl('p','ph-note',phI18nD('shell.readonly_note')));
-}
-// A placeholder tab: says what it will be, then prints the real state of the collections it will read.
-function _phPlaceholder(spec){
-  return function(host,ctx){
-    host.appendChild(_phUiHead(spec.title,spec.blurb,ctx));
-    host.appendChild(phEl('p','ph-placeholder','Placeholder - this tab has not been built yet.'));
-    const ul=phEl('ul','ph-lines');
-    (spec.stages||[]).forEach(function(s){
-      const row=ctx.status.stages.filter(function(r){return r.stage===s;})[0];
-      if(row)ul.appendChild(_phUiStageLine(row));
-    });
-    if(ul.firstChild)host.appendChild(_phUiCard('What it will read',[ul]));
-    // a few of the real records, when cheap: every value goes in through textContent (stored text is somebody else's)
-    let names=[];
-    if(typeof spec.list==='function'){try{names=spec.list(ctx)||[];}catch(e){names=[];}}
-    if(names.length){
-      const nl=phEl('ul','ph-lines');
-      names.slice(0,12).forEach(function(n){nl.appendChild(phEl('li','ph-line',null,[phEl('span','ph-line-name',n)]));});
-      if(names.length>12)nl.appendChild(phEl('li','ph-line',null,[phEl('span','ph-line-txt','and '+(names.length-12)+' more')]));
-      host.appendChild(_phUiCard('First records read',[nl]));
-    }
-  };
-}
-// The text of a field of every row of a stage, [] unless the stage was read successfully (rows is null otherwise).
-function _phUiNames(stage,field){
-  return function(ctx){
-    const g=ctx.get(stage);
-    return g&&g.ok&&Array.isArray(g.rows)?g.rows.map(function(r){return String(r[field]||r.fbKey||'');}).filter(Boolean):[];
-  };
-}
 
 /* ── painting ──────────────────────────────────────────────────────────── */
 let _phUiTab='';
@@ -300,9 +191,8 @@ function _phUiPaintBanner(){
   const host=document.getElementById('ph-banner');if(!host)return;
   phClear(host);
   if(typeof phI18nUrduOn==='function'&&phI18nUrduOn()){const rn=phI18nReviewNotice(document);if(rn)host.appendChild(rn);}
-  if(_phUiState!=='done')return;
   const st=phUiStatus();
-  if(!st.failed.length)return;
+  if(st.loading||!st.failed.length)return;
   const card=phEl('section','ph-card ph-card-err');card.setAttribute('role','alert');
   card.appendChild(phEl('h3','ph-card-title',phI18nD(st.failed.length===1?'shell.could_not_read_one':'shell.could_not_read_many',{n:st.failed.length})));
   const ul=phEl('ul','ph-lines');
@@ -312,6 +202,17 @@ function _phUiPaintBanner(){
   card.appendChild(_phUiBtn('ph-btn ph-btn-primary',phI18nD('shell.retry'),function(){phRetry();}));
   host.appendChild(card);
 }
+/* A PO opened from any tab is drawn in the panel, by the screen of the PO Registry (js/por-screens.js). Its Close, the browser's Back or another tab ends it. */
+let _phUiPo=false;
+function phOpenPO(fb){
+  if(!_phUiOn||!document.getElementById('ph-panel'))return false;
+  _phUiPo=true;viewingPO=fb;prsPick(fb);_prs.out=function(){_phUiPo=false;_phUiPaintPanel();};
+  if(!(history.state&&history.state.prs))history.pushState({prs:1},'');
+  _phUiPaintPanel();
+  try{const m=document.getElementById('main-content');if(m)m.scrollTop=0;}catch(e){}
+  return true;
+}
+function _phUiPoOff(){if(_phUiPo){_phUiPo=false;prsHome();}}
 function _phUiPaintPanel(){
   const host=document.getElementById('ph-panel');if(!host)return;
   phClear(host);
@@ -320,7 +221,8 @@ function _phUiPaintPanel(){
   const tab=phResolveTab(_phUiTab,u);
   if(!tab){host.appendChild(_phUiError(phI18nD('shell.no_tabs'),phI18nD('shell.no_tabs_msg')));return;}
   _phUiTab=tab.id;
-  if(_phUiState!=='done'){host.appendChild(_phUiSkeleton());return;}
+  if(_phUiPo){_phclMount(host.appendChild(phEl('div','ph-cl-body')),prsHTML());return;}
+  if(phUiStatus().loading){host.appendChild(_phUiSkeleton());return;}
   try{
     if(typeof tab.render!=='function')throw new Error('this tab has no render function');
     tab.render(host,_phUiCtx(tab));
@@ -336,6 +238,9 @@ function _phUiPaintData(){
   _phUiPaintBanner();
   _phUiPaintPanel();
 }
+
+// Draw the open tab, and read the lists it still needs. Nothing is read again that was read before.
+function _phUiOpenTab(){if(phUiStatus().allOk)_phUiPaintData();else phUiLoad();}
 
 /* ── the page ──────────────────────────────────────────────────────────── */
 // renderPage's one line: id==='prod-ops' -> phRenderPage. Draws the canvas (banner + panel), then starts the load.
@@ -358,14 +263,12 @@ function phRenderPage(id){
   canvas.appendChild(banner);canvas.appendChild(panel);m.appendChild(canvas);
   const t=phResolveTab(_phUiTab,_phUiUser());
   if(t)_phUiTab=t.id;
-  _phUiPaintData();      // the shell paints first (skeleton); nothing waits on the network
-  // Loads once on open. A visit after a clean load re-reads nothing; one after a failure re-reads only what failed.
-  if(!(_phUiState==='done'&&phUiStatus().allOk))phUiLoad();
+  _phUiOpenTab();
 }
 
 /* ── the takeover (copied from Inventory Intel's _siTk*, own names and classes) ── */
 let _phUiOn=false,_phUiMin=false,_phUiKeyWired=false,_phUiRailKey='';
-const PH_ESCAPE_GUARDS=[];
+const PH_ESCAPE_GUARDS=[function(){if(!document.getElementById('prs')||_prs.view==='floor')return false;_prsUp();return true;}];   // one screen up on the PO screens (js/por-screens.js)
 function phAddEscapeGuard(fn){if(typeof fn==='function'&&PH_ESCAPE_GUARDS.indexOf(fn)<0)PH_ESCAPE_GUARDS.push(fn);}
 
 function _phTkMount(){
@@ -391,7 +294,7 @@ function _phTkPaintLang(){
   try{document.body.classList.toggle('ph-ur',typeof phI18nUrduOn==='function'&&phI18nUrduOn());}catch(e){}
   if(!box)return;
   phClear(box);
-  if(typeof phI18nToggleNode==='function')box.appendChild(phI18nToggleNode(document,_phUiUser()));
+  if(typeof phI18nToggleNode==='function')box.appendChild(phI18nToggleNode(document));
 }
 function _phTkPaintBar(){
   const exit=document.getElementById('ph-tk-exit');if(exit)phI18nSet(exit,phI18nD('shell.exit'));
@@ -446,7 +349,7 @@ function _phTkRevealActive(rail){
 }
 // While the takeover is up, the app's OWN top bar, sidebar and phone nav sit behind it: they must not take Tab or Enter
 // (Sign out is on that bar). We set inert and aria-hidden, remember that WE did, and put them back exactly on leave.
-const PH_INERT_SELECTORS=Object.freeze(['.topbar','#sidebar','#mob-nav']);
+const PH_INERT_SELECTORS=Object.freeze(['.topbar','#sidebar','#mob-nav','#kit-shell']);
 function _phTkInert(on){
   try{
     PH_INERT_SELECTORS.forEach(function(sel){
@@ -505,12 +408,14 @@ function _phTkEnter(){
   }catch(e){_phUiOn=true;_phTkLeave();console.warn('[prod-ops] takeover failed, left:',e);}
 }
 function _phTkLeave(){
-  const was=_phUiOn;_phUiOn=false;
+  const was=_phUiOn;_phUiOn=false;_phUiPoOff();
   _phTkApplyClasses(false);
   if(was)_phTkSetHash('');
 }
 // Called after every showPage: the PAGE decides, never a flag set elsewhere. Not on the audience = no takeover.
 function _phTkOnPage(){
+  // the data entry of a PO stops when its page is left: nothing is drawn over the next page, and unsaved typing (kept on this computer) does not hold back an update of the app
+  if(typeof poeClose==='function'&&_poe.active&&currentPage!==(_poe.host?PH_PAGE_ID:'po-detail'))poeClose();
   const want=typeof currentPage!=='undefined'&&currentPage===PH_PAGE_ID&&_phUiCanSee();
   if(want&&!_phUiOn)_phTkEnter();else if(!want&&_phUiOn)_phTkLeave();else if(want)_phTkSync();
 }
@@ -519,10 +424,11 @@ function phGoTab(id){
   const u=_phUiUser();
   const l=phTabsFor(u).filter(function(t){return t.id===id;});
   if(!l.length)return false;
+  _phUiPoOff();
   _phUiTab=l[0].id;
   _phTkSync();
   try{const m=document.getElementById('main-content');if(m)m.scrollTop=0;}catch(e){}
-  _phUiPaintPanel();
+  _phUiOpenTab();
   return true;
 }
 function phToggleRail(){

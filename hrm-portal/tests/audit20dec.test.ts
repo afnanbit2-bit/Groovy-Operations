@@ -185,7 +185,7 @@ describe("a worker's own advance request tells the owners and Mustafa", () => {
     const f = p6()
     await boot({ role: 'worker', path: '/home', adapter: f })
     const rq = useRequestsStore()
-    const r = await rq.sendAdvance({ amount: 2000, reason: 'Fees', plan: 2 }, true)
+    const r = await rq.sendAdvance({ wish: 2000, reason: 'Fees for school' }, true)
     expect(r.ok).toBe(true)
     await settle()
     const notes = f.calls.filter((c) => c.op === 'add' && c.collection === 'hrm_notifications').map((c) => c.data as Record<string, unknown>)
@@ -208,6 +208,18 @@ describe('payroll writer: the person is judged as they are NOW', () => {
     const r = await approveSlip(mk(fake, [{ ...emp(), _id: 'e1' }]), 's1')
     expect(r).toMatchObject({ ok: false, code: 'not-payable' })
     expect(fake.peek('payslips', 's1')!.status).toBe('draft')
+  })
+  it('approve waits while a holiday of the period is still expected, names it, and works once it is confirmed or outside the period', async () => {
+    const go = async (holidays: Row[]) => {
+      const fake = new FakeAdapter({ employees: { e1: emp() }, payslips: { s1: draft() }, loans: {}, advance_requests: {}, hrm_policies: { main: { holidays } } })
+      const r = (await approveSlip(mk(fake, [{ ...emp(), _id: 'e1' }]), 's1')) as Row
+      return { r, status: fake.peek('payslips', 's1')!.status }
+    }
+    const held = await go([{ date: '2026-11-30', name: 'Moon Day', status: 'expected' }])
+    expect(held.r).toMatchObject({ ok: false, code: 'holiday-expected' })
+    expect(JSON.stringify(held.r)).toMatch(/Moon Day.*30 Nov 2026/)
+    expect(held.status).toBe('draft')
+    for (const h of [{ date: '2026-11-30', name: 'Moon Day', status: 'confirmed' }, { date: '2026-11-30', name: 'Moon Day' }, { date: '2026-12-01', name: 'Moon Day', status: 'expected' }]) expect((await go([h])).r.code).not.toBe('holiday-expected')
   })
   it('approve re-checks payable on the live employee: made inactive since the page loaded', async () => {
     const fake = new FakeAdapter({ employees: { e1: emp({ status: 'inactive' }) }, payslips: { s1: draft() }, loans: {}, advance_requests: {} })

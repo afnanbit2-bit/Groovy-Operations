@@ -366,11 +366,10 @@ screen — how it behaves live is hypothesis.** `firestore.rules` is unchanged.
   that `bstock_cartons` / `stock_transfers` / `returns` / `fabricin` list reads succeed for
   every role that books these (read from `firestore.rules`: all `signedIn()`).
 
-## Cutting / Issue Registry — the cut-date filter (Sept 2026)
+## Issue Registry — the cut-date filter (Sept 2026)
 
-`PO Registry → Cutting / Issue Registry` (and the same card under Fabric
-Inventory — one function, `renderFabricIssueRegistry()` in `js/fabric.js`,
-mirrored into both). Afnan asked for a date filter "so it is easy to assess
+`Fabric Inventory → Issue Registry` (`renderFabricIssueRegistry()` in `js/fabric.js`;
+the second copy, a tab of the PO Registry, was removed on 27 Dec 2026). Afnan asked for a date filter "so it is easy to assess
 what got cut on what date". Presets All / Today / Yesterday / Last 7 days /
 This month / Custom, the same shape as Monitor's `_monitorFilter`.
 

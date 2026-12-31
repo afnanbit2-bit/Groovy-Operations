@@ -59,8 +59,9 @@ function checks(src){
   // ── empty all month ──  A: M 60 and L 30 sold. B: S empty all month, M 60 (2 a day). S : M in A = 1 : 2 -> 1 a day x 27 = 27.
   const kin=[P({id:'A',code:'A',sizes:[Z('S',50,30,30),Z('M',50,30,60)]}),P({id:'B',code:'B',sizes:[Z('S',0,0,0),Z('M',50,30,60)]})],kp=plan(kin),B=kp.by.get('B');
   o['empty all month: never 0: an estimate of 27 beside the count (M: 74 - 50 = 24)']=B.sizes[0].make===null&&B.sizes[0].pace===null&&B.sizes[0].estMake===27&&B.est===27&&B.make===24;
-  o['empty all month: the estimate is in its own list and not in any total']=kp.make.empty.length===1&&kp.T.empty.pcs===27&&kp.T.small.pcs===24+0+plan([kin[0]]).items[0].make&&kp.T.now.pcs===0;
-  o['empty all month: 24 is under the smallest PO, 24 + 27 is not: marked']=B.estCounts===true&&kp.T.empty.more===1;
+  o['empty all month: the estimate is in its own list and not in any total']=kp.make.empty.length===1&&kp.T.empty.pcs===27&&kp.T.now.pcs+kp.T.small.pcs===24+plan([kin[0]]).items[0].make;
+  o['empty all month: 24 is under the smallest PO, 24 + 27 is not: a PO of its own']=B.isPO&&!B.isSmall&&kp.make.now.includes(B);
+  o['empty all month: an estimate alone makes no PO']=(i=>i.make===0&&i.est>=30&&!i.isPO&&!i.isSmall)(plan([kin[0],P({id:'B',code:'B',sizes:[Z('S',0,0,0),Z('M',900,30,90)]})]).by.get('B'));
   o['empty all month with too few sold pieces to go on: not known']=(i=>i.est===null&&i.estNo===1)(plan([kin[0],P({id:'B',code:'B',sizes:[Z('S',0,0,0),Z('M',5,30,9)]})]).by.get('B'));
   // ── last year ──  winter 25/26: Nov 30, Dec 62, Jan 0 = 92 in 92 days = 1 a day -> 27
   const ret={sizes:[Z('S',0,0,0,10),Z('M',0,0,0,30)],months:{'2025-11':30,'2025-12':62}},ry=one(ret);

@@ -433,6 +433,8 @@ service cloud.firestore {
     // clients read-only.
     match /postex_orders/{doc}        { allow read: if isQaRead() || (signedIn()); allow write: if false; }
     match /postex_sync_meta/{doc}     { allow read: if isQaRead() || (signedIn()); allow write: if false; }
+    // Bridge courier parcels (netlify/lib/bridge-core.js BRIDGE_USERS): read-only to the five Bridge users; every write is server-side (admin SDK). Published live 2026-12-30 04:44:37 UTC with the isQaRead() arm (test login looks); live md5 1129fa23 (the shortened live text, not this file).
+    match /bridge_parcels/{doc} { allow read: if isQaRead() || (signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op','umair@groovy.op','sami@groovy.op']); allow write: if false; }
     // Support order lookup (Dec 2026): why an order is on hold. Doc id = the order name without the hash ("48213", "EX224118").
     // Read by everyone signed in (support sees it read-only); written by owners, Mustafa and Umair only. No delete.
     match /order_holds/{doc}          { allow read: if isQaRead() || (signedIn()); allow create, update: if isOwner() || isMustafa() || isFulfil(); }
@@ -614,7 +616,7 @@ service cloud.firestore {
     match /article_recipes/{doc}      { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     match /printing_jobs/{doc}        { allow read: if isQaRead() || signedIn(); allow write: if signedIn(); }
     // QC reports and printing billing (17 Dec 2026). Written by owners, managers and Haris (the QC worker) --
-    function isQcWorker() { return signedIn() && userEmail() == 'haris@groovy.op'; }
+    function isQcWorker() { return signedIn() && userEmail() in ['haris@groovy.op', 'shahmeer@groovy.op']; }
     match /qc_reports/{doc} {
       allow read:   if isQaRead() || signedIn();
       allow create, update: if isOM() || isQcWorker();
@@ -1236,7 +1238,12 @@ service cloud.firestore {
     match /leave_requests/{id} {
       allow read:   if isQaRead() || isOM()
                     || (signedIn() && resource.data.get('employeeUsername', '') != '' && (resource.data.employeeUsername + '@groovy.op') == userEmail());
-      allow create: if isHrmExcuser() && hleaveCreateOk(request.resource.data);
+      // A worker sends their OWN request (hleaveSelfOk): the same full shape with every decision field blank, because HR's decision (hleaveUpdateOk) needs those keys. No update or delete for them.
+      allow create: if (isHrmExcuser() && hleaveCreateOk(request.resource.data)) || hleaveSelfOk(request.resource.data);
+      function hleaveSelfOk(d) {
+        return !isQa() && hleaveCreateOk(d) && d.onBehalf == false && d.type != 'unpaid'
+          && phBy(d.employeeUsername) && empIsMine(get(/databases/$(database)/documents/employees/$(d.employeeId)).data);
+      }
       allow update: if isHrmExcuser() && hleaveUpdateOk(request.resource.data, resource.data);
       allow delete: if isOwner();
       function hleaveCreateOk(d) {
@@ -1640,6 +1647,39 @@ service cloud.firestore {
       }
     }
     // END project_denim_returns
+
+    // warehouse_receipts/{id} (Dec 2026): what Umair's team counted when finished stock arrived. One document per Save, the id is made on the device, so a second send of the same
+    // receipt is an update and is refused. `lines`: one text per article and size, "article|size|scanned|typed", so that every line can be checked here.
+    match /warehouse_receipts/{doc} {
+      function whrOk(d) {
+        return d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 200
+          && (d.lines.join('\n') + '\n').matches('^([^|\n]{1,60}[|][^|\n]{1,20}[|]([1-9][0-9]{0,3}[|][0-9]{1,4}|0[|][1-9][0-9]{0,3})\n)+$')
+          && d.total is int && d.total >= 1
+          && d.countedBy in ['Umair', 'Fawad']
+          && d.note is string && d.note.size() < 300;
+      }
+      allow read: if isQaRead() || isOwner() || isFulfil();
+      allow create: if (isOwner() || isFulfil()) && whrOk(request.resource.data)
+        && request.resource.data.keys().hasOnly(['uid', 'byName', 'at', 'countedBy', 'lines', 'total', 'note', 'poRef', 'edits'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 60
+        && request.resource.data.at == request.time
+        && request.resource.data.get('poRef', '') is string && request.resource.data.get('poRef', '').size() <= 60
+        && request.resource.data.edits == [];
+      // An owner's correction: the old values and the reason are added to `edits`, and what is already there stays as it is.
+      allow update: if isOwner() && whrOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'total', 'note', 'countedBy', 'edits', 'editedAt'])
+        && request.resource.data.editedAt == request.time
+        && whrEditOk(request.resource.data.edits, resource.data);
+      function whrEditOk(l, was) {
+        let n = was.edits.size();
+        return l == was.edits.concat([l[n]])
+          && l[n].uid == request.auth.uid && l[n].at is number
+          && l[n].reason is string && l[n].reason.trim().size() > 0 && l[n].reason.size() < 300
+          && l[n].lines == was.lines && l[n].total == was.total && l[n].note == was.note && l[n].countedBy == was.countedBy;
+      }
+      allow delete: if false;
+    }
 
     match /courier_returns/{trackingNumber} {
       // courier_returns/{trackingNumber} (Warehouse returns, Dec 2026): the warehouse receipt of ANY returned courier parcel (Project Denim or not). The id IS the courier CN (PostEx
@@ -2502,7 +2542,7 @@ service cloud.firestore {
     // rules hold: who may do what, every shape and key list, the cut snapshot EQUAL to the PO's recorded cut (and cutting
     // recorded) whenever it is taken, the lot counters bound to the lots in the same commit, append-only lots, and nothing
     // deletable. The pos document's own rule is untouched; Faizan's history rows come from a SEPARATE match below.
-    //   isQcFloor()  faizan and haris (M2, equal QC rights), by email (faizan keeps role 'packing'). Mirror: js/ph-data.js _PH_QC_USERS.
+    //   isQcFloor()  faizan, haris and shahmeer (equal QC rights), by email (faizan keeps role 'packing'). Mirror: js/ph-data.js _PH_QC_USERS.
     //   isQcOps()    isQcFloor() or a Production Ops manager: who may receive, void and close inside the tolerance.
     // po_qc_recon/{PO-nnn} transitions (mirror js/ph-write.js PHQC_TRANSITIONS; tests/ph-data.test.js compares this table,
     // tests/rules-emulator-ph.js runs it). ops = isQcOps(), manager = isProdOpsManager(), owner = isOwner().
@@ -2524,7 +2564,7 @@ service cloud.firestore {
     //   reopened -> reopened : owner (relock)
     //   reopened -> closed : ops (close)
     //   reopened -> closed : manager (close_short)
-    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op']; }
+    function isQcFloor() { return signedIn() && userEmail() in ['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']; }
     function isQcOps() { return isQcFloor() || isProdOpsManager(); }
     // A stored time: a whole number of ms within two days of the server clock (the history-row precedent).
     function phqcAtOk(v) { return v is number && v > 0 && math.floor(v) == v && math.abs(v - request.time.toMillis()) <= 172800000; }

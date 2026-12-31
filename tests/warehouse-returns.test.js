@@ -352,9 +352,13 @@ async function checks(src,pdSrc,skipSlow){
 
   // ── fast scanning (Dec 2026): preloaded registry, parallel reads, queued scans, items card, running list
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-  const lat=(E,L)=>{const c=E.a.ctx,n={reads:0,tx:0};const g=c.getDoc,gs=c.getDocs,rt=c.runTransaction;
-    c.getDoc=async(...a)=>{n.reads++;await sleep(L);return g(...a);};c.getDocs=async(...a)=>{n.reads++;await sleep(L);return gs(...a);};
-    c.runTransaction=async(db,fn)=>{n.tx++;const r=await rt(db,async tx=>fn({get:async x=>{await sleep(L);return tx.get(x);},set:(...a)=>tx.set(...a),update:(...a)=>tx.update(...a)}));await sleep(L);return r;};return n;};
+  // Latency is injected as a LOGICAL clock, not wall time (a busy CI machine made wall-clock limits flaky): every read, every transaction read and the
+  // commit is one round trip, and a round trip that starts after another has finished is one level deeper. Reads started together (Promise.all)
+  // share a level. n.depth is the number of SEQUENTIAL round trips so far, the same figure the old wall-clock check estimated as elapsed/L.
+  const lat=(E,L)=>{const c=E.a.ctx,n={reads:0,tx:0,done:0,depth:0};const g=c.getDoc,gs=c.getDocs,rt=c.runTransaction;
+    const trip=async()=>{const d=n.done+1;await sleep(L);n.done=Math.max(n.done,d);n.depth=Math.max(n.depth,d);};
+    c.getDoc=async(...a)=>{n.reads++;await trip();return g(...a);};c.getDocs=async(...a)=>{n.reads++;await trip();return gs(...a);};
+    c.runTransaction=async(db,fn)=>{n.tx++;const r=await rt(db,async tx=>fn({get:async x=>{await trip();return tx.get(x);},set:(...a)=>tx.set(...a),update:(...a)=>tx.update(...a)}));await trip();return r;};return n;};
   const until=async(f,max)=>{for(let i=0;i<(max||300);i++){if(f())return true;await sleep(4);}return false;};
   await sec('fast-pure',async()=>{const E=await env();const r=c=>E.R(c);
     o['clean: a label scan "#218139", "218139" + a carriage return, spaces and stray control characters all give the same code']=r('wrtScanClean("#218139")')==='218139'&&r('wrtScanClean("218139\\r\\n")')==='218139'&&r('wrtScanClean("\\u0002 2055 0870 009100 \\u0003")')==='20550870009100'&&r('wrtScanClean(null)')==='';
@@ -393,19 +397,19 @@ async function checks(src,pdSrc,skipSlow){
     o['auto default: a device switched OFF stays two-step']=E2.R('_wrtAuto()')===false&&E2.rs()==='ready'&&E2.hook.commits===0;
   });
   await sec('fast-trips',async()=>{
-    const L=35,trips=async(E,fn)=>{const t0=Date.now();await fn();return(Date.now()-t0)/L;};
+    const L=35,trips=async(n,fn)=>{n.done=0;n.depth=0;await fn();return n.depth;};
     const E=await env({autoDefault:true});await E.mount();const n=lat(E,L);
     const i=E.input();i.value=CN_ORD;
-    const t=await trips(E,async()=>{E.dom.dispatch(i,'keydown',{key:'Enter'});await until(()=>E.rs()==='saved');});
-    o['round trips: a listed ordinary parcel is received in 4 sequential round trips or fewer (was 7: PostEx, 2 receipts, order, lines, transaction read, commit)']=E.rs()==='saved'&&t<4.9;
+    const t=await trips(n,async()=>{E.dom.dispatch(i,'keydown',{key:'Enter'});await until(()=>E.rs()==='saved');});
+    o['round trips: a listed ordinary parcel is received in 4 sequential round trips or fewer (was 7: PostEx, 2 receipts, order, lines, transaction read, commit)']=E.rs()==='saved'&&t<=4;
     o['round trips: it read ONLY the 2 receipts, the order and its lines (4 reads, PostEx not read: the list had it) and ran one transaction']=n.reads===4&&n.tx===1;
-    const E2=await env({autoDefault:true});await E2.mount();lat(E2,L);E2.R('_wrt.aw.rows=[]');
+    const E2=await env({autoDefault:true});await E2.mount();const n2=lat(E2,L);E2.R('_wrt.aw.rows=[]');
     const i2=E2.input();i2.value=CN_ORD;
-    const t2=await trips(E2,async()=>{E2.dom.dispatch(i2,'keydown',{key:'Enter'});await until(()=>E2.rs()==='saved');});
-    o['round trips: a parcel NOT on the list needs 5 (PostEx and both receipts together, order, lines, transaction)']=E2.rs()==='saved'&&t2<5.9;
-    const E3=await env({autoDefault:true});await E3.mount();lat(E3,L);const i3=E3.input();i3.value=CN_DEN;
-    const t3=await trips(E3,async()=>{E3.dom.dispatch(i3,'keydown',{key:'Enter'});await until(()=>E3.rs()==='ready');});
-    o['round trips: a denim parcel is ready for its per-line form in 2 (was 5)']=E3.rs()==='ready'&&t3<2.9;
+    const t2=await trips(n2,async()=>{E2.dom.dispatch(i2,'keydown',{key:'Enter'});await until(()=>E2.rs()==='saved');});
+    o['round trips: a parcel NOT on the list needs 5 (PostEx and both receipts together, order, lines, transaction)']=E2.rs()==='saved'&&t2<=5;
+    const E3=await env({autoDefault:true});await E3.mount();const n3=lat(E3,L);const i3=E3.input();i3.value=CN_DEN;
+    const t3=await trips(n3,async()=>{E3.dom.dispatch(i3,'keydown',{key:'Enter'});await until(()=>E3.rs()==='ready');});
+    o['round trips: a denim parcel is ready for its per-line form in 2 (was 5)']=E3.rs()==='ready'&&t3<=2;
     // the registry is preloaded when the tab opens: a scan never starts a registry read
     const E4=await env({autoDefault:true});await E4.mount();const before=E4.log.reads.project_denim_products;await E4.scan(CN_ORD);
     o['preload: the Denim registry was read when the tab opened and a scan does not read it again']=before===1&&E4.log.reads.project_denim_products===1&&E4.R('_wrt.den.state')==='ok';
@@ -513,7 +517,7 @@ module.exports=async function(){
   s.ok('index: postex_orders (statusCategory ASC, transactionDate DESC) is in firestore.indexes.json',idx.indexes.some(i=>i.collectionGroup==='postex_orders'&&i.queryScope==='COLLECTION'&&i.fields.length===2&&i.fields[0].fieldPath==='statusCategory'&&i.fields[0].order==='ASCENDING'&&i.fields[1].fieldPath==='transactionDate'&&i.fields[1].order==='DESCENDING'));
   s.ok('wiring: tag in index.html after project-denim.js, precached once, CACHE_VERSION past v366',/\/js\/project-denim\.js\?v=[^"]*"><\/script>\s*(<script src="\/js\/pdv2-[a-z]+\.js\?v=[^"]*"><\/script>\s*)*<script src="\/js\/warehouse-returns\.js\?v=[^"]*"><\/script>/.test(read('index.html'))&&(read('sw.js').match(/'\/js\/warehouse-returns\.js'/g)||[]).length===1&&parseInt((/CACHE_VERSION = 'v(\d+)'/.exec(read('sw.js'))||[])[1],10)>366);
   const ful=read('js/fulfillment.js'),sh=read('js/shared.js');
-  s.ok('wiring: the fulfilment page has a Returns section behind typeof-guards, in the section bar, showFulfillTab, the nav marker and the switch',/_fulfillCanReturns\(\)\{return typeof wrtCanSee==='function'&&wrtCanSee\(\);\}/.test(ful)&&/tab==='returns'&&_fulfillCanReturns\(\)/.test(ful)&&/typeof wrtSectionHTML==='function'/.test(ful)&&/seg\('returns'/.test(ful)&&/'fulfillment-returns'/.test(ful)&&/sec==='returns'&&_fulfillCanReturns\(\)\?'returns'/.test(ful));
+  s.ok('wiring: the fulfilment page has a Returns section behind typeof-guards, in the section bar, showFulfillTab, the nav marker and the switch',/_fulfillCanReturns\(\)\{return typeof wrtCanLook==='function'&&wrtCanLook\(\);\}/.test(ful)&&/tab==='returns'&&_fulfillCanReturns\(\)/.test(ful)&&/typeof wrtSectionHTML==='function'/.test(ful)&&/seg\('returns'/.test(ful)&&/'fulfillment-returns'/.test(ful)&&/sec==='returns'&&_fulfillCanReturns\(\)\?'returns'/.test(ful));
   s.ok('wiring: Umair\'s sidebar has Returns and his phone More sheet leads with it; the five-button phone bar is unchanged',/nav-fulfillment-returns/.test(sh)&&/label:'Returns',onClick:"window\.showFulfillTab\('returns'\)/.test(sh)&&/_mobNavBtn\('fulfillment-purchases','box','Purchases'[^\n]*\n\s*\+_mobNavBtn\('more'/.test(sh));
   const css=read('css/main.css'),cb=css.slice(css.indexOf('/* warehouse-returns START'),css.indexOf('/* warehouse-returns END */'));
   s.ok('css: the .wrt- rules are one block, tokens only, every selector .wrt-',cb.length>500&&!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cb)&&cb.split('\n').filter(l=>/^[.@a-z]/.test(l)&&!/^@media|^\/\*/.test(l)).every(l=>/^\.wrt/.test(l)));

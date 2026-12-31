@@ -1,5 +1,5 @@
 /* stock-plan.js: the two sections "Make next" and "Sell off" inside Inventory Intel (loads after js/stock-plan-data.js).
-   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js). Reads only through others: the library's own refresh (_plibLoad) and the live POs (js/shopify.js, _siPoSync);
+   Counts nothing itself: every number comes from stkPlanNow() (js/stock-calc.js through js/stock-plan-data.js), and the pieces to make are laid by New PO's rule (stkpPcs). Reads only through others: the library's own refresh (_plibLoad) and the live POs (js/shopify.js, _siPoSync);
    the only write is the shared ignore list, through Inventory Intel's own writer. No cost, margin or profit anywhere: money here is the selling price.
    For the three who plan production only (stkpCan). Addresses: #inventory/make/<list>[/p/CODE], #inventory/sell/<list>[/p/CODE].
    Prefix: stkp. docs/claude/inventory-intel.md, "Make next and Sell off: the screens". */
@@ -118,7 +118,27 @@ function stkpOf(code){
   const b=stkpBrief(true),p=b.plan,it=p&&p.by.get(code);
   return it?{b,it}:{b,no:p&&p.bare.get(code)||null};
 }
-const stkpMakeSizes=it=>it.sizes.filter(z=>z.make>0).map(z=>z.z+' '+_stkpN(z.make)).join(', ');
+/* The pieces to make of one item, for every screen: the count, laid in a cutting ratio by New PO's own rule (powFitOf, js/po-work-core.js) with New PO's own facts (_spoFact, js/po-suggest.js).
+   n and sizes = the pieces; care = the careful count laid the same way, never above n; fit = the ratio and layers, or null; cap = the most pieces of a first PO, when that is what stopped it.
+   Bought in: the count as it is, nobody cuts it. n null = not known, or never on a PO (ignored, retired, not made here). */
+const _stkpLaid=new WeakMap();                // an item lives as long as its plan, and a change in the library or its POs makes a new plan
+function stkpPcs(it){
+  if(_stkpLaid.has(it))return _stkpLaid.get(it);
+  const F=it.made&&it.make>0?_spoFact(it.code):null,fit=powFitOf(it,F),by=Object.fromEntries(it.sizes.filter(z=>z.make>0).map(z=>[z.z,z.make]));
+  const low=fit&&it.care!=null?powFitOf(Object.assign({},it,{make:it.care,sizes:it.sizes.map(z=>Object.assign({},z,{make:z.care==null?(z.make||0)*it.care/it.make:z.care}))}),F):null;
+  const r=fit?{n:fit.total,care:it.care==null?null:low?Math.min(low.total,fit.total):0,sizes:fit.sizes,fit,cap:F&&F.first&&fit.raw>PON_CAP?PON_CAP:0}
+    :it.buy?{n:it.make,care:it.care,sizes:by,fit,cap:0}:{n:it.make==null||it.ignored||!it.made?null:0,care:null,sizes:{},fit,cap:0};
+  _stkpLaid.set(it,r);return r;
+}
+/* The pieces to make of a list: in all, careful, at selling price, and those of products whose season nobody approved. */
+function stkpSum(l){
+  const t={n:l.length,pcs:0,care:0,value:0,sug:0,noPrice:0};
+  l.forEach(it=>{const p=stkpPcs(it);t.pcs+=p.n||0;t.care+=p.care||0;if(it.price==null)t.noPrice++;else t.value+=(p.n||0)*it.price;if(!it.p.seasonOk)t.sug+=p.n||0;});
+  return t;
+}
+const _stkpLayers=f=>`${powRatioText(f.ratio)}, ${_stkpWords(f.layers,'layer','layers')}`;
+const stkpMakeSay=it=>{const p=stkpPcs(it);return p.fit?powFitSay(p.fit).join('. ')+'.'+(p.cap?` ${p.cap} at most, because it is its first PO.`:''):'';};   // how the pieces are laid, in New PO's words
+const stkpMakeSizes=it=>{const z=stkpPcs(it).sizes;return Object.keys(z).map(k=>k+' '+_stkpN(z[k])).join(', ');};
 const stkpOutText=x=>x.out.map(z=>z.z+(z.pace===null?' (all month)':'')).join(', ')+(x.out.length===1?' is':' are')+' empty, sells '+_stkpD1(x.pace)+' a day';
 /* "Restock count not ready": what is missing, with the way to mend it for the three. Empty when nothing is missing. */
 function stkpNotReady(b){
@@ -142,7 +162,7 @@ function stkpNavCount(sec){   // the number on the rail: the first list of Make 
 
 /* ── the lists ── */
 function _stkpRows(plan,sec,sub){
-  const base=(plan[sec]||{})[sub]||[],s=_stkp.sort[sec+'/'+sub]||'',pcs=i=>sec==='make'?(sub==='empty'?i.est:i.make):(sub==='end'||sub==='long'?i.left:i.stock);
+  const base=(plan[sec]||{})[sub]||[],s=_stkp.sort[sec+'/'+sub]||'',pcs=i=>sec==='make'?(sub==='empty'?i.est:stkpPcs(i).n):(sub==='end'||sub==='long'?i.left:i.stock);
   let l=sub==='now'&&_stkp.part?base.filter(i=>(_stkp.part==='must')===!!i.days.must):base.slice();
   if(s==='pcs')l.sort((a,b)=>(pcs(b)||0)-(pcs(a)||0)||(a.code<b.code?-1:1));
   else if(s==='days')l.sort((a,b)=>_stkpSellDays(a)-_stkpSellDays(b)||(a.code<b.code?-1:1));
@@ -169,7 +189,6 @@ function _stkpChips(it,sec){
   if(it.retHigh)c.push(['w',Math.round(p.rtd/p.ord*100)+'% came back']);
   if(!p.seasonOk)c.push(['w','Season suggested']);
   if(sec!=='sell'&&!it.making.sure&&!it.buy&&it.made)c.push(['',p.work?'Print and dye suggested':'Print and dye not known']);
-  if(it.estCounts)c.push(['','Would join This season']);
   if(it.restOver>0)c.push(['w',_stkpN(it.restOver)+' more than all of last season']);
   return c.map(x=>`<span class="stkp-chip${x[0]?' '+x[0]:''}">${_siEsc(x[1])}</span>`).join('');
 }
@@ -179,7 +198,7 @@ function _stkpCell(label,main,small,cls){return`<div class="stkp-c"><small>${lab
 function _stkpCells(plan,it,sub){
   const d=it.days,C=_stkpCell,day=n=>_stkpDay(plan,n),out=[];
   const lost=()=>C('Losing a day, up to',it.lostDay==null?'Not known':it.lostDay>0?_stkpRs(it.lostDay):'0','',it.lostDay>0?'stkp-bad':'');
-  const make=(l)=>C(l||'Make',it.make==null?'Not known':_stkpWords(it.make,'piece','pieces'),it.care==null?'':'careful '+_stkpN(it.care));
+  const make=(l)=>{const p=stkpPcs(it);return C(l||'Make',p.n==null?'Not known':p.n?_stkpWords(p.n,'piece','pieces'):'None',[p.fit?_stkpLayers(p.fit):'',p.care!=null&&p.care<p.n?'careful '+_stkpN(p.care):''].filter(Boolean).join('<br>'));};
   const sell=()=>{const n=_stkpSellDays(it);return!d.live?C('Start by',day(it.startIn),'its season starts '+day(d.wait)):d.must?C('Days to sell',_stkpWords(n,'day','days'),'arrives '+day(it.making.days),n<14?'stkp-warn':''):C('Days to sell','Sells on','arrives '+day(it.making.days));};
   const po=()=>C('Open POs',it.p.pos===null?'Not known':it.onOrder>0?_stkpWords(it.onOrder,'piece','pieces'):'None',it.onOrder>0?_stkpPoSmall(it):'');
   const stock=()=>C('In stock',_stkpN(it.stock),it.retail==null?'':_stkpRs(it.retail)+' at selling price');
@@ -188,7 +207,7 @@ function _stkpCells(plan,it,sub){
   if(sub==='now'||sub==='small')out.push(lost(),make(),sell(),po());
   else if(sub==='next')out.push(stock(),make('Make for its season'),sell(),po());
   else if(sub==='order')out.push(lost(),make('Order'),sell(),po());
-  else if(sub==='empty')out.push(make('Make, counted'),C('Estimate adds',it.est==null?'Not known':'about '+_stkpWords(it.est,'piece','pieces'),_siEsc(it.empty.map(z=>z.z+' '+(z.est==null?'not known':z.estMake)).join(', '))),po());
+  else if(sub==='empty')out.push(make(),C('Estimate in it',it.est==null?'Not known':'about '+_stkpWords(it.est,'piece','pieces'),_siEsc(it.empty.map(z=>z.z+' '+(z.est==null?'not known':z.estMake)).join(', '))+(it.est>0&&!stkpPcs(it).n?'<br>no PO for it alone':'')),po());
   else if(sub==='end')out.push(left('Left when its season ends'),pace(),C('Sells again',d.again==null?'Not known':'from '+day(d.again),'keep, or discount'));
   else if(sub==='long')out.push(left('Beyond six months'),pace(),C('Lasts',it.pace>0?_stkpD1(it.stock/it.pace/30.4)+' months':'No sale','no end date'));
   else if(sub==='rest')out.push(stock(),C('Back in season',day(d.wait),_siEsc((it.p.seasons||[]).join(', '))));
@@ -211,9 +230,9 @@ function _stkpPoSays(r,it,today){   // [the state in words, counted or not and w
   const day=_siPoDateText,n=_siAxDayNum(today)-_siAxDayNum(r.start||r.day),late=r.st!=='received'&&_stkpLate(it,n),C=_SI_PO,oldie='Old PO, not counted';
   const at=typeof porStageLabel==='function'&&r.stage!=='unknown'?porStageLabel(r.stage):'';
   const st={draft:'Draft, not started',cancelled:'Cancelled',reserved:'Not started in the app',started:!at||r.stage==='cutting'?'Started, not cut yet':'At '+at+', the cut is not recorded',cut:'Cut'+(at?', now at '+at:''),received:'Received'+(r.got?' on '+day(r.got):', day not recorded')+(r.v==='open'?', waiting to show in Shopify':'')}[r.st];
-  const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
+  const why={draft:'Not counted until it is started',cancelled:'Not counted',none:'Not counted: it has no number of pieces',arrived:r.sure===false?'Not counted: it is for overselling, so its pieces should already be in the Shopify stock. Not checked, there is no stock history':`Not counted: Shopify stock rose on ${day(r.on)}, so its pieces are already in the stock`,
     legacy:oldie,old:r.legacy?oldie:`Too old, not counted: ${r.start?'started':'raised'} ${C.expiryDays} days ago or longer`,gone:`Not counted: received ${C.gotDays} days ago or longer, so its pieces should be in the Shopify stock by now`,
-    open:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')}[r.v];
+    open:r.up>0?`Counted: ${_stkpWords(r.qty-r.up,'piece','pieces')}. The other ${r.up} are for overselling and already in the Shopify stock`:'Counted'+(r.st==='cut'?', the cut pieces':r.st==='received'?` until Shopify shows them, ${C.gotDays} days at most`:', the ordered pieces')+(r.up===0?'. For overselling, not seen on Shopify yet':'')}[r.v];
   return[st+(r.v==='open'&&late>0?`. Late by ${_stkpWords(late,'day','days')}`:''),why];
 }
 function _stkpPoList(it,code,today){   // every PO of one product
@@ -246,20 +265,20 @@ function _stkpTyped(){
 
 /* ── the words on top of each list: [question, headline, lead] ── */
 function _stkpHead(plan,sub){
-  const T=plan.T,se=plan.season,end=_stkpDay(plan,se.left),nm=se.name.toLowerCase(),money=!_siMoneyHidden();
+  const T=plan.T,M=plan.make,se=plan.season,end=_stkpDay(plan,se.left),nm=se.name.toLowerCase(),money=!_siMoneyHidden();
   const worth=x=>money?', worth '+_stkpRs(x.value)+' at selling price'+(x.noPrice?' ('+x.noPrice+' of them have no price and are not in the money)':''):'';
   const sug=(x,w)=>x.sug>0?' '+_stkpN(x.sug)+' '+w+' rest on seasons nobody approved yet: each of those rows says so.':'';
   const pr=n=>n===1?'product':'products';
-  if(sub==='now'){const t=T.now,on=t.n-t.must;
+  if(sub==='now'){const t=stkpSum(M.now),must=stkpSum(M.now.filter(i=>i.days.must)),on=t.n-must.n;
     return['What should we make next?',t.n?`Up to ${_stkpN(t.pcs)} pieces in ${_stkpN(t.n)} ${pr(t.n)}, if today's pace holds. A careful count is ${_stkpN(t.care)}.`:'Nothing needs a PO today.',
-      (t.must?`<b>${_stkpN(t.mustPcs)} pieces</b> in ${_stkpN(t.must)} ${pr(t.must)} must sell by ${end} (careful: ${_stkpN(t.mustCare)}). `:'')+(t.n?`${_stkpN(on)} ${on===1?'product sells':'products sell'} on after ${nm}. `:'')
+      (must.n?`<b>${_stkpN(must.pcs)} pieces</b> in ${_stkpN(must.n)} ${pr(must.n)} must sell by ${end} (careful: ${_stkpN(must.care)}). `:'')+(t.n?`${_stkpN(on)} ${on===1?'product sells':'products sell'} on after ${nm}. `:'')
       +(money&&T.losing.make>0?`Empty sizes in these products lose up to <b class="stkp-bad">${_stkpRs(T.losing.make)} a day</b>. `:'')+(plan.state.pos==='ok'?'Pieces on open POs are already taken off.':'Take off what is already in production.')];}
-  if(sub==='next'){const t=T.next;return['What should be ready for next season?',`${_stkpN(t.n)} ${pr(t.n)}, ${_stkpN(t.pcs)} pieces${worth(t)}.`,'These rest now. The number is an estimate from the same season last year, less returns and less today\'s stock. Each row says when to start.'+sug(t,'pieces')];}
-  if(sub==='small'){const t=T.small;return['Which top-ups are too small for a PO?',`${_stkpN(t.n)} ${pr(t.n)} need fewer than ${STK.minPO} pieces: ${_stkpN(t.pcs)} pieces in all.`,'They wait, or join the next PO of the same product.'];}
-  if(sub==='empty'){const t=T.empty;return['Which sizes were empty all month?',`${_stkpN(t.sizes)} sizes in ${_stkpN(t.n)} ${pr(t.n)} are not counted. An estimate adds about ${_stkpN(t.pcs)} pieces.`,
-    'A size that was empty for all 30 days has no pace of its own, so Make next leaves it out. The estimate is the pace of the product\'s sizes in stock, times the usual share of that size in its kind. It is in no total.'
-    +(t.unknown?` ${_stkpN(t.unknown)} ${t.unknown===1?'size has':'sizes have'} too few sales to go on: not known.`:'')+(t.more?` ${_stkpN(t.more)} ${t.more===1?'product is':'products are'} missing from This season only for this reason and ${t.more===1?'stands':'stand'} first.`:'')];}
-  if(sub==='order'){const t=T.order;return['What should we order from suppliers?',`${_stkpN(t.n)} bought-in ${pr(t.n)}, ${_stkpN(t.pcs)} pieces${worth(t)}.`,`Not made here, so there is no PO: the same count, to order again. The supplier's delivery time is not known, so ${STK.baseDays} days are counted. Any quantity is listed, also under ${STK.minPO}.`];}
+  if(sub==='next'){const t=stkpSum(M.next);return['What should be ready for next season?',`${_stkpN(t.n)} ${pr(t.n)}, ${_stkpN(t.pcs)} pieces${worth(t)}.`,'These rest now. The number is an estimate from the same season last year, less returns and less today\'s stock. Each row says when to start.'+sug(t,'pieces')];}
+  if(sub==='small'){const t=stkpSum(M.small);return['Which top-ups are too small for a PO?',`${_stkpN(t.n)} ${pr(t.n)}, ${_stkpN(t.pcs)} pieces in all.`,`Fewer than ${STK.minPO} pieces are counted for each. `+'They wait, or join the next PO of the same product.'];}
+  if(sub==='empty'){const t=T.empty;return['Which sizes were empty all month?',`${_stkpWords(t.sizes,'size','sizes')} in ${_stkpN(t.n)} ${pr(t.n)}: about ${_stkpN(t.pcs)} pieces, an estimate.`,
+    'A size that was empty for all 30 days has no pace of its own. The estimate is the pace of the product\'s sizes in stock, times the usual share of that size in its kind. It is in the pieces to make when the other sizes need pieces too; for the estimate alone there is no PO.'
+    +(t.unknown?` ${_stkpN(t.unknown)} ${t.unknown===1?'size has':'sizes have'} too few sales to go on: not known.`:'')];}
+  if(sub==='order'){const t=stkpSum(M.order);return['What should we order from suppliers?',`${_stkpN(t.n)} bought-in ${pr(t.n)}, ${_stkpN(t.pcs)} pieces${worth(t)}.`,`Not made here, so there is no PO: the same count, to order again. The supplier's delivery time is not known, so ${STK.baseDays} days are counted. Any quantity is listed, also under ${STK.minPO}.`];}
   if(sub==='end'){const t=T.end;return[`What is left when ${nm} ends?`,`${_stkpN(t.pcs)} pieces in ${_stkpN(t.n)} ${pr(t.n)} will still be here on ${end}, at today's pace${worth(t)}.`,'It is not lost: most of it sells again in a later season. For each one choose: <b>keep it until then, or discount it now</b>.'+sug(t,'of these pieces')];}
   if(sub==='long'){const t=T.long;return['What is more than 6 months of stock?',`${_stkpN(t.pcs)} pieces in ${_stkpN(t.n)} ${pr(t.n)} that sell all year${worth(t)}.`,'No end date: these sell in every season, only slowly. The pieces counted are those beyond six months at today\'s pace.'];}
   if(sub==='rest'){const t=T.rest;return['What is resting until its season?',`${_stkpN(t.pcs)} pieces in ${_stkpN(t.n)} ${pr(t.n)}${worth(t)}.`,`Out of season, so today's sales do not judge this stock. One check is made: <b>${_stkpN(t.over)} pieces</b> are more than these products sold in all of their last season, after returns.`+sug(t,'pieces')];}
@@ -268,17 +287,18 @@ function _stkpHead(plan,sub){
 function _stkpHow(plan,sec){
   const T=plan.T,pc=x=>Math.round(x*100),money=!_siMoneyHidden(),l=sec==='make'?[
     `Pace = the pieces a day of each size over its last ${STK.inStock} days in stock, after returns.`,
-    `Make = pace x the selling days counted (${STK.sell} + making days + ${STK.safety}, and never past the end of its season), less stock and less open POs.`,
+    `Count = pace x the selling days counted (${STK.sell} + making days + ${STK.safety}, and never past the end of its season), less stock and less open POs.`,
+    `Pieces are cut by ratio, ${POW_LAYER} at most in one layer of fabric, so the count is laid in whole layers: ratio x layers. That can be a little more or less than the count. New PO shows the same pieces.`,
     'A size that is empty cannot sell while its PO is being made, so those days are not made for.',
     `Careful = the same count with the pace ${pc(plan.slow)}% slower once the pieces arrive and, where the season ends first, the PO ${plan.late} days late.`,
     `Making days: ${STK.baseDays}, plus ${STK.printDays} for printing, ${STK.embDays} for embroidery or patches, ${STK.dyeDays} for garment dye. Days typed on the product win, then its last 3 finished POs.`,
     'Losing a day is "up to": it assumes no buyer took another size or another product.'+(money&&T.losing.n?` The whole shop loses up to ${_stkpRs(T.losing.day)} a day in ${_stkpWords(T.losing.n,'product','products')}.`:''),
     plan.returns==null?'Returns are not known yet, so the pace is before returns.':`Returns: ${pc(plan.returns)}% of the shop's pieces came back in the last 90 days. A product with few orders is pulled to that share.`,
     T.now.retHigh?`${_stkpWords(T.now.retHigh,'product','products')} had ${pc(STK.retHigh)}% or more of ${T.now.retHigh===1?'its':'their'} pieces returned and ${T.now.retHigh===1?'stands':'stand'} at the end: check the size chart and the quality first.`:'',
-    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started) do not count.`,
+    `Open POs: a started PO counts with its ordered pieces, a cut one with its cut pieces, a received one until Shopify shows it (${_SI_PO.gotDays} days at most). Pieces put up early for overselling are in the stock, so they are not taken off again. A draft, a cancelled PO and one raised ${_SI_PO.expiryDays} days ago or longer (a PO that waited as a draft: started) do not count.`,
     'Only new-style POs count. An old-style PO lowers no quantity, whatever its age: the row only says that there is one.',
     'Open POs are live: a change shows here by itself. Stock is not live: it is read from Shopify twice a day, at about 10 am and 10 pm.',
-    `A PO is ${STK.minPO} pieces or more of one colour. Smaller needs are under Small top-ups.`
+    `A PO is ${STK.minPO} pieces or more of one colour, counted with the estimates and before whole layers. Smaller needs are under Small top-ups.`
   ]:[
     'Left = stock less pace x the days until its season ends.',
     'For a product that sells all year: the pieces beyond six months of stock at today\'s pace.',
@@ -330,19 +350,20 @@ function _stkpFind(plan,code){
   const m=plan.missing.find(x=>x.id===code||x.code===code);return m?{m}:{};
 }
 function _stkpSizeTable(plan,it){
-  const money=!_siMoneyHidden(),nk='Not known',n=x=>x==null?nk:_stkpN(x);
-  const H=['Size','In stock now','Days in stock, of '+STK.inStock,'Sold in those days','A day, after returns','Lasts','On open POs','Make','Careful','Left over'].concat(money?['Losing a day']:[],['Why']);
+  const money=!_siMoneyHidden(),nk='Not known',n=x=>x==null?nk:_stkpN(x),p=stkpPcs(it);
+  const H=['Size','In stock now','Days in stock, of '+STK.inStock,'Sold in those days','A day, after returns','Lasts','On open POs','Careful count','Counted'].concat(p.fit?['Make']:[],['Left over'],money?['Losing a day']:[],['Why']);
+  const cnt=(z,k)=>z.off?'None':z.est!=null?'about '+_stkpN((z[k]||0)+z.estMake):n(z[k]);   // what was counted; an estimate says so
   const row=z=>{
     const c=_stkpSizeClass(it,z),says=[];
     if(z.off)says.push('Not a size made here');
     if(z.q<0)says.push(_stkpWords(-z.q,'piece is','pieces are')+' sold and not delivered yet');
-    if(z.empty)says.push('Empty all month, so it has no pace of its own'+(z.est==null?'':': an estimate adds about '+z.estMake));
+    if(z.empty)says.push('Empty all month, so it has no pace of its own'+(z.est==null?'':': its count is an estimate'));
     else if(c)says.push(_STKP_SIZE_SAYS[c]);
     if(it.mode==='last')says.push('Counted for the whole product from last year, shared out by size');
     if(z.on===null&&it.mode==='sizes')says.push('Days in stock not known');
     const lasts=z.q==null?nk:z.q<=0?'Empty':z.lasts==null?(z.pace===0?'No sale':nk):_stkpWords(Math.round(z.lasts),'day','days');
-    const v=[`<b>${_siEsc(z.z)}</b>`,`<span class="${c==='out'?'stkp-bad':''}">${n(z.q)}</span>`,n(z.on),n(z.sold),_stkpD1(z.pace),lasts,z.po?_stkpN(z.po):'None',z.make==null?(z.off?'None':nk):_stkpN(z.make),n(z.care),z.left==null?(z.q>0&&it.mode!=='sizes'?nk:'None'):_stkpN(z.left)]
-      .concat(money?[z.lostDay==null?nk:z.lostDay>0?`<span class="stkp-bad">${_stkpRs(z.lostDay)}</span>`:'0']:[],[_siEsc(says.join('. '))]);
+    const v=[`<b>${_siEsc(z.z)}</b>`,`<span class="${c==='out'?'stkp-bad':''}">${n(z.q)}</span>`,n(z.on),n(z.sold),_stkpD1(z.pace),lasts,z.po?_stkpN(z.po):'None',cnt(z,'care'),cnt(z,'make')]
+      .concat(p.fit?[p.sizes[z.z]?`<b>${_stkpN(p.sizes[z.z])}</b>`:'None']:[],[z.left==null?(z.q>0&&it.mode!=='sizes'?nk:'None'):_stkpN(z.left)],money?[z.lostDay==null?nk:z.lostDay>0?`<span class="stkp-bad">${_stkpRs(z.lostDay)}</span>`:'0']:[],[_siEsc(says.join('. '))]);
     return`<tr>${v.map((x,i)=>`<td data-h="${_siEsc(H[i])}">${x}</td>`).join('')}</tr>`;
   };
   return`<div class="stkp-tw" id="stkp-tw" tabindex="0" role="region" aria-label="Counts by size"><table class="stkp-t"><thead><tr>${H.map(h=>`<th scope="col">${_siEsc(h)}</th>`).join('')}</tr></thead><tbody>${it.sizes.map(row).join('')}</tbody></table></div>`;
@@ -356,13 +377,13 @@ function _stkpProduct(plan,sec,sub){
   const it=f.it;
   if(!it)return path+nav+`<h1 class="stkp-h" id="stkp-h" tabindex="-1">${f.m?_siEsc(f.m.name)+' is not counted':'There is no product with the code '+_siEsc(code)+' in the count'}</h1>`
     +(f.m?`<p class="stkp-lead">${_siEsc(f.m.why)}${f.m.hint?'. Old mark: '+_siEsc(f.m.hint):''}. <a ${stkpLibLink('p/'+encodeURIComponent(f.m.code||code))}>Details and approval</a></p>`:'')+_stkpLive()+_stkpPoList(null,code,plan.today);
-  const d=it.days,p=it.p,day=n=>_stkpDay(plan,n),money=!_siMoneyHidden(),S=[];
+  const d=it.days,p=it.p,L=stkpPcs(it),day=n=>_stkpDay(plan,n),money=!_siMoneyHidden(),S=[];
   if(it.ignored)S.push(`<p class="stkp-ig" id="stkp-ig"><b>Ignored${_siIgUntilText(it.id)==='never'?' for good':_siIgUntilText(it.id)?' until '+_siEsc(_siAxFmtDay(_siIgUntilText(it.id))):''}.</b> It is in no list and in no total. <button type="button" class="stkp-btn" id="stkp-undo" data-code="${_siEsc(it.id)}" onclick="window._siIgRestore(this.dataset.code)">Undo: bring it back</button></p>`);
   if(it.make==null)S.push(`<p><b>Not counted.</b> ${_siEsc(it.why0||'The stock is not known')}.</p>`);
   else if(it.buy)S.push(`<p><b>${it.make>0&&d.live?'Order '+_stkpWords(it.make,'piece','pieces')+' from the supplier.':'Nothing to order now.'}</b></p>`);
   else if(!it.made)S.push('<p><b>Not made here</b>, so no PO is suggested.</p>');
-  else if(it.make>0)S.push(`<p><b>Make ${_stkpWords(it.make,'piece','pieces')}${d.live?'':' for its season'}.</b>${it.care==null?'':' A careful count is '+_stkpN(it.care)+'.'} ${it.isPO?'':'Too small for a PO of its own (fewer than '+STK.minPO+'). '}${d.live?'A PO today arrives '+day(it.making.days)+(d.must?', with '+_stkpWords(_stkpSellDays(it),'day','days')+' to sell before its season ends '+day(d.run):' and it sells on')+'.':'Its season starts '+day(d.wait)+', so start by '+day(it.startIn)+'.'}</p>`);
-  else S.push('<p><b>Nothing to make now.</b></p>');
+  else if(L.n>0)S.push(`<p><b>Make ${_stkpWords(L.n,'piece','pieces')}${d.live?'':' for its season'}.</b> ${_siEsc(stkpMakeSay(it))}${L.care==null?'':' A careful count is '+_stkpN(L.care)+'.'} ${it.isPO?'':'Too small for a PO of its own (fewer than '+STK.minPO+' counted). '}${d.live?'A PO today arrives '+day(it.making.days)+(d.must?', with '+_stkpWords(_stkpSellDays(it),'day','days')+' to sell before its season ends '+day(d.run):' and it sells on')+'.':'Its season starts '+day(d.wait)+', so start by '+day(it.startIn)+'.'}</p>`);
+  else if(!it.ignored)S.push(`<p><b>${it.make>0?'None of its sizes in the library can be on a PO':'Nothing to make now'}.</b></p>`);
   if(money&&it.lostDay>0)S.push(`<p><b class="stkp-bad">Losing up to ${_stkpRs(it.lostDay)} a day</b> while sizes are empty.</p>`);
   if(it.left>0)S.push(`<p><b class="stkp-warn">${_stkpN(it.left)} of ${_stkpN(it.stock)} pieces ${d.ends?'will be left when its season ends '+day(d.run):'are more than six months of stock'}</b>${money&&it.leftValue!=null?', '+_stkpRs(it.leftValue)+' at selling price':''}.${it.needPace!=null?' It sells '+_stkpD1(it.pace)+' a day and needs '+_stkpD1(it.needPace)+' to clear.':''}</p>`);
   if(!d.live&&it.stock>0)S.push(`<p>Resting until ${day(d.wait)} with ${_stkpN(it.stock)} pieces${it.restOver>0?', <b class="stkp-warn">'+_stkpN(it.restOver)+' more than it sold in all of its last season</b>':''}.</p>`);
@@ -376,7 +397,7 @@ function _stkpProduct(plan,sec,sub){
   return path+nav+`<div class="stkp-ph">${_stkpPic(p,true)}<div><p class="stkp-q">${_siEsc([it.code||'No code',it.cat,it.sub].filter(Boolean).join(' · '))}</p><h1 class="stkp-h" id="stkp-h" tabindex="-1">${_siEsc(it.name)}</h1><p class="stkp-lead">${facts.join('. ')}.</p>${_stkpChips(it)?`<p class="stkp-why">${_stkpChips(it)}</p>`:''}</div></div>`
     +`${_stkpLive()}<div class="stkp-sum" id="stkp-sum">${S.join('')}</div>${links}`
     +`<h2 class="stkp-h2">Why these numbers?</h2><ul class="stkp-reasons">${_stkpWhy(it).map(t=>`<li>${_siEsc(t)}</li>`).join('')||'<li>Nothing special to say.</li>'}</ul>`
-    +`<details class="stkp-how" id="stkp-do"${_stkp.act?' open':''} ontoggle="window.stkpOpenDo(this.open)"><summary id="stkp-do-s">What each person does</summary>${_siNaAdvice(it,sec)}</details>`
+    +(it.ignored?'':`<details class="stkp-how" id="stkp-do"${_stkp.act?' open':''} ontoggle="window.stkpOpenDo(this.open)"><summary id="stkp-do-s">What each person does</summary>${_siNaAdvice(it,sec)}</details>`)
     +_stkpPoList(it,it.code||it.id,plan.today)
     +`<h2 class="stkp-h2">Every size, with its counts</h2>${_stkpLegend()}${_stkpSizeTable(plan,it)}`;
 }

@@ -9,6 +9,7 @@
 //   save / recalculate a draft   js/payroll-individual.js _pindSave (not the approve branch): saveDraft, recalculateDraft below. The attendance comes from logic/attendance.ts through env.readSpan.
 // NOT here (and why, DECISIONS.md P7): a PIECE draft or approval (it re-reads the gate passes and rates with the piece model), and a draft or approval when overtime counts for its period (the
 // approvals of each day are re-read). Those stay in GRVY Ops, HRM, Payroll; the writer refuses them with a sentence that says so, and never guesses.
+import { payHoldText } from '@/logic/holidays'
 import type { ScopedStore, DocTx } from '@/data/scope'
 import { isDenied } from '@/data/types'
 import { pp, pc, pi, pm } from '@/logic/payAny'
@@ -45,6 +46,23 @@ export interface PayEnv {
   now?: () => number
   /** js/hrm-exit.js hexitPayrollGuard(empId, period): a person with an exit is not paid after the last working day. The exit code is another module's: it is injected, and without it nothing is checked (open item). */
   exitGuard?: (empId: string, period: Row) => Promise<{ code: string; message: string } | null>
+}
+/** js/hrm.js _canCheckPayslips: only afnan and ammar may check a payslip (a second pair of eyes between preparing and paying). The ONE place the portal says so. */
+export function canCheckPayslips(u: string | null | undefined): boolean { return u === 'afnan' || u === 'ammar' }
+/** js/hrm.js _payUnchecked: an APPROVED payslip with no valid check (no check, or the net moved since the checker saw it). A draft, a paid or an outside slip is never judged. */
+export function payUnchecked(slip: Row | null | undefined): boolean {
+  return !!slip && slip.status === 'approved' && (!slip.checkedBy || Number(slip.checkedNet) !== Number(slip.netPayable))
+}
+/** js/hrm.js _payNoCheckReason: the reason typed to pay an unchecked slip, trimmed, 5 to 200 characters, else null. */
+export function payNoCheckReason(raw: unknown): string | null {
+  const r = typeof raw === 'string' ? raw.trim() : ''
+  return r.length >= 5 && r.length <= 200 ? r : null
+}
+/** js/hrm.js _payCheckGate: why an APPROVED payslip may not be paid yet (null = fine). A slip with a valid check pays as always; one WITHOUT pays only with a reason from a payer (`canPay`). */
+export function payCheckGate(slip: Row | null | undefined, reason?: unknown, canPay = true): { code: string; message: string; short: string } | null {
+  if (!payUnchecked(slip)) return null
+  if (payNoCheckReason(reason) && canPay) return null
+  return { code: 'not-checked', message: 'Not checked. Add a reason to pay it anyway.', short: 'not checked yet' }
 }
 const refusal = (code: string, message: string, extra?: { short?: string }): Refused => _pindNo(code, message, extra) as Refused
 export const SWITCH_OFF_TEXT = 'Payroll changes are switched off in this build (VITE_PAYROLL_WRITE). Nothing was changed. Use GRVY Ops, HRM, Payroll, for now.'
@@ -168,11 +186,12 @@ export interface PaidResult { slip: Row; advance: number; loan: number; asked: {
 const busy = new Set<string>()
 
 /** js/hrm.js _payMarkPaidTx (opts requireApproved is always on here, as _pindPayCore passes it). */
-async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; skipVariable?: boolean }): Promise<PaidResult> {
+async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; skipVariable?: boolean; paidWithoutCheckReason?: string }): Promise<PaidResult> {
   const mem = env.lists().slips.find((s) => s._id === slipId)
   if (!mem) throw markErr('missing', 'Payslip not found.')
   if (mem.status === 'paid') throw markErr('already-paid', 'Already paid.')
   if (mem.status !== 'approved') throw markErr('not-approved', 'This payslip is not approved yet. Approve it first.')
+  { const g = payCheckGate(mem, opts.paidWithoutCheckReason, env.canManage); if (g) throw markErr(g.code, g.message, g.short) }   // second check: an approved payslip is paid once checked, or with a typed reason (re-judged inside the transaction below)
   if (opts.paidOn !== undefined && opts.paidOn !== null && (typeof opts.paidOn !== 'string' || _payBadDay(opts.paidOn))) throw markErr('invalid', 'The "paid on" date is not a real day.')
   const paidOnDay = typeof opts.paidOn === 'string' && opts.paidOn ? opts.paidOn : null
   const handedOverBy = opts.handedOverBy !== undefined && opts.handedOverBy !== null && String(opts.handedOverBy).trim() !== '' ? String(opts.handedOverBy).trim() : null
@@ -214,6 +233,7 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
     const live = stamp(slipId, sRaw as Row)
     if (live.status === 'paid') throw markErr('already-paid', 'Already paid.')
     if (live.status !== 'approved') throw markErr('not-approved', 'This payslip is not approved (any more). Reload the page.')
+    { const g = payCheckGate(live, opts.paidWithoutCheckReason, env.canManage); if (g) throw markErr(g.code, g.message, g.short) }
     if (live.employeeId !== empId) throw markErr('invalid', 'This payslip belongs to another employee now. Reload the page.')
     if (opts.skipVariable && live.loanVariable) throw markErr('variable', 'loan installment not entered')
     // every read at once (they were four sequential loops of one round trip per document)
@@ -274,6 +294,12 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
       applied: { at: now, by: env.u, advance, loan },
     }
     if (handedOverBy !== null) slipPatch.handedOverBy = handedOverBy
+    // Paid with no valid check (judged on the LIVE slip): the slip says so, with who, when and why, and the history gets a line
+    if (payUnchecked(live)) {
+      slipPatch.paidWithoutCheck = true; slipPatch.paidWithoutCheckReason = payNoCheckReason(opts.paidWithoutCheckReason)
+      slipPatch.paidWithoutCheckBy = env.u; slipPatch.paidWithoutCheckByName = env.name; slipPatch.paidWithoutCheckAt = now
+      slipPatch.manualAdjustments = (Array.isArray(live.manualAdjustments) ? live.manualAdjustments : []).concat([{ by: env.name, at: now, reason: 'paid without check', changes: {} }])
+    }
     // then write
     tx.update('Payslip Record', slipId, slipPatch)
     let empPatch: Row | null = null
@@ -303,12 +329,13 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
 export type PayOutcome = { ok: true; code: 'ok'; message: string; id: string; slip: Row; result: PaidResult; notes: string[] } | Refused
 /** js/payroll-individual.js _pindPayCore + pindMarkPaid. */
 /** The cheap local checks of mark paid (switch, role, slip known and approved-or-not, paid-on and handed-over-by wording). No read, no write: the store runs it BEFORE the optimistic flip so a plain refusal never flashes "Paid". */
-export function paidPreflight(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string } = {}): Refused | { ok: true; paidOn: string | null; handedOverBy: string | null } {
+export function paidPreflight(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; paidWithoutCheckReason?: string } = {}): Refused | { ok: true; paidOn: string | null; handedOverBy: string | null } {
   const b = begin(env)
   if (b) return b
   const mem = env.lists().slips.find((s) => s._id === slipId)
   if (!mem) return refusal('missing', 'Payslip not found. Reload the page.')
   if (mem.status === 'paid') return refusal('already-paid', 'Already paid.')
+  { const g = payCheckGate(mem, opts.paidWithoutCheckReason, env.canManage); if (g) return refusal(g.code, g.message, { short: g.short }) }   // a refusal here never flashes "Paid"
   const v = pcoreValidatePaid({ paidOn: opts.paidOn, handedOverBy: opts.handedOverBy }, mem, _payTodayPkt())
   if (!v.ok) return refusal(v.code, v.message)
   return { ok: true, paidOn: v.paidOn, handedOverBy: v.handedOverBy }
@@ -317,15 +344,16 @@ export function paidPreflight(env: PayEnv, slipId: string, opts: { paidOn?: stri
 function logLater(env: PayEnv, action: string, detail: string) {
   if (env.log) void Promise.resolve(env.log(action, detail)).catch(() => {})
 }
-export async function markPaid(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; skipVariable?: boolean } = {}): Promise<PayOutcome> {
+export async function markPaid(env: PayEnv, slipId: string, opts: { paidOn?: string; handedOverBy?: string; skipVariable?: boolean; paidWithoutCheckReason?: string } = {}): Promise<PayOutcome> {
   try {
     const v = paidPreflight(env, slipId, opts)
     if (!v.ok) return v
     if (busy.has(slipId)) return refusal('busy', 'This payslip is being paid right now.')
     busy.add(slipId)
     try {
-      const r = await markPaidTx(env, slipId, { paidOn: v.paidOn ?? undefined, handedOverBy: v.handedOverBy ?? undefined, skipVariable: !!opts.skipVariable })
+      const r = await markPaidTx(env, slipId, { paidOn: v.paidOn ?? undefined, handedOverBy: v.handedOverBy ?? undefined, skipVariable: !!opts.skipVariable, paidWithoutCheckReason: opts.paidWithoutCheckReason })
       logLater(env, 'Payslip paid', `${r.slip.employeeName || slipId} · ${fmtPKR(r.slip.netPayable)}`)
+      if (r.slip.paidWithoutCheck === true) logLater(env, 'Payslip paid without check', `${r.slip.employeeName || slipId} · ${r.slip.paidWithoutCheckReason || ''}`)
       return { ok: true, code: 'ok', message: 'Paid.', id: slipId, slip: r.slip, result: r, notes: payResultNotes(r) }
     } catch (e) {
       return fail(e)
@@ -338,7 +366,7 @@ export async function markPaid(env: PayEnv, slipId: string, opts: { paidOn?: str
 }
 
 /** The "Pay selected" loop (js/hrm.js 'Mark all'): one at a time, skipping a payslip whose loan installment was never entered. */
-export async function paySelected(env: PayEnv, ids: string[], opts: { paidOn: string; handedOverBy: string }): Promise<Array<{ id: string; r: PayOutcome }>> {
+export async function paySelected(env: PayEnv, ids: string[], opts: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }): Promise<Array<{ id: string; r: PayOutcome }>> {
   const out: Array<{ id: string; r: PayOutcome }> = []
   for (const id of ids) out.push({ id, r: await markPaid(env, id, { ...opts, skipVariable: true }) })
   return out
@@ -392,6 +420,9 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       if (st.stale) return refusal('stale-draft', STALE_TEXT(st.changed), { short: 'inputs changed since the draft — recalculate it' })
     }
     const patch = await env.store.transactStaff(async (tx) => {
+      // _pindHolidayHold: no approval while a holiday of the period is still expected. Read here, so one confirmed or moved a second ago counts.
+      const hold = payHoldText(((await tx.get('Policy', 'main')) as Row | null)?.holidays, period.periodStart, period.periodEnd)
+      if (hold) throw _pindErr('holiday-expected', hold)
       const sn = (await tx.get('Payslip Record', slipId)) as Row | null
       const e = (await tx.get('Employee Record', empId)) as Row | null
       if (!sn) throw _pindErr('missing', 'This payslip no longer exists. Reload the page.')
@@ -436,6 +467,40 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
   }
 }
 
+/** js/payroll-individual.js _pindCheck: the second check of an APPROVED payslip (afnan or ammar, never the person who approved it, never twice). `seen` is the net pay the checker was looking at. */
+export async function checkSlip(env: PayEnv, slipId: string, opts: { expectedRev?: number | null; seen?: { netPayable?: number } } = {}): Promise<StepOutcome> {
+  try {
+    if (!canCheckPayslips(env.u)) return refusal('forbidden', 'Only Afnan or Ammar can check a payslip.')
+    const b = begin(env)
+    if (b) return b
+    const mem = env.lists().slips.find((s) => s._id === slipId)
+    if (!mem) return refusal('missing', 'This payslip was not found. Reload the page.')
+    const seenNet = opts.seen && opts.seen.netPayable !== undefined ? Number(opts.seen.netPayable) : Number(mem.netPayable)
+    const patch = await env.store.transactStaff(async (tx) => {
+      const live = (await tx.get('Payslip Record', slipId)) as Row | null
+      if (!live) throw _pindErr('missing', 'This payslip no longer exists. Reload the page.')
+      if (live.status === 'paid') throw _pindErr('already-paid', 'This payslip is already paid.')
+      if (live.status !== 'approved') throw _pindErr('not-approved', 'Only an approved payslip can be checked.')
+      if (live.checkedBy) throw _pindErr('already-checked', 'This payslip is already checked.')
+      if (live.approvedBy && live.approvedBy === env.u) throw _pindErr('same-person', 'Someone else must check this: you approved it.')
+      const rev = Number(live.rev) || 0
+      if (opts.expectedRev !== undefined && opts.expectedRev !== null && Number(opts.expectedRev) !== rev) throw _pindErr('stale', 'This payslip was changed since you opened it. Reload it and try again.')
+      if (Number(live.netPayable) !== seenNet) throw _pindErr('changed', 'The net pay is not what you saw. Reload the payslip and look again.')
+      const now = Date.now()
+      const p = {
+        checkedBy: env.u, checkedByName: env.name, checkedAt: now, checkedNet: Number(live.netPayable), rev: rev + 1, updatedBy: env.u, updatedAt: now,
+        manualAdjustments: (Array.isArray(live.manualAdjustments) ? live.manualAdjustments : []).concat([{ by: env.name, at: now, reason: 'checked', changes: {} }]),
+      }
+      tx.update('Payslip Record', slipId, p)
+      return p
+    })
+    logLater(env, 'Payslip checked', `${mem.employeeName || slipId} · ${(_payDocPeriod(mem) || {}).label || ''}`)
+    return { ok: true, code: 'ok', message: 'Checked.', id: slipId, rev: patch.rev, status: 'approved' }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
 /** js/payroll-individual.js _pindUnapprove. */
 export async function unapproveSlip(env: PayEnv, slipId: string, opts: { expectedRev?: number | null } = {}): Promise<StepOutcome> {
   try {
@@ -449,10 +514,12 @@ export async function unapproveSlip(env: PayEnv, slipId: string, opts: { expecte
       const rev = Number(live.rev) || 0
       if (opts.expectedRev !== undefined && opts.expectedRev !== null && Number(opts.expectedRev) !== rev) throw _pindErr('stale', 'This payslip was changed since you opened it. Reload it and try again.')
       const now = Date.now()
-      const p = {
+      const p: Row = {
         status: 'draft', approvedBy: null, approvedByName: null, approvedAt: null, rev: rev + 1, updatedBy: env.u, updatedAt: now,
         manualAdjustments: (Array.isArray(live.manualAdjustments) ? live.manualAdjustments : []).concat([{ by: env.name, at: now, reason: 'unapproved', changes: {} }]),
       }
+      // the second check goes with the approval, and the history says so
+      if (live.checkedBy) { p.checkedBy = null; p.checkedByName = null; p.checkedAt = null; p.checkedNet = null; p.manualAdjustments = p.manualAdjustments.concat([{ by: env.name, at: now, reason: 'check cleared', changes: {} }]) }
       tx.update('Payslip Record', slipId, p)
       return p
     })

@@ -136,6 +136,90 @@ function _acctIsSuper(){return !!session&&_ACCT_SUPER_USERS.includes(session.u);
 // Kept under the old name so js/shared.js's four nav sites need no rename.
 function _canViewCash(){return _acctCanView();}
 
+// ── OUTSIDE WORK: printing, embroidery, sublimation and garment dye vendors (Afnan, 28 Dec 2026) ──
+// Their balances and bills are for the three below only, by USERNAME. Any other login (Raees, Arfat) keeps the
+// name, the contact and the gate passes. What such a login may not see is taken OUT of acctVendors, acctEntries and
+// acctCloses as soon as it is read, so every list, total, search, form and export leaves it out by itself.
+// This is the app only: firestore.rules still let any signed-in login read acct_entries and acct_vendors.
+const ACCT_OUTSIDE_USERS=['afnan','ammar','mustafa'];
+const _ACCT_OUT_WAIT_MS=8000;     // the page waits this long for the gate passes that say who does outside work
+function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u)||typeof qaCanLook==='function'&&qaCanLook();}   // the test login looks; its saves are refused
+// The usual four by name, whatever else is loaded: Asghar Printing, Nisa Embroidery / Al-Nisa, Aqib Sublimation, Febknit.
+const _ACCT_OUT_FIXED=/^(asghar$|asghar(ali)?print|nisa$|alnisa|nisaemb|aqib$|aqibsub|febknit)/;
+function _acctOutFixed(name){return _ACCT_OUT_FIXED.test(String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,''));}
+let _acctOutMemo=null;
+// Who else does outside work, as gate pass party keys: vendors on garment passes of a PO for one of the four jobs, on the
+// jobs of a PO and on a product, as far as this login has them in memory. The parties' aliases tie the spellings together.
+function _acctOutKeys(){
+  const passes=typeof allPasses!=='undefined'&&allPasses||[],pos=typeof allPOs!=='undefined'&&allPOs||[],parties=typeof _gpp!=='undefined'&&_gpp.parties||[],art=typeof _plibD!=='undefined'&&_plibD&&_plibD.art||null;
+  const m=_acctOutMemo,src=[passes,passes.length,pos,pos.length,parties,art];
+  if(m&&src.every((x,i)=>x===m.src[i]))return m;
+  const keys=new Set(),am=typeof gpcAliasMap==='function'?gpcAliasMap(parties).map:null;
+  const keyOf=n=>typeof gpcPartyKey==='function'?gpcResolveKey(gpcPartyKey(n),am):'';
+  const add=n=>{const k=keyOf(n);if(k)keys.add(k);};
+  for(const p of parties)if([p.key,p.name].concat(p.aliases||[]).some(_acctOutFixed))keys.add(p.key);
+  if(typeof vgpKindOf==='function')for(const p of passes)if(p&&!p.voided&&!p.cancelled&&vgpKindOf(p))add(p.partyId||p.dest);
+  if(typeof vgpJobs==='function')for(const po of pos)for(const j of vgpJobs(po))add(j.vendor);
+  if(art)for(const a of Object.values(art))for(const w of Object.values(a&&a.work||{}))if(w&&w.vendor&&!/^(unknown|not known|none|-+)$/i.test(w.vendor.trim()))add(w.vendor);
+  return _acctOutMemo={src,keys,keyOf};
+}
+function _acctOutName(name){if(!name)return false;const o=_acctOutKeys();return _acctOutFixed(name)||o.keys.has(o.keyOf(name));}
+// `outside` on the vendor is set by Afnan or Ammar in the profile: true or false; without it the name decides. "No" never opens the usual four.
+function _acctOutVendor(v){return !!v&&(_acctOutFixed(v.name)||v.outside===true||(v.outside!==false&&_acctOutName(v.name)));}
+function _acctOutEntry(e){
+  if(!e)return false;
+  if(e.vendorId){if(_acctOutside.some(v=>v._id===e.vendorId))return true;const v=_acctVendor(e.vendorId);if(v)return _acctOutVendor(v);if(!e.vendorName)return true;}   // a vendor nobody can name is not shown
+  return _acctOutName(e.vendorName||e.payee);
+}
+let _acctOutside=[];              // the vendors taken out: {_id,name,contact,active}, never money
+let _acctOutFloats=new Set();     // floats that carry an outside work bill this login does not see
+// What their payments did to Cash, a bank or a float, and nothing else: no vendor, no id, no note. Only the balances read it, so
+// Raees's Cash in hand is the drawer he counts. Everything that lists or adds up entries reads acctEntries and does not know it.
+let _acctOutMoney=[];
+function _acctHideOutside(){
+  if(_acctSeesOutside())return;
+  for(const v of acctVendors)if(_acctOutVendor(v))_acctOutside.push({_id:v._id,name:v.name,contact:v.contact||{},active:v.active});
+  acctVendors=acctVendors.filter(v=>!_acctOutside.some(o=>o._id===v._id));
+  acctEntries=acctEntries.filter(e=>{if(!_acctOutEntry(e))return true;if(e.floatId&&e.status!=='void')_acctOutFloats.add(e.floatId);
+    const fx=_acctEffect(e);if(fx.floatUsed||fx.floatBack||ACCT_ACCOUNTS.some(a=>fx[a.key]))_acctOutMoney.push({type:e.type,status:e.status,date:e.date,month:e.month,ts:e.ts,account:e.account,toAccount:e.toAccount,source:e.source,floatId:e.floatId,person:e.person,amount:e.amount});
+    return false;});
+  acctCloses=acctCloses.map(c=>c.payables?Object.assign({},c,{payables:Object.fromEntries(Object.entries(c.payables).filter(([id])=>acctVendors.some(v=>v._id===id)))}):c);
+}
+const ACCT_OUT_BAL_LINE='The balance also includes payments that are not listed here.';
+function _acctOutLive(){const cl=_acctLastClose();return _acctOutMoney.filter(e=>!cl||e.month>cl.month);}
+// The rows of one book, oldest first, with the unlisted payments put where they belong, so the running balance is the real one. `.type` with no `_id` = not listed.
+function _acctOutMerge(list,view,from,to){
+  const l=_acctIsMoney(view)?_acctOutLive().filter(e=>e.date>=from&&e.date<=to&&_acctEffect(e)[view]):[];
+  return l.length?list.concat(l).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.ts||0)-(b.ts||0)):list;
+}
+// The store login reads no gate passes at sign-in, so they are read here, beside the ledger. Never rejects.
+function _acctOutReady(){
+  if(_acctSeesOutside())return null;
+  const l=[];
+  if(typeof gppLoad==='function')l.push(gppLoad(false));
+  if(typeof gplEnsureLoaded==='function')l.push(gplEnsureLoaded());
+  const all=Promise.all(l.filter(Boolean).map(p=>p.catch(()=>{})));
+  let late=false,to;
+  all.then(()=>{clearTimeout(to);if(late){_acctHideOutside();_acctRerender();}});
+  return Promise.race([all,new Promise(ok=>{to=setTimeout(()=>{late=true;ok();},_ACCT_OUT_WAIT_MS);})]);
+}
+const _ACCT_OUT_FLOAT='An outside work bill was paid from this float, so only Afnan or Ammar can change or void it.';
+const ACCT_OUT_LINE='Outside work vendors are not included.';
+const _ACCT_OUT_NO='Afnan, Ammar or Mustafa records the bills and payments of outside work vendors (printing, embroidery, sublimation, garment dye).';
+// True, and says why, when this login asked for the money of an outside work vendor.
+function _acctOutRefuse(id){if(!id||!_acctOutside.some(v=>v._id===id))return false;showToast('This is an outside work vendor. Only Afnan, Ammar and Mustafa see the bills and the balance.',true);return true;}
+function _acctOutFormHint(){const t=_acctOutOnly()?'Only outside work vendors are listed. '+_ACCT_OUT_MARK:_acctOutside.length?'Outside work vendors are not listed. '+_ACCT_OUT_NO:'';return t?`<div style="font-size:13px;color:var(--muted);margin-top:4px">${t}</div>`:'';}
+// Mustafa: view only, but he records bills and payments of outside work vendors, and changes or voids his own. Only of vendors
+// MARKED `outside`: the mark is all the database can check (firestore.rules acctOutOwn), it knows no names and no gate passes.
+const _ACCT_OUT_TYPES=['purchase','payment'];
+const _ACCT_OUT_MARK='A vendor is missing? Afnan or Ammar sets "Outside work" to Yes in its profile.';
+function _acctOutOnly(){return _acctSeesOutside()&&!_acctCanEntry();}
+function _acctOutMarked(id){return (_acctVendor(id)||{}).outside===true;}
+function _acctMayWrite(e){return _acctCanEntry()||(_acctOutOnly()&&!!e&&_ACCT_OUT_TYPES.includes(e.type)&&e.by===_acctUser().by&&_acctOutMarked(e.vendorId));}
+// What a refused save says. The form stays open, so nothing typed is lost.
+function _acctSaveErr(what,e){const m=String(e&&e.message||e);return _acctOutOnly()&&/permission/i.test(m)?'Not saved: the database does not let your login do this yet. Ask Afnan or Ammar. What you typed is still here.':what+m;}
+function _acctOutNote(){return _acctSeesOutside()||!_acctLoaded?'':`<div class="acct-outnote">${ACCT_OUT_LINE}${_acctOutLive().length?' '+ACCT_OUT_BAL_LINE:''}</div>`;}
+
 // ── Helpers ──
 function _acctEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function _acctPKR(n){const v=Math.abs(Math.round(n||0));return (n<0?'−':'')+'₨'+v.toLocaleString('en-PK');}
@@ -216,19 +300,22 @@ async function loadAccountsData(force){
   if(_acctLoading)return _acctLoading;
   _acctLoading=(async()=>{
     _acctLoadErr=null;
+    const ready=_acctOutReady();
     const [v,s,c]=await Promise.all([
       _acctSafe('acct_vendors',()=>fsList('acct_vendors',300),[]),
       _acctSafe('acct_settings',()=>fsList('acct_settings',10),[]),
       _acctSafe('acct_closes',()=>fsList('acct_closes',300),[])
     ]);
-    acctVendors=v.val||[];
+    const vendors=v.val||[];
     acctSettings=(s.val||[]).find(d=>d._id==='main')||null;
-    acctCloses=(c.val||[]).sort((a,b)=>String(a.month).localeCompare(String(b.month)));
+    const closes=(c.val||[]).sort((a,b)=>String(a.month).localeCompare(String(b.month)));
     // Entries: everything after the latest close, or the whole ledger when
     // nothing has been closed yet (paged by fsList, never one body).
-    const last=acctCloses.length?acctCloses[acctCloses.length-1].month:null;
+    const last=closes.length?closes[closes.length-1].month:null;
     const e=await _acctSafe('acct_entries',()=>last?_acctQueryRange('acct_entries','month',_acctMonthAdd(last,1)):fsList('acct_entries',500),[]);
-    acctEntries=(e.val||[]);
+    if(ready)await ready;
+    acctVendors=vendors;acctCloses=closes;acctEntries=(e.val||[]);_acctOutside=[];_acctOutFloats=new Set();_acctOutMoney=[];
+    _acctHideOutside();
     _acctSort(acctEntries);
     const failed=[v,s,c,e].filter(r=>!r.ok);
     if(failed.length){
@@ -297,7 +384,7 @@ function _acctBalances(upToDate){
   const cl=_acctLastClose();
   const b={payables:Object.assign({},cl&&cl.payables||{}),floats:{}};
   for(const a of ACCT_ACCOUNTS)b[a.key]=_acctCloseBook(cl,a.key);
-  for(const e of _acctLive()){
+  for(const e of _acctLive().concat(_acctOutLive())){
     if(upToDate&&e.date>upToDate)continue;
     const fx=_acctEffect(e);
     for(const a of ACCT_ACCOUNTS)b[a.key]+=fx[a.key];
@@ -484,13 +571,15 @@ function _acctRows(){
     bal=_acctFilter.vendor?Math.round(_acctBalances(_acctAddDays(from<'1900-01-01'?'1900-01-01':from,-1)).payables[_acctFilter.vendor]||0):null;
   }
   const opening=bal;
-  const out=rows.map(e=>{
+  // a filtered book adds up only what it lists, for everyone
+  const filtered=_acctFilter.type||_acctFilter.vendor||_acctFilter.q;
+  const out=(filtered?rows:_acctOutMerge(rows,view,from,to)).map(e=>{
     const fx=_acctEffect(e);
     let inn=0,outv=0;
     if(_acctIsMoney(view)){inn=Math.max(0,fx[view]);outv=Math.max(0,-fx[view]);if(bal!=null)bal+=fx[view];}
     else if(view==='payables'){inn=Math.max(0,fx.payable);outv=Math.max(0,-fx.payable);if(bal!=null)bal+=fx.payable;}
     return {e,fx,inn,out:outv,bal:bal==null?null:Math.round(bal)};
-  });
+  }).filter(x=>x.e._id);
   return {rows:out,opening,closing:bal==null?null:Math.round(bal)};
 }
 
@@ -513,14 +602,17 @@ function _acctBookRows(view,from,to){
   const head=['Date','Type','Particulars','Vendor / Person','Ref','Source','In (PKR)','Out (PKR)','Balance (PKR)','Entered by','Note','Status'];
   const rows=[head,[from,'','Opening balance','','','','','',bal,'','','']];
   let tin=0,tout=0;
-  for(const e of list){
+  const all=_acctOutMerge(list,view,from,to);
+  for(const e of all){
     const fx=_acctEffect(e);
+    if(!e._id){bal+=fx[view];continue;}
     const d=(view==='payables')?fx.payable:fx[view];
     const inn=Math.max(0,d),out=Math.max(0,-d);
     if(e.status!=='void'){bal+=d;tin+=inn;tout+=out;}
     rows.push([e.date,ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,_acctParticulars(e),_acctVendorName(e)||e.person||'',e.ref||'',_acctSourceLabel(e),e.status==='void'?'':inn||'',e.status==='void'?'':out||'',e.status==='void'?'':Math.round(bal),e.byName||e.by||'',e.note||'',e.status==='void'?'VOID — '+(e.voidReason||''):'']);
   }
   rows.push([to,'','Closing balance','','','',tin,tout,Math.round(bal),'','','']);
+  if(all.length>list.length)rows.push([ACCT_OUT_BAL_LINE]);
   return rows;
 }
 function _acctAllRows(from,to){
@@ -539,11 +631,12 @@ window.acctExportStatement=async function(from,to){
   const b0=_acctBalances(_acctAddDays(from,-1)),b1=_acctBalances(to);
   const summary=[['GRVY Operations — Store Accounts statement'],['Period',from+' to '+to],['Generated',new Date().toLocaleString('en-PK')],['By',(session&&session.name)||''],[],
     ['Account','Opening','Closing']].concat(ACCT_ACCOUNTS.map(a=>[a.label,b0[a.key],b1[a.key]]),[['Vendor payables',Object.values(b0.payables).reduce((s,v)=>s+Math.max(0,v),0),Object.values(b1.payables).reduce((s,v)=>s+Math.max(0,v),0)],['Owed to runners',Object.values(_acctRunnerOwed(_acctAddDays(from,-1))).reduce((s,r)=>s+r.owed,0),Object.values(_acctRunnerOwed(to)).reduce((s,r)=>s+r.owed,0)],[],
-    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]));
+    ['Payables by vendor as of '+to,'Balance']]).concat(acctVendors.filter(v=>(b1.payables[v._id]||0)!==0).map(v=>[v.name,Math.round(b1.payables[v._id]||0)]),_acctSeesOutside()?[]:[[],[ACCT_OUT_LINE]].concat(_acctOutLive().length?[[ACCT_OUT_BAL_LINE]]:[]));
   const ok=await _acctXlsx([['Summary',summary]].concat(ACCT_ACCOUNTS.map(a=>[a.short+' book',_acctBookRows(a.key,from,to)]),[['All entries',_acctAllRows(from,to)]]),'Groovy-Cash-Statement-'+from+'_'+to);
   if(ok){showToast('Statement exported ✓');_acctLog('Cash statement exported',from+' → '+to);}
 };
 window.acctExportVendor=async function(vendorId,from,to){
+  if(_acctOutRefuse(vendorId))return;
   const v=_acctVendor(vendorId);if(!v){showToast('Vendor not found.',true);return;}
   from=from||'0000-00-00';to=to||_acctToday();
   const list=acctEntries.filter(e=>e.vendorId===vendorId&&e.date>=from&&e.date<=to&&e.status!=='pending').slice().reverse();
@@ -573,6 +666,7 @@ window.acctExportPayables=async function(){
     rows.push([v.name,_acctTermsLabel(v),Math.round(b.payables[v._id]||0),ag.overdue,ag.oldest||'',v.contact&&v.contact.phone||'']);
   }
   rows.push(['TOTAL','',_acctTotalPayables(),rows.slice(1).reduce((s,r)=>s+(r[3]||0),0),'','']);
+  if(!_acctSeesOutside())rows.push([ACCT_OUT_LINE]);
   if(await _acctXlsx([['Payables '+_acctToday(),rows]],'Groovy-Payables-'+_acctToday()))showToast('Payables exported ✓');
 };
 function _acctTermsLabel(v){
@@ -594,10 +688,12 @@ function acctRenderPage(id,m){
     loadAccountsData().then(()=>{if(currentPage===id)acctRenderPage(id,m);});
     return;
   }
+  _acctHideOutside();   // again: gate passes read since may name one more
   // Store items are needed for the purchase form's item picker.
   if(typeof _storeDataLoaded==='function'&&!_storeDataLoaded()&&typeof loadStoreData==='function')loadStoreData().catch(()=>{});
   let h=_acctPageHead(id);
   if(_acctLoadErr)h+=_acctLoadErrorCard();
+  h+=_acctOutNote();
   if(id==='acct-ledger')h+=_acctLedgerPage();
   else if(id==='acct-vendors')h+=_acctVendorsPage();
   else if(id==='acct-vendor')h+=_acctVendorPage();
@@ -609,6 +705,8 @@ function acctRenderPage(id,m){
   m.innerHTML=h;
   if(id==='acct-consumables')_acctConsAfterRender();
 }
+// js/acct-view.js (view only, off by default). Off or not loaded = every page below is unchanged.
+function _acctV(){return typeof acctViewOn==='function'&&acctViewOn();}
 function _acctRerender(){const m=document.getElementById('main-content');if(m&&String(currentPage).startsWith('acct-'))acctRenderPage(currentPage,m);}
 function _acctLoadErrorCard(){
   const e=_acctLoadErr;
@@ -630,7 +728,7 @@ function _acctPageHead(id){
   return `<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
     <div><div class="page-title">Store Accounts</div>
       <div style="font-size:13px;color:var(--muted);margin-top:2px">${ACCT_ACCOUNTS.map(a=>_acctEsc(a.short)+' '+_acctPKR(b[a.key])).join(' · ')} · Payables ${_acctPKR(_acctTotalPayables())}${review?` · <span style="color:var(--accent-urgent);font-weight:700">${review} to review</span>`:''}</div></div>
-    ${_acctCanEntry()?`<div style="display:flex;gap:8px;flex-wrap:wrap">
+    ${_acctCanEntry()||_acctOutOnly()?`<div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn-primary" style="width:auto;margin:0;padding:10px 16px" onclick="window.acctNewMenu()">+ New entry</button>
     </div>`:''}
   </div>
@@ -649,7 +747,7 @@ function _acctTile(label,value,opts){
 }
 
 /* ── LEDGER ── */
-function _acctLedgerPage(){
+function _acctLedgerOldHtml(){
   const b=_acctBalances();
   const floats=_acctOpenFloats();
   const floatSum=floats.reduce((s,f)=>s+f.left,0);
@@ -688,7 +786,7 @@ function _acctLedgerPage(){
 // The ledger's tabs: All entries, one BOOK per money account (Cash book,
 // MCB book, GROOVY MCB book, UBL book — read off ACCT_ACCOUNTS), Payables.
 function _acctViews(){return [['all','All entries']].concat(ACCT_ACCOUNTS.map(a=>[a.key,a.short+' book']),[['payables','Payables']]);}
-function _acctAlerts(floats){
+function _acctAlertItems(floats){
   const s=_acctSettings();const today=_acctToday();const mo=_acctThisMonth();
   const items=[];
   // Pay day: what is owed across every vendor, so the drawer can be planned.
@@ -740,8 +838,12 @@ function _acctAlerts(floats){
   }
   for(const e of acctEntries){
     if(e.status==='pending'&&_acctCanEntry())items.push({k:'warn',t:`Cash in of ${_acctPKR(e.amount)} (${_acctViaText(e.via)}) recorded by ${_acctEsc(e.byName||e.by)} — <b>confirm you received it</b>`,go:`window.acctOpenEntry('${e._id}')`});
-    if(e.stockPosted===false&&e.status!=='void')items.push({k:'urgent',t:`Purchase ${_acctDateLabel(e.date)} ${_acctEsc(_acctVendorName(e))} — <b>stock was not posted to inventory</b>${e.stockError?' ('+_acctEsc(e.stockError)+')':''}`,go:`window.acctOpenEntry('${e._id}')`});
+    if(ssStockUnposted(e,Date.now()))items.push({k:'urgent',t:`Purchase ${_acctDateLabel(e.date)} ${_acctEsc(_acctVendorName(e))} — <b>stock was not posted to inventory</b>${e.stockError?' ('+_acctEsc(e.stockError)+')':''}`,go:`window.acctOpenEntry('${e._id}')`});
   }
+  return items;
+}
+function _acctAlerts(floats){
+  const items=_acctAlertItems(floats);
   if(!items.length)return '';
   return `<div class="acct-alerts">${items.slice(0,8).map(i=>`<div class="acct-alert ${i.k}" onclick="${i.go}">${i.t}</div>`).join('')}${items.length>8?`<div class="acct-alert info">+${items.length-8} more</div>`:''}</div>`;
 }
@@ -762,7 +864,7 @@ function _acctLedgerTable(rows,opening,closing){
   for(const r of shown){
     const e=r.e;const fx=r.fx;
     const cls=[e.status==='void'?'void':'',e.status==='pending'?'pending':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'review':''].filter(Boolean).join(' ');
-    const flags=[e.photo?'<span title="Receipt attached">📎</span>':'',e.status==='pending'?'<span class="acct-chip warn">pending</span>':'',e.status==='void'?'<span class="acct-chip">void</span>':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'<span class="acct-chip urgent">review</span>':'',e.stockPosted===false?'<span class="acct-chip urgent">stock!</span>':'',e.stockPosted===true?'<span class="acct-chip ok">stock ✓</span>':'',e.edits&&e.edits.length?`<span class="acct-chip" title="Edited ${e.edits.length} time${e.edits.length===1?'':'s'} — open it for the history">edited</span>`:''].filter(Boolean).join(' ');
+    const flags=[e.photo?'<span title="Receipt attached">📎</span>':'',e.status==='pending'?'<span class="acct-chip warn">pending</span>':'',e.status==='void'?'<span class="acct-chip">void</span>':'',e.needsReview&&!e.reviewedAt&&e.status!=='void'?'<span class="acct-chip urgent">review</span>':'',ssStockUnposted(e,Date.now())?'<span class="acct-chip urgent">stock!</span>':'',e.stockPosted===true?'<span class="acct-chip ok">stock ✓</span>':'',e.edits&&e.edits.length?`<span class="acct-chip" title="Edited ${e.edits.length} time${e.edits.length===1?'':'s'} — open it for the history">edited</span>`:''].filter(Boolean).join(' ');
     const type=`<span class="acct-type">${ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type}</span>`;
     const who=_acctVendorName(e)||e.person||'';
     const cells=book
@@ -788,7 +890,192 @@ function _acctLedgerTable(rows,opening,closing){
   }
   h+=`</table></div>`;
   if(pages>1)h+=`<div class="acct-pager"><button class="btn-outline" ${_acctPage===0?'disabled':''} onclick="window.acctPageNav(${_acctPage-1})">← Newer</button><span>Page ${_acctPage+1} / ${pages}</span><button class="btn-outline" ${_acctPage>=pages-1?'disabled':''} onclick="window.acctPageNav(${_acctPage+1})">Older →</button></div>`;
-  return h;
+  return _acctV()?_acctViewTotals(h,rows.map(r=>r.e),acctEntries.filter(e=>_acctInView(e,_acctView)).length,{kind:_acctView==='payables'?'vendor':'',key:_acctIsMoney(_acctView)?_acctView:'',pages}):h;
+}
+// ── New look (ui-kit/src/screens/accounts/StoreLedger.tsx): the ledger page body (tiles, alerts, book tabs, filters, table) ─────────────
+// Behind the per-user flag in js/kit-mount.js (kitEnabled('StoreLedger'), off for everyone). Flag off, or the kit fails to load or throws:
+// _acctLedgerOldHtml() draws today's page, byte for byte. VIEW ONLY: every number comes from the functions the old page uses (_acctBalances,
+// _acctRows, _acctAlertItems ...), the page state (book, period, filters, page) stays in this file's own variables, and every button calls the
+// function today's button calls, so a reload keeps the chosen book, period and filters. The page head (tabs, + New entry) stays the old one.
+let _acctKitFocusQ=false;
+function _acctKitOn(key){return typeof kitEnabled==='function'&&kitEnabled(key);}
+function _acctKitSegs(html){   // '<b>x</b> y' (built with _acctEsc) to [{b:true,t:'x'},{t:' y'}]: plain data, no markup crosses to React
+  const un=s=>String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
+  const out=[];String(html).split(/(<b>|<\/b>)/).reduce((bold,part)=>{if(part==='<b>')return true;if(part==='</b>')return false;if(part)out.push(bold?{b:true,t:un(part)}:{t:un(part)});return bold;},false);
+  return out;
+}
+function _acctKitLedgerModel(){
+  const b=_acctBalances(),floats=_acctOpenFloats(),floatSum=floats.reduce((s,f)=>s+f.left,0),runnerOwed=_acctTotalRunnerOwed(),payables=_acctTotalPayables();
+  const overdue=acctVendors.reduce((s,v)=>s+_acctVendorAging(v._id).overdue,0);
+  const {rows,opening,closing}=_acctRows();
+  const book=_acctIsMoney(_acctView)||_acctView==='payables';
+  const total=rows.length,pages=Math.max(1,Math.ceil(total/ACCT_PAGE_SIZE));
+  if(_acctPage>=pages)_acctPage=pages-1;
+  const shown=rows.slice().reverse().slice(_acctPage*ACCT_PAGE_SIZE,(_acctPage+1)*ACCT_PAGE_SIZE);
+  const live=rows.filter(r=>r.e.status!=='void');
+  const sums=live.reduce((s,r)=>{for(const a of ACCT_ACCOUNTS)s[a.key]+=r.fx[a.key];s.pay+=r.fx.payable;return s;},Object.assign(_acctZeroAccounts(),{pay:0}));
+  const alerts=_acctAlertItems(floats);
+  const q=_acctKitFocusQ;_acctKitFocusQ=false;
+  return{
+    tiles:ACCT_ACCOUNTS.map(a=>({key:a.key,label:a.label,value:b[a.key],danger:b[a.key]<0}))
+      .concat([{key:'payables',label:'Owed to vendors',value:payables,danger:overdue>0,sub:(overdue>0?_acctPKR(overdue)+' overdue':(payables?'nothing overdue':''))}])
+      .concat([{key:'runners',label:'With runners',value:floatSum,danger:floats.some(f=>_acctDaysBetween(f.date,_acctToday())>_acctSettings().floatRedDays),sub:(floats.length?floats.length+' open float'+(floats.length>1?'s':''):'no open floats')+(runnerOwed?' · owed to runners '+_acctPKR(runnerOwed):'')}]),
+    alerts:alerts.slice(0,8).map(i=>({k:i.k,segs:_acctKitSegs(i.t),go:i.go})),moreAlerts:Math.max(0,alerts.length-8),
+    views:_acctViews().map(v=>({key:v[0],label:v[1]})),view:_acctView,book,payablesView:_acctView==='payables',
+    accounts:ACCT_ACCOUNTS.map(a=>({key:a.key,short:a.short})),
+    period:{preset:_acctPeriod.preset,from:_acctPeriod.from||'',to:_acctPeriod.to||'',label:_acctPeriodLabel()},
+    types:Object.entries(ACCT_TYPES).filter(t=>t[0]!=='opening').map(t=>({key:t[0],label:t[1].label})),
+    vendors:acctVendors.slice().sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(v=>({id:v._id,name:v.name||''})),
+    filter:{type:_acctFilter.type||'',vendor:_acctFilter.vendor||'',q:_acctFilter.q||''},focusQ:q,
+    rows:shown.map(r=>{const e=r.e;return{id:e._id,date:_acctDateLabel(e.date),type:ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,particulars:_acctParticulars(e),who:_acctVendorName(e)||e.person||'',ref:e.ref||'',source:_acctSourceLabel(e),
+      inn:r.inn,out:r.out,bal:r.bal!=null&&e.status!=='void'?r.bal:null,fx:Object.assign({},r.fx),amount:e.amount,void:e.status==='void',pending:e.status==='pending',
+      review:!!(e.needsReview&&!e.reviewedAt&&e.status!=='void'),stockBad:!!ssStockUnposted(e,Date.now()),stockOk:e.stockPosted===true,photo:!!e.photo,edits:e.edits&&e.edits.length?e.edits.length:0};}),
+    opening,closing,total,tin:live.reduce((s,r)=>s+r.inn,0),tout:live.reduce((s,r)=>s+r.out,0),sums,
+    page:_acctPage,pages,periodLabel:_acctPeriodLabel(),filtered:!!(_acctFilter.q||_acctFilter.type||_acctFilter.vendor)};
+}
+function _acctKitLedgerActions(){
+  return{
+    setView:v=>window.acctSetView(v),setPeriod:p=>window.acctSetPeriod(p),setRange:(k,v)=>window.acctSetRange(k,v),setFilter:(k,v)=>window.acctSetFilter(k,v),
+    search:v=>{_acctKitFocusQ=true;window.acctSearch(v);},pageNav:n=>window.acctPageNav(n),open:id=>window.acctOpenEntry(id),exportXlsx:()=>window.acctExportPrompt(),
+    alertGo:go=>{const d=document.createElement('div');d.setAttribute('onclick',go);d.click();},   // the old alert's own click string, run the way the old page runs it
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctLedgerOldHtml();},
+  };
+}
+function _acctLedgerKitMount(){
+  const host=document.getElementById('acct-kit-host');
+  if(!host)return;
+  kitMount(host,'StoreLedger',{vm:_acctKitLedgerModel(),actions:_acctKitLedgerActions()},()=>{if(host.isConnected!==false)host.innerHTML=_acctLedgerOldHtml();},'StoreLedger');
+}
+function _acctLedgerPage(){
+  if(!_acctKitOn('StoreLedger'))return _acctLedgerOldHtml();
+  setTimeout(_acctLedgerKitMount,0);
+  return '<div id="acct-kit-host"></div>';
+}
+// The Vendors page in the same way (flag 'StoreVendors'): the vendors table and the runners table are drawn by the kit; the categories card under
+// them stays today's markup until its own screen lands. Flag off: _acctVendorsOldHtml(), byte for byte.
+function _acctKitVendorsModel(){
+  const b=_acctBalances();
+  const list=acctVendors.slice().sort((x,y)=>(b.payables[y._id]||0)-(b.payables[x._id]||0)||(x.name||'').localeCompare(y.name||''));
+  const row=v=>{const ag=_acctVendorAging(v._id);const last=acctEntries.find(e=>e.vendorId===v._id&&e.type==='purchase'&&e.status!=='void');
+    return{id:v._id,name:v.name||'',inactive:v.active===false,outside:!!_acctOutVendor(v),
+      supplies:((ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||'')+(v.kind==='consumable'&&v.meter?' · '+(v.meter.label||v.meter.unit)+' @ '+_acctRatePKR(v.meter.rate):''),
+      terms:_acctTermsLabel(v),contact:((v.contact&&v.contact.person)||'')+(v.contact&&v.contact.phone?' · '+v.contact.phone:''),
+      owed:b.payables[v._id]||0,overdue:ag.overdue||0,last:last?_acctDateLabel(last.date):''};};
+  return{
+    total:_acctTotalPayables(),canEntry:_acctCanEntry(),
+    vendors:list.map(row),
+    outside:_acctOutside.slice().sort((x,y)=>(x.name||'').localeCompare(y.name||'')).map(v=>({id:v._id,name:v.name||'',inactive:v.active===false,contact:[v.contact&&v.contact.person,v.contact&&v.contact.phone].filter(Boolean).join(' · ')})),
+    runners:_acctRunnerStats().map(r=>({name:r.name,given:r.given,spent:r.spent,back:r.back,openLeft:r.openLeft,owed:r.owed,last:r.last?_acctDateLabel(r.last):''})),
+  };
+}
+function _acctKitVendorsActions(){
+  return{openVendor:id=>window.acctOpenVendor(id),openRunner:n=>window.acctOpenRunner(n),newVendor:()=>window.acctVendorWizard(),exportPayables:()=>window.acctExportPayables(),
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctVendorsOldHtml(true);}};
+}
+function _acctVendorsKitMount(){
+  const host=document.getElementById('acct-kit-host');
+  if(!host)return;
+  kitMount(host,'StoreVendors',{vm:_acctKitVendorsModel(),actions:_acctKitVendorsActions()},()=>{if(host.isConnected!==false)host.innerHTML=_acctVendorsOldHtml(true);},'StoreVendors');
+}
+function _acctVendorsPage(){
+  if(!_acctKitOn('StoreVendors'))return _acctVendorsOldHtml();
+  setTimeout(_acctVendorsKitMount,0);
+  return '<div id="acct-kit-host"></div>'+_acctCategoriesCard();
+}
+
+// ── Kit pages: Runner, Category, Vendor (flags StoreRunner, StoreCategory, StoreVendor; off = the old HTML above, byte for byte) ──
+// View only: each model reads what its old page reads; every button calls the old window.acct* function.
+function _acctKitEntryRow(e,third){
+  return{id:e._id,date:_acctDateLabel(e.date),type:ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type,part:_acctParticulars(e),cat:e.category||'',who:third,source:_acctSourceLabel(e),amount:Math.round(e.amount||0),out:e.type==='float_out'||e.type==='runner_pay'};
+}
+function _acctKitHostMount(name,model,actions,oldFn){
+  const host=document.getElementById('acct-kit-host');
+  if(!host)return;
+  kitMount(host,name,{vm:model(),actions:actions()},()=>{if(host.isConnected!==false)host.innerHTML=oldFn();},name);
+}
+function _acctKitRunnerModel(){
+  const name=_acctRunners().find(r=>_acctRunnerKey(r)===_acctRunnerKey(_acctRunnerId))||'';
+  if(!name)return{kind:'runner',found:false};
+  const rows=_acctRunnerEntries(name).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
+  const st=_acctRunnerStats().find(r=>r.name===name)||{given:0,spent:0,back:0,openLeft:0,owed:0};
+  const cl=_acctLastClose();
+  return{kind:'runner',found:true,name,since:cl?_acctMonthLabel(cl.month):'',canEntry:_acctCanEntry(),owed:st.owed,
+    tiles:[{l:'Floats given',v:st.given},{l:'Spent on bills',v:st.spent},{l:'Change back',v:st.back},{l:'Still to account for',v:st.openLeft,danger:st.openLeft>0},
+      {l:'Owed to runner',v:st.owed,danger:st.owed>0,sub:st.owed>0?'spent over the float, settle it':'nothing over the float'}],
+    rows:rows.map(e=>_acctKitEntryRow(e,_acctVendorName(e)))};
+}
+function _acctKitRunnerActions(){
+  return{back:()=>window.acctGo('acct-vendors'),open:id=>window.acctOpenEntry(id),
+    settle:n=>window.acctForm('runner_pay',{person:n}),give:n=>window.acctForm('float_out',{person:n}),
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctRunnerOldHtml();}};
+}
+function _acctRunnerPage(){
+  if(!_acctKitOn('StoreRunner'))return _acctRunnerOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreRunner',_acctKitRunnerModel,_acctKitRunnerActions,_acctRunnerOldHtml),0);
+  return '<div id="acct-kit-host"></div>';
+}
+function _acctKitCategoryModel(){
+  const name=_acctCategories().find(c=>_acctCategoryKey(c)===_acctCategoryKey(_acctCategoryId))||_acctCategoryId;
+  const rows=_acctCategoryEntries(name);
+  if(!name||(!rows.length&&!_acctCategories().some(c=>_acctCategoryKey(c)===_acctCategoryKey(name))))return{kind:'category',found:false};
+  rows.sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
+  const spent=rows.filter(e=>e.type==='purchase').reduce((s,e)=>s+Math.round(e.amount||0),0);
+  const floats=rows.filter(e=>e.type==='float_out').reduce((s,e)=>s+Math.round(e.amount||0),0);
+  const cl=_acctLastClose();
+  return{kind:'category',found:true,name,since:cl?_acctMonthLabel(cl.month):'',canEntry:false,owed:0,
+    tiles:[{l:'Spent on purchases',v:spent},{l:'Floats given',v:floats},{l:'Entries',v:rows.length,count:true}],
+    rows:rows.map(e=>_acctKitEntryRow(e,_acctVendorName(e)||e.person||'')),total:spent+floats};
+}
+function _acctKitCategoryActions(){
+  return{back:()=>window.acctGo('acct-vendors'),open:id=>window.acctOpenEntry(id),settle:()=>{},give:()=>{},
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctCategoryOldHtml();}};
+}
+function _acctCategoryPage(){
+  if(!_acctKitOn('StoreCategory'))return _acctCategoryOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreCategory',_acctKitCategoryModel,_acctKitCategoryActions,_acctCategoryOldHtml),0);
+  return '<div id="acct-kit-host"></div>';
+}
+function _acctKitVendorModel(v){
+  const ag=_acctVendorAging(v._id),bal=_acctVendorBalance(v._id);
+  const kind=(ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||v.kind;
+  const outOk=_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id));
+  const m={found:true,id:v._id,name:v.name,inactive:v.active===false,outsideWork:!!_acctOutVendor(v),kind,terms:_acctTermsLabel(v),
+    meter:v.kind==='consumable'&&v.meter?(v.meter.type==='weighed'?'weighed':'counted')+' in '+v.meter.unit+' @ '+_acctRatePKR(v.meter.rate):'',
+    nextPay:bal>0?(_acctIsPayDay(_acctToday())?'today':_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday()))):'',
+    contact:v.contact||{},supplies:v.supplies||[],notes:v.notes||'',bal,overdue:ag.overdue||0,oldest:ag.oldest?_acctDateLabel(ag.oldest):'',
+    can:{record:!!outOk,edit:_acctCanEntry(),daily:v.kind==='consumable',toggle:_acctCanAdmin(),del:_acctIsSuper()},
+    outNote:_acctOutOnly()&&_acctOutVendor(v)&&!_acctOutMarked(v._id),tab:_acctVendorTab,range:{from:_acctVendorRange.from||'',to:_acctVendorRange.to||''}};
+  if(_acctVendorTab==='statement'){
+    const from=_acctVendorRange.from||'0000-00-00',to=_acctVendorRange.to||'9999-99-99';
+    const list=acctEntries.filter(e=>e.vendorId===v._id&&e.date>=from&&e.date<=to).slice().reverse();
+    let b=from>'0000-00-00'?Math.round(_acctBalances(_acctAddDays(from,-1)).payables[v._id]||0):(_acctLastClose()?Math.round((_acctLastClose().payables||{})[v._id]||0):0);
+    const opening=b;
+    const rows=list.map(e=>{const fx=_acctEffect(e);if(e.status!=='void')b+=fx.payable;return{e,fx,b};});
+    m.statement={opening,closing:b,ranged:from>'0000-00-00',rows:rows.slice().reverse().map(r=>{const e=r.e,fx=r.fx,paidNow=e.type==='purchase'&&e.source!=='credit';
+      return{id:e._id,date:_acctDateLabel(e.date),part:_acctParticulars(e),paidNow,ref:e.ref||'',via:_acctSourceLabel(e),purchase:fx.payable>0?fx.payable:0,payment:fx.payable<0?-fx.payable:0,paidAmt:paidNow?Math.round(e.amount||0):0,bal:e.status==='void'?null:r.b,photo:!!e.photo,void:e.status==='void'};})};
+  }else if(_acctVendorTab==='rates'){
+    m.rates=_acctRateCard(v._id).map(c=>({desc:c.desc,code:c.itemCode,unit:c.unit,rate:_acctRatePKR(c.rate),min:_acctRatePKR(c.min),max:_acctRatePKR(c.max),n:c.n,qty:c.qty,date:_acctDateLabel(c.date),
+      trend:c.n>1&&c.min!==c.max?(c.rate>=c.max?'highest':c.rate<=c.min?'lowest':''):''}));
+  }else{
+    const today=_acctToday();
+    m.aging={advance:ag.advance||0,creditDays:ag.creditDays||0,unpaid:ag.unpaid.map(it=>{const age=_acctDaysBetween(it.date,today);const over=ag.creditDays>0&&age>ag.creditDays;
+      return{id:it.id&&it.id!=='__close'?it.id:'',date:_acctDateLabel(it.date),label:it.label,amount:it.amount,open:it.open,age,over,due:ag.creditDays>0?(over?'overdue '+(age-ag.creditDays)+'d':_acctDateLabel(_acctAddDays(it.date,ag.creditDays))):'',};})};
+  }
+  return m;
+}
+function _acctKitVendorActions(id){
+  return{back:()=>window.acctGo('acct-vendors'),open:e=>window.acctOpenEntry(e),tab:t=>window.acctVendorTab(t),range:(k,x)=>window.acctVendorRange(k,x),
+    record:()=>window.acctForm('purchase',{vendorId:id}),pay:()=>window.acctForm('payment',{vendorId:id}),edit:()=>window.acctVendorWizard(id),
+    daily:()=>window.acctOpenConsumable(id),excel:()=>window.acctExportVendor(id,_acctVendorRange.from,_acctVendorRange.to),
+    toggle:()=>window.acctVendorToggleActive(id),del:()=>window.acctVendorDelete(id),
+    openOld:()=>{const h=document.getElementById('acct-kit-host');if(h&&typeof kitUnmount==='function')kitUnmount(h);if(h)h.innerHTML=_acctVendorFallback();}};
+}
+function _acctVendorFallback(){const x=document.getElementById('acct-kit-passes');if(x)x.remove();return _acctVendorOldHtml();}
+function _acctVendorPage(){
+  const v=_acctVendor(_acctVendorId);
+  if(!_acctKitOn('StoreVendor')||!v||_acctOutside.find(x=>x._id===_acctVendorId))return _acctVendorOldHtml();
+  setTimeout(()=>_acctKitHostMount('StoreVendor',()=>_acctKitVendorModel(v),()=>_acctKitVendorActions(v._id),_acctVendorFallback),0);
+  return '<div id="acct-kit-host"></div><div id="acct-kit-passes">'+_acctVendorPasses(v)+'</div>';
 }
 window.acctSetView=function(v){_acctView=v;_acctPage=0;_acctRerender();};
 window.acctSetPeriod=function(p){_acctPeriod.preset=p;_acctPage=0;if(p==='custom'&&!_acctPeriod.from){_acctPeriod.from=_acctThisMonth()+'-01';_acctPeriod.to=_acctToday();}_acctRerender();};
@@ -803,7 +1090,7 @@ window.acctSearch=function(v){
 };
 
 /* ── VENDORS ── */
-function _acctVendorsPage(){
+function _acctVendorsOldHtml(noCats){
   const b=_acctBalances();
   const list=acctVendors.slice().sort((x,y)=>(b.payables[y._id]||0)-(b.payables[x._id]||0)||(x.name||'').localeCompare(y.name||''));
   let h=`<div class="card" style="padding:0;overflow:hidden">
@@ -819,7 +1106,7 @@ function _acctVendorsPage(){
     const ag=_acctVendorAging(v._id);
     const last=acctEntries.find(e=>e.vendorId===v._id&&e.type==='purchase'&&e.status!=='void');
     h+=`<tr onclick="window.acctOpenVendor('${v._id}')"${v.active===false?' class="void"':''}>
-      <td class="part"><b>${_acctEsc(v.name)}</b>${v.active===false?' <span class="acct-chip">inactive</span>':''}</td>
+      <td class="part"><b>${_acctEsc(v.name)}</b>${v.active===false?' <span class="acct-chip">inactive</span>':''}${_acctOutVendor(v)?' <span class="acct-chip">outside work</span>':''}</td>
       <td>${_acctEsc((ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||'')}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.label||v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}</td>
       <td>${_acctEsc(_acctTermsLabel(v))}</td>
       <td>${_acctEsc(v.contact&&v.contact.person||'')}${v.contact&&v.contact.phone?` · ${_acctEsc(v.contact.phone)}`:''}</td>
@@ -828,9 +1115,12 @@ function _acctVendorsPage(){
       <td class="num">${last?_acctDateLabel(last.date):'—'}</td>
     </tr>`;
   }
+  for(const v of _acctOutside.slice().sort((x,y)=>(x.name||'').localeCompare(y.name||'')))h+=`<tr onclick="window.acctOpenVendor('${v._id}')"${v.active===false?' class="void"':''}>
+      <td class="part"><b>${_acctEsc(v.name)}</b></td><td colspan="2">Outside work: gate passes only</td>
+      <td>${_acctEsc([v.contact.person,v.contact.phone].filter(Boolean).join(' · '))}</td><td colspan="3"></td></tr>`;
   h+=`</tbody></table></div></div>`;
   h+=_acctRunnersCard();
-  h+=_acctCategoriesCard();
+  if(!noCats)h+=_acctCategoriesCard();
   return h;
 }
 // ── Runners — everyone who takes a float, each with their own log ──
@@ -897,7 +1187,7 @@ window.acctOpenRunner=function(name){
   name=String(name||'').trim();if(!name)return;
   _acctRunnerId=name;_acctPage=0;window.showPage('acct-runner');
 };
-function _acctRunnerPage(){
+function _acctRunnerOldHtml(){
   const name=_acctRunners().find(r=>_acctRunnerKey(r)===_acctRunnerKey(_acctRunnerId))||'';
   if(!name)return `<div class="card"><div class="empty">Runner not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
   const rows=_acctRunnerEntries(name).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.ts||0)-(a.ts||0));
@@ -920,12 +1210,12 @@ function _acctRunnerPage(){
       ${_acctTile('Owed to runner',st.owed,{danger:st.owed>0,sub:st.owed>0?'spent over the float — settle it':'nothing over the float'})}
     </div>
   </div>`;
-  h+=`<div class="card" style="padding:0;overflow:hidden"><div class="acct-table-wrap"><table class="acct-table">
+  let tb=`<div class="acct-table-wrap"><table class="acct-table">
     <thead><tr><th>Date</th><th>Particulars</th><th>Category</th><th>Vendor</th><th class="num">Amount</th></tr></thead><tbody>`;
-  if(!rows.length)h+=`<tr><td colspan="5" class="empty" style="padding:28px">No floats given to ${_acctEsc(name)} yet.</td></tr>`;
+  if(!rows.length)tb+=`<tr><td colspan="5" class="empty" style="padding:28px">No floats given to ${_acctEsc(name)} yet.</td></tr>`;
   for(const e of rows){
     const type=`<span class="acct-type">${_acctEsc(ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}</span>`;
-    h+=`<tr onclick="window.acctOpenEntry('${e._id}')">
+    tb+=`<tr onclick="window.acctOpenEntry('${e._id}')">
       <td class="date">${_acctDateLabel(e.date)}</td>
       <td class="part">${type} ${_acctEsc(_acctParticulars(e))}</td>
       <td>${_acctEsc(e.category||'')}</td>
@@ -933,7 +1223,8 @@ function _acctRunnerPage(){
       <td class="num ${e.type==='float_out'||e.type==='runner_pay'?'out':''}">${_acctPKR(e.amount)}</td>
     </tr>`;
   }
-  h+=`</tbody></table></div></div>`;
+  tb+=`</tbody></table></div>`;
+  h+=`<div class="card" style="padding:0;overflow:hidden">${_acctV()?_acctViewTotals(tb,rows,rows.length):tb}</div>`;
   return h;
 }
 
@@ -992,7 +1283,7 @@ window.acctCategoryNew=function(){
   showToast(`Category "${name}" added.`);
   _acctRerender();
 };
-function _acctCategoryPage(){
+function _acctCategoryOldHtml(){
   const name=_acctCategories().find(c=>_acctCategoryKey(c)===_acctCategoryKey(_acctCategoryId))||_acctCategoryId;
   const rows=_acctCategoryEntries(name);
   if(!name||(!rows.length&&!_acctCategories().some(c=>_acctCategoryKey(c)===_acctCategoryKey(name))))return `<div class="card"><div class="empty">Category not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
@@ -1011,12 +1302,12 @@ function _acctCategoryPage(){
       ${_acctTile('Entries',rows.length)}
     </div>
   </div>`;
-  h+=`<div class="card" style="padding:0;overflow:hidden"><div class="acct-table-wrap"><table class="acct-table">
+  let tb=`<div class="acct-table-wrap"><table class="acct-table">
     <thead><tr><th>Date</th><th>Particulars</th><th>Vendor / person</th><th>Source</th><th class="num">Amount</th></tr></thead><tbody>`;
-  if(!rows.length)h+=`<tr><td colspan="5" class="empty" style="padding:28px">Nothing recorded under this category yet. A purchase's Category, or a float's, puts it here.</td></tr>`;
+  if(!rows.length)tb+=`<tr><td colspan="5" class="empty" style="padding:28px">Nothing recorded under this category yet. A purchase's Category, or a float's, puts it here.</td></tr>`;
   for(const e of rows){
     const type=`<span class="acct-type">${_acctEsc(ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}</span>`;
-    h+=`<tr onclick="window.acctOpenEntry('${e._id}')">
+    tb+=`<tr onclick="window.acctOpenEntry('${e._id}')">
       <td class="date">${_acctDateLabel(e.date)}</td>
       <td class="part">${type} ${_acctEsc(_acctParticulars(e))}</td>
       <td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td>
@@ -1024,13 +1315,19 @@ function _acctCategoryPage(){
       <td class="num">${_acctPKR(e.amount)}</td>
     </tr>`;
   }
-  if(rows.length)h+=`<tr class="tot"><td colspan="4">Total</td><td class="num"><b>${_acctPKR(spent+floats)}</b></td></tr>`;
-  h+=`</tbody></table></div></div>`;
+  if(rows.length)tb+=`<tr class="tot"><td colspan="4">Total</td><td class="num"><b>${_acctPKR(spent+floats)}</b></td></tr>`;
+  tb+=`</tbody></table></div>`;
+  h+=`<div class="card" style="padding:0;overflow:hidden">${_acctV()?_acctViewTotals(tb,rows,rows.length):tb}</div>`;
   return h;
 }
 window.acctOpenVendor=function(id){_acctVendorId=id;_acctVendorTab='statement';_acctVendorRange={from:'',to:''};window.showPage('acct-vendor');};
-function _acctVendorPage(){
-  const v=_acctVendor(_acctVendorId);
+function _acctVendorOldHtml(){
+  const v=_acctVendor(_acctVendorId),out=_acctOutside.find(x=>x._id===_acctVendorId);
+  if(out)return `<div class="card">
+    <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
+    <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(out.name)}</div>
+    <div style="font-size:13px;margin-top:6px">${[_acctEsc(out.contact.person||''),out.contact.phone?`<a href="tel:${_acctEsc(out.contact.phone)}" style="color:var(--text)">${_acctEsc(out.contact.phone)}</a>`:'',_acctEsc(out.contact.address||'')].filter(Boolean).join(' · ')}</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:6px">Outside work vendor. Only the gate passes are shown here.</div></div>`+_acctVendorPasses(out);
   if(!v)return `<div class="card"><div class="empty">Vendor not found. <button class="btn-outline" onclick="window.acctGo('acct-vendors')">Back to vendors</button></div></div>`;
   const ag=_acctVendorAging(v._id);const bal=_acctVendorBalance(v._id);
   const kind=(ACCT_VENDOR_KINDS.find(k=>k.key===v.kind)||{}).label||v.kind;
@@ -1038,7 +1335,7 @@ function _acctVendorPage(){
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
       <div style="min-width:0">
         <button class="btn-outline" style="padding:4px 10px;font-size:12px;margin-bottom:8px" onclick="window.acctGo('acct-vendors')">← Vendors</button>
-        <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(v.name)}${v.active===false?' <span class="acct-chip">inactive</span>':''}</div>
+        <div style="font-size:21px;font-weight:800;line-height:1.2">${_acctEsc(v.name)}${v.active===false?' <span class="acct-chip">inactive</span>':''}${_acctOutVendor(v)?' <span class="acct-chip" title="Only Afnan, Ammar and Mustafa see this vendor\'s bills and balance">outside work</span>':''}</div>
         <div style="font-size:13px;color:var(--muted);margin-top:4px">${_acctEsc(kind)} · ${_acctEsc(_acctTermsLabel(v))}${v.kind==='consumable'&&v.meter?` · ${_acctEsc(v.meter.type==='weighed'?'weighed':'counted')} in ${_acctEsc(v.meter.unit)} @ ${_acctRatePKR(v.meter.rate)}`:''}${_acctVendorBalance(v._id)>0?` · next pay day ${_acctIsPayDay(_acctToday())?'<b>today</b>':_acctEsc(_ACCT_WEEKDAYS[_acctWeekdayOf(_acctNextPayDay(_acctToday()))]+' '+_acctDateLabel(_acctNextPayDay(_acctToday())))}`:''}</div>
         <div style="font-size:13px;margin-top:6px">${v.contact&&v.contact.person?_acctEsc(v.contact.person)+' · ':''}${v.contact&&v.contact.phone?`<a href="tel:${_acctEsc(v.contact.phone)}" style="color:var(--text)">${_acctEsc(v.contact.phone)}</a>`:''}${v.contact&&v.contact.address?` · ${_acctEsc(v.contact.address)}`:''}</div>
         ${(v.supplies||[]).length?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${v.supplies.map(s=>`<span class="acct-chip">${_acctEsc(s)}</span>`).join('')}</div>`:''}
@@ -1050,17 +1347,17 @@ function _acctVendorPage(){
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
-      ${_acctCanEntry()?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
-      ${bal>0?`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay ${_acctPKR(bal)}</button>`:`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay vendor</button>`}
-      <button class="btn-outline" onclick="window.acctVendorWizard('${v._id}')">Edit profile</button>`:''}
+      ${_acctCanEntry()||(_acctOutOnly()&&_acctOutMarked(v._id))?`${_acctV()?_acctViewVendorButtons(v,bal):`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctForm('purchase',{vendorId:'${v._id}'})">Record purchase</button>
+      ${bal>0?`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay ${_acctPKR(bal)}</button>`:`<button class="btn-outline" onclick="window.acctForm('payment',{vendorId:'${v._id}'})">Pay vendor</button>`}`}
+      ${_acctCanEntry()?`<button class="btn-outline" onclick="window.acctVendorWizard('${v._id}')">Edit profile</button>`:''}`:''}
       ${v.kind==='consumable'?`<button class="btn-outline" onclick="window.acctOpenConsumable('${v._id}')">Daily log</button>`:''}
       <button class="btn-outline" onclick="window.acctExportVendor('${v._id}',_acctVendorRange.from,_acctVendorRange.to)">⬇ Excel</button>
       ${_acctCanAdmin()?`<button class="btn-outline" onclick="window.acctVendorToggleActive('${v._id}')">${v.active===false?'Reactivate':'Deactivate'}</button>`:''}
       ${_acctIsSuper()?`<button class="btn-outline acct-super" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVendorDelete('${v._id}')">Delete vendor…</button>`:''}
-    </div>
+    </div>${_acctOutOnly()&&_acctOutVendor(v)&&!_acctOutMarked(v._id)?`<div class="acct-outnote" style="margin:10px 0 0">You can record bills and payments here once Afnan or Ammar sets "Outside work" to Yes in this profile.</div>`:''}
   </div>`;
   const tabs=[['statement','Statement'],['rates','Rate card'],['aging','Unpaid bills']];
-  h+=`<div class="card" style="padding:0;overflow:hidden">
+  h+=`<div class="card"${_acctV()?' id="acct-v-list"':''} style="padding:0;overflow:hidden">
     <div class="acct-toolbar">
       <div class="gp-tabs" style="margin:0;max-width:360px;flex:1 1 240px">${tabs.map(t=>`<button class="gp-tab${_acctVendorTab===t[0]?' active':''}" onclick="window.acctVendorTab('${t[0]}')">${t[1]}</button>`).join('')}</div>
       ${_acctVendorTab==='statement'?`<input type="date" class="acct-sel" value="${_acctEsc(_acctVendorRange.from)}" onchange="window.acctVendorRange('from',this.value)"><input type="date" class="acct-sel" value="${_acctEsc(_acctVendorRange.to)}" onchange="window.acctVendorRange('to',this.value)">`:''}
@@ -1069,7 +1366,23 @@ function _acctVendorPage(){
   else if(_acctVendorTab==='rates')h+=_acctVendorRates(v);
   else h+=_acctVendorAgingTable(v,ag);
   h+=`</div>`;
-  return h;
+  return h+_acctVendorPasses(v);
+}
+// Read only: the gate passes that went to this vendor, from the passes and returns already in memory. No money here.
+const ACCT_PASS_MAX=50;
+function _acctVendorPasses(v){
+  const again=()=>{if(_acctVendorId===v._id&&currentPage==='acct-vendor')_acctRerender();};
+  if(!_gpp.parties&&!_gpp.loading&&!_gpp.partiesErr)gppLoad(false).then(again);   // the vendor's other names, read once
+  const wait=typeof gplEnsureLoaded==='function'?gplEnsureLoaded():null;if(wait)wait.then(again);   // the store login reads no passes at sign-in
+  const st=_gppPassState(),am=gpcAliasMap(_gpp.parties||[]).map,key=gpcResolveKey(gpcPartyKey(v.name),am);
+  const all=st.ok&&key?allPasses.filter(p=>gpcPartyOf(p,_gpp.parties||[])===key).sort((a,b)=>(b.ts||0)-(a.ts||0)):[];
+  const row=p=>{
+    const s=_gpBackState(p,_gpReturnedSoFar(p.id)),u=_acctEsc(_gpUnitLabel(p)),dead=p.voided||p.cancelled,out=dead||!p.expectReturn?0:Math.max(0,s.outstanding);
+    return `<tr${dead?' style="opacity:.6"':''}><td><b>${_acctEsc(p.id)}</b>${dead?' <span class="acct-chip">removed</span>':''}</td><td>${_acctEsc(p.date||'')}</td><td>${_acctEsc(p.poId||'-')}</td><td>${_acctEsc(p.purpose||'-')}</td><td class="num">${s.sent} ${u}</td><td class="num">${s.back}</td><td class="num"><b>${out}</b>${p.closedShort&&!dead?`<div style="font-size:12px">Closed short${vgpShortText(p,': ')}</div>`:''}</td><td>${_gppSizes(p).replace(/^ · /,'')||'-'}</td></tr>`;
+  };
+  return `<div class="card" style="padding:0;overflow:hidden"><div style="padding:14px 16px;font-weight:700">Gate passes${all.length?` (${all.length})`:''}</div>${!st.ok?`<div class="empty" role="${wait?'status':'alert'}">${wait?'Loading gate passes…':_acctEsc(st.why)}</div>`
+    :!all.length?`<div class="empty">No gate passes for ${_acctEsc(v.name)} yet.</div>`
+    :`<div class="acct-table-wrap"><table class="acct-table"><thead><tr><th>Gate pass</th><th>Date</th><th>PO</th><th>Job</th><th class="num">Sent</th><th class="num">Back</th><th class="num">Still out</th><th>Pieces by size</th></tr></thead><tbody>${all.slice(0,ACCT_PASS_MAX).map(row).join('')}</tbody></table></div>${all.length>ACCT_PASS_MAX?`<div class="empty">The newest ${ACCT_PASS_MAX} are shown.</div>`:''}`}</div>`;
 }
 window.acctVendorTab=function(t){_acctVendorTab=t;_acctRerender();};
 window.acctVendorRange=function(k,v){_acctVendorRange[k]=v;_acctRerender();};
@@ -1091,7 +1404,7 @@ function _acctVendorStatement(v){
       <td class="num bal">${e.status==='void'?'':_acctPKR(r.bal)}</td><td class="flags">${e.photo?'📎':''}${e.status==='void'?'<span class="acct-chip">void</span>':''}</td></tr>`;
   }
   h+=`</tbody><tfoot><tr class="tot"><td colspan="6">Closing balance</td><td class="num bal">${_acctPKR(bal)}</td><td></td></tr></tfoot></table></div>`;
-  return h;
+  return _acctV()?_acctViewTotals(h,list,acctEntries.filter(e=>e.vendorId===v._id).length,{kind:'vendor'}):h;
 }
 function _acctVendorRates(v){
   const card=_acctRateCard(v._id);
@@ -1113,7 +1426,7 @@ function _acctVendorAgingTable(v,ag){
     h+=`<tr${it.id&&it.id!=='__close'?` onclick="window.acctOpenEntry('${it.id}')"`:''}><td class="date">${_acctDateLabel(it.date)}</td><td class="part">${_acctEsc(it.label)}</td><td class="num">${_acctPKR(it.amount)}</td><td class="num out">${_acctPKR(it.open)}</td><td class="num ${over?'out':''}">${age}d</td><td>${ag.creditDays>0?(over?`<span class="acct-chip urgent">overdue ${age-ag.creditDays}d</span>`:_acctDateLabel(_acctAddDays(it.date,ag.creditDays))):'—'}</td></tr>`;
   }
   h+=`</tbody></table></div>`;
-  return h;
+  return _acctV()?_acctViewUnpaid(h,ag):h;
 }
 window.acctVendorToggleActive=async function(id){
   const v=_acctVendor(id);if(!v)return;
@@ -1125,8 +1438,8 @@ window.acctVendorToggleActive=async function(id){
 };
 
 /* ── CONSUMABLES (daily meter logs) ── */
-window.acctOpenConsumable=function(vendorId,month){_acctConsVendor=vendorId||_acctConsVendor;_acctConsMonth=month||_acctConsMonth||_acctThisMonth();window.showPage('acct-consumables');};
-function _acctConsumablesPage(){
+window.acctOpenConsumable=function(vendorId,month){if(_acctOutRefuse(vendorId))return;_acctConsVendor=vendorId||_acctConsVendor;_acctConsMonth=month||_acctConsMonth||_acctThisMonth();window.showPage('acct-consumables');};
+function _acctConsumablesOldHtml(){
   const vendors=acctVendors.filter(v=>v.kind==='consumable'&&v.active!==false);
   if(!vendors.length)return `<div class="card"><div class="empty" style="padding:32px">No daily-consumable vendors yet.<br><span style="font-size:13px">Create a vendor and answer <b>“Daily consumable”</b> to the “what do they supply” question — the wizard then asks whether it is counted (bottles) or weighed (gas, kg) and at what rate.</span>${_acctCanEntry()?`<div style="margin-top:12px"><button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctVendorWizard(null,'consumable')">+ New consumable vendor</button></div>`:''}</div></div>`;
   if(!_acctConsVendor||!vendors.some(v=>v._id===_acctConsVendor))_acctConsVendor=vendors[0]._id;
@@ -1151,6 +1464,7 @@ function _acctConsumablesPage(){
   return h;
 }
 function _acctConsAfterRender(){
+  if(document.getElementById('acct-kit-host'))return _acctKitConsStart();
   const v=_acctVendor(_acctConsVendor);if(!v)return;
   const month=_acctConsMonth;
   _acctMeterLogs(v._id,month).then(logs=>{
@@ -1226,26 +1540,28 @@ window.acctConsSave=async function(vendorId,date){
     if(grid){const tf=grid.querySelector('tfoot');if(tf){const tmp=document.createElement('div');tmp.innerHTML=_acctConsGrid(v,_acctMonthOf(date),logs);const nf=tmp.querySelector('tfoot');if(nf)tf.innerHTML=nf.innerHTML;const row=grid.querySelector(`.acct-cons-in[data-date="${date}"]`);const nrow=tmp.querySelector(`.acct-cons-in[data-date="${date}"]`);if(row&&nrow){const tr=row.closest('tr'),ntr=nrow.closest('tr');if(tr&&ntr){const cells=tr.querySelectorAll('td'),ncells=ntr.querySelectorAll('td');cells.forEach((c,ix)=>{if(!c.querySelector('input')&&ncells[ix])c.innerHTML=ncells[ix].innerHTML;});}}}}
   }catch(e){showToast('Could not save the day: '+e.message,true);}
 };
-window.acctConsGenerate=async function(vendorId,month){
+// ui (the new look only): {no(text) shows a refusal beside the form, ask(info) opens the kit's window and resolves true or false}. Without it: today's toasts and confirm.
+window.acctConsGenerate=async function(vendorId,month,ui){
   const v=_acctVendor(vendorId);if(!v)return;
+  const no=t=>ui?ui.no(t):showToast(t,true);
   const m=v.meter||{};
   const logs=await _acctMeterLogs(vendorId,month,true);
   const tot=logs.reduce((s,l)=>s+_acctConsNet(m,l),0);
   const amt=logs.reduce((s,l)=>s+Math.round(_acctConsNet(m,l)*(l.rate!=null?l.rate:(m.rate||0))),0);
   const key=vendorId+'_'+month;
-  if(acctEntries.some(e=>e.meterKey===key&&e.status!=='void')){showToast('A bill for this month already exists.',true);return;}
-  if(!amt){showToast('Nothing to bill — the log is empty.',true);return;}
-  if(!confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`))return;
+  if(acctEntries.some(e=>e.meterKey===key&&e.status!=='void')){no('A bill for this month already exists.');return;}
+  if(!amt){no('Nothing to bill — the log is empty.');return;}
+  if(!(ui?await ui.ask({kind:'bill',month:_acctMonthLabel(month),vendor:v.name,amount:amt,sum:`${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)}`}):confirm(`Generate ${_acctMonthLabel(month)} bill for ${v.name}?\n\n${tot} ${m.unit}${m.type==='weighed'?'':'s'} × ${_acctRatePKR(m.rate)} = ${_acctPKR(amt)}\n\nIt goes on their account as a credit purchase; pay it from the vendor page.`)))return;
   const days=logs.filter(l=>l.qty!=null).length;
   const entry=Object.assign(_acctBase('purchase'),{vendorId,vendorName:v.name,source:'credit',account:null,amount:amt,date:month+'-'+_acctPad(Math.min(_acctDaysInMonth(month),parseInt(_acctToday().slice(8))||28)),month:month>_acctThisMonth()?month:(month===_acctThisMonth()?month:month),lines:[{itemCode:'',desc:`${v.name} · ${_acctMonthLabel(month)} · ${days} day${days===1?'':'s'} logged`,qty:tot,unit:m.unit,rate:m.rate||0,total:amt}],category:'Utilities',ref:'',note:'Generated from the daily log',meterKey:key,vendorBillAmount:null});
   entry.date=month===_acctThisMonth()?_acctToday():month+'-'+_acctPad(_acctDaysInMonth(month));entry.month=_acctMonthOf(entry.date);
-  if(_acctMonthClosed(entry.month)){showToast('That month is closed — the bill would land in a closed month.',true);return;}
+  if(_acctMonthClosed(entry.month)){no('That month is closed — the bill would land in a closed month.');return;}
   const row=await _acctWrite(entry);
   if(row){showToast('Bill generated ✓ — now enter the vendor\'s own bill amount to compare');_acctRerender();}
 };
-window.acctConsCompare=async function(entryId){
+window.acctConsCompare=async function(entryId,typed){
   const e=_acctById(entryId);if(!e)return;
-  const v=prompt(`Amount on ${_acctVendorName(e)}'s own bill (₨)? Ours is ${_acctPKR(e.amount)}.`,e.vendorBillAmount!=null?String(e.vendorBillAmount):'');
+  const v=typed!==undefined?typed:prompt(`Amount on ${_acctVendorName(e)}'s own bill (₨)? Ours is ${_acctPKR(e.amount)}.`,e.vendorBillAmount!=null?String(e.vendorBillAmount):'');
   if(v==null)return;
   const n=parseInt(String(v).replace(/[^0-9]/g,''));if(isNaN(n)){showToast('Enter a number.',true);return;}
   const ok=await _acctPatch(entryId,{vendorBillAmount:n});
@@ -1279,6 +1595,7 @@ function _acctConsPdfData(v,month,logs){
     issuedBy:_acctUser().byName,urduLevel:'none'};
 }
 window.acctConsPdf=async function(vendorId,month){
+  if(_acctOutRefuse(vendorId))return;
   const v=_acctVendor(vendorId);if(!v){showToast('Vendor not found.',true);return;}
   if(!month&&typeof vendorId==='string')month=_acctConsMonth||_acctThisMonth();
   if(typeof window.printDocument!=='function'){showToast('The print engine is not loaded — reload the app and try again.',true);return;}
@@ -1291,7 +1608,7 @@ window.acctConsPdf=async function(vendorId,month){
 };
 
 /* ── REVIEW & CLOSE (owners) ── */
-function _acctReviewPage(){
+function _acctReviewOldHtml(){
   if(!_acctCanAdmin())return '<div class="card"><div class="empty">Owners only.</div></div>';
   const s=_acctSettings();
   const queue=acctEntries.filter(e=>e.needsReview&&!e.reviewedAt&&e.status!=='void');
@@ -1304,23 +1621,23 @@ function _acctReviewPage(){
     <div class="card-title">Needs review · ${queue.length}</div>
     ${queue.length?`<div class="acct-table-wrap"><table class="acct-table"><thead><tr><th>Date</th><th>Particulars</th><th>Vendor / person</th><th class="num">Amount</th><th>Why</th><th>By</th><th></th></tr></thead><tbody>${queue.map(e=>`<tr onclick="window.acctOpenEntry('${e._id}')"><td class="date">${_acctDateLabel(e.date)}</td><td class="part">${_acctEsc(_acctParticulars(e))}</td><td>${_acctEsc(_acctVendorName(e)||e.person||'')}</td><td class="num">${_acctPKR(e.amount)}</td><td>${(e.reviewFlags||[]).map(f=>`<span class="acct-chip urgent">${_acctEsc(f)}</span>`).join(' ')}${(e.reviewFlags||[]).includes('edited')&&e.edits&&e.edits.length?`<div class="acct-hist-why">${_acctEsc(e.edits[e.edits.length-1].byName||'')}: “${_acctEsc(e.edits[e.edits.length-1].reason||'')}”</div>`:''}</td><td>${_acctEsc(e.byName||e.by)}</td><td class="flags"><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();window.acctReview('${e._id}')">Clear</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty" style="padding:18px">Nothing waiting. Entries above the approval limit (${s.approvalLimit?_acctPKR(s.approvalLimit):'off'}) or without a receipt above ${_acctPKR(s.receiptRequiredAbove)} land here.</div>`}
   </div>`;
-  if(pending.length)h+=`<div class="card"><div class="card-title">Cash in awaiting Raees's confirmation · ${pending.length}</div>${pending.map(e=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><span>${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${_acctEsc(e.byName||e.by)}</span><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctOpenEntry('${e._id}')">Open</button></div>`).join('')}</div>`;
+  if(pending.length)h+=`<div class="card"${_acctV()?' id="acct-cv-pending" tabindex="-1"':''}><div class="card-title">Cash in awaiting Raees's confirmation · ${pending.length}</div>${pending.map(e=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><span>${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${_acctEsc(e.byName||e.by)}</span><button class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctOpenEntry('${e._id}')">Open</button></div>`).join('')}</div>`;
   const whq=_acctWh();
   if(whq&&whq.ready&&!whq.err&&(whq.pending.length||whq.orphans.length||whq.changed.length)){const t=_acctWhTotals(whq.pending);h+=`<div class="card"><div class="card-title">From the warehouse</div><div style="font-size:14px;line-height:1.6">${whq.pending.length?`<b>${whq.pending.length}</b> payment${whq.pending.length===1?'':'s'} (${_acctPKR(t.all)}) not yet confirmed as received — they are not in the books, and a month cannot be closed while any dated in it is waiting.`:''}${whq.orphans.length?`<div style="color:var(--accent-urgent)"><b>${whq.orphans.length}</b> received payment${whq.orphans.length===1?'':'s'} whose sale was voided or un-collected afterwards.</div>`:''}${whq.changed.length?`<div><b>${whq.changed.length}</b> bill${whq.changed.length===1?'':'s'} changed after the money was received.</div>`:''}</div><button class="btn-outline" style="margin-top:8px" onclick="window.acctWarehouse()">Open</button></div>`;}
   h+=`<div class="card">
     <div class="card-title">Month close</div>
     ${lastClose?`<div style="font-size:13px;color:var(--muted);margin-bottom:10px">Last closed: <b>${_acctMonthLabel(lastClose.month)}</b> by ${_acctEsc(lastClose.closedByName||lastClose.closedBy||'')} · cash book ${_acctPKR(lastClose.cashBook)} / counted ${_acctPKR(lastClose.cashCounted)}${lastClose.variance?` · variance ${_acctPKR(lastClose.variance)}`:' · no variance'}</div>`:`<div style="font-size:13px;color:var(--muted);margin-bottom:10px">No month has been closed yet. Closing a month freezes it (no new entries, no voids) and stores a checkpoint so the ledger never has to replay from day one.</div>`}
-    ${_acctMonthClosed(closable)?`<div class="empty" style="padding:12px">${_acctMonthLabel(closable)} is already closed. The current month can be closed once it ends.</div>`:`
+    ${_acctMonthClosed(closable)?`<div class="empty" style="padding:12px">${_acctMonthLabel(closable)} is already closed. The current month can be closed once it ends.</div>`:`${_acctV()?_acctViewCloseBox(closable):''}
     <div class="form-grid">
       <div class="field"><label>Month to close</label><input value="${_acctMonthLabel(closable)}" readonly></div>
       <div class="field"><label>Cash book balance at ${closable}-${_acctDaysInMonth(closable)}</label><input value="${_acctPKR(b.cash)}" readonly></div>
       <div class="field"><label>Cash actually counted (₨) *</label><input id="acct-close-counted" type="number" inputmode="numeric" min="0" placeholder="0" oninput="window.acctClosePreview(${b.cash})"></div>
       ${ACCT_BANKS.map(a=>`<div class="field"><label>${_acctEsc(a.short)} balance (book)</label><input value="${_acctPKR(b[a.key])}" readonly></div>
       <div class="field"><label>${_acctEsc(a.short)} statement balance (₨) — blank = matches</label><input id="acct-close-bank-${a.key}" type="number" inputmode="numeric" placeholder="${Math.round(b[a.key])}" oninput="window.acctClosePreview(${b.cash})"></div>`).join('')}
-      <div class="field" style="grid-column:1/-1"><label>Note (required if there is a variance)</label><input id="acct-close-note" placeholder="e.g. ₨200 short — torn note replaced"></div>
+      <div class="field" style="grid-column:1/-1"><label>Note (required if there is a variance)</label><input id="acct-close-note"${_acctV()?' oninput="window.acctViewPaint()"':''} placeholder="e.g. ₨200 short — torn note replaced"></div>
     </div>
     <div id="acct-close-prev" style="font-size:13px;margin:8px 0;min-height:18px;color:var(--muted)"></div>
-    <button class="btn-primary" style="width:auto;padding:10px 16px" onclick="window.acctCloseMonth('${closable}')">Close ${_acctMonthLabel(closable)}</button>`}
+    <button class="btn-primary" style="width:auto;padding:10px 16px" onclick="window.${_acctV()?'acctViewClose':'acctCloseMonth'}('${closable}')">Close ${_acctMonthLabel(closable)}</button>`}
     ${acctCloses.length?`<div style="margin-top:14px;font-size:13px"><b>Closed months:</b> ${acctCloses.slice().reverse().map(c=>`<span class="acct-chip ok">${c.month}</span>`).join(' ')}</div>`:''}
   </div>`;
   if(_acctIsSuper()){
@@ -1346,13 +1663,15 @@ function _acctReviewPage(){
     </div>
     <button class="btn-outline" style="margin-top:10px" onclick="window.acctSaveSettings()">Save settings</button>
   </div>`;
-  h+=`<div class="card">
+  return h+_acctLegacyCard();
+}
+function _acctLegacyCard(){
+  return `<div class="card">
     <div class="card-title">Legacy cash ledger</div>
     <div style="font-size:13px;color:var(--muted);line-height:1.5">Entries from the old Cash Ledger (<code>store_cash_ledger</code>) are not shown here. Import them once as ledger entries — safe to run again, rows already imported are skipped. SadaPay / EasyPaisa rows are mapped to Cash with a note.</div>
     <button class="btn-outline" style="margin-top:10px" onclick="window.acctImportLegacy()">Import legacy entries</button>
     <div id="acct-import-log" style="font-size:13px;margin-top:8px"></div>
   </div>`;
-  return h;
 }
 // What each bank's statement says at month end, from the close form. A blank
 // field means "matches the book" — no adjustment. Pure over its inputs.
@@ -1373,6 +1692,7 @@ window.acctClosePreview=function(book){
   const bk=_acctCloseBankCounts(_acctBalances(_acctMonthAdd(_acctThisMonth(),-1)+'-31'),k=>document.getElementById('acct-close-bank-'+k)?.value);
   for(const a of ACCT_BANKS){const r=bk[a.key];if(r.entered&&!isNaN(r.variance)&&r.variance!==0)parts.push(`<span style="color:var(--accent-urgent);font-weight:700">${_acctEsc(a.short)} ${r.variance>0?'surplus':'short'} ${_acctPKR(Math.abs(r.variance))}</span> — an adjustment of ${_acctSigned(r.variance)} on ${_acctEsc(a.short)}.`);}
   el.innerHTML=parts.join('<br>');
+  if(_acctV())window.acctViewPaint();
 };
 // Warehouse money the month took in and Raees has not confirmed would be
 // counted TWICE by a close: once in the counted drawer (the count variance
@@ -1383,6 +1703,10 @@ window.acctClosePreview=function(book){
 async function _acctWhCloseBlock(last){
   if(!_acctWhOn()||!_acctCanEntry())return null;
   await Promise.all([loadWhSales(true),whsLoadConfirmations(true)]);
+  return _acctWhBlockText(last);
+}
+// The same answer from what is in memory, for the list on Review & close (js/acct-view.js).
+function _acctWhBlockText(last){
   const wh=_acctWh();
   if(!wh||!wh.ready)return 'Warehouse sales are still loading — try the close again in a moment.';
   if(wh.err)return `Warehouse sales could not be read (${wh.err.col}) — a month cannot be closed without checking nothing from the warehouse is waiting.`;
@@ -1391,29 +1715,31 @@ async function _acctWhCloseBlock(last){
   const t=_acctWhTotals(open);
   return `${open.length} warehouse payment${open.length===1?' is':'s are'} not yet confirmed (${_acctPKR(t.all)}) — confirm ${open.length===1?'it':'them'} in From the warehouse first, or the drawer count and the later confirmation would both add ${open.length===1?'it':'them'}.`;
 }
-window.acctCloseMonth=async function(month){
+window.acctCloseMonth=async function(month,ui){   // ui: see acctConsGenerate
   if(!_acctCanAdmin())return;
+  const no=t=>ui?ui.no(t):showToast(t,true);
+  if(!_acctSeesOutside()){no('Afnan or Ammar closes the month: this login does not see every bill.');return;}
   const counted=parseInt(document.getElementById('acct-close-counted')?.value);
   const note=(document.getElementById('acct-close-note')?.value||'').trim();
-  if(isNaN(counted)||counted<0){showToast('Enter the counted cash.',true);return;}
-  if(_acctMonthClosed(month)){showToast('Already closed.',true);return;}
-  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);return;}
+  if(isNaN(counted)||counted<0){no('Enter the counted cash.');return;}
+  if(_acctMonthClosed(month)){no('Already closed.');return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){no('Confirm or void the pending cash-in entries first.');return;}
   // The books as they are NOW: this page can be hours old, and an entry it does not hold would be left out of the closing balance for good.
   await loadAccountsData(true);
-  if(_acctLoadErr){showToast('Store Accounts could not be read, so the month was not closed. Check the connection and try again.',true);return;}
-  if(_acctMonthClosed(month)){showToast('Already closed.',true);_acctRerender();return;}
-  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){showToast('Confirm or void the pending cash-in entries first.',true);_acctRerender();return;}
+  if(_acctLoadErr){no('Store Accounts could not be read, so the month was not closed. Check the connection and try again.');return;}
+  if(_acctMonthClosed(month)){no('Already closed.');_acctRerender();return;}
+  if(acctEntries.some(e=>e.status==='pending'&&e.month<=month)){no('Confirm or void the pending cash-in entries first.');_acctRerender();return;}
   const last=month+'-'+_acctDaysInMonth(month);
   const whBlock=await _acctWhCloseBlock(last);
-  if(whBlock){showToast(whBlock,true);return;}
+  if(whBlock){no(whBlock);return;}
   const b=_acctBalances(last);
   const variance=counted-b.cash;
   const banks=_acctCloseBankCounts(b,k=>document.getElementById('acct-close-bank-'+k)?.value);
   const badBank=ACCT_BANKS.find(a=>isNaN(banks[a.key].variance));
-  if(badBank){showToast(`Enter ${badBank.short}'s statement balance as a number, or leave it blank.`,true);return;}
+  if(badBank){no(`Enter ${badBank.short}'s statement balance as a number, or leave it blank.`);return;}
   const bankVar=ACCT_BANKS.filter(a=>banks[a.key].variance!==0);
-  if((variance!==0||bankVar.length)&&!note){showToast('A variance needs a note.',true);return;}
-  if(!confirm(`Close ${_acctMonthLabel(month)}?\n\nCash book ${_acctPKR(b.cash)} · counted ${_acctPKR(counted)}${variance?' · variance '+_acctSigned(variance):''}\n${ACCT_BANKS.map(a=>`${a.short} ${_acctPKR(b[a.key])}${banks[a.key].variance?' · statement '+_acctPKR(banks[a.key].counted)+' · variance '+_acctSigned(banks[a.key].variance):''}`).join('\n')}\nPayables ${_acctPKR(Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0))}\n\nNo entry can be added to or voided in this month afterwards.`))return;
+  if((variance!==0||bankVar.length)&&!note){no('A variance needs a note.');return;}
+  if(!(ui?await ui.ask({kind:'close',month:_acctMonthLabel(month),book:b.cash,counted,variance,banks:ACCT_BANKS.map(a=>({name:a.short,book:b[a.key],counted:banks[a.key].counted,variance:banks[a.key].variance})),payables:Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0)}):confirm(`Close ${_acctMonthLabel(month)}?\n\nCash book ${_acctPKR(b.cash)} · counted ${_acctPKR(counted)}${variance?' · variance '+_acctSigned(variance):''}\n${ACCT_BANKS.map(a=>`${a.short} ${_acctPKR(b[a.key])}${banks[a.key].variance?' · statement '+_acctPKR(banks[a.key].counted)+' · variance '+_acctSigned(banks[a.key].variance):''}`).join('\n')}\nPayables ${_acctPKR(Object.values(b.payables).reduce((s,v)=>s+Math.max(0,v),0))}\n\nNo entry can be added to or voided in this month afterwards.`)))return;
   _acctBusy=true;
   try{
     if(variance!==0){
@@ -1437,7 +1763,7 @@ window.acctCloseMonth=async function(month){
     acctEntries=acctEntries.filter(e=>e.month>month);
     _acctLog('Accounts month closed',month+(variance?' · variance '+_acctSigned(variance):''));
     showToast(_acctMonthLabel(month)+' closed ✓');
-  }catch(e){showToast('Close failed: '+e.message,true);}
+  }catch(e){no('Close failed: '+e.message);}
   _acctBusy=false;_acctRerender();
 };
 window.acctSaveSettings=async function(){
@@ -1477,6 +1803,141 @@ window.acctReview=async function(id){
   catch(err){showToast('Not cleared: '+(err.message||err),true);return;}
   Object.assign(e,patch);showToast('Cleared ✓');_acctRerender();
 };
+
+/* ── New look: Consumables and Review & close (flags StoreConsumables, StoreReview; off = the pages above, byte for byte) ──
+   View only. The figures come from the functions the old pages use (_acctConsPdfData, _acctBalances, _acctCloseBankCounts, _acctCloseBlockers) and every
+   button calls the old window.acct* function. Those read their form by element, so what is typed in the kit is put in hidden inputs first.
+   What must outlive a redraw of the page (the typed close form, a refusal, an open window) lives here, not in React. */
+let _acctKitForm={page:'',draft:{},say:'',ask:null,busy:false,logs:null,err:'',notSaved:{}};
+function _acctKitFormPage(name,bridge,after){
+  const h=document.getElementById('acct-kit-host');
+  if(_acctKitForm.page!==name||!h||!h.getAttribute||h.getAttribute('data-kit')!==name){   // arrived from another page, not redrawn in place
+    if(_acctKitForm.ask)_acctKitForm.ask.done(false);
+    _acctKitForm={page:name,draft:{},say:'',ask:null,busy:false,logs:null,err:'',notSaved:{}};
+  }
+  return `<div id="acct-kit-host" data-kit="${name}"></div><div id="acct-kit-bridge" hidden>${bridge||''}</div>${after||''}`;
+}
+function _acctKitFormOld(oldFn){   // the old page in place of the kit: the hidden inputs go first, they carry the same ids
+  const h=document.getElementById('acct-kit-host'),br=document.getElementById('acct-kit-bridge');
+  if(br)br.innerHTML='';
+  if(h&&h.isConnected!==false){h.id='acct-old-host';h.innerHTML=oldFn();}
+}
+function _acctKitFormMount(){
+  const name=_acctKitForm.page,cons=name==='StoreConsumables',host=document.getElementById('acct-kit-host');
+  if(!host||host.getAttribute('data-kit')!==name)return;
+  const old=()=>{_acctKitFormOld(cons?_acctConsumablesOldHtml:_acctReviewOldCards);if(cons)_acctConsAfterRender();};
+  kitMount(host,name,{vm:cons?_acctKitConsModel():_acctKitReviewModel(),actions:cons?_acctKitConsActions():_acctKitReviewActions()},old,name);
+}
+// Runs an old function with a refusal shown on the page and its confirm as a kit window. sig() is read when the window opens and when it is answered:
+// the page can be left while a window is open (a browser confirm could not), and an answer about figures that have moved is not a yes.
+async function _acctKitRun(sig,fn){
+  if(_acctKitForm.busy)return;
+  const st=_acctKitForm;st.busy=true;st.say='';_acctKitFormMount();
+  const ui={
+    no:t=>{st.say=t;},
+    ask:info=>{const was=sig();return new Promise(res=>{st.ask={info,done:yes=>{st.ask=null;const moved=yes&&sig()!==was;if(moved)st.say='The figures changed while the window was open, so nothing was saved. Look again.';res(yes&&!moved);}};_acctKitFormMount();});},
+  };
+  try{await fn(ui);}catch(e){st.say='Not saved: '+(e.message||e);}
+  st.busy=false;if(_acctKitForm===st)_acctKitFormMount();
+}
+function _acctKitAnswer(yes){const a=_acctKitForm.ask;if(a){a.done(!!yes);_acctKitFormMount();}}
+
+function _acctConsumablesPage(){
+  if(!_acctKitOn('StoreConsumables')||!acctVendors.some(v=>v.kind==='consumable'&&v.active!==false))return _acctConsumablesOldHtml();
+  _acctConsumablesOldHtml();   // settles which vendor and month are open, as today
+  return _acctKitFormPage('StoreConsumables');
+}
+function _acctKitConsStart(){
+  const st=_acctKitForm,vendor=_acctConsVendor,month=_acctConsMonth,at=vendor+'|'+month;
+  if(st.at!==at){if(st.ask)st.ask.done(false);st.at=at;st.logs=null;st.say='';st.notSaved={};}
+  st.err='';_acctKitFormMount();
+  return _acctMeterLogs(vendor,month).then(logs=>{if(_acctKitForm===st&&st.at===at){st.logs=logs;_acctKitFormMount();}})
+    .catch(e=>{if(_acctKitForm===st&&st.at===at){st.err=String(e.message||e);_acctKitFormMount();}});
+}
+function _acctKitConsModel(){
+  const st=_acctKitForm,v=_acctVendor(_acctConsVendor),month=_acctConsMonth,m=v.meter||{type:'count',unit:'unit',rate:0},weighed=m.type==='weighed';
+  const logs=st.logs||[],d=_acctConsPdfData(v,month,logs),by={};for(const l of logs)by[l.date]=l;
+  const bill=acctEntries.find(e=>e.meterKey===v._id+'_'+month&&e.status!=='void'),closed=_acctMonthClosed(month),can=_acctCanEntry()&&!closed;
+  return{
+    vendors:acctVendors.filter(x=>x.kind==='consumable'&&x.active!==false).map(x=>({id:x._id,name:x.name||''})),vendorId:v._id,name:v.name||'',
+    weighed,unit:m.unit||'unit',units:(m.unit||'unit')+(weighed?'':'s'),rate:_acctRatePKR(m.rate),month,monthLabel:_acctMonthLabel(month),
+    prev:_acctMonthAdd(month,-1),next:month>=_acctThisMonth()?'':_acctMonthAdd(month,1),closed,can,loading:!st.logs&&!st.err,err:st.err,busy:st.busy,
+    rows:d.rows.map(r=>{const l=by[r.date]||{};const s=x=>x==null?'':String(x);return{date:r.date,day:r.day,wd:r.weekday,today:r.date===_acctToday(),qty:s(l.qty),residual:s(l.residual),note:l.note||'',
+      net:l.qty!=null?r.net:null,amount:l.qty!=null?r.amount:null,by:l.byName||'',bad:!!st.notSaved[r.date]};}),
+    total:d.totalQty,amount:d.totalAmount,logged:logs.length>0,
+    bill:bill?{id:bill._id,amount:bill.amount,date:_acctDateLabel(bill.date),vendor:bill.vendorBillAmount!=null?bill.vendorBillAmount:null,diff:d.bill?d.bill.variance:0}:null,canCompare:_acctCanEntry(),
+    say:st.say,ask:st.ask?st.ask.info:null,
+  };
+}
+function _acctKitConsActions(){
+  const v=_acctConsVendor,month=_acctConsMonth,st=_acctKitForm;
+  return{
+    open:(vendor,mo)=>window.acctOpenConsumable(vendor||null,mo||undefined),retry:()=>_acctKitConsStart(),
+    save:async(date,x)=>{
+      const br=document.getElementById('acct-kit-bridge');if(!br)return false;
+      br.innerHTML=['qty','residual','note'].map(f=>`<input class="acct-cons-in" data-date="${date}" data-f="${f}" value="${_acctEsc(x[f])}">`).join('');
+      const p=window.acctConsSave(v,date);br.innerHTML='';await p;   // the old function reads the inputs before it first waits
+      const l=(_acctMeterCache[v+'|'+_acctMonthOf(date)]||[]).find(q=>q._id===v+'_'+date)||{};
+      const same=(a,b)=>(a===''||a==null?null:Number(a))===(b==null?null:b),weighed=((_acctVendor(v)||{}).meter||{}).type==='weighed';
+      const ok=same(x.qty,l.qty)&&(!weighed||same(x.residual,l.residual))&&(x.note||'')===(l.note||'');
+      if(ok)delete st.notSaved[date];else st.notSaved[date]=true;
+      if(_acctKitForm===st&&st.at===v+'|'+month){st.logs=_acctMeterCache[v+'|'+month]||st.logs;_acctKitFormMount();}
+      return ok;
+    },
+    generate:()=>_acctKitRun(()=>JSON.stringify([_acctMonthClosed(month),acctEntries.some(e=>e.meterKey===v+'_'+month&&e.status!=='void'),(_acctMeterCache[v+'|'+month]||[]).map(l=>[l._id,l.qty,l.residual])]),ui=>window.acctConsGenerate(v,month,ui)),
+    answer:_acctKitAnswer,openBill:id=>window.acctOpenEntry(id),pdf:()=>window.acctConsPdf(v,month),
+    compare:async(id,text)=>{const n=parseInt(String(text).replace(/[^0-9]/g,''));if(isNaN(n))return 'Enter a number.';
+      await window.acctConsCompare(id,String(text));const e=_acctById(id);return e&&e.vendorBillAmount===n?'':'It was not saved. Try again.';},
+  };
+}
+
+function _acctReviewOldCards(){const h=_acctReviewOldHtml(),l=_acctLegacyCard();return h.endsWith(l)?h.slice(0,-l.length):h;}   // the legacy card is already under the host
+function _acctReviewPage(){
+  if(!_acctKitOn('StoreReview')||!_acctCanAdmin())return _acctReviewOldHtml();
+  setTimeout(_acctKitFormMount,0);
+  const page=_acctKitFormPage('StoreReview','','<div style="height:16px"></div>'+_acctLegacyCard()),d=_acctKitForm.draft;
+  const ids=['acct-close-counted','acct-close-note'].concat(ACCT_BANKS.map(a=>'acct-close-bank-'+a.key));
+  return page.replace('<div id="acct-kit-bridge" hidden></div>',()=>`<div id="acct-kit-bridge" hidden>${ids.map(id=>`<input id="${id}" value="${_acctEsc(d[id]||'')}">`).join('')}<div id="acct-kit-set"></div></div>`);
+}
+function _acctKitCloseState(){   // what the typed form means now: the difference chips and the list of what is left, by the old page's own functions
+  const month=_acctMonthAdd(_acctThisMonth(),-1),val=id=>{const e=document.getElementById(id);return e?e.value:'';};
+  const b=_acctBalances(month+'-31'),last=_acctDateLabel(month+'-'+_acctPad(_acctDaysInMonth(month))),c=parseInt(val('acct-close-counted')),diffs=[];
+  const line=(name,d)=>({ok:false,label:`${name} ${d>0?'surplus':'short'} ${_acctPKR(Math.abs(d))}`,text:`An adjustment entry of ${_acctSigned(d)} will be posted on ${last}, with your note as the reason.`});
+  if(!isNaN(c))diffs.push(c===b.cash?{ok:true,label:'Counted cash matches the book',text:''}:line('Cash',c-b.cash));
+  const bk=_acctCloseBankCounts(b,k=>val('acct-close-bank-'+k));
+  for(const a of ACCT_BANKS){const r=bk[a.key];if(r.entered&&!isNaN(r.variance)&&r.variance!==0)diffs.push(line(a.short,r.variance));}
+  return{diffs,left:typeof _acctCloseBlockers==='function'&&typeof _acctViewCloseRead==='function'?_acctCloseBlockers(month,_acctViewCloseRead(month)):[]};
+}
+function _acctKitReviewModel(){
+  const s=_acctSettings(),st=_acctKitForm,month=_acctMonthAdd(_acctThisMonth(),-1),cl=_acctLastClose(),b=_acctBalances(month+'-31'),wh=_acctWh();
+  const whn=wh&&wh.ready&&!wh.err&&(wh.pending.length||wh.orphans.length||wh.changed.length);
+  return{
+    queue:acctEntries.filter(e=>e.needsReview&&!e.reviewedAt&&e.status!=='void').map(e=>{const f=e.reviewFlags||[],ed=f.includes('edited')&&e.edits&&e.edits.length?e.edits[e.edits.length-1]:null;
+      return{id:e._id,date:_acctDateLabel(e.date),part:_acctParticulars(e),who:_acctVendorName(e)||e.person||'',amount:e.amount,flags:f,why:ed?`${ed.byName||''}: “${ed.reason||''}”`:'',by:e.byName||e.by||''};}),
+    limit:s.approvalLimit?_acctPKR(s.approvalLimit):'off',receipt:_acctPKR(s.receiptRequiredAbove),
+    pending:acctEntries.filter(e=>e.status==='pending').map(e=>({id:e._id,text:`${_acctDateLabel(e.date)} · ${_acctPKR(e.amount)} into ${_acctAccountLabel(e.account)} by ${e.byName||e.by||''}`})),
+    warehouse:whn?{pending:wh.pending.length,sum:_acctPKR(_acctWhTotals(wh.pending).all),orphans:wh.orphans.length,changed:wh.changed.length}:null,
+    close:{label:_acctMonthLabel(month),closed:_acctMonthClosed(month),lastDay:month+'-'+_acctDaysInMonth(month),cash:b.cash,banks:ACCT_BANKS.map(a=>({key:a.key,name:a.short,book:b[a.key]})),
+      last:cl?{label:_acctMonthLabel(cl.month),by:cl.closedByName||cl.closedBy||'',book:cl.cashBook,counted:cl.cashCounted,variance:cl.variance||0}:null,
+      months:acctCloses.slice().reverse().map(c=>c.month),draft:Object.assign({},st.draft),state:_acctKitCloseState(),say:st.say,busy:st.busy},
+    admin:_acctIsSuper()?{reopen:cl?_acctMonthLabel(cl.month):''}:null,
+    settings:{limit:String(s.approvalLimit||0),receipt:String(s.receiptRequiredAbove||0),warn:String(s.floatWarnDays),red:String(s.floatRedDays),cats:(s.categories||[]).join(', '),runners:(s.runners||[]).join(', '),days:_ACCT_WEEKDAYS.map((n,i)=>({n,on:_acctPayDays().includes(i)}))},
+    ask:st.ask?st.ask.info:null,
+  };
+}
+function _acctKitReviewActions(){
+  const month=_acctMonthAdd(_acctThisMonth(),-1),st=_acctKitForm;
+  return{
+    type:(id,v)=>{const e=document.getElementById(id);if(e)e.value=v;st.draft[id]=v;st.say='';return _acctKitCloseState();},
+    close:()=>_acctKitRun(()=>JSON.stringify([_acctBalances(month+'-31'),_acctMonthClosed(month),acctEntries.filter(e=>e.status==='pending'&&e.month<=month).length]),ui=>window.acctCloseMonth(month,ui)),
+    answer:_acctKitAnswer,openEntry:id=>window.acctOpenEntry(id),clear:id=>window.acctReview(id),warehouse:()=>window.acctWarehouse(),
+    reopen:()=>{const c=_acctLastClose();if(c)window.acctAdminReopen(c.month);},reset:()=>window.acctAdminResetPrompt(),
+    saveSettings:x=>{const br=document.getElementById('acct-kit-set');if(!br)return Promise.resolve();
+      br.innerHTML=[['limit',x.limit],['receipt',x.receipt],['warn',x.warn],['red',x.red],['cats',x.cats],['runners',x.runners]].map(([k,v])=>`<input id="acct-s-${k}" value="${_acctEsc(v)}">`).join('')
+        +x.days.map((d,i)=>`<input type="checkbox" id="acct-s-pd-${i}"${d.on?' checked':''}>`).join('');
+      const p=window.acctSaveSettings();br.innerHTML='';return p;},   // read before the old function first waits
+  };
+}
 
 /* ════════════════════ FROM THE WAREHOUSE (26 Sept 2026) ════════════════════ */
 // Umair's warehouse sales (js/warehouse-sales.js) that put money in hand —
@@ -1715,8 +2176,9 @@ function _acctReviewFlags(e){
 // The one write path for a ledger entry. Returns the stored row or null.
 async function _acctWrite(entry,quiet){
   if(_acctBusy&&!quiet){showToast('Please wait…',true);return null;}
-  if(!_acctCanEntry()){showToast('You cannot record entries.',true);return null;}
+  if(!_acctMayWrite(entry)){showToast(_acctOutOnly()?'You can record only bills and payments of outside work vendors.':'You cannot record entries.',true);return null;}
   if(!entry.date||!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)){showToast('Enter a valid date.',true);return null;}
+  if(!_acctSeesOutside()&&_acctOutEntry(entry)){showToast(_ACCT_OUT_NO,true);return null;}
   entry.month=_acctMonthOf(entry.date);
   if(_acctMonthClosed(entry.month)){showToast(_acctMonthLabel(entry.month)+' is closed — pick a date after the close.',true);return null;}
   if(entry.date>_acctToday()){showToast('The date cannot be in the future.',true);return null;}
@@ -1733,7 +2195,7 @@ async function _acctWrite(entry,quiet){
     return row;
   }catch(e){
     if(!wasBusy)_acctBusy=false;
-    showToast('Save failed: '+(e.message||e),true);
+    showToast(_acctSaveErr('Save failed: ',e),true);
     return null;
   }
 }
@@ -1754,19 +2216,22 @@ async function _acctFsMask(col,id,data,fields,pre){
 async function _acctPatch(id,patch){
   const e=_acctById(id);if(!e){showToast('Entry not found.',true);return false;}
   try{await _acctFsMask('acct_entries',id,patch,Object.keys(patch));Object.assign(e,patch);return true;}
-  catch(err){showToast('Update failed: '+(err.message||err),true);return false;}
+  catch(err){showToast(_acctSaveErr('Update failed: ',err),true);return false;}
 }
+let _acctVoidWhy={};   // a reason typed for a void that was not saved: {id:reason}, offered again
 window.acctVoid=async function(id){
   const e=_acctById(id);if(!e)return;
   if(e.status==='void'){showToast('Already void.',true);return;}
-  if(!_acctCanEntry())return;
+  if(!_acctMayWrite(e))return;
   if(_acctMonthClosed(e.month)){showToast(_acctMonthLabel(e.month)+' is closed — this entry can no longer be voided.',true);return;}
   if(e.reviewedAt&&!_acctCanAdmin()){showToast('An owner has reviewed this entry — ask an owner to void it.',true);return;}
+  if(_acctOutFloats.has(e._id)){showToast(_ACCT_OUT_FLOAT,true);return;}
   if(e.type==='float_out'){const b=_acctBalances();const f=b.floats[e._id];if(f&&(f.used||f.back)){showToast('Purchases or change were recorded against this float — void those first.',true);return;}}
   if(e.type==='purchase'&&e.stockPosted===true){if(!confirm('This purchase posted stock into inventory. Voiding it will NOT reverse the stock — do that on the Store side if the goods were not really received.\n\nVoid the money entry anyway?'))return;}
-  const reason=prompt('Why is this entry being voided? (kept on the record)');
+  const reason=prompt('Why is this entry being voided? (kept on the record)',_acctVoidWhy[id]||'');
   if(reason==null)return;
   if(!reason.trim()){showToast('A reason is required.',true);return;}
+  _acctVoidWhy[id]=reason;
   const ok=await _acctPatch(id,{status:'void',voidedAt:Date.now(),voidedBy:_acctUser().by,voidReason:reason.trim()});
   if(ok){_acctLog('Accounts entry voided',`${_acctParticulars(e)} ${_acctPKR(e.amount)} — ${reason.trim()}`);showToast('Entry voided — it stays on the record, struck through.'+(e.src==='wh'?' The sale goes back to From the warehouse.':''));window.acctModalClose();_acctRerender();_acctWhTouched(e);}
 };
@@ -1896,7 +2361,7 @@ async function _acctStockSyncRun(entry,opts){
   // A retry that finds NOTHING in the log for a purchase that failed before:
   // an older version wrote the balance before the log row, so its failure
   // could leave the balance already raised. Ask rather than risk it twice.
-  if(opts.retry&&!rows.length&&(entry.lines||[]).some(l=>l&&l.itemCode)&&!(entry.stockTx||[]).length&&typeof confirm==='function'
+  if(opts.retry&&!rows.length&&ssRetryNeedsAsk(entry)&&(entry.lines||[]).some(l=>l&&l.itemCode)&&!(entry.stockTx||[]).length&&typeof confirm==='function'
     &&!confirm('The store log shows nothing from this purchase yet. If an item\'s balance already went up when it was first saved, cancel and check it on the Store side first — otherwise it will be counted twice. Post it now?'))return;
   const {plan,errors}=_acctStockPlan(entry,rows,allItems,opts.codes||null);
   const txIds=rows.map(r=>r._id).filter(Boolean);const low=[];
@@ -1930,7 +2395,8 @@ async function _acctStockSyncRun(entry,opts){
       by:_acctUser().byName,ts:Date.now(),qty:p.qty,unit,rate:p.rate,acctEntryId:entry._id};
     if(p.sizes)tx.sizes=p.sizes;
     if(p.correction)tx.correction=true;
-    const txId=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    // The id is the purchase, the item and how many rows of it the log already has: two devices that read the same log plan the same id, so the second finds the first (the commit refuses an id that exists).
+    const txId=ssAcctRowId(entry._id,p.code,rows.filter(r=>r&&r.itemCode===p.code).length);
     try{
       await _acctStockCommit(p.item,updated,txId,tx,at);
       txIds.push(txId);
@@ -1938,7 +2404,16 @@ async function _acctStockSyncRun(entry,opts){
       if(typeof allTransactions!=='undefined'&&Array.isArray(allTransactions))allTransactions.unshift(Object.assign({},tx,{_id:txId}));
       if(p.qty>0&&typeof _checkShortfallsOnReceive==='function')_checkShortfallsOnReceive(p.code).catch(()=>{});
     }catch(e){
-      if(e.moved&&job.tries<4){errors.length=said;low.length=lows;queue.push({p,want:job.want,tries:job.tries+1});continue;}   // read it again and post on the stock there is now
+      if(e.moved&&job.tries<4){
+        errors.length=said;low.length=lows;
+        // Read the log again too: whoever moved the stock may have posted this very purchase, and posting the same gap on top of it would count it twice.
+        try{rows=await fsQueryWhere('store_transactions','acctEntryId',entry._id,500);}catch(_){errors.push(p.code+': could not read the inventory log — press Retry when back online');continue;}
+        txIds.length=0;rows.forEach(r=>{if(r._id)txIds.push(r._id);});
+        const again=_acctStockPlan(entry,rows,allItems,[p.code]);
+        if(again.plan.length)queue.push({p:again.plan[0],want:again.plan[0].qty,tries:job.tries+1});   // read the item again and post what is still missing
+        else again.errors.forEach(x=>errors.push(x));
+        continue;
+      }
       errors.push(p.code+': '+(e.message||e));
     }
   }
@@ -1980,8 +2455,8 @@ window.acctClearPhoto=function(id){delete window._acctPhoto[id];const i=document
 
 /* ════════════════════════ NEW ENTRY MENU ════════════════════════ */
 window.acctNewMenu=function(){
-  if(!_acctCanEntry())return;
-  const items=[['purchase','Purchase','Goods or a bill from a vendor — paid now, on credit, or from a runner\'s float'],['payment','Payment to vendor','Settle what a vendor is owed — from Cash, from a bank ('+ACCT_BANKS.map(a=>a.short).join(', ')+'), or settled some other way'],['cash_in','Cash in','Money arriving — physical cash or a bank transfer'],['transfer','Transfer','Move between Cash and the banks, or bank to bank'],['float_out','Float to a runner','Hand cash to Noman (or anyone) to buy with'],['float_in','Change back','A runner returns what was left of a float'],['runner_pay','Settle with a runner','A runner paid bills over the float — pay them back from Cash, a bank, or settle it some other way']];
+  if(!_acctCanEntry()&&!_acctOutOnly())return;
+  const items=[['purchase','Purchase','Goods or a bill from a vendor — paid now, on credit, or from a runner\'s float'],['payment','Payment to vendor','Settle what a vendor is owed — from Cash, from a bank ('+ACCT_BANKS.map(a=>a.short).join(', ')+'), or settled some other way'],['cash_in','Cash in','Money arriving — physical cash or a bank transfer'],['transfer','Transfer','Move between Cash and the banks, or bank to bank'],['float_out','Float to a runner','Hand cash to Noman (or anyone) to buy with'],['float_in','Change back','A runner returns what was left of a float'],['runner_pay','Settle with a runner','A runner paid bills over the float — pay them back from Cash, a bank, or settle it some other way']].filter(i=>!_acctOutOnly()||_ACCT_OUT_TYPES.includes(i[0]));
   if(_acctCanAdmin())items.push(['adjust','Adjustment','Owner-only correction of a cash or bank balance, with a reason']);
   _acctModal('New entry',`<div class="acct-menu">${items.map(i=>`<button class="acct-menu-item" onclick="window.acctForm('${i[0]}')"><b>${i[1]}</b><span>${i[2]}</span></button>`).join('')}</div>`,'',{width:460});
 };
@@ -1991,8 +2466,8 @@ window.acctNewMenu=function(){
 // deactivated (or the form would open on "pick a vendor" and refuse to save),
 // and "+ New vendor…" is left off — it opens a fresh form and loses the edit.
 function _acctVendorOptions(sel,filter){
-  const list=acctVendors.filter(v=>(v.active!==false||(sel&&v._id===sel))&&(!filter||filter(v))).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
-  return `<option value="">— pick a vendor —</option>`+list.map(v=>`<option value="${v._id}"${sel===v._id?' selected':''}>${_acctEsc(v.name)}${v.terms&&v.terms.mode==='credit'?' · credit':''}</option>`).join('')+(_acctEditId?'':`<option value="__new__">+ New vendor…</option>`);
+  const list=acctVendors.filter(v=>(v.active!==false||(sel&&v._id===sel))&&(!filter||filter(v))&&(!_acctOutOnly()||_acctOutMarked(v._id))).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  return `<option value="">— pick a vendor —</option>`+list.map(v=>`<option value="${v._id}"${sel===v._id?' selected':''}>${_acctEsc(v.name)}${v.terms&&v.terms.mode==='credit'?' · credit':''}</option>`).join('')+(_acctEditId||_acctOutOnly()?'':`<option value="__new__">+ New vendor…</option>`);
 }
 function _acctAccountChips(name,sel,extra){
   const opts=ACCT_ACCOUNTS.map(a=>({key:a.key,label:a.label})).concat(extra||[]);
@@ -2028,7 +2503,7 @@ function _acctCatOptions(sel,blank){
   if(sel&&sel!==_ACCT_NEW_CAT&&!cats.includes(sel))cats.unshift(sel);
   return (blank?`<option value=""${!sel?' selected':''}>${_acctEsc(blank)}</option>`:'')
     +cats.map(c=>`<option${sel===c?' selected':''}>${_acctEsc(c)}</option>`).join('')
-    +`<option value="${_ACCT_NEW_CAT}">+ New category…</option>`;
+    +(_acctOutOnly()?'':`<option value="${_ACCT_NEW_CAT}">+ New category…</option>`);
 }
 // "+ New category…" on the purchase form's Category select. Asks for a
 // name, adds it to the list and selects it; an empty answer puts the
@@ -2070,8 +2545,9 @@ function _acctDateField(id,val){return `<div class="field"><label>Date</label><i
 
 window.acctForm=function(type,pre){
   pre=pre||{};
-  if(!_acctCanEntry())return;
+  if(!_acctCanEntry()&&!(_acctOutOnly()&&_ACCT_OUT_TYPES.includes(type)&&(!pre.vendorId||_acctOutMarked(pre.vendorId))))return;
   if(type==='adjust'&&!_acctCanAdmin())return;
+  if(_acctOutRefuse(pre.vendorId))return;
   // EDIT: the same form, filled from the entry (window.acctEditEntry).
   const ed=pre.edit?_acctById(pre.edit):null;
   if(pre.edit){const why=_acctEditBlock(ed);if(why){showToast(why,true);return;}if(ed.type!==type)return;pre=Object.assign(_acctEditPre(ed),pre);}
@@ -2085,7 +2561,7 @@ window.acctForm=function(type,pre){
   if(type==='payment'){
     const v=_acctVendor(pre.vendorId);const bal=v?_acctVendorBalance(v._id):0;
     body=`<div class="form-grid">
-      <div class="field" style="grid-column:1/-1"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPayVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-bal" style="font-size:13px;color:var(--muted);margin-top:4px">${v?`Owed: <b>${_acctPKR(bal)}</b>${_acctVendorAging(v._id).overdue?` · <span style="color:var(--accent-urgent)">${_acctPKR(_acctVendorAging(v._id).overdue)} overdue</span>`:''}`:''}</div></div>
+      <div class="field" style="grid-column:1/-1"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPayVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-bal" style="font-size:13px;color:var(--muted);margin-top:4px">${v?`Owed: <b>${_acctPKR(bal)}</b>${_acctVendorAging(v._id).overdue?` · <span style="color:var(--accent-urgent)">${_acctPKR(_acctVendorAging(v._id).overdue)} overdue</span>`:''}`:''}</div>${_acctOutFormHint()}</div>
       <div class="field"><label>Amount (₨) *</label><input id="f-amount" type="number" inputmode="numeric" min="1" value="${bal>0?bal:''}" placeholder="0" autofocus></div>
       ${_acctDateField('f-date')}
       <div class="field" style="grid-column:1/-1"><label>Paid from *</label>${_acctAccountChips('f-acc','cash',[ACCT_OTHER])}<div id="f-acc-hint" style="font-size:13px;color:var(--muted);margin-top:4px;display:none">Other: the vendor's balance drops, but no Cash or bank movement is recorded — say how it was settled in the note.</div></div>
@@ -2316,11 +2792,11 @@ function _acctPurchaseForm(pre){
   // Does it have a vendor? A vendor picked (or the form opened from a
   // vendor's page) says yes; otherwise the category's own default decides
   // (ACCT_VENDOR_CATS), and the chips let either answer be changed.
-  const hasV=pre.hasVendor!=null?!!pre.hasVendor:(v?true:_acctCatHasVendor(cat));
+  const hasV=_acctOutOnly()||(pre.hasVendor!=null?!!pre.hasVendor:(v?true:_acctCatHasVendor(cat)));
   const payees=_acctPayees();
-  const body=`<div class="form-grid">
-    <div class="field" style="grid-column:1/-1"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
-    <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div></div>
+  const body=`<div oninput="window.storeTwinClear&&window.storeTwinClear()"><div class="form-grid">
+    <div class="field" style="grid-column:1/-1${_acctOutOnly()?';display:none':''}"><label>Does it have a vendor? *</label><div class="acct-chips" id="f-hasv-chips"><button type="button" class="acct-chipbtn${hasV?' on':''}" data-v="yes" onclick="window.acctPurchaseHasVendor(true)">Yes — a vendor account<small>store purchase, a regular supplier</small></button><button type="button" class="acct-chipbtn${hasV?'':' on'}" data-v="no" onclick="window.acctPurchaseHasVendor(false)">No — just a bill<small>repairs, wages, fuel, stationery…</small></button><input type="hidden" id="f-hasv" value="${hasV?'yes':'no'}"></div></div>
+    <div class="field" style="grid-column:1/-1${hasV?'':';display:none'}" id="f-vendor-wrap"><label>Vendor *</label><select id="f-vendor" onchange="window.acctPurchaseVendorChanged(this.value)">${_acctVendorOptions(pre.vendorId)}</select><div id="f-vendor-hint" style="font-size:13px;color:var(--muted);margin-top:4px">${v?_acctEsc(_acctTermsLabel(v))+(_acctVendorBalance(v._id)?' · owed '+_acctPKR(_acctVendorBalance(v._id)):''):''}</div>${_acctOutFormHint()}</div>
     <div class="field" style="grid-column:1/-1${hasV?';display:none':''}" id="f-payee-wrap"><label>Paid to *</label><input id="f-payee" list="acct-payees" placeholder="Who was paid — e.g. Ali electrician, PSO pump" value="${_acctEsc(pre.payee||'')}"><datalist id="acct-payees">${payees.map(n=>`<option value="${_acctEsc(n)}">`).join('')}</datalist><div style="font-size:13px;color:var(--muted);margin-top:4px">No vendor account — nothing goes on credit, and the bill photo is <b>required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)}</b>.</div></div>
     ${_acctDateField('f-date')}
     <div class="field"><label>Bill / invoice no.</label><input id="f-ref" placeholder="optional"></div>
@@ -2334,16 +2810,17 @@ function _acctPurchaseForm(pre){
     <div class="field" style="align-self:end;font-size:13px;color:var(--muted)">Nothing goes into inventory — this is money spent on work or a service.</div>
   </div>
   <div id="acct-stock-wrap" style="${kind==='stock'?'':'display:none'}">
-  <div class="acct-lines-head"><span>Lines · pick a store item to post it into inventory, or type a description</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctLineAdd()">+ Line</button></div>
+  <div class="acct-lines-head"><span>Lines · pick a store item to post it into inventory, or type a description</span><span style="display:flex;gap:6px;flex-shrink:0">${typeof _renderRcvNewForm==='function'&&!_acctOutOnly()&&!ed?'<button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctNewItem()">+ New item</button>':''}<button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px" onclick="window.acctLineAdd()">+ Line</button></span></div>
   <datalist id="acct-items-dl">${(typeof allItems!=='undefined'?allItems:[]).map(i=>`<option value="${_acctEsc(i.code)}">${_acctEsc(i.name)}${i.unit?' ('+_acctEsc(i.unit)+')':''}</option>`).join('')}</datalist>
   <div id="acct-lines"></div>
+  <div id="acct-newitem"></div>
   </div>
   <div class="acct-total"><span>Total</span><b id="f-total">₨0</b></div>
   <div class="form-grid" style="margin-top:12px">
     <div class="field" style="grid-column:1/-1"><label>Paid via *</label>${_acctAccountChips('f-source',defSource,srcExtra)}</div>
     <div class="field" style="grid-column:1/-1" id="f-src-hint" style="font-size:13px"></div>
     <div class="field" style="grid-column:1/-1"><label>Receipt / bill photo <span id="f-photo-req" style="font-weight:400"></span></label>${_acctPhotoField('f-photo','Attach the bill')}</div>
-  </div>`;
+  </div></div><div id="acct-twin"></div>`;
   _acctModal(ed?'Edit · Purchase':'Record purchase',(ed?_acctEditBanner(ed):'')+body,`<button class="btn-outline" onclick="${ed?`window.acctOpenEntry('${ed._id}')`:'window.acctModalClose()'}">Cancel</button><button class="btn-primary" style="width:auto;margin:0;padding:10px 18px" id="f-submit" onclick="window.acctSubmitPurchase()">${ed?'Save changes':'Record purchase'}</button>`,{sticky:true,width:720,edit:!!ed});
   // The chip builder paints a balance only for a money account; credit and float chips have no balance key.
   if(_acctFormLines.length)_acctLinesRender();else window.acctLineAdd();
@@ -2361,7 +2838,7 @@ function _acctPayees(){
 // vendor select hides and "Paid to" shows; "On credit" disappears from
 // Paid via (nobody to owe) and a credit pick falls back to Cash.
 window.acctPurchaseHasVendor=function(yes){
-  yes=!!yes;
+  yes=!!yes||_acctOutOnly();
   const h=document.getElementById('f-hasv');if(h)h.value=yes?'yes':'no';
   document.querySelectorAll('#f-hasv-chips .acct-chipbtn').forEach(b=>b.classList.toggle('on',(b.dataset.v==='yes')===yes));
   const vw=document.getElementById('f-vendor-wrap'),pw=document.getElementById('f-payee-wrap');
@@ -2419,15 +2896,33 @@ window.acctLineAdd=function(){
   const n=_acctFormLines.length-1;setTimeout(()=>document.getElementById('l-item-'+n)?.focus(),20);
 };
 window.acctLineRemove=function(i){if(_acctFormLines[i]&&_acctFormLines[i].locked)return;_acctFormLines.splice(i,1);if(!_acctFormLines.length)_acctFormLines.push(_acctNewLine());_acctLinesRender();};
+// A bought item the store does not have yet: the small form of the Receive page, without a quantity. The item is created when the purchase is saved,
+// with no stock; the purchase's own posting then adds it, so a new item and an old one take the same road.
+window.acctNewItem=function(){
+  const box=document.getElementById('acct-newitem');if(!box)return;
+  box.innerHTML=_renderRcvNewForm()+`<div style="display:flex;gap:8px;margin:8px 0 4px"><button type="button" class="btn-outline" onclick="window.acctNewItemClose()">Cancel new item</button><button type="button" class="btn-primary" style="width:auto;margin:0;padding:10px 14px" onclick="window.acctNewItemAdd()">Add to this purchase</button></div>`;
+  if(box.scrollIntoView)box.scrollIntoView({block:'nearest'});
+};
+window.acctNewItemClose=function(){const box=document.getElementById('acct-newitem');if(box)box.innerHTML='';};
+window.acctNewItemAdd=function(){
+  let item;try{item=_rcvNewItemFields();}catch(e){showToast(e.message||String(e),true);return;}
+  if(_acctFormLines.some(l=>l.itemCode===item.code)){showToast('Code '+item.code+' is already on this purchase.',true);return;}
+  const l=Object.assign(_acctNewLine(),{itemCode:item.code,desc:item.name,unit:item.unit,qty:'',sizeSpecific:item.sizeSpecific,newItem:item,hint:'New item. It is added to Inventory when you save this purchase.'});
+  if(item.sizeSpecific)l.sizes=Object.fromEntries(Object.keys(item.sizes).map(z=>[z,'']));
+  const blank=_acctFormLines.findIndex(x=>!x.itemCode&&!(x.desc||'').trim()&&!Number(x.rate));
+  if(blank>=0)_acctFormLines[blank]=l;else _acctFormLines.push(l);
+  window.acctNewItemClose();_acctLinesRender();
+  const n=_acctFormLines.indexOf(l);setTimeout(()=>document.getElementById('l-qty-'+n)?.focus(),20);
+};
 // One line of the purchase form. Pure (no DOM), so the layout probe can
 // render the REAL row — it used to hand-roll a copy with a shorter
 // placeholder than the one shipped, and measured that instead.
 function _acctLineHTML(l,i){
   return `<div class="acct-line" id="l-row-${i}">
-    <input id="l-item-${i}" class="li" list="acct-items-dl" placeholder="Item code" value="${_acctEsc(l.itemCode)}" onchange="window.acctLineItem(${i},this.value)" title="Store item code — leave blank for anything that is not a store item"${l.locked?' readonly':''}>
+    <input id="l-item-${i}" class="li" list="acct-items-dl" placeholder="Item code" value="${_acctEsc(l.itemCode)}" onchange="window.acctLineItem(${i},this.value)" title="Store item code — leave blank for anything that is not a store item"${l.locked||l.newItem?' readonly':''}>
     <input id="l-desc-${i}" class="ld" placeholder="What was bought — e.g. paint job for studio" value="${_acctEsc(l.desc)}" oninput="window.acctLineSet(${i},'desc',this.value)">
     <input id="l-qty-${i}" class="ln" type="number" inputmode="decimal" min="0" step="any" placeholder="Qty" value="${_acctEsc(l.qty)}" oninput="window.acctLineSet(${i},'qty',this.value)" ${l.sizeSpecific||l.locked?'readonly title="Sum of the sizes below"':''}>
-    <input id="l-unit-${i}" class="lu" placeholder="unit" value="${_acctEsc(l.unit)}" oninput="window.acctLineSet(${i},'unit',this.value)">
+    <input id="l-unit-${i}" class="lu" placeholder="unit" value="${_acctEsc(l.unit)}" oninput="window.acctLineSet(${i},'unit',this.value)"${l.newItem?' readonly':''}>
     <input id="l-rate-${i}" class="ln" type="number" inputmode="decimal" min="0" step="any" placeholder="Rate ₨" value="${_acctEsc(l.rate)}" oninput="window.acctLineSet(${i},'rate',this.value)">
     <span class="lt" id="l-tot-${i}">${_acctPKR((Number(l.qty)||0)*(Number(l.rate)||0))}</span>
     ${l.locked?'<span class="acct-x" aria-hidden="true"></span>':`<button type="button" class="acct-x" onclick="window.acctLineRemove(${i})" title="Remove line">×</button>`}
@@ -2481,7 +2976,13 @@ function _acctFormTotal(){
   return _acctFormLines.reduce((s,l)=>s+Math.round((Number(l.qty)||0)*(Number(l.rate)||0)),0);
 }
 function _acctTotalPaint(){const t=document.getElementById('f-total');if(t)t.textContent=_acctPKR(_acctFormTotal());}
-window.acctSubmitPurchase=async function(){
+// Purchases on the books whose goods are not in the stock log (yet), in the shape of its rows.
+function _acctUnposted(rows){
+  const inLog=new Set(rows.map(r=>r.acctEntryId+'|'+r.itemCode));
+  return acctEntries.filter(e=>e.type==='purchase'&&e.status!=='void').flatMap(e=>ssTwinCands(e.lines).filter(c=>!inLog.has(e._id+'|'+c.itemCode))
+    .map(c=>({type:'received',itemCode:c.itemCode,qty:c.qty,ts:e.ts,date:e.date,supplier:_acctVendorName(e),acctEntryId:e._id})));
+}
+window.acctSubmitPurchase=async function(ok){
   const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
   const ed=_acctEditId?_acctById(_acctEditId):null;
   if(_acctEditId&&(!ed||ed.type!=='purchase')){showToast('That entry is no longer open for editing — close and try again.',true);return;}
@@ -2530,6 +3031,23 @@ window.acctSubmitPurchase=async function(){
   // No vendor: the bill IS the record, so above the threshold it must be attached.
   if(!v&&amount>ACCT_NOVENDOR_PHOTO_ABOVE&&!e.photo){showToast(`Attach the bill photo — it is required above ${_acctPKR(ACCT_NOVENDOR_PHOTO_ABOVE)} when there is no vendor.`,true);return;}
   if(src==='credit'&&!v){showToast('Nothing can go on credit without a vendor — pay it from Cash, a bank or a float.',true);return;}
+  const btn=document.getElementById('f-submit'),busy=t=>{if(btn){btn.disabled=!!t;btn.textContent=t||'Record purchase';}};
+  // Did this already come in, by Receive or by an earlier purchase (one whose stock is not posted yet counts too)? Asked once, before any other question; a new item has nothing to match, and an edit posts only a difference.
+  const fresh=new Set(_acctFormLines.filter(l=>l.newItem).map(l=>l.itemCode)),stock=lines.filter(l=>l.itemCode&&!fresh.has(l.itemCode));
+  let unread=false;
+  if(!ed&&stock.length&&typeof _storeRecentIn==='function'){
+    const sig=ssTwinSig(stock);
+    if(ok&&ok.sig===sig)e.twinReason=ok.reason;
+    else{
+      if(btn&&btn.disabled)return;
+      busy('Checking…');
+      let seen;try{seen=await _storeRecentIn();}finally{busy('');}
+      if(btn&&btn.isConnected===false)return;   // the form was closed meanwhile: nothing is saved
+      unread=!seen.read;
+      const hits=ssTwins(seen.rows.concat(_acctUnposted(seen.rows)),stock,Date.now());
+      if(hits.length){_storeTwinShow({box:'acct-twin',actions:()=>document.querySelector('#acct-modal .acct-modal-foot'),hits,door:'purchase',go:reason=>window.acctSubmitPurchase({reason,sig})});return;}
+    }
+  }
   if(src==='credit'){e.source='credit';e.account=null;
     const lim=v.terms&&parseInt(v.terms.creditLimit)||0;
     if(lim&&_acctVendorBalance(v._id)+amount>lim&&!confirm(`This takes ${v.name}'s balance to ${_acctPKR(_acctVendorBalance(v._id)+amount)}, over the ${_acctPKR(lim)} credit limit. Record anyway?`))return;
@@ -2544,12 +3062,16 @@ window.acctSubmitPurchase=async function(){
     const b=_acctBalances();if(amount>b[src]&&!confirm(`${_acctAccountLabel(src)} shows only ${_acctPKR(b[src])}. Record anyway?`))return;
   }
   if(ed)return _acctFinishEdit(ed,e);
-  const btn=document.getElementById('f-submit');if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  // Saved as "stock not in yet" and turned true when it is: a crash between the money and the stock leaves a purchase that says so (Retry), not one that says nothing. stockV 2: its log rows have fixed ids, so a Retry cannot post twice.
+  if(lines.some(l=>l.itemCode)){e.stockPosted=false;e.stockV=2;}
+  busy('Saving…');
+  try{for(const l of _acctFormLines)if(l.newItem&&lines.some(x=>x.itemCode===l.itemCode)){await _storeAddEmptyItem(l.newItem);delete l.newItem;}}
+  catch(x){busy('');showToast('The new item was not saved, so nothing was recorded. '+(x.message||x),true);return;}
   const row=await _acctWrite(e);
-  if(!row){if(btn){btn.disabled=false;btn.textContent='Record purchase';}return;}
+  if(!row){busy('');return;}
   delete window._acctPhoto['f-photo'];
   window.acctModalClose();
-  showToast(`${_acctPKR(amount)} recorded ✓`+(lines.some(l=>l.itemCode)?' · posting stock…':''));
+  showToast(`${_acctPKR(amount)} recorded ✓`+(lines.some(l=>l.itemCode)?' · posting stock…':'')+(unread?_STORE_UNCHECKED:''));
   _acctRerender();
   if(lines.some(l=>l.itemCode)){await _acctStockSync(row,{fresh:true});_acctRerender();if(row.stockPosted)showToast('Stock posted into inventory ✓');}
 };
@@ -2583,7 +3105,8 @@ const _ACCT_EDIT_TYPES=['purchase','payment','cash_in','transfer','float_out','f
 // Why this person may not edit this entry through the form — or null.
 function _acctEditBlock(e){
   if(!e)return 'Entry not found.';
-  if(!_acctCanEntry())return 'You cannot change entries.';
+  if(!_acctMayWrite(e))return 'You cannot change entries.';
+  if(_acctOutFloats.has(e._id))return _ACCT_OUT_FLOAT;
   if(e.status==='void')return 'This entry is void — it stays on the record as it was.';
   if(!_ACCT_EDIT_TYPES.includes(e.type))return 'An opening balance is corrected by Afnan or Ammar.';
   if(e.legacyId)return 'Imported from the old cash ledger — ask Afnan or Ammar to correct it.';
@@ -2713,6 +3236,8 @@ function _acctEditOverpaysRunner(old,next){
 }
 async function _acctSaveEdit(old,next){
   const why=_acctEditBlock(old);if(why){showToast(why,true);return null;}
+  if(!_acctSeesOutside()&&_acctOutEntry(next)){showToast(_ACCT_OUT_NO,true);return null;}
+  if(!_acctMayWrite(next)){showToast('Pick an outside work vendor.',true);return null;}
   _acctKeepUnshown(old,next);
   const over=_acctEditOverpaysRunner(old,next);if(over){showToast(over,true);return null;}
   if(_acctBusy){showToast('Please wait…',true);return null;}
@@ -2736,7 +3261,7 @@ async function _acctSaveEdit(old,next){
   const fields=Object.keys(data);
   _acctBusy=true;
   try{await _acctFsMask('acct_entries',old._id,data,fields);}
-  catch(err){_acctBusy=false;showToast('Edit refused: '+(err.message||err),true);return null;}
+  catch(err){_acctBusy=false;showToast(_acctSaveErr('Edit refused: ',err),true);return null;}
   _acctBusy=false;
   for(const k of fields){if(data[k]===undefined)delete old[k];else old[k]=data[k];}
   _acctSort(acctEntries);_acctWhTouched(old);
@@ -2766,7 +3291,7 @@ function _acctEditVal(k,v,e){
   switch(k){
     case 'date':return _acctDateLabel(v);
     case 'amount':return _acctPKR(v);
-    case 'vendorId':{const vd=_acctVendor(v);return _acctEsc(vd?vd.name:v);}
+    case 'vendorId':{const vd=_acctVendor(v);return _acctEsc(vd?vd.name:(_acctOutside.some(o=>o._id===v)?'an outside work vendor':v));}
     case 'account':case 'toAccount':return _acctEsc(_acctAccountLabel(v));
     case 'source':return _acctEsc(v==='credit'?'On credit':v==='float'?'A float':(_acctIsMoney(v)?_acctAccountLabel(v):v));
     case 'via':return _acctIsBank(v)?_acctEsc(_acctAccountLabel(v))+' transfer':'Physical cash';
@@ -2794,7 +3319,7 @@ window.acctOpenEntry=function(id){
   const e=_acctById(id);if(!e){showToast('Entry not found.',true);return;}
   // Why an entry-user cannot edit this one (said once, plainly) — nothing
   // for someone who cannot record entries at all, or for a void.
-  const editWhy=_acctCanEntry()&&e.status!=='void'?_acctEditBlock(e):null;
+  const may=_acctMayWrite(e)&&e.status!=='void',editWhy=may?_acctEditBlock(e):null;
   const fx=_acctEffect(Object.assign({},e,{status:'posted'}));
   const kv=(k,v)=>v?`<div class="acct-kv"><span>${k}</span><b>${v}</b></div>`:'';
   let lines='';
@@ -2804,32 +3329,32 @@ window.acctOpenEntry=function(id){
     lines=`<table class="acct-table" style="margin-top:10px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr></thead><tbody>${e.lines.map(l=>`<tr><td class="part">${_acctEsc(l.desc||l.itemCode)}${l.itemCode?` <span class="ref">${_acctEsc(l.itemCode)}</span>`:''}${l.sizes?`<div style="font-size:12px;color:var(--muted)">${Object.entries(l.sizes).map(([k,v])=>k+': '+v).join(' · ')}</div>`:''}</td><td class="num">${l.qty} ${_acctEsc(l.unit||'')}</td><td class="num">${_acctRatePKR(l.rate)}</td><td class="num bal">${_acctPKR(l.total)}</td></tr>`).join('')}</tbody></table>`;
   }
   let float='';
-  if(e.type==='float_out'){const f=_acctBalances().floats[e._id];if(f){const left=f.out-f.used-f.back;float=`<div class="acct-kv-grid" style="margin-top:8px">${kv('Spent on bills',_acctPKR(f.used))}${kv('Change returned',_acctPKR(f.back))}${kv('Still to account for',left>0?`<span style="color:var(--accent-urgent)">${_acctPKR(left)}</span>`:(left<0?`<span style="color:var(--accent-urgent)">over by ${_acctPKR(-left)} — owed to ${_acctEsc(f.person)}</span>`:'<span style="color:var(--accent-success)">closed ✓</span>'))}</div>${left>0&&_acctCanEntry()&&e.status!=='void'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('purchase',{source:'float:${e._id}',category:_acctById('${e._id}')?.category||''})">Record a bill from it</button><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('float_in',{floatId:'${e._id}'})">Change back</button></div>`:''}`;}}
+  if(e.type==='float_out'){const f=_acctBalances().floats[e._id];if(f){const left=f.out-f.used-f.back;float=`<div class="acct-kv-grid" style="margin-top:8px">${_acctOutFloats.has(e._id)?'':kv('Spent on bills',_acctPKR(f.used))}${kv('Change returned',_acctPKR(f.back))}${kv('Still to account for',left>0?`<span style="color:var(--accent-urgent)">${_acctPKR(left)}</span>`:(left<0?`<span style="color:var(--accent-urgent)">over by ${_acctPKR(-left)} — owed to ${_acctEsc(f.person)}</span>`:'<span style="color:var(--accent-success)">closed ✓</span>'))}</div>${left>0&&_acctCanEntry()&&e.status!=='void'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('purchase',{source:'float:${e._id}',category:_acctById('${e._id}')?.category||''})">Record a bill from it</button><button class="btn-outline" onclick="window.acctModalClose();window.acctForm('float_in',{floatId:'${e._id}'})">Change back</button></div>`:''}`;}}
   const body=`
     <div class="acct-kv-grid">
       ${kv('Type',ACCT_TYPES[e.type]?ACCT_TYPES[e.type].label:e.type)}${kv('Date',_acctDateLabel(e.date))}${kv('Amount',_acctPKR(e.amount))}
       ${kv('Vendor',e.vendorId&&_acctVendorName(e)?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenVendor('${e.vendorId}')">${_acctEsc(_acctVendorName(e))}</a>`:'')}${kv('Paid to',!e.vendorId&&e.payee?_acctEsc(e.payee)+' <span class="acct-chip">no vendor account</span>':'')}${kv('Person',e.type==='runner_pay'||e.type==='float_out'||e.type==='float_in'?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenRunner(this.textContent)">${_acctEsc(e.person)}</a>`:_acctEsc(e.person))}
       ${kv('Source / account',_acctEsc(_acctSourceLabel(e)))}${e.toAccount?kv('To',_acctAccountLabel(e.toAccount)):''}
       ${e.src==='wh'?kv('From the warehouse',`Sale ${_acctEsc(e.whOrder||e.ref)} · bill ${_acctPKR(e.whSaleTotal)}${e.whKind==='collected'?' · pay-later bill collected':' · paid at the counter'}${e.whSaleDate?' · '+_acctEsc(_acctDateLabel(e.whSaleDate)):''}${Math.round(e.whSaleTotal||0)!==Math.round(e.amount||0)?` <span class="acct-chip urgent">received ${_acctSigned(Math.round(e.amount||0)-Math.round(e.whSaleTotal||0))} vs the bill</span>`:''}`):''}
-      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}
+      ${kv('Ref',_acctEsc(e.ref))}${kv('Category',e.category?`<a class="acct-link" onclick="window.acctModalClose();window.acctOpenCategory(this.textContent)">${_acctEsc(e.category)}</a>`:'')}${kv('Note',_acctEsc(e.note))}${kv('Added anyway',_acctEsc(e.twinReason))}
       ${kv('Entered by',_acctEsc(e.byName||e.by)+' · '+new Date(e.ts||0).toLocaleString('en-PK'))}
       ${kv('Effect',ACCT_ACCOUNTS.map(a=>fx[a.key]?_acctEsc(a.short)+' '+_acctSigned(fx[a.key]):'').concat([fx.payable?'Owed to vendor '+_acctSigned(fx.payable):'',fx.floatUsed?'Float used '+_acctPKR(fx.floatUsed):'',fx.floatBack?'Float returned '+_acctPKR(fx.floatBack):'',fx.runnerPaid?'Owed to runner '+_acctSigned(-fx.runnerPaid):'']).filter(Boolean).join(' · '))}
       ${e.vendorBillAmount!=null?kv("Vendor's bill",_acctPKR(e.vendorBillAmount)+(Math.round(e.vendorBillAmount)===Math.round(e.amount)?' <span class="acct-chip ok">matches</span>':` <span class="acct-chip urgent">${_acctSigned(Math.round(e.vendorBillAmount)-Math.round(e.amount))} vs ours</span>`)):''}
-      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(e.stockPosted===false?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${_acctCanEntry()&&e.status!=='void'?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
+      ${e.stockPosted===true?kv('Inventory','<span class="acct-chip ok">stock posted ✓</span>'):(ssStockUnposted(e,Date.now())?kv('Inventory',`<span class="acct-chip urgent">not posted</span> ${_acctEsc(e.stockError||'')} ${may?`<button class="btn-outline" style="padding:3px 8px;font-size:12px" onclick="window.acctRetryStock('${e._id}')">Retry</button>`:''}`):'')}
       ${e.status==='pending'?kv('Status','<span class="acct-chip warn">pending confirmation</span>'):''}
       ${e.status==='void'?kv('Status',`<span class="acct-chip">VOID</span> by ${_acctEsc(e.voidedBy)} · ${new Date(e.voidedAt||0).toLocaleString('en-PK')}<br>${_acctEsc(e.voidReason)}`):''}
       ${e.needsReview?kv('Review',e.reviewedAt?`cleared by ${_acctEsc(e.reviewedBy)}`:`<span class="acct-chip urgent">${(e.reviewFlags||[]).join(', ')}</span>`):''}
       ${e.legacyId?kv('Imported','from the old cash ledger'):''}
     </div>
-    ${lines}${float}
+    ${lines}${float}${_acctOutFloats.has(e._id)?`<div class="acct-outnote" style="margin:8px 0 0">${ACCT_OUT_BAL_LINE}</div>`:''}
     ${e.photo?`<a href="${_acctEsc(e.photo)}" target="_blank" rel="noopener" class="acct-photo-link">📎 View attached receipt</a>`:''}
     ${editWhy?`<div class="acct-edit-lock">Can't be edited here: ${_acctEsc(editWhy)}</div>`:''}
     ${_acctEditHistoryHTML(e)}`;
   const foot=[
     e.status==='pending'&&_acctCanEntry()?`<button class="btn-primary" style="width:auto;margin:0;padding:9px 14px" onclick="window.acctConfirmCashIn('${e._id}')">Confirm received</button>`:'',
     e.needsReview&&!e.reviewedAt&&e.status!=='void'&&_acctCanAdmin()?`<button class="btn-outline" onclick="window.acctReview('${e._id}');window.acctModalClose()">Clear review</button>`:'',
-    !editWhy&&e.status!=='void'&&_acctCanEntry()?`<button class="btn-outline" onclick="window.acctEditEntry('${e._id}')">Edit…</button>`:'',
-    e.status!=='void'&&_acctCanEntry()?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVoid('${e._id}')">Void…</button>`:'',
+    !editWhy&&may?`<button class="btn-outline" onclick="window.acctEditEntry('${e._id}')">Edit…</button>`:'',
+    may?`<button class="btn-outline" style="color:var(--accent-urgent);border-color:var(--accent-urgent)" onclick="window.acctVoid('${e._id}')">Void…</button>`:'',
     // A bill generated from a daily log carries its month in meterKey; the
     // PDF is the same one the consumables page prints, reachable from the
     // vendor page's statement through this detail.
@@ -3044,7 +3569,7 @@ window.acctExportPrompt=function(){
 /* ════════════════════════ VENDOR WIZARD ════════════════════════ */
 // Five questions, branching on the answers, so the profile matches the terms.
 window.acctVendorWizard=function(vendorId,presetKind,opts){
-  if(!_acctCanEntry())return;
+  if(!_acctCanEntry()||_acctOutRefuse(vendorId))return;
   const v=vendorId?_acctVendor(vendorId):null;
   _acctWizard={step:0,editing:!!v,id:vendorId||null,then:opts&&opts.then||null,
     data:v?JSON.parse(JSON.stringify(v)):{name:'',kind:presetKind||'',terms:{mode:'',creditDays:30,creditLimit:'',billDay:'',billWeekdays:[],expectedAmount:''},meter:{type:'count',unit:'',rate:'',label:''},contact:{person:'',phone:'',address:''},supplies:[],notes:'',openingBalance:0,openingDate:_acctToday(),active:true}};
@@ -3062,7 +3587,7 @@ function _acctWizardRender(){
   let body=`<div class="acct-steps">${steps.map((t,i)=>`<span class="${i===vis?'on':(i<vis?'done':'')}">${i+1}. ${t}</span>`).join('')}</div>`;
   const radio=(name,opts,val)=>`<div class="acct-radios">${opts.map(o=>`<label class="acct-radio${val===o.key?' on':''}"><input type="radio" name="${name}" value="${o.key}"${val===o.key?' checked':''} onchange="window.acctWzSet('${name}',this.value)"><b>${o.label}</b><span>${o.hint}</span></label>`).join('')}</div>`;
   if(s===0)body+=`<div class="field"><label>Vendor / business name *</label><input id="wz-name" value="${_acctEsc(d.name)}" placeholder="e.g. Karachi Thread House" autofocus></div>`;
-  else if(s===1)body+=`<div class="field"><label>What does ${_acctEsc(d.name||'this vendor')} supply? *</label>${radio('kind',ACCT_VENDOR_KINDS,d.kind)}</div>`;
+  else if(s===1)body+=`<div class="field"><label>What does ${_acctEsc(d.name||'this vendor')} supply? *</label>${radio('kind',ACCT_VENDOR_KINDS,d.kind)}</div>${_acctSeesOutside()?`<div class="field" style="margin-top:12px"><label>Outside work (printing, embroidery, sublimation, garment dye)?</label><select id="wz-outside"><option value="">Decide by the name and the gate passes</option><option value="yes"${d.outside===true?' selected':''}>Yes: hide the bills and balance from Raees and Arfat</option><option value="no"${d.outside===false?' selected':''}>No: Raees sees everything</option></select></div>`:''}`;
   else if(s===2){
     body+=`<div class="field"><label>How do you pay them? *</label>${radio('mode',ACCT_TERM_MODES,d.terms.mode)}</div><div id="wz-terms" class="form-grid" style="margin-top:12px">${_acctWzTermsHTML(d)}</div>`;
     if(d.kind==='consumable')body+=`<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px"><div class="field"><label>How is it metered? *</label>${radio('mtype',[{key:'count',label:'Counted',hint:'e.g. bottles delivered per day'},{key:'weighed',label:'Weighed with a return',hint:'e.g. gas: kg delivered minus kg left in the returned cylinder'}],d.meter.type)}</div>
@@ -3105,8 +3630,10 @@ window.acctWzNav=async function(dir){
   const w=_acctWizard;if(!w)return;const d=w.data;const g=id=>{const el=document.getElementById(id);return el?el.value:'';};
   if(dir>0){
     if(w.step===0){d.name=(g('wz-name')||'').trim();if(!d.name){showToast('Enter the vendor name.',true);return;}
-      const dup=acctVendors.find(v=>v._id!==w.id&&(v.name||'').trim().toLowerCase()===d.name.toLowerCase());if(dup){showToast('A vendor with that name already exists.',true);return;}}
+      const dup=acctVendors.find(v=>v._id!==w.id&&(v.name||'').trim().toLowerCase()===d.name.toLowerCase());if(dup){showToast('A vendor with that name already exists.',true);return;}
+      if(!_acctSeesOutside()&&_acctOutName(d.name)){showToast('This is an outside work vendor. '+_ACCT_OUT_NO,true);return;}}
     if(w.step===1&&!d.kind){showToast('Pick what they supply.',true);return;}
+    if(w.step===1&&document.getElementById('wz-outside')){const o=g('wz-outside');if(o)d.outside=o==='yes';else delete d.outside;}
     if(w.step===2){
       if(!d.terms.mode){showToast('Pick how you pay them.',true);return;}
       if(d.terms.mode==='credit'){d.terms.creditDays=parseInt(g('wz-days'));if(isNaN(d.terms.creditDays)||d.terms.creditDays<0){showToast('Enter the credit days.',true);return;}d.terms.creditLimit=parseInt(g('wz-limit'))||0;}
@@ -3127,11 +3654,12 @@ async function _acctWzSave(){
   const doc={name:d.name,kind:d.kind,terms:{mode:d.terms.mode,creditDays:d.terms.mode==='credit'?(d.terms.creditDays||0):0,creditLimit:d.terms.mode==='credit'?(d.terms.creditLimit||0):0,billDay:d.terms.mode==='monthly'?(d.terms.billDay||0):0,billWeekdays:d.terms.mode==='weekly'?_acctBillDays(d.terms):[],expectedAmount:(d.terms.mode==='monthly'||d.terms.mode==='weekly')?(d.terms.expectedAmount||0):0},
     meter:d.kind==='consumable'?{type:d.meter.type||'count',unit:d.meter.unit,rate:Number(d.meter.rate)||0,label:d.meter.label||d.name}:null,
     contact:d.contact,supplies:d.supplies||[],notes:d.notes||'',active:d.active!==false,updatedAt:Date.now()};
+  if(typeof d.outside==='boolean')doc.outside=d.outside;
   try{
     let id=w.id;
     if(w.editing){
       const old=_acctVendor(id);Object.assign(doc,{openingBalance:old.openingBalance||0,openingDate:old.openingDate||null,createdAt:old.createdAt,createdBy:old.createdBy});
-      await fsSet('acct_vendors',id,doc);Object.assign(old,doc);
+      await fsSet('acct_vendors',id,doc);if(!('outside' in doc))delete old.outside;Object.assign(old,doc);
       showToast('Vendor profile saved ✓');
     }else{
       Object.assign(doc,{openingBalance:d.openingBalance||0,openingDate:d.openingBalance?d.openingDate:null,createdAt:Date.now(),createdBy:_acctUser().by});

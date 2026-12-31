@@ -111,13 +111,24 @@ export const usePayrollStore = defineStore('payroll', () => {
   }
   const approve = (id: string, expectedRev?: number) => wrap([id], () => W.approveSlip(env(), id, { expectedRev }))
   const unapprove = (id: string, expectedRev?: number) => wrap([id], () => W.unapproveSlip(env(), id, { expectedRev }))
+  /** Afnan and Ammar only (W.canCheckPayslips); the writer also refuses the person who approved the slip. `seen` = the net pay on the screen. */
+  const canCheck = computed(() => W.canCheckPayslips(who.u.value))
+  /** The login name the writers compare (the actor): in the dev simulation the owner is afnan, whatever the session's own username says. */
+  const me = computed(() => who.u.value)
+  const check = (id: string, expectedRev?: number, seenNet?: number) => wrap([id], () => W.checkSlip(env(), id, { expectedRev, seen: seenNet === undefined ? undefined : { netPayable: seenNet } }))
+  /** The Due tab's "Check selected": one check per slip, each its own transaction; a slip that cannot be checked is named with its reason. */
+  const checkSelected = (ids: string[]) => wrap(ids, async () => {
+    const results: Array<{ id: string; r: W.StepOutcome }> = []
+    for (const id of ids) results.push({ id, r: await W.checkSlip(env(), id, { seen: { netPayable: byId(id)?.netPayable } }) })
+    return { ok: true, results }
+  })
   type Paid = { ok: boolean; message: string; notes?: string[] }
   /**
    * Mark paid, instantly: the cheap checks run first (a plain refusal never flashes "Paid"), then the slip turns Paid in the list at once and the answer
    * returns with `settled`, the real write running in the background (stale-rev, overlap, loan and advance checks all still run inside it). If it is
    * refused or fails, the slip goes back exactly as it was and `settled` carries the reason.
    */
-  function pay(id: string, d: { paidOn: string; handedOverBy: string }): Promise<Paid & { settled?: Promise<Paid> }> {
+  function pay(id: string, d: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }): Promise<Paid & { settled?: Promise<Paid> }> {
     const v = W.paidPreflight(env(), id, d)
     if (!v.ok) return Promise.resolve({ ok: false, message: v.message })
     const before = byId(id)
@@ -155,7 +166,7 @@ export const usePayrollStore = defineStore('payroll', () => {
   const recalculate = (id: string, input: Row = {}) => wrap([id], () => W.recalculateDraft(env(), id, input))
   /** Reads only: have the inputs of this stored draft changed since it was calculated? */
   const draftStatus = (id: string) => W.draftStatus(env(), id)
-  const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
+  const paySelected = (ids: string[], d: { paidOn: string; handedOverBy: string; paidWithoutCheckReason?: string }) => wrap(ids, async () => ({ ok: true, results: await W.paySelected(env(), ids, d) }))
 
-  return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
+  return { status, slips, legacyRunsFailed, busy, today, writeOn, canView, canProcess, load, byId, empOf, empRows, due, staff, strip, runs, slipsOfRun, approve, unapprove, canCheck, me, check, checkSelected, pay, paySelected, saveDraft, previewDraft, recalculate, draftStatus }
 })

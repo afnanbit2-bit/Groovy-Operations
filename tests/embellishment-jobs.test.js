@@ -17,7 +17,7 @@
 const {loadApp,suite}=require('./harness');
 const {makeFs}=require('./gp-fs');
 
-const FILES=['js/shared.js','js/auth.js','js/pos.js','js/embellishments.js'];
+const FILES=['js/shared.js','js/auth.js','js/pos.js','js/vendor-pass.js','js/embellishments.js'];
 const SESSION={uid:'u1',u:'afnan',name:'Afnan',role:'owner',email:'afnan@groovy.op'};
 const J=v=>JSON.stringify(v);
 
@@ -331,6 +331,53 @@ _pending.push((async()=>{
     s.eq('a printer does not',w.job('J1').currentStage,'final_qc_post_stitch');
   }catch(e){s.ok('the job block ran',false,e&&e.stack);}
 
+  s.section('a PO of the new flow: one job for each outside vendor');
+  try{
+    const JOBS=[{kind:'printing',vendor:'Asghar Printing'},{kind:'embroidery',vendor:'Nisa Embroidery'}];
+    const P=o=>po(Object.assign({flow:2,sheetVersion:1,jobs:JOBS,embellishment:{required:true,articleCode:'GD007',articleName:'Live In Pants',recipeId:'R1',recipeStatus:'locked',processType:'puff',complexityTier:3,ratePerPiece:25}},o));
+    const KASHIF={uid:'u9',u:'uzaib',name:'Kashif',role:'viewer',email:'uzaib@groovy.op'};
+    const mk=async(o,u,p)=>{const w=await world(o||{},u);w.reads=[];const g=w.a.ctx.getDocs;w.a.ctx.getDocs=async c=>{w.reads.push(c.__coll+(c.wheres&&c.wheres.length?' '+c.wheres[0][2]:''));return g(c);};
+      w.a.run('allPOs=['+J(P(p))+'];window.__gp='+J(gp()));w.go=async()=>[await w.a.run('embOnFabricIssued(allPOs[0],window.__gp)'),await w.a.run("embOnCuttingDone(allPOs[0],{'30':70,'32':115})")];
+      w.all=()=>w.fs.keys('printing_jobs/').map(k=>w.fs.store.get(k));return w;};
+    let w=await mk({recipes:[REC()],seen:[REC()]}),r=await w.go();
+    const by=k=>w.all().find(j=>j.processType===k)||{};
+    s.eq('two jobs, each with its vendor, both with the real cut',J(w.all().map(j=>[j.jobType,j.vendorName,j.actualTotal,j.plannedTotal,j.fabricIssues.length]).sort()),J([['embroidery','Nisa Embroidery',185,200,1],['printing','Asghar Printing',185,200,1]]));
+    s.ok('the caller is told',r[0].ok&&r[0].jobs.length===2&&r[1].ok&&r[1].jobs.length===2,J(r));
+    s.eq('the one rate of the recipe is the print\'s; the embroidery has none yet',J([by('puff').ratePerPiece,by('embroidery').ratePerPiece,by('embroidery').rateByHand]),J([25,0,true]));
+    s.eq('approving the recipe gives the embroidery no print rate',J(w.a.run('_embRecipePatch('+J(by('embroidery'))+','+J(REC({printing:{processTypes:['embroidery','puff'],ratePerPiece:25}}))+')')),J({recipeId:'R1',recipeWarning:''}));
+    s.eq('and the print stays a print, whatever the recipe names first',w.a.run('_embRecipePatch('+J(Object.assign(by('puff'),{processType:'rubber'}))+','+J(REC({printing:{processTypes:['embroidery','puff'],ratePerPiece:25}}))+').processType'),'puff');
+    w.a.run("viewingPrintJob='PO-001-embroidery';prompt=()=>'40'");await w.a.run("window.embSetRate('PO-001-embroidery')");
+    s.eq('an owner writes the embroidery rate',w.job('PO-001-embroidery').ratePerPiece,40);
+    w.a.run("session.u='haris';prompt=()=>'90'");await w.a.run("window.embSetRate('PO-001-embroidery')");
+    s.eq('QC cannot',w.job('PO-001-embroidery').ratePerPiece,40);
+    await w.go();s.eq('again: never a second one',w.all().length,2);
+
+    w=await mk({},KASHIF);w.a.run('printingDataLoaded=false');r=await w.go();
+    s.ok('Kashif: both jobs are made',r[0].ok&&w.all().length===2,J(r));
+    s.eq('and he reads only the jobs of this PO: no bills, no recipes',J([...new Set(w.reads)]),J(['printing_jobs PO-001']));
+    s.eq('the print has what the PO says about its recipe',J([by('puff').recipeId,by('puff').ratePerPiece,by('puff').complexityTier,by('puff').ppMode,by('puff').recipeWarning]),J(['R1',25,3,'repeat_article','']));
+    w=await mk({jobs:[JOB({_id:'old',processType:'rubber'})]},KASHIF);w.a.run('allPrintingJobs=[];printingDataLoaded=false');await w.go();
+    s.eq('a job that is there already is topped up, the other one made',J([w.all().length,w.job('old').actualTotal,!!w.job('PO-001-embroidery')]),J([2,185,true]));
+    w=await mk({jobs:[JOB({_id:'dead',cancelled:true})]},KASHIF);w.a.run('allPrintingJobs=[]');
+    s.eq('a PO whose job was cancelled gets none',J([(await w.go())[0],w.all().length]),J([null,1]));
+    w=await mk({},KASHIF);w.fs.st.beforeCommit=()=>w.fs.put('printing_jobs/PO-001-printing',Object.assign(JOB({processType:'rubber',currentStage:'bulk_printing',fabricIssues:[],stageHistory:[]}),{_id:undefined}));
+    await w.a.run('embOnFabricIssued(allPOs[0],window.__gp)');
+    s.eq('made on another phone in the same moment: kept, not written over',J([w.all().length,w.job('PO-001-printing').currentStage,w.job('PO-001-printing').plannedTotal]),J([2,'bulk_printing',200]));
+    w=await mk({},KASHIF);w.fs.st.rejectPaths.push('printing_jobs/PO-001-embroidery');r=await w.a.run('embOnFabricIssued(allPOs[0],window.__gp)');
+    s.ok('one job is refused: the other is made and the caller hears which',!r.ok&&r.jobs.length===1&&/^Embroidery: the embellishment job of PO-001 was not saved/.test(r.error),J(r));
+    w=await mk({},KASHIF);w.fs.st.offline=true;r=await w.a.run('embOnFabricIssued(allPOs[0],window.__gp)');
+    s.ok('the jobs could not be read: nothing is guessed',!r.ok&&/could not be read/.test(r.error)&&!w.all().length,J(r));
+    w=await mk({},KASHIF,{flow:undefined,sheetVersion:undefined});w.a.run('printingDataLoaded=false');await w.go();
+    s.eq('an older PO keeps its one job, also for Kashif, without the bills',J([w.all().map(j=>[j.processType,j.vendorName,'jobType' in j]),w.reads.includes('printing_billing')]),J([[['puff',null,false]],false]));
+
+    w=await mk({},KASHIF);w.a.run('printingDataLoaded=false');await w.a.run('loadPrintingData()');
+    s.ok('a recipe opened by somebody outside the printing screens never loads bills or withheld money',w.reads.includes('article_recipes')&&!w.reads.includes('printing_billing')&&!w.reads.includes('sla_events'),J(w.reads));
+    w=await mk({});w.a.run('printingDataLoaded=false');await w.a.run('loadPrintingData()');
+    s.ok('an owner still gets them',w.reads.includes('printing_billing')&&w.reads.includes('sla_events'));
+    const X='<img src=x onerror=1>',h=w.a.run('jobListCardHTML('+J(JOB({articleName:X,articleCode:X,assignedTo:X,poNumber:X,vendorName:X}))+')');
+    s.ok('the card of a job writes names as text',!h.includes('<img src=x')&&h.includes('&lt;img src=x'),h);
+  }catch(e){s.ok('the outside jobs block ran',false,e&&e.stack);}
+
   s.section('a new recipe is new, and My Work never loops on a failed load');
   try{
     const w=await world({});
@@ -342,7 +389,7 @@ _pending.push((async()=>{
 
   s.section('a PO of the New PO form: embroidery alone, and its priority');
   try{
-    const mk=async(p,rec)=>{const a=await app();a.run('allRecipes='+J(rec?[rec]:[]));a.run('window.__po='+J(po(p))+';window.__gp='+J(gp()));await a.run('embOnFabricIssued(window.__po,window.__gp)');return{a,j:jobs(a)[0]||{}};};
+    const mk=async(p,rec)=>{const a=await app(makeFs().api);a.run('allRecipes='+J(rec?[rec]:[]));a.run('window.__po='+J(po(p))+';window.__gp='+J(gp()));await a.run('embOnFabricIssued(window.__po,window.__gp)');return{a,j:jobs(a)[0]||{}};};
     const emb={required:true,articleCode:'GD007',articleName:'Live In Pants',recipeStatus:'missing'},rec={_id:'R1',articleCode:'GD007',status:'locked',printing:{processTypes:['dtf'],complexityTier:3,ratePerPiece:40}};
     let x=await mk({flow:2,sheetVersion:1,priority:'high',embellishment:Object.assign({processType:'embroidery'},emb)});
     s.eq('no recipe: an embroidery job for the outside vendor, with the priority of the PO',J([x.j.processType,x.j.departmentType,x.j.priority,x.a.run('inferJobType(allPrintingJobs[0])')]),J(['embroidery','external_embroidery','high','embroidery']));
@@ -350,8 +397,30 @@ _pending.push((async()=>{
     const p=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(rec)+')');s.eq('a print recipe approved later does not turn it into a print, and gives it no rate',J([p.processType,p.ratePerPiece,p.recipeId]),J([undefined,undefined,'R1']));
     const q=x.a.run('_embRecipePatch(allPrintingJobs[0],'+J(Object.assign({},rec,{printing:{processTypes:['embroidery'],complexityTier:2,ratePerPiece:90}}))+')');s.eq('a recipe with embroidery gives its rate',q.ratePerPiece,90);
     x=await mk({flow:2,sheetVersion:1,priority:'urgent',embellishment:Object.assign({processType:'embroidery'},emb)},rec);s.eq('with a print recipe there already: still embroidery, without the rate of the print',J([x.j.processType,x.j.ratePerPiece,x.j.priority]),J(['embroidery',0,'urgent']));
+    const sub={flow:2,sheetVersion:1,jobs:[{kind:'sublimation',vendor:'Aqib Sublimation'},{kind:'embroidery',vendor:'Nisa Embroidery'}],embellishment:Object.assign({processType:'sublimation'},emb)};
+    x=await mk(sub);x.j=jobs(x.a).find(j=>j.processType==='sublimation')||{};s.eq('sublimation: a job for its vendor, without a PP step, as a job made by hand',J([x.j.processType,x.j.departmentType,x.j.vendorName,x.j.processSet,x.j.currentStage,x.j.ppRequired,x.j.ppApprovalStatus,x.a.run('inferJobType(allPrintingJobs.find(j=>j.processType==="sublimation"))')]),J(['sublimation','external_sublimation','Aqib Sublimation',true,'bulk_printing',false,'approved','sublimation']));
+x.a.run('allPOs=[window.__po]');s.eq('and the embroidery of the same PO has its own job, so nothing is said to be missing',J([jobs(x.a).map(j=>j.processType).sort(),x.a.run('_embMissingKindsHTML(allPrintingJobs[0])')]),J([['embroidery','sublimation'],'']));
     x=await mk({priority:'urgent',embellishment:emb});s.eq('an older PO: as it always was',J([x.j.processType,x.j.priority,'processSet' in x.j]),J(['rubber','normal',false]));
   }catch(e){s.ok('the New PO block ran',false,e&&e.stack);}
+
+  s.section('QC people: Shahmeer is added alongside Haris (repeat print sample approval, QC reports); Haris keeps the QC in-charge default');
+  try{
+    const a=await app();
+    const as=(u,role)=>a.run('session='+J({uid:'u-'+u,u:u,name:u,role:role||'worker'}));
+    const can=u=>{as(u);return a.run('['+['canApproveRepeatPP','isQCWorker','canViewQCReport','canSeePrinting'].map(f=>f+'()').join(',')+'].map(Boolean)');};
+    s.eq('Shahmeer approves a repeat print sample, and is a QC worker',J(can('shahmeer')),J([true,true,true,true]));
+    s.eq('Haris still approves a repeat print sample and records QC reports',J(can('haris')),J([true,true,true,true]));
+    for(const u of ['ammar','afnan','arfat','mustafa']){as(u,u==='ammar'||u==='afnan'?'owner':'manager');s.ok(u+' still approves a repeat print sample',a.run('canApproveRepeatPP()')===true);}
+    s.eq('a printer approves nothing here',J(can('asghar')),J([false,false,false,true]));
+    // button gating on a repeat print sample awaiting approval follows canApproveRepeatPP
+    const btns=u=>{as(u,u==='mustafa'?'manager':'worker');a.run('allPrintingJobs=[{_id:"jr",currentStage:"pp_approval",ppMode:"repeat_article",ppApprovalStatus:"pending",poNumber:"P1",totalQty:10}];viewingPrintJob="jr";allQCReports=[];allPrintBilling=[];allCommNotes=[];allSLAEvents=[];allRecipes=[];window.__h="";window.__el={set innerHTML(v){window.__h=v;},get innerHTML(){return window.__h;}};window.__ge=document.getElementById;document.getElementById=()=>window.__el;');try{a.run('renderPrintingJobDetailPage()');}catch(e){return 'ERR '+e.message;}finally{a.run('document.getElementById=window.__ge');}return a.run('window.__h').includes('Approve PP (Repeat)');};
+    s.eq('Haris sees the Approve PP (Repeat) button',btns('haris'),true);
+    s.eq('Shahmeer sees the Approve PP (Repeat) button',btns('shahmeer'),true);
+    s.eq('Mustafa sees the Approve PP (Repeat) button',btns('mustafa'),true);
+    s.eq('Faizan (not an approver) sees no Approve PP (Repeat) button',btns('faizan'),false);
+    const x=await (async()=>{const b=await app();b.run('allRecipes=[]');b.run('window.__po='+J(po({flow:2,sheetVersion:1,priority:'high',embellishment:{required:true,articleCode:'GD007',articleName:'Live In Pants',processType:'embroidery',recipeStatus:'missing'}}))+';window.__gp='+J(gp()));await b.run('embOnFabricIssued(window.__po,window.__gp)');return jobs(b)[0]||{};})();
+    s.eq('a job made from a PO keeps Haris as QC in-charge (as on main)',x.qcIncharge,'haris');
+  }catch(e){s.ok('the QC people block ran',false,e&&e.stack);}
 
   return s;
 })());

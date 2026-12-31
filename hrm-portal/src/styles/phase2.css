@@ -337,6 +337,22 @@ button.sb-cell{cursor:pointer}button.sb-cell:hover span{filter:brightness(.93)}
 /* ---- Phase 4: Holidays (mock `holidays`: .sb-hol rows above; the source/moon column and the month grid are the only additions) ---- */
 .hol-info{display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-width:0}
 .hol-b{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.sb-hol:has(.hol-f){grid-template-columns:minmax(0,1.3fr) 150px 72px minmax(0,1.1fr) auto;align-items:end}
+.hol-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.hol-seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.hol-seg button{border:0;background:transparent;color:inherit;font:inherit;font-size:13px;padding:0 12px;min-height:32px;cursor:pointer}
+.hol-seg button[aria-pressed=true]{background:var(--text);color:var(--surface);font-weight:600}
+.hol-seg button:focus-visible{outline:2px solid var(--text);outline-offset:-4px}
+.hol-seg button[aria-pressed=true]:focus-visible{outline-color:var(--surface)}
+.hol-why{margin:8px 0 0;font-size:13px;text-align:right}
+.hol-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 230px;gap:8px 16px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.hol-row:last-child{border-bottom:0}.hol-row.past .hol-w{opacity:.7}
+.hol-w,.hol-s,.hol-log{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0;font-size:13px}.hol-w b{font-size:14px}
+.hol-ur{font-size:14px;line-height:1.9}
+.hol-a{display:flex;gap:6px;justify-content:flex-end}
+.hol-ask{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--border);border-radius:8px;font-size:13px}
+.hol-log{padding:8px 0;border-bottom:1px solid var(--border)}.hol-log:last-of-type{border-bottom:0}
+@media (max-width:759px){.hol-row{grid-template-columns:1fr}.hol-a{justify-content:flex-start}.hol-a .btn,.hol-ask .btn{min-height:44px;flex:1}.sb-hol:has(.hol-f){grid-template-columns:1fr 84px}.sb-hol:has(.hol-f)>.hol-n,.sb-hol:has(.hol-f)>.hol-info,.sb-hol:has(.hol-f)>.btn{grid-column:1/-1}.sb-hol:has(.hol-f) .inp{height:44px}.hol-seg{width:100%}.hol-seg button{flex:1;min-height:44px}.hol-why{text-align:left}.hol-pg .sb-top{flex-wrap:wrap}.hol-pg .sb-top>:first-child{flex:1 1 100%!important}.hol-pg .btn,.hol-pg .tab,.hol-pg .sb-vt button{min-height:44px}}
 .hol-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .hol-h{font-size:12px;color:var(--muted);font-weight:500;padding:2px 4px}
 .hol-c{min-height:64px;border:1px solid var(--border);border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;gap:2px;min-width:0;background:var(--surface);font-size:12.5px}

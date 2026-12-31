@@ -543,7 +543,7 @@ const IL_PER=15,IL_MAX_PAGES=1000;   // effectively uncapped — page through al
 // to 9s), and a new toast cancels the old one's timer — otherwise an earlier
 // toast's timeout hides the newer one early.
 let _toastTimer=null;
-function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
+function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr==='warn'?' warn':isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
 
 // ── Silent version swap (no bar, no banner, no button) ──
 // Netlify serves /version.json = {"build":"<id>","min":"<id|number>"}, written at build time by scripts/write-version.mjs
@@ -566,11 +566,11 @@ function _gvUpdForced(running,min){
   const lo=_gvUpdLead(running),hi=_gvUpdLead(min);
   return !!min&&hi>0&&lo<hi;
 }
-function _gvUpdDecide(c){
+function _gvUpdDecide(c){   // c.typing: numbers of a cut are typed and not saved: not even a page switch reloads then
   const s=c.served;
   if(!s||!c.running||s.build===c.running)return{pending:false,forced:false,swap:false};
   const safe=!c.dirty&&!c.dialog&&!c.busy;
-  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&(!!c.navigating||safe)};
+  return{pending:true,forced:_gvUpdForced(c.running,s.min),swap:c.ready!==false&&!c.typing&&(!!c.navigating||safe)};
 }
 //   gv-upd-pure:end
 let _gvUpdRunning=null,_gvUpdServed=null,_gvUpdDirty=false,_gvUpdSwReady=false,_gvUpdSwAsked=false,_gvUpdFlight=false,_gvUpdForceTimer=null;
@@ -581,7 +581,7 @@ function _gvUpdDialogOpen(){
   return false;
 }
 function _gvUpdCtx(navigating){
-  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,ready:_gvUpdSwReady};
+  return{running:_gvUpdRunning,served:_gvUpdServed,dirty:_gvUpdDirty,dialog:_gvUpdDialogOpen(),busy:(typeof _gvBufCount==='number'&&_gvBufCount>0),navigating:!!navigating,typing:typeof poeTyping==='function'&&poeTyping(),ready:_gvUpdSwReady};
 }
 function _gvUpdTry(navigating){
   const d=_gvUpdDecide(_gvUpdCtx(navigating));
@@ -641,7 +641,7 @@ _gvUpdStart();
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
-let _gvBufCount=0,_gvBufTimer=null,_gvOpCount=0,_gvBarTimer=null;
+let _gvBufCount=0,_gvBufTimer=null,_gvEscTimer=null,_gvEscOk=false,_gvOpCount=0,_gvBarTimer=null;
 // The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
 // px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
 function gvLoaderHtml(px,srLabel,inline){
@@ -657,23 +657,29 @@ function _gvEnsureNodes(){
   }
   if(!document.getElementById('gv-overlay')){
     const o=document.createElement('div');o.id='gv-overlay';
-    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div>';
+    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div><button type="button" class="gv-esc" onclick="gvLoaderDismiss()">Still working, tap to close</button>';
     document.body.appendChild(o);
   }
 }
-// Blocking buffer overlay (ref-counted; 25s safety auto-clear).
-function showLoader(label){
-  _gvEnsureNodes();_gvBufCount++;
+// Blocking buffer overlay (ref-counted; 25s safety auto-clear). OPT-IN escape: showLoader(label,{escape:true}) / withLoader(fn,label,{escape:true})
+// shows a "tap to close" button after 4s. Only for loads where a repeat tap is harmless (libraries, reads, navigation). The default has NO
+// escape and so do the automatic "Saving…" overlays of every Firestore write: closing the overlay would free the Save button while the write
+// still runs, and a second tap could save money, stock or a number twice. The escape is offered only while every loader on screen opted in.
+// Closing only hides the overlay, it never cancels the work.
+function gvLoaderDismiss(){hideLoader(true);}
+function showLoader(label,opts){
+  _gvEnsureNodes();_gvBufCount++;_gvEscOk=(_gvBufCount>1?_gvEscOk:true)&&!!(opts&&opts.escape);
   const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';  // hidden label only: the logo is shown bare
   document.getElementById('gv-overlay')?.classList.add('on');
-  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;document.getElementById('gv-overlay')?.classList.remove('on');},25000);
+  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');},25000);
+  clearTimeout(_gvEscTimer);_gvEscTimer=setTimeout(()=>{if(_gvEscOk)document.getElementById('gv-overlay')?.classList.add('esc');},4000);
 }
 function hideLoader(force){
   _gvBufCount=force?0:Math.max(0,_gvBufCount-1);
-  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);document.getElementById('gv-overlay')?.classList.remove('on');}
+  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');}
 }
-async function withLoader(fn,label){
-  showLoader(label);
+async function withLoader(fn,label,opts){
+  showLoader(label,opts);
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
 }
@@ -699,7 +705,7 @@ function gvLib(name){
       }
       throw new Error('A part of the app did not load. Check the internet and try again.');
     }finally{clearTimeout(slow);delete _gvLibLoading[name];}
-  },'Preparing the file…');
+  },'Preparing the file…',{escape:true});
 }
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
@@ -912,6 +918,9 @@ async function numberFloorNow(opts){
 // `write` buffers the counter move and the document in the caller's
 // transaction — call it once, after every read the caller has to make. If the
 // transaction never commits, the counter never moves.
+// opts.count (default 1) takes that many numbers in a row with ONE counter write;
+// `more` = [{n,id,dref}] of the others, whose documents the caller writes itself
+// in the same transaction (a second mint would read the same number again).
 async function mintNextIdInTx(tx,opts){
   opts=opts||{};
   const field=opts.field,colName=opts.collection;
@@ -924,16 +933,19 @@ async function mintNextIdInTx(tx,opts){
   const csnap=await tx.get(cref);
   const has=!!csnap&&typeof csnap.exists==='function'&&csnap.exists();
   const cur=has?(Number((csnap.data()||{})[field])||0):0;
-  const n=Math.max(cur,floor)+1;
-  const id=opts.idFor(n);
-  const dref=doc(db,colName,id);
-  const dsnap=await tx.get(dref);
-  if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
-    throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+  const count=Math.max(1,Math.floor(Number(opts.count))||1),made=[];
+  for(let n=Math.max(cur,floor)+1;made.length<count;n++){
+    const id=opts.idFor(n),dref=doc(db,colName,id);
+    const dsnap=await tx.get(dref);
+    if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
+      throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+    }
+    made.push({n,id,dref});
   }
-  return{n,id,dref,write(record){
-    if(has)tx.update(cref,{[field]:n});
-    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:n});
+  const{n,id,dref}=made[0],last=made[count-1].n;
+  return{n,id,dref,more:made.slice(1),write(record){
+    if(has)tx.update(cref,{[field]:last});
+    else tx.set(cref,{pos:0,gatepasses:0,bundles:0,[field]:last});
     tx.set(dref,record);
   }};
 }
@@ -1158,6 +1170,7 @@ function buildNav(){
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
+      +(typeof whrCanSave==='function'&&whrCanSave()?`<div class="nav-item" id="nav-fulfillment-receive" onclick="window.showFulfillTab('receive')">Receive stock</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
@@ -1191,15 +1204,14 @@ function buildNav(){
   // mainItems entry because it carries the unread badge.
   if(_canSeeTheBoard())mainItems.push({id:_tbNavHome(),label:_tbNavLabel(),html:_tbNavItemHTML(currentPage===_tbNavHome())});
   if(!isWorker&&!isStore)mainItems.push({id:'dashboard',label:'Dashboard'});
-  if(typeof poCanCreateNow==='function'&&poCanCreateNow())mainItems.push({id:'po-suggest',label:'Suggested POs'});   // js/po-suggest.js: the three who make POs, by username
   if(canPO)mainItems.push({id:'po-create',label:'New PO'});
   if(!isWorker&&!isStore&&!phFloor)mainItems.push({id:'po-registry',label:'PO Registry'});
-  if(isWorker||isViewer)mainItems.push({id:'my-work',label:'My Work'});
+  if((isWorker||isViewer)&&!(typeof poeCanEnter==='function'&&poeCanEnter(session.u)))mainItems.push({id:'my-work',label:'My Work'});   // Kashif's work is Production Ops, one line below
   // Garment QC disposition — owners/managers without the QC Department (Arfat); the department's people reach it through its tabs.
-  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
+  // Phase 4: people WITH the QC Department (afnan, ammar, mustafa, faizan, haris, shahmeer: all equal) reach Disposition / B-Stock through its tabs; Arfat (manager, no department) keeps both.
   const _qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
   if(!_qcdHas&&om)mainItems.push({id:'qc-disposition',label:'QC Disposition'});
-  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
+  // QC Department (16 Dec 2026, phase 2; M2: faizan and haris have equal rights): afnan, ammar, mustafa, faizan, haris, shahmeer by USERNAME (qcdCanSee, js/qc-dept.js: typeof, fails closed). Arfat shares Mustafa's role and gets none.
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)mainItems.push({id:'qc-dept',label:'QC Department'});
   // B-stock carton inventory — owners/managers view/manage.
   if(om&&!_qcdHas)mainItems.push({id:'bstock',label:'B-Stock'});
@@ -1215,7 +1227,7 @@ function buildNav(){
   if(!phFloor&&(om||session.canFabric))mainItems.push({id:'fabric-inventory',label:'Fabric Inventory'});
   if(om)mainItems.push({id:'fulfillment',label:'Courier Performance'});
   if(typeof olkCanSee==='function'&&olkCanSee())mainItems.push({id:'order-lookup',label:'Order Lookup'});   // Support order lookup (js/order-lookup.js, loads after this file: typeof, fails closed; flag OLK_PILOT_USERS)
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // the rules refuse the QA harness bug_reports
+  if(om)mainItems.push({id:'bug-tracker',label:'🐛 Bug Tracker'});   // QA reads bug_reports (isQaRead); its Report Bug button is refused
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
   // role-wide, so Arfat doesn't get it too).
@@ -1229,10 +1241,10 @@ function buildNav(){
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
-  if(om||session.u==='ammar'||session.u==='haris'||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
+  if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
-  if(canManageRecipes()||isQCWorker())printItems.push({id:'color-library',label:'Color Library'});
+  if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
   // Store: owners, managers and the store role. Workers and viewers never
   // (25 Sept 2026 — Uzaib, a viewer, was getting the whole section on
@@ -1427,10 +1439,10 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
-    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&session.u==='haris';   // QC Department (phase 2): a fourth button for Haris
+    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer');   // QC Department (phase 2): a fourth button for Haris
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
-          :session&&session.u==='haris'
+          :session&&(session.u==='haris'||session.u==='shahmeer')
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
         +_mobNavBtn('me','user','Me',"window.showPage('me')")
@@ -1464,7 +1476,7 @@ function _updateMobNavActive(pageId){
   if(direct){direct.classList.add('active');return;}
   // Group mappings (page belongs to a sheet group)
   const groups={
-    'po-suggest':'po','po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
+    'po-create':'po','po-registry':'po','po-detail':'po','po-edit':'po','stage-work':'po',
     'attendance':'hrm','hrm-employees':'hrm','hrm-payroll':'hrm','hrm-leave':'hrm','hrm-exits':'hrm','hrm-advances':'hrm','hrm-loans':'hrm','hrm-policy':'hrm',
     'recipe-directory':'more','recipe-create':'more','recipe-detail':'more','recipe-draft':'more','recipe-draft-review':'more','printing-jobs':'more','printing-job-detail':'more','observer-tower':'more','qc-report-page':'more','billing-detail':'more','color-library':'more',
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
@@ -1542,6 +1554,7 @@ window.openFulfillMoreSheet=function(){
   const items=[];
   // Returns (js/warehouse-returns.js) sits first: it is the daily scan job, and the five-button phone bar has no room for a sixth entry.
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
+  if(typeof whrCanSave==='function'&&whrCanSave())items.push({iconName:'box',label:'Receive stock',onClick:"window.showFulfillTab('receive');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});
@@ -1577,7 +1590,6 @@ window.closeMobSheet=function(){
 
 window.openPOSheet=function(){
   const items=[];
-  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   window.openMobSheet('Production Orders',items);
@@ -1605,7 +1617,6 @@ window.openMoreSheet=function(){
   // First in the sheet, as it is first in the sidebar. No icon -- same
   // deliberate choice as Creative Hub.
   if(_canSeeTheBoard())items.push({label:_tbNavLabel(),pageId:_tbNavHome()});
-  if(typeof poCanCreateNow==='function'&&poCanCreateNow())items.push({iconName:'list',label:'Suggested POs',pageId:'po-suggest'});
   if(session.canPO)items.push({iconName:'plus',label:'New PO',pageId:'po-create'});
   items.push({iconName:'po',label:'PO Registry',pageId:'po-registry'});
   if(typeof qcdCanSee==='function'&&qcdCanSee()===true)items.push({iconName:'list',label:'QC Department',pageId:'qc-dept'});   // QC Department (phase 2): afnan/ammar/mustafa/faizan/haris by username
@@ -1620,14 +1631,14 @@ window.openMoreSheet=function(){
   if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
-  if(om||session.u==='ammar'||session.u==='haris'||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
-  if(om||['asghar','zohaib','waqas','haris'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
+  if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
-  if(typeof canManageRecipes==='function'&&(canManageRecipes()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
+  if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)
   items.push({iconName:'shop',label:'Store ›',onClick:'window.openStoreSubSheet()'});
   // Owner-only
-  if(om&&!(typeof isQaSession==='function'&&isQaSession()))items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
+  if(om)items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
   if(isOwner||session.u==='mustafa')items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
@@ -1694,6 +1705,8 @@ window._hrmNotifAction=function(url){
   if(colonIdx>-1){
     const page=url.slice(0,colonIdx);
     const id=url.slice(colonIdx+1);
+    if(page==='qc-dept'){qcdGoPO(id);return;}
+    if(page==='po-entry'||/^PIR-PO-/.test(id)){ponBellOpen(page,id);return;}   // it looks first if the PO is still there (js/po-new.js)
     if(id)_issueViewingId=id;
     window.showPage(page);
   }else{
@@ -1714,6 +1727,7 @@ window._hrmNotifAction=function(url){
 // reachable from the chrome rather than the sidebar belongs here.
 const _CHROME_PAGES=['profile','bug-tracker'];
 window.showPage=async function(id){
+  if(id==='my-work'&&session&&typeof poeCanEnter==='function'&&poeCanEnter(session.u)){id=PH_PAGE_ID;_phUiTab='cutting';}   // Kashif's work is the Cutting tab; an old PO is cut from its own page
   if(_gvUpdTry(true))return; // a newer build is waiting: the page switch is the safe moment to load it
   _gvUpdDirty=false;_gvUpdPoll();
   _qaNormalizeSession();
@@ -1735,14 +1749,9 @@ window.showPage=async function(id){
   // Designer (Saim): the board and the chrome pages, nothing else. Same
   // rewrite-the-id shape as the scopes above.
   if(session&&session.role==='designer'&&!String(id).startsWith('tb-')&&id!=='gatepass'&&_CHROME_PAGES.indexOf(id)<0)id='tb-dash';
-  // QA harness (17 Dec 2026, Ammar approved): it may SEE every page, so there is no allow-list any more -- only a
-  // short REFUSED list, the pages the rules would answer with an error: Master Accounts (ma-*, owner-only by
-  // username and refused to this account by design), the bug tracker (bug_reports is refused it) and the Notes
-  // pages (notes_pages has no isQaRead). Those land on the Board; the Creative Hub's ids land on Mood Boards.
-  if(typeof isQaSession==='function'&&isQaSession()){
-    if(String(id).startsWith('ma-')||id==='bug-tracker')id='tb-dash';
-    else if(id==='creative-hub'||id==='notes'||id==='note-detail')id='boards';
-  }
+  // QA harness (17 Dec 2026, Ammar approved; widened 28 Dec 2026): it may SEE every page (qaCanLook), so there is no allow-list.
+  // Master Accounts too (Ammar, 28 Dec 2026: the tester must see it), look only; its data needs the ma_* read rules for QA.
+  // Bug Tracker and Notes were closed here until their rules took isQaRead(); both open now.
   // CSR Team Lead: CSR_LEAD_PAGES (js/auth.js, which loads after this file —
   // hence typeof; an unparsed auth.js fails CLOSED to the dashboard).
   if(session&&session.role==='csr_lead'&&_CHROME_PAGES.indexOf(id)<0
@@ -1754,6 +1763,7 @@ window.showPage=async function(id){
   // (saved links, bug-tracker rows and notification actions keep working). typeof: fails closed to the standalone page.
   if(typeof qcdAliasTab==='function'){const _qt=qcdAliasTab(id);if(_qt&&qcdAliasPrepare(_qt))id='qc-dept';}
   if(id==='creative-hub')id='boards';
+  if(id==='po-registry'&&typeof prsHome==='function')prsHome();   // the menu opens it at its first screen; a refresh does not
   currentPage=id;
   document.querySelectorAll('.nav-item,.mob-nav-item').forEach(n=>n.classList.remove('on'));
   document.getElementById('nav-'+id)?.classList.add('on');
@@ -1800,10 +1810,9 @@ window.showPage=async function(id){
 };
 
 function renderPage(id){
-  if(id!=='po-suggest'&&typeof spoStop==='function')spoStop();   // its train and its clock stop with the page
+  if(id!=='po-create'&&typeof ponLeave==='function')ponLeave();   // New PO: its clock and its moving row stop with the page, what was typed is kept
   const m=document.getElementById('main-content');
   if(id==='dashboard'){m.innerHTML=renderDashboard(); if(typeof _hrmPopulateDashboard==='function')setTimeout(_hrmPopulateDashboard,0); if(typeof _fulfillDashboardInject==='function')setTimeout(_fulfillDashboardInject,0); if(typeof _monitorPopulateDashboard==='function')setTimeout(_monitorPopulateDashboard,0); if(typeof _mktPopulateDashboard==='function')setTimeout(_mktPopulateDashboard,0); if(typeof _maPopulateDashboard==='function')setTimeout(_maPopulateDashboard,0);}
-  else if(id==='po-suggest'){if(typeof spoRenderPage==='function')spoRenderPage(m);else m.textContent='';}   // Suggested POs (js/po-suggest.js)
   else if(id==='po-create'){m.innerHTML=renderPOCreate();ponStart();}
   else if(id==='po-registry')m.innerHTML=renderRegistry();
   else if(id==='my-work'){m.innerHTML=renderMyWork(); if(typeof _populateWorkerHRMWidget==='function')setTimeout(_populateWorkerHRMWidget,0);}
@@ -1927,7 +1936,6 @@ const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
   'dashboard':'Dashboard',
-  'po-suggest':'Suggested POs',
   'po-create':'New PO',
   'po-registry':'PO Registry',
   'po-detail':'PO Detail',
@@ -2750,6 +2758,10 @@ function _renderFixSessionsList(visible){
 // and only for a write somebody just asked for, never for the app's own start-up writes (_gvWriteAmbient).
 const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];
 function _qaWritePathOk(path){return _QA_WRITE_OK_ROOTS.indexOf(String(path||'').split('/')[0])>-1;}
+/** THE look-only gate (28 Dec 2026). A page, tab or button whose audience is a list of usernames or a role calls this too, so the QA
+ *  harness (claude@groovy.op) OPENS it and reads what the rules let it read; it never opens a way to WRITE: the write guard below
+ *  and firestore.rules refuse every save. Never add 'claude' to a name list instead. tests/qa-look-everywhere.test.js fails a page that leaves it out. */
+function qaCanLook(){return typeof isQaSession==='function'&&isQaSession()===true;}
 function _qaRefPath(ref){try{return (ref&&ref.path)||'';}catch(_){return '';}}
 let _qaToastAt=0;
 function _qaReadOnlyNotice(){

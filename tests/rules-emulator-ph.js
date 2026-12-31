@@ -52,9 +52,10 @@ const PEOPLE={
   arfat:{uid:'u-arfat',email:'arfat@groovy.op',u:'arfat',name:'Arfat'},
   faizan:{uid:'u-faizan',email:'faizan@groovy.op',u:'faizan',name:'Faizan'},
   haris:{uid:'u-haris',email:'haris@groovy.op',u:'haris',name:'Haris'},
+  shahmeer:{uid:'u-shahmeer',email:'shahmeer@groovy.op',u:'shahmeer',name:'Shahmeer'},
   qa:{uid:'8TKOO3GKhBb0NSEEK15LFTIAshI2',email:'claude@groovy.op',u:'claude',name:'Claude QA'}
 };
-const {afnan:AFNAN,ammar:AMMAR,mustafa:MUSTAFA,uzaib:UZAIB,raees:RAEES,umair:UMAIR,arfat:ARFAT,qa:QA,faizan:FAIZAN,haris:HARIS}=PEOPLE;
+const {afnan:AFNAN,ammar:AMMAR,mustafa:MUSTAFA,uzaib:UZAIB,raees:RAEES,umair:UMAIR,arfat:ARFAT,qa:QA,faizan:FAIZAN,haris:HARIS,shahmeer:SHAHMEER}=PEOPLE;
 
 let pass=0,fail=0;
 async function t(name,fn){
@@ -76,7 +77,7 @@ async function t(name,fn){
   // realm), so every payload is passed through a realm-neutral clone on its way to the SDK.
   const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
   const wrapTx=tx=>{const w={get:r=>tx.get(r),set:(r,d,o)=>{o===undefined?tx.set(r,clone(d)):tx.set(r,clone(d),o);return w;},update:(r,d)=>{tx.update(r,clone(d));return w;},delete:r=>{tx.delete(r);return w;}};return w;};
-  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js'],globals:{
+  const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/vendor-pass.js'],globals:{
     doc,collection,query,orderBy,limit,where,getDoc,getDocs,deleteDoc,writeBatch,
     setDoc:(r,d,o)=>o===undefined?setDoc(r,clone(d)):setDoc(r,clone(d),o),
     updateDoc:(r,d)=>updateDoc(r,clone(d)),
@@ -486,14 +487,14 @@ async function t(name,fn){
   /* ═══ the loaders against the real rules ═══ */
   console.log('the loaders, against the real rules');
   await t('phLoadAll reads every stage as Raees (signed in, not in the audience) and as QA; nothing fails',async()=>{await reset();await seedPo();
-    await seed('po_drafts/'+DID,draftDoc(AFNAN));await seed('cutting_masters/CM-001',{id:'CM-001',name:'A',nameKey:'a',active:true});
+    await seed('cutting_masters/CM-001',{id:'CM-001',name:'A',nameKey:'a',active:true});
     for(const w of [RAEES,QA]){await call(w,'phResetData()');const r=await call(w,'phLoadAll({force:true})');if(!r.ok)throw new Error(w.u+': '+JSON.stringify(r.failed));
-      const g=await call(w,'phGet("drafts")');if(!g.ok||g.rows.length!==1)throw new Error('drafts not read');}});
+      const g=await call(w,'phGet("masters")');if(!g.ok||g.rows.length!==1)throw new Error('masters not read');}});
   await t('signed-out: phLoadAll never rejects and NAMES every refused collection; no stage reads as empty',async()=>{await reset();
     const app2=asApp(UZAIB);app2.ctx.db=as('anon');await app2.run('phResetData()');
     const r=await app2.run('(async()=>await phLoadAll({force:true}))()');
-    if(r.ok||r.failed.length!==7)throw new Error('expected 7 failures, got '+JSON.stringify(r.failed.map(f=>f.name)));
-    const g=await app2.run('phGet("drafts")');if(g.ok||g.rows!==null)throw new Error('a refused read looked like an empty list');
+    if(r.ok||r.failed.length!==6)throw new Error('expected 6 failures, got '+JSON.stringify(r.failed.map(f=>f.name)));
+    const g=await app2.run('phGet("masters")');if(g.ok||g.rows!==null)throw new Error('a refused read looked like an empty list');
     if(!r.failed.every(f=>/republish firestore\.rules/.test(f.text)&&f.text.indexOf(f.name)===0))throw new Error('failures not named: '+r.failed.map(f=>f.text).join(' | '));});
 
   /* ═══ 14 Oct 2026 open items: the new writes against the UNCHANGED rules ═══ */
@@ -705,7 +706,7 @@ async function t(name,fn){
     for(let i=0;i<lots.length;i++)await seed('po_qc_lots/'+qLotId(i+1),qLot(FAIZAN,{seq:i+1,sizes:lots[i],total:Object.values(lots[i]).reduce((a,b)=>a+b,0),at:NOW+i}));
     await seed('po_qc_recon/'+QPO,qRec(FAIZAN,Object.assign({lotCount:lots.length,lastLotAt:lots.length?NOW:0},recOver||{})));};
 
-  for(const w of [FAIZAN,HARIS,AFNAN,MUSTAFA])
+  for(const w of [FAIZAN,HARIS,SHAHMEER,AFNAN,MUSTAFA])
     await t(w.u+' locks the cut with the app\'s own writer: the snapshot IS the PO\'s recorded cut, a history row in the same commit',async()=>{await reset();await qSeedPo();
       const r=await call(w,'phQcLockCut("'+QPO+'",{expectedRev:0,now:'+nx()+'})');if(!r.ok)throw new Error('writer: '+qq(r));
       const d=await read('po_qc_recon/'+QPO);if(!d||d.status!=='locked'||qq(d.cutLock.sizes)!==qq(QCUT)||d.cutLock.source!=='manual'||d.cutLock.lockedBy!==w.u)throw new Error('stored '+qq(d));
@@ -726,6 +727,13 @@ async function t(name,fn){
     const a2=await call(HARIS,'phQcAddLot("'+QPO+'",{sizes:{M:19,L:20,XL:10}},{expectedRev:1,now:'+nx()+',rand:"bb22"})');if(!a2.ok||a2.seq!==2)throw new Error('lot2 '+qq(a2));
     const c=await call(HARIS,'phQcClose("'+QPO+'",{expectedRev:2,now:'+nx()+'})');if(!c.ok||c.action!=='close')throw new Error('close '+qq(c));
     const d=await read('po_qc_recon/'+QPO);if(d.status!=='closed'||d.closedBy!=='haris')throw new Error('recon '+qq(d));
+    for(const w of [ARFAT,UZAIB]){await assertFails(setDoc(doc(as(w),'po_qc_lots',qLotId(9)),qLot(w,{seq:3})));}});
+  await t('SHAHMEER has equal QC rights (27 Dec 2026): lot 1 locks the cut, lot 2, close within 2 % with the app\'s writers; Arfat and Uzaib are refused (raw lot create)',async()=>{await reset();await qSeedPo();
+    await seed('bundles/B0001',{bundleId:'B0001',bundleNumber:1,poId:QPO,size:'M',units:60,qcStatus:'pass'});await seed('bundles/B0002',{bundleId:'B0002',bundleNumber:2,poId:QPO,size:'L',units:60,qcStatus:'fail',qcReason:'stain'});
+    const a1=await call(SHAHMEER,'phQcAddLot("'+QPO+'",{sizes:{S:20,M:20,L:20,XL:10},day:"2026-10-05"},{expectedRev:0,now:'+nx()+',rand:"aa11"})');if(!a1.ok||a1.seq!==1||!a1.locked)throw new Error('lot1 '+qq(a1));
+    const a2=await call(SHAHMEER,'phQcAddLot("'+QPO+'",{sizes:{M:19,L:20,XL:10}},{expectedRev:1,now:'+nx()+',rand:"bb22"})');if(!a2.ok||a2.seq!==2)throw new Error('lot2 '+qq(a2));
+    const c=await call(SHAHMEER,'phQcClose("'+QPO+'",{expectedRev:2,now:'+nx()+'})');if(!c.ok||c.action!=='close')throw new Error('close '+qq(c));
+    const d=await read('po_qc_recon/'+QPO);if(d.status!=='closed'||d.closedBy!=='shahmeer')throw new Error('recon '+qq(d));
     for(const w of [ARFAT,UZAIB]){await assertFails(setDoc(doc(as(w),'po_qc_lots',qLotId(9)),qLot(w,{seq:3})));}});
   await t('R1: FAIZAN closes a PO still at STITCHING with the app\'s writer: the reconciliation closes, the pos document keeps its stage and gets only the two additive keys',async()=>{await reset();await qSeedPo({currentStage:'stitching'});
     await seed('bundles/B0001',{bundleId:'B0001',bundleNumber:1,poId:QPO,size:'M',units:120,qcStatus:'pass'});
@@ -763,7 +771,16 @@ async function t(name,fn){
     await assertFails(qUpd(FAIZAN,Object.assign({},base,{closedBy:'faizan',closeVerdict:qVerdict('ready','short')})));
     await assertFails(qUpd(FAIZAN,Object.assign({},base,{closedBy:'faizan',closeVerdict:'within'})));
     for(const w of [UZAIB,RAEES,ARFAT,QA])await assertFails(qUpd(w,Object.assign({},base,{closedBy:w.u,closeVerdict:qVerdict('ready','within')})));
-    await assertSucceeds(qUpd(FAIZAN,Object.assign({},base,{closedBy:'faizan',closeVerdict:qVerdict('ready','within')})));});
+    await assertSucceeds(qUpd(FAIZAN,Object.assign({},base,{closedBy:'faizan',closeVerdict:qVerdict('ready','within')})));
+    for(const w of [HARIS,SHAHMEER,AFNAN,AMMAR,MUSTAFA]){await reset();await qSeedLots([{S:20,M:39,L:40,XL:20}]);   // Haris, Shahmeer and the managers, on a fresh open recon
+      await assertSucceeds(qUpd(w,Object.assign({},base,{closedBy:w.u,closeVerdict:qVerdict('ready','within')})));}});
+  await t('HARIS and SHAHMEER cannot close a SHORT PO (writer forbidden, raw refused with and without an overrides row), nor reopen a closed one',async()=>{
+    for(const w of [HARIS,SHAHMEER]){await reset();await qSeedLots([{S:20,M:38,L:40,XL:20}]);
+      const c=await call(w,'phQcClose("'+QPO+'",{expectedRev:1,now:'+nx()+',reason:"lost two pieces",cause:"lost_in_line"})');if(c.ok||c.code!=='forbidden')throw new Error(w.u+' '+qq(c));
+      await assertFails(qUpd(w,{status:'closed',closedAt:NOW+5,closedBy:w.u,closedByName:w.name,closeVerdict:qVerdict('short','short')}));
+      await assertFails(qUpd(w,{status:'closed',closedAt:NOW+5,closedBy:w.u,closedByName:w.name,closeVerdict:qVerdict('short','short'),overrides:[qOv(w,'close_short')]}));
+      await qSeedLots([{S:20,M:40,L:40,XL:20}],{status:'closed',closedAt:NOW,closedBy:'faizan',closedByName:'Faizan',closeVerdict:qVerdict('ready','exact')});
+      await assertFails(qUpd(w,{status:'reopened',overrides:[qOv(w,'reopen')]}));}});
   await t('closed is terminal but for an owner\'s reopen: closed -> locked / closed -> closed / any edit refused for everyone (raw)',async()=>{await reset();await qSeedLots([{S:20,M:40,L:40,XL:20}],{status:'closed',closedAt:NOW,closedBy:'faizan',closedByName:'Faizan',closeVerdict:qVerdict('ready','exact')});
     for(const w of [FAIZAN,MUSTAFA,AFNAN]){
       await assertFails(qUpd(w,{status:'locked'}));
@@ -845,7 +862,7 @@ async function t(name,fn){
     await reset();await qSeedLots([{S:20}]);await assertFails(qUpd(FAIZAN,{lotCount:2,lastLotAt:NOW+5,rev:3}));});                                   // rev +2
   await t('the writer refuses a lot over cut + allowance and an over-total, by name, before anything is written; a stale revision is refused',async()=>{await reset();await qSeedLots([{S:20,M:40,L:40,XL:20}]);
     const o=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{M:2}},{expectedRev:1,now:'+nx()+'})');if(o.ok||o.code!=='refused'||!/allowance is 1/.test(o.error))throw new Error(qq(o));
-    const st=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{M:1}},{expectedRev:5,now:'+nx()+'})');if(st.ok||st.code!=='stale')throw new Error(qq(st));
+    const st=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{M:1}},{expectedRev:5,autoMerge:false,now:'+nx()+'})');if(st.ok||st.code!=='stale')throw new Error(qq(st));
     const d=await read('po_qc_recon/'+QPO);if(d.lotCount!==1||d.rev!==1)throw new Error('changed');});
   await t('void: Faizan his OWN lot within 24 h (writer, a counter entry in packingReceipts); not another person\'s, not after 24 h; a manager any time',async()=>{await reset();await qSeedPo();
     const a1=await call(FAIZAN,'phQcAddLot("'+QPO+'",{sizes:{S:10}},{expectedRev:0,now:'+nx()+',rand:"cc33"})');if(!a1.ok)throw new Error(qq(a1));
@@ -1018,7 +1035,7 @@ async function t(name,fn){
   const F2LIVE=()=>({flow:2,cutEntry:{rev:2,committedAt:NOW,committedBy:'uzaib',passId:'GP-500'},liveAt:NOW,liveBy:'uzaib'});
   const qSeedF2=over=>qSeedPo(Object.assign(F2LIVE(),over||{}));
   const TOT={tolPct:2,tolBasis:'total'};
-  for(const w of [FAIZAN,AFNAN,MUSTAFA])
+  for(const w of [FAIZAN,HARIS,SHAHMEER,AFNAN,MUSTAFA])
     await t('QC dept: '+w.u+' runs a flow:2 PO end to end with the app\'s writers: start receiving, lot (recon with tolPct 2 / total), close within the total tolerance completes the PO',async()=>{await reset();await qSeedF2({currentStage:'bundling',qty:120});
       const sr=await call(w,'phQcStartReceiving("'+QPO+'",{now:'+nx()+',rand:"sr11"})');if(!sr.ok||sr.already)throw new Error('start '+qq(sr));
       const p0=await read('pos/'+QPO);if(p0.currentStage!=='qc'||p0.qcStartedBy!==w.u||!(p0.qcStartedAt>0))throw new Error('pos '+qq(p0));
@@ -1044,8 +1061,8 @@ async function t(name,fn){
     const p=await read('pos/'+QPO);if(p.currentStage!=='completed')throw new Error(qq(p));});
   // raw recon create: the optional fields
   const qCreate=(w,over,poOver)=>setDoc(doc(as(w),'po_qc_recon',QPO),qRec(w,over));
-  await t('QC dept: a recon with tolPct 2 / tolBasis total is created by Faizan and the managers on a flow:2 PO',async()=>{
-    for(const w of [FAIZAN,AFNAN,MUSTAFA]){await reset();await qSeedF2();await assertSucceeds(qCreate(w,TOT));}});
+  await t('QC dept: a recon with tolPct 2 / tolBasis total is created by Faizan, Haris, Shahmeer and the managers on a flow:2 PO',async()=>{
+    for(const w of [FAIZAN,HARIS,SHAHMEER,AFNAN,MUSTAFA]){await reset();await qSeedF2();await assertSucceeds(qCreate(w,TOT));}});
   await t('QC dept: tolBasis total on a LEGACY PO (no flow key) is refused; the same recon without the fields is accepted (unchanged)',async()=>{await reset();await qSeedPo();
     await assertFails(qCreate(FAIZAN,TOT));await assertSucceeds(qCreate(FAIZAN,{}));});
   await t('QC dept: tolBasis \'size\' (any PO), both-or-neither, tolPct bounds and unknown values',async()=>{
@@ -1083,7 +1100,7 @@ async function t(name,fn){
     await assertFails(setDoc(doc(as('anon'),'pos',QPO,'history',String(NOW+9)+'-hr04'),{at:NOW+7,by:'faizan',byName:'F',type:'qc_receiving_started',from:'',to:'',reason:'',data:{}}));});
   // the QC stamps on pos
   await t('QC dept: the QC stamps (qcStartedAt/By, qcReopenedAt/By, qcReconClosedAt/By) are written on a LIVE flow:2 PO by the QC roles and managers',async()=>{
-    for(const w of [FAIZAN,AFNAN,MUSTAFA]){await reset();await qSeedF2();
+    for(const w of [FAIZAN,HARIS,SHAHMEER,AFNAN,MUSTAFA]){await reset();await qSeedF2();
       await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcStartedAt:NOW,qcStartedBy:w.u}));
       await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcReconClosedAt:NOW,qcReconClosedBy:w.u,currentStage:'completed'}));
       await assertSucceeds(updateDoc(doc(as(w),'pos',QPO),{qcReopenedAt:NOW,qcReopenedBy:w.u,currentStage:'qc'}));}});

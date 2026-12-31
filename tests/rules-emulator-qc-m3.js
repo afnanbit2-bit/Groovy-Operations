@@ -29,7 +29,7 @@ const clone=x=>x===undefined?x:JSON.parse(JSON.stringify(x));
 const PO='PO-366',LEG='PO-300',H=3600000;
 
 async function main(){
-  const env=await initializeTestEnvironment({projectId:'demo-qc',firestore:{rules:fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8'),
+  const env=await initializeTestEnvironment({projectId:'demo-qc',firestore:{rules:fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8'),
     host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTORE_EMULATOR_HOST.split(':')[0]:'127.0.0.1',port:process.env.FIRESTORE_EMULATOR_HOST?Number(process.env.FIRESTORE_EMULATOR_HOST.split(':')[1]):8080}});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
   const seedPos=()=>({

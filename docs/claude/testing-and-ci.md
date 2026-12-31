@@ -185,6 +185,13 @@ open work, not something already done.
 - Ammar's track uses GitHub PRs (#9 through #16, #23 so far) merged to main.
 - Both tracks push to the same `main`; Netlify deploys main automatically.
 
+## No wall-clock limits in tests (30 Dec 2026)
+
+A check that measures elapsed time (`Date.now()` against a limit) turns other people's PRs red on a busy CI machine. Count the thing instead.
+`tests/warehouse-returns.test.js` (`lat()` and `trips()`) counts SEQUENTIAL round trips on a logical clock: every read, transaction read and
+commit is one trip, and a trip that starts after another has finished is one level deeper. The limits (4, 5 and 2) are as strict as the old
+wall-clock ones, and the normal run lands exactly on them, so one extra round trip fails the check.
+
 ## Running locally
 
 The app is now multi-file (`index.html` shell + `/css/main.css` + the

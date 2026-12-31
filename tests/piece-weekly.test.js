@@ -458,7 +458,7 @@ module.exports=async function(){
     const b=/\/\* payroll-phase-e START \*\/([\s\S]*?)\/\* payroll-phase-e END \*\//.exec(CSS);
     s.ok('one delimited payroll-phase-e block exists',!!b);
     const body=b?b[1]:'';
-    s.ok('it sits after payroll-phase-d END and before ph-mod-queue START',CSS.indexOf('/* payroll-phase-d END */')<CSS.indexOf('/* payroll-phase-e START */')&&CSS.indexOf('/* payroll-phase-e END */')<CSS.indexOf('/* ph-mod-queue START */'));
+    s.ok('it sits after payroll-phase-d END and before ph-mod-monitor START',CSS.indexOf('/* payroll-phase-d END */')<CSS.indexOf('/* payroll-phase-e START */')&&CSS.indexOf('/* payroll-phase-e END */')<CSS.indexOf('/* ph-mod-monitor START */'));
     const code=body.replace(/\/\*[\s\S]*?\*\//g,'');
     s.ok('no literal colour (tokens only)',!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(code));
     const sels=code.split('}').map(x=>x.split('{')[0].trim()).filter(Boolean);

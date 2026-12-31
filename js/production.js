@@ -820,8 +820,8 @@ function renderBstock(){
   const unas=_bstockOpenPOs().reduce((a,p)=>a+_mapTotal(bstockUnassignedBySize(p)),0);
   return`<div class="page-head"><div class="page-title">B-Stock Inventory</div><div class="page-sub">${totalPcs} pcs boxed · ${allBstockCartons.length} carton${allBstockCartons.length!==1?'s':''} · ${unas} unassigned</div></div>
   <div class="gp-tabs">
-    <button class="gp-tab${_bstockTab==='unassigned'?' active':''}" onclick="window.bstockTab('unassigned')">Unassigned${unas?` (${unas})`:''}</button>
-    <button class="gp-tab${_bstockTab==='cartons'?' active':''}" onclick="window.bstockTab('cartons')">Cartons${openCartons.length?` (${openCartons.length})`:''}</button>
+    <button class="gp-tab${_bstockTab==='unassigned'?' active':''}" aria-pressed="${_bstockTab==='unassigned'}" onclick="window.bstockTab('unassigned')">Unassigned${unas?` (${unas})`:''}</button>
+    <button class="gp-tab${_bstockTab==='cartons'?' active':''}" aria-pressed="${_bstockTab==='cartons'}" onclick="window.bstockTab('cartons')">Cartons${openCartons.length?` (${openCartons.length})`:''}</button>
   </div>
   <div id="bstock-tab-content">${_bstockTab==='cartons'?_bstockCartonsHTML():_bstockUnassignedHTML()}</div>
   <div style="height:80px"></div>`;
@@ -959,7 +959,7 @@ window.bstockPrintCarton=async function(cartonId){
 };
 
 // ── B-stock handlers ──
-window.bstockTab=function(tab){_bstockTab=tab;const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();};
+window.bstockTab=function(tab,quiet){_bstockTab=tab;if(quiet)return;const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();};
 // ── B-stock carton numbers ('CTN-012' <-> 12) ──────────────────────────────
 function _ctnIdFor(n){return'CTN-'+String(n).padStart(3,'0');}
 function _ctnNumberOf(v){

@@ -7,7 +7,7 @@ let _plibItRun=null;
 const _plibItems=()=>typeof allItems!=='undefined'&&allItems.length?allItems:_plibD&&_plibD.items&&_plibD.items.list||[];
 const _plibItem=code=>_plibItems().find(i=>i.code===code);
 const _plibItLabel=i=>i.itemCode?i.itemCode+(i.itemName&&i.itemName!==i.itemCode?' '+i.itemName:''):i.itemName||'';
-const _plibItStock=code=>{const i=_plibItem(code);return i?_plibNum(i.sizeSpecific?Object.values(i.sizes||{}).reduce((n,x)=>n+(parseInt(x)||0),0):Number(i.balance)||0)+' '+(i.unit||'pcs')+' in the Store':'';};
+const _plibItStock=code=>{const i=_plibItem(code);return i?_plibNum(gvdBalance(i))+' '+(i.unit||'pcs')+' in the Store':'';};
 async function _plibStoreWait(){for(let i=0;i<20&&typeof _storeLoadAttempted!=='undefined'&&_storeLoadAttempted&&!allItems.length&&!_storeLoadErrors.store_items;i++)await new Promise(r=>setTimeout(r,250));}   // the Store is reading them right now
 function _plibNeedItems(force){
   if(_plibItRun||!_plibD||typeof allItems!=='undefined'&&allItems.length||!force&&_plibD.items&&Date.now()-_plibD.items.at<3600000)return;
@@ -17,10 +17,8 @@ function _plibNeedItems(force){
     _plibD.items={at:Date.now(),list:rows.map(r=>({code:r.code||r.id,name:r.name||'',unit:r.unit||'',sizeSpecific:!!r.sizeSpecific,sizes:r.sizes||null,balance:r.balance||0}))};_plib.itErr=false;_plibKeep();
   })().catch(e=>{console.warn('[library] store items:',e);_plib.itErr=true;}).finally(()=>{_plibItRun=null;_plibPaint();});
 }
-function _plibTrimLook(){   // called when a page opens: the pages about trims need the items, and #library/p/CODE/trims starts at the trims
-  const {tab,a}=_plib.r,box=tab==='p'&&a[1]==='trims';
-  if(tab!=='trims'&&!box&&plibCanEdit())return;
-  _plibLoad().then(()=>{_plibNeedItems();if(box&&plibCanEdit()){const el=document.querySelector('#plib [data-p="trims"]');if(el)el.scrollIntoView({block:'center'});}});
+function _plibTrimLook(){   // called when a page opens: the pages about trims need the items
+  if(_plib.r.tab==='trims'||_plib.r.a.includes('trims')||!plibCanEdit())_plibLoad().then(()=>_plibNeedItems());
 }
 // The last price typed for a store item, on any product.
 function _plibTrimPrice(code){
@@ -85,7 +83,7 @@ function _plibTrimEdit(t,it){   // one box of the Trims box: data-i line, data-z
   if(z&&!Object.keys(o).length)delete l.bySize[z];
   _plibSet(it,'trims',L);
   const p=t.closest('[data-p]');if(p)p.dataset.d=1;document.getElementById('plib-body')._h='';
-  if(!_plib.itErr)_plibNeedItems();if(picked)_plibPaint();else _plibBar();
+  if(!_plib.itErr)_plibNeedItems();if(picked)_plibPaint();else _plibTyped();
 }
 Object.assign(_PLIB_DO,{
   tradd(v,it){const L=_plibTrimList(it);L.push({itemCode:'',itemName:'',qtyPerPiece:1,pricePerUnit:null});_plibSet(it,'trims',L);_plibNeedItems();setTimeout(()=>{const e=document.getElementById(`plib-tr-${L.length-1}-item-`);if(e)e.focus();});},

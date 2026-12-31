@@ -5,7 +5,7 @@
 // screen and it is missing or different (the main app's Policy Engine does not write it). A copy that fails to write never undoes the policy save.
 // SAVE mirrors the main app's hshiftSaveHolidays -> _persistPolicyChange('holidays', ...) step for step and runs only with VITE_HOLIDAYS_WRITE (default ON, =off turns it off; the gate
 // refuses it too). Owners only (afnan/ammar: firestore.rules hrm_policies update isOwner, js/hrm-shifts.js _canEditPolicy):
-//   1. update hrm_policies/main  { holidays: [{date,name}], lastUpdatedBy, lastUpdatedAt }
+//   1. update hrm_policies/main  { holidays: [{date,name,status?}], lastUpdatedBy, lastUpdatedAt }
 //   2. add   policy_change_log   { id, policyKey 'holidays', oldValue, newValue, changedBy, changedAt, reason, affectedEmployees, notificationsSent }
 //   3. add   hrm_notifications   { type 'policy_change', title 'Policy updated', message, forRole 'all', relatedTo (the log id), priority 'normal', ... }
 // The main app's activity-log row is NOT written (the portal has no activity writer): same gap as Shift Timings, listed in DECISIONS.md.
@@ -20,6 +20,8 @@ import { todayKarachi } from '@/logic/leave'
 import * as H from '@/logic/holidays'
 import { useAttendanceStore } from './attendance'
 import { useLeaveStore, type Done } from './leave'
+import { useEmployeesStore } from './employees'
+import { LEAVE_MIRROR_DOC, leaveMirrorOf, leaveMirrorSame } from '@/logic/leaveMirror'
 import { isActiveEmployee } from '@/logic/active'
 const fail = (message: string): Done => ({ ok: false, message })
 
@@ -41,6 +43,19 @@ export const useHolidaysStore = defineStore('holidays', () => {
   const templatesOn = computed(() => !!(rawPolicy.value as any).shiftTemplatesActive)
   const today = computed(() => (isStaff.value ? att.today : todayKarachi()))
   const next = computed(() => H.nextHoliday(list.value, today.value))
+  /** The expected dates HR and the owners are asked to confirm now, until somebody does. A worker is never asked. */
+  const due = computed(() => (isStaff.value ? H.holidaysDue(rawPolicy.value.holidays, today.value) : []))
+  interface LogRow { _id?: string; policyKey?: string; oldValue?: unknown; newValue?: unknown; changedBy?: string; changedAt?: number; reason?: string }
+  /** The holiday rows of the policy log, newest first. null = not read, or this login may not. */
+  const log = ref<LogRow[] | null>(null)
+  async function loadLog() {
+    if (!isStaff.value) return
+    try {
+      log.value = (await store.value.listRaw<LogRow>('Policy Change Log', {}, { fresh: true })).filter((r) => r.policyKey === 'holidays').sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0))
+    } catch {
+      log.value = null
+    }
+  }
 
   async function load(force = false) {
     if (!force && status.value === 'ready') return
@@ -70,6 +85,15 @@ export const useHolidaysStore = defineStore('holidays', () => {
       return false
     }
   }
+  /** The workers' copy of the leave rules carries the holiday dates too (hrm_policy_public/leave). Brought up to date only where it already exists. Never throws. */
+  async function refreshLeaveCopy(policy: Record<string, unknown>, now: number) {
+    try {
+      const have = await store.value.getRaw<Record<string, unknown>>('Policy Public', LEAVE_MIRROR_DOC)
+      if (have && !leaveMirrorSame(have, policy)) await store.value.setStaff('Policy Public', LEAVE_MIRROR_DOC, leaveMirrorOf(policy, now) as unknown as Record<string, unknown>)
+    } catch {
+      /* the save has stood; Policy offers to bring the copy up to date */
+    }
+  }
   /** An owner opened the screen: make the shared copy match the policy list (missing, or different because the main app saved the list). */
   async function backfill() {
     try {
@@ -94,27 +118,55 @@ export const useHolidaysStore = defineStore('holidays', () => {
     if (!plan.ok) return fail(plan.errors[0])
     if (!plan.changed) return { ok: true, message: 'No change.' }
     if (!reason || !reason.trim()) return fail('Write the reason. It is kept in the policy log.')
+    return write(plan.newList, plan.notice, plan.summary, reason.trim())
+  }
+
+  /** Confirm a saved holiday, or move it by a day. The same holiday moves; everybody is told. */
+  async function mark(g: H.HolidayGroup, by: -1 | 0 | 1, status: H.HolidayStatus): Promise<Done> {
+    if (!isOwner.value) return fail('Owners only.')
+    if (!writeOn.value) return fail('Saving holidays is switched off here. Nothing was changed.')
+    const m = H.markHoliday(list.value, g, by, status)
+    if (!m.ok) return fail(m.error)
+    const notice = H.holidayNotice(list.value, m.newList)
+    if (!notice) return { ok: true, message: 'No change.' }
+    const ur = (H.URDU_NAMES[g.name] || g.name) + ': ' + (status === 'expected' ? H.EXPECTED_UR : H.CONFIRMED_LONG_UR)
+    return write(m.newList, notice, notice, 'Moon sighting', ur)
+  }
+
+  async function write(newList: H.Holiday[], notice: string | null, summary: string, reason: string, extra = ''): Promise<Done> {
     const now = Date.now()
     const by = session.name.value
+    const oldList = list.value
     try {
-      await store.value.updateStaff('Policy', 'main', { holidays: plan.newList, lastUpdatedBy: by, lastUpdatedAt: now })
+      // Somebody else may have saved since this page read the list: writing over it would undo their change.
+      const have = await store.value.getRaw<Record<string, unknown>>('Policy', 'main')
+      if (JSON.stringify(H.storedList(have)) !== JSON.stringify(oldList)) {
+        att.rawPolicy = { ...att.rawPolicy, holidays: have?.holidays }
+        return fail('Not saved: the holidays were changed by someone else just now. Look at the list and try again.')
+      }
+      await store.value.updateStaff('Policy', 'main', { holidays: newList, lastUpdatedBy: by, lastUpdatedAt: now })
     } catch (e) {
       return fail(isDenied(e) ? 'Not saved: the rules do not allow it (only Afnan and Ammar can change policy).' : 'Not saved: ' + ((e as Error).message || 'try again'))
     }
-    const mirrored = await writeShared(plan.newList, by, now)
+    const mirrored = await writeShared(newList, by, now)
+    await refreshLeaveCopy({ ...(att.rawPolicy as Record<string, unknown>), holidays: newList }, now)
     const affected = att.people.filter(isActiveEmployee).length
     // The one shared in-memory policy now holds the new list; the leave store re-reads on its next load.
-    att.rawPolicy = { ...att.rawPolicy, holidays: plan.newList, lastUpdatedBy: by, lastUpdatedAt: now }
+    att.rawPolicy = { ...att.rawPolicy, holidays: newList, lastUpdatedBy: by, lastUpdatedAt: now }
+    const emps = useEmployeesStore()
+    if (emps.policy) emps.policy = { ...emps.policy, holidays: newList }
     att.cache.clear()
     useLeaveStore().status = 'idle'
     try {
-      const logId = await store.value.addStaff('Policy Change Log', (id) => ({ id, policyKey: 'holidays', oldValue: plan.oldList, newValue: plan.newList, changedBy: by, changedAt: now, reason: reason.trim(), affectedEmployees: affected, notificationsSent: [] }))
-      await store.value.addStaff('Notification', (id) => ({ id, type: 'policy_change', title: 'Policy updated', message: `${plan.summary}. ${reason.trim()}`.trim(), forUser: '', forRole: 'all', relatedTo: logId, createdAt: now, readBy: [], priority: 'normal', actionRequired: false, actionUrl: '' }))
+      const logId = await store.value.addStaff('Policy Change Log', (id) => ({ id, policyKey: 'holidays', oldValue: oldList, newValue: newList, changedBy: by, changedAt: now, reason, affectedEmployees: affected, notificationsSent: [] }))
+      // notice '': only expected dates were added, and workers are told when a date is confirmed or moved
+      if (notice !== '') await store.value.addStaff('Notification', (id) => ({ id, type: 'policy_change', title: notice ? 'Holidays' : 'Policy updated', message: `${notice || summary}. ${extra || reason}`.trim(), forUser: '', forRole: 'all', relatedTo: logId, createdAt: now, readBy: [], priority: 'normal', actionRequired: false, actionUrl: '' }))
     } catch (e) {
       return { ok: true, message: 'Holidays saved, but the policy log or the notification could not be written (' + ((e as Error).message || 'refused') + '). Tell Afnan.' }
     }
     if (!mirrored) return { ok: true, message: 'Holidays saved. Workers cannot see the list until the worker-read rules are published; open Holidays again after that.' }
-    return { ok: true, message: 'Holidays saved. Everyone is told.' }
+    if (log.value) void loadLog()
+    return { ok: true, message: notice === '' ? 'Holidays saved. Workers are told once a date is confirmed or moved.' : extra ? summary + '. Everyone is told.' : 'Holidays saved. Everyone is told.' }
   }
-  return { status, shared, isStaff, isOwner, writeOn, list, templatesOn, today, next, load, suggest, save }
+  return { status, shared, isStaff, isOwner, writeOn, list, templatesOn, today, next, due, log, loadLog, load, suggest, save, mark }
 })
