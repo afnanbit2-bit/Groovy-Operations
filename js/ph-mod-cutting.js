@@ -86,6 +86,7 @@ function _phkRow(r){
 }
 /* The two lists and the line under the box. The box itself is never drawn again while somebody types in it. */
 function _phkPaint(){
+  if(_pcuList){_pcuList.draw();return;}
   const box=document.getElementById('phk-lists');if(!box)return;
   const ref=document.getElementById('phk-refresh'),said=document.getElementById('phk-said'),l=phkLists(allPOs,_phkNow()),note=phmkNoteNode();
   phClear(box);phClear(said);
@@ -109,11 +110,13 @@ function phkRender(host){
   _phk.host=host;
   if(!_phk.asked){_phk.asked=true;phLoadAll({only:['marks','settings']}).then(()=>_phkPaint());}
   if(_phk.open){
+    _pcuListDrop();
     const box=phClear(host).appendChild(phEl('div','phk-open'));
     if(_poe.active&&_poe.host&&(_poe.active===_phk.open||_poe.po&&_poe.po.id===_phk.open)?poeHost(box):poeOpen(_phk.open,{host:box,back:_phkBack,view:_phk.view||undefined}))return;
     _phk.open=null;
   }
   poeClose();
+  if(_pcuListTry(host))return;
   const inp=phEl('input','wb-in');Object.assign(inp,{id:'phk-scan',type:'text',autocomplete:'off',value:_phk.q,placeholder:phI18nAttr(phI18nD('cutting.scan_ph'))});inp.setAttribute('aria-label',phI18nAttr(phI18nD('cutting.scan_ph')));
   inp.oninput=()=>{_phkScan.input(inp);_phk.msg=null;_phkPaint();};inp.onkeydown=ev=>_phkScan.key(ev,inp);inp.onblur=()=>_phkScan.cancel();
   const ref=_phkBtn('','cutting.refresh',phkRefresh);ref.id='phk-refresh';
@@ -122,6 +125,55 @@ function phkRender(host){
   _phkPaint();
   if(poFlowIsPc()&&!_phkTyping())inp.focus();
 }
+
+/* ── the new look (ui-kit, screen 'CuttingList') ──
+   Off for everyone: kitEnabled('CuttingList'), js/kit-mount.js (and never with the Urdu-first view on). The two lists and the scan box are then a kit screen; phkLists, phkGo, phkOpen, phkRefresh and every
+   rule above stay as they are, and a PO opens the same way (phkOpen). When the kit is off, slow or fails, today's page above is drawn. Names: _pcuList*. */
+let _pcuList=null,_pcuListFell=false;
+const _pcuListWant=()=>!_pcuListFell&&typeof kitEnabled==='function'&&typeof kitMount==='function'&&kitEnabled('CuttingList')===true&&!(typeof phI18nUrduOn==='function'&&phI18nUrduOn());
+function _pcuListDrop(){if(_pcuList){if(typeof kitUnmount==='function')kitUnmount(_pcuList.host);}_pcuList=null;}
+function _pcuListTry(host){
+  if(!_pcuListWant()){_pcuListDrop();return false;}
+  let K=_pcuList;
+  if(!K){
+    K=_pcuList={host:document.createElement('div'),subs:new Set(),snap:null,draw:function(){if(!_phk.host||_phk.open)return;K.snap=_pcuListVm();K.subs.forEach(f=>f());setTimeout(()=>{const n=document.getElementById('pcu-note');if(n&&_pcuList===K){phClear(n);const x=phmkNoteNode();if(x)n.appendChild(x);}},0);}};
+    K.host.textContent='Opening the list.';
+    phClear(host).appendChild(K.host);
+    kitMount(K.host,'CuttingList',{store:{get:()=>K.snap,subscribe:f=>{K.subs.add(f);return()=>K.subs.delete(f);}},actions:_pcuListActs},()=>{_pcuListDrop();_pcuListFell=true;if(_phk.host&&!_phk.open)phkRender(_phk.host);},'CuttingList');
+  }else if(K.host.parentNode!==host){phClear(host).appendChild(K.host);}
+  K.draw();
+  if(poFlowIsPc()&&!_phkTyping())setTimeout(()=>{const n=document.getElementById('phk-scan');if(n&&!_phkTyping())n.focus();},0);
+  return true;
+}
+function _pcuListRow(r){
+  const po=r.po,live=r.at!==undefined,kept=!live&&poeKept(po),src=_plibImg(po.imgFront,160),n=povCut(po).cut,some=n>0&&n<Number(po.qty),k=r.late?'late':r.started?'started':'waiting';
+  const btn=live?{key:'cutting.open',primary:false,view:''}:(r.started||kept)&&poeCanEnter(session.u)?{key:'poe.continue',primary:true,view:'entry'}:{key:'cutting.sheet',primary:!r.started,view:'sheet'};
+  return{id:po.id,img:src||'',name:po.name||'—',meta:[po.code,po.colour].filter(Boolean).join(' · '),pcs:live?povCut(po).cut:Number(po.qty)||0,pcsText:phI18nD('cutting.pieces').toString(),
+    draft:['draft','in_progress'].includes(poeStageOf(po))?phI18nD('poe.s_draft').toString():'',urgent:r.urgent?phI18nD('poe.p_urgent').toString():'',high:!r.urgent&&r.high?phI18nD('poe.p_high').toString():'',
+    jobs:vgpJobs(po).map(j=>phI18nD('poe.job_at',{job:phI18nD('poe.job_'+j.kind),vendor:j.vendor}).toString()),
+    live:live,late:!!r.late,started:!!r.started,
+    state:live?phI18nD('cutting.cut_on',{day:_phkDay(r.at)}).toString():phI18nD('cutting.'+k+(some&&k!=='waiting'?'_n':''),{a:n,b:po.qty}).toString(),
+    typed:!live&&kept?phI18nD('cutting.typed').toString():'',hold:!live&&r.hold?phI18nD('cutting.hold',{why:r.hold.reason||'—'}).toString():'',
+    btn:{text:phI18nD(btn.key).toString(),primary:btn.primary,view:btn.view},noView:live?'':'sheet'};
+}
+function _pcuListVm(){
+  const l=phkLists(allPOs,_phkNow()),A=(k,p)=>phI18nD(k,p).toString();
+  const wait=!allPOs.length&&(_posLoadAt===null||(_posLoadFailed||[]).includes('pos'));
+  return{q:_phk.q,busy:_phk.busy,refresh:A(_phk.busy?'shell.refreshing':'cutting.refresh'),ph:A('cutting.scan_ph'),
+    msg:_phk.msg?{text:A(_phk.msg.key,_phk.msg.p),old:_phk.msg.old||'',open:A('cutting.open_page')}:null,
+    wait:wait?{text:A(_posLoadAt===null?'cutting.loading':'cutting.no_pos'),bad:_posLoadAt!==null}:null,
+    todo:{title:A('cutting.todo',{n:l.todo.length}),rows:l.todo.map(_pcuListRow),none:A(_phk.q?'cutting.no_match':'cutting.todo_none')},
+    cut:{title:A('cutting.cut',{n:l.cut.length}),rows:l.cut.slice(0,_phk.more).map(_pcuListRow),none:A(_phk.q?'cutting.no_match':'cutting.cut_none'),older:l.cut.length>_phk.more?A('cutting.older'):''}};
+}
+const _pcuListActs={
+  open:(id,view)=>phkOpen(id,view),
+  scanInput:el=>{_phkScan.input(el);_phk.msg=null;_pcuList.draw();},
+  scanKey:(ev,el)=>_phkScan.key(ev,el),
+  scanBlur:()=>_phkScan.cancel(),
+  refresh:()=>phkRefresh(),
+  older:()=>{_phk.more+=30;_phkPaint();},
+  openOld:id=>window.openPODetail(id)
+};
 let _phkCatch=null;
 if(typeof phRegisterTab==='function'){
   phRegisterTab('cutting',{render:phkRender});

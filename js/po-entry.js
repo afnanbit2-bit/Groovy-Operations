@@ -699,7 +699,7 @@ function poeOpen(id,o){
 }
 /* The same PO in a new element: the page around it was drawn again. What was typed stays. */
 function poeHost(host){if(!_poe.active)return false;_poe.host=host;_poeTakeMem();_poeRender();return true;}
-function poeClose(){_poe.active=null;_poe.host=null;}
+function poeClose(){_poe.active=null;_poe.host=null;_pcuKitDrop();_pcuKitFell=false;}
 // pos.js renderDetailPage asks first: true = this screen owns the page for that PO (so a background refresh does not replace it).
 function poeDetailOverride(po){
   if(!_poe.active||_poe.host||!po||(po.fbKey!==_poe.active&&po.id!==_poe.active))return false;
@@ -791,6 +791,7 @@ function _poeNotices(){
 function _poeRender(){
   const host=_poe.host||document.getElementById('main-content');
   if(!host||!_poe.po)return;
+  if(_pcuKitTry(host))return;   // the new look has this view (below); else today's drawing follows
   const po=_poe.po,st=poeStageOf(po),fs=_poeFlowState(),was=document.activeElement,id=was&&was.id&&/^poe-/.test(was.id)?was.id:'',at=id&&typeof was.selectionStart==='number'?[was.selectionStart,was.selectionEnd]:null;
   const page=_poeE('div','wb poe-page');page.id='poe-page';
   page.appendChild(_poeBar(po,st,fs));
@@ -955,14 +956,16 @@ function _poeRollPicker(){
       list.appendChild(l);
     });
     pk.appendChild(list);
-    pk.appendChild(_poeBtn('poe-add','poe.add_selected',function(){
-      const chosen=Object.keys(_poe.pick.sel).filter(function(c){return _poe.pick.sel[c];});
-      chosen.forEach(function(c){const r=_poeAvailable(bk[_poe.pick.key]).find(function(x){return x.rollCode===c;});if(r)_poeAddRoll(bk[_poe.pick.key],r);});
-      _poe.pick.sel={};_poeTouched();_poeRender();
-    }));
+    pk.appendChild(_poeBtn('poe-add','poe.add_selected',_poeAddPicked));
   }
   box.appendChild(pk);
   return box;
+}
+/* The ticked rolls of the fabric picked from stock go on the list. */
+function _poeAddPicked(){
+  const bk=_poeBuckets(),chosen=Object.keys(_poe.pick.sel).filter(function(c){return _poe.pick.sel[c];});
+  if(bk[_poe.pick.key])chosen.forEach(function(c){const r=_poeAvailable(bk[_poe.pick.key]).find(function(x){return x.rollCode===c;});if(r)_poeAddRoll(bk[_poe.pick.key],r);});
+  _poe.pick.sel={};_poeTouched();_poeRender();
 }
 // the rolls of a bucket this PO may take: in stock, or already held for THIS PO; not already on the list
 function _poeAvailable(b){
@@ -979,10 +982,12 @@ function _poeAddRoll(bucket,r){
 // ---- the roll scan box (js/scan-box.js) ----
 const _poeScan=typeof scbBox==='function'?scbBox({id:'poe-scan',get:function(){return _poe.scan;},set:function(v){_poe.scan=v;},on:function(){return _poeEditable();},go:function(){_poeAddScanned();}}):null;   // null only where node requires this file for its pure half
 function _poeFocusScan(){
+  if(_pcuKitLater(_poeFocusScan))return;
   try{if(!_poeEditable())return;const n=document.getElementById('poe-scan');if(n&&n.focus)n.focus();}catch(e){}
 }
 /* The next thing to fill in, after a button did its part, so a scan or a key never lands on that button again. */
 function _poeFocusNext(){
+  if(_pcuKitLater(_poeFocusNext))return;
   const w=_poe.w,f=_poeWorkingCheck().chk.fields,need=function(id){return POE_SIZES.find(function(s){const n=document.getElementById(id+s);return n&&(Number(_poe.po.sizes&&_poe.po.sizes[s])||0)>0&&!n.value.trim();});};
   const bad=w.rolls.findIndex(_poeRollBad),cut=w.days.length?'':need('poe-cut-'),split=POE_SIZES.find(_poeSplitOpen);
   const id=!w.rolls.length?'poe-scan':bad>=0?'poe-use-'+bad:cut?'poe-cut-'+cut:split?'poe-split-'+split:!f.master.ok?'poe-master':_poe.dirty?'poe-save-btn':'poe-live-btn',n=document.getElementById(id);
@@ -1073,6 +1078,15 @@ function _poeSplitNow(s){
   return{p:p,sum:p.error?0:p.reduce(function(a,b){return a+b;},0),q:q};
 }
 function _poeSplitOpen(s){const n=_poeSplitNow(s);return n.q>0&&(!!n.p.error||n.sum!==n.q);}
+/* The text of a bundle list without its last bundle. */
+function _poeSplitCut(text){return String(text==null?'':text).replace(/\d+\D*$/,'');}
+/* A column copied from a list: a text box would join its lines into one number. true when it was a column (and is laid in as one list). */
+function _poeSplitPaste(ev,i,s){
+  const t=ev.clipboardData?ev.clipboardData.getData('text'):'',v=i.value,a=i.selectionStart,b=i.selectionEnd;
+  if(!/[\r\n]/.test(t))return false;
+  ev.preventDefault();_poeSplitSet(i,s,(v.slice(0,a)+' '+t+' '+v.slice(b)).replace(/\s+/g,' ').trim());
+  return true;
+}
 function _poeSplitSet(i,s,text){i.value=text;_poe.w.splitText[s]=text;_poeTouched();_poeLive();}
 /* The box of one size: "20 20 15". Going into it, by Tab or by Enter, puts the caret behind what is there, so the cut of the next day is typed after the bundles of the day before. */
 function _poeSplitBox(s){
@@ -1083,11 +1097,7 @@ function _poeSplitBox(s){
     const n=_poeSplitNow(s);if(n.sum<n.q&&/\d$/.test(i.value))i.value+=' ';
     setTimeout(function(){const e=i.value.length;if(e&&i.selectionStart===0&&i.selectionEnd===e)i.setSelectionRange(e,e);},0);   // Tab marks the whole text: the next key would replace it
   };
-  i.onpaste=function(ev){   // a column copied from a list: a text box would join its lines into one number
-    const t=ev.clipboardData?ev.clipboardData.getData('text'):'',v=i.value,a=i.selectionStart,b=i.selectionEnd;
-    if(!/[\r\n]/.test(t))return;
-    ev.preventDefault();_poeSplitSet(i,s,(v.slice(0,a)+' '+t+' '+v.slice(b)).replace(/\s+/g,' ').trim());
-  };
+  i.onpaste=function(ev){_poeSplitPaste(ev,i,s);};
   return i;
 }
 /* Enter in a pieces box: the same box of the next size that is ordered or typed, then the bundles. Enter in a bundles box: room for the next bundle while pieces are left; when all are in bundles, or on
@@ -1141,7 +1151,7 @@ function _poeSizesTable(po,edit,wc){
     const ck=_poeE('td');ck.id='poe-check-'+s;tr.appendChild(ck);
     const ac=_poeE('td');
     if(edit){const b=_poeE('button','wb-btn poe-lastoff');b.type='button';b.id='poe-last-'+s;_poeT(b,'poe.last_off');b.setAttribute('aria-label',_poeAttr('poe.last_off_aria',{size:s}));
-      b.onclick=function(){const i=document.getElementById('poe-split-'+s);_poeSplitSet(i,s,i.value.replace(/\d+\D*$/,''));i.focus();};ac.appendChild(b);}
+      b.onclick=function(){const i=document.getElementById('poe-split-'+s);_poeSplitSet(i,s,_poeSplitCut(i.value));i.focus();};ac.appendChild(b);}
     tr.appendChild(ac);
     tb.appendChild(tr);
   });
@@ -1158,6 +1168,7 @@ function _poeSizesTable(po,edit,wc){
 function _poeTouched(){_poe.dirty=true;_poe.typed++;_poe.msg=null;_poe.summary=0;_poeKeepWrite();}
 // Recompute everything that depends on typed numbers without rebuilding the inputs (the caret stays where it is).
 function _poeLive(){
+  if(_pcuKit){_pcuKit.draw();return;}
   const wc=_poeWorkingCheck();
   const set=function(id,txt){const n=document.getElementById(id);if(n)n.textContent=txt;};
   const used=wc.chk.totals;
@@ -1186,6 +1197,7 @@ function _poeLive(){
 }
 const _POE_GUIDE=[['fabric','poe.g_fabric'],['weight','poe.g_weight'],['pieces','poe.g_pieces'],['sizes','poe.g_sizes'],['bundles','poe.g_bundles'],['master','poe.g_master']];
 function _poePaintRail(){
+  if(_pcuKit){_pcuKit.draw();return;}
   const rail=document.getElementById('poe-rail');if(!rail||!_poe.po)return;
   while(rail.firstChild)rail.removeChild(rail.firstChild);
   const po=_poe.po,st=poeStageOf(po),edit=_poeEditable(),wc=_poeWorkingCheck(),chk=wc.chk,fs=_poeFlowState();
@@ -1328,6 +1340,208 @@ async function _poeDoVariance(){
   _poeMsg(res.ok?'ok':'bad',res.ok?null:res.error,res.ok?'poe.m_variance_sent':null);
   _poePaintRail();
 }
+
+/* ═══ The new look (ui-kit, screens 'CuttingSheet' and 'CuttingEntry') ═══════════════════════════════════
+   Off for everyone: kitEnabled('CuttingEntry'), js/kit-mount.js (and never with the Urdu-first view on). The PO page with its printed sheet ('sheet') and the entry ('entry') are then kit screens; the
+   list is the other one (js/ph-mod-cutting.js, 'CuttingList'). Nothing above changes: what is typed goes through the same _poe.w and _poeTouched, every press through the same functions
+   (_poeDoSave, _poeDoLive, _poeDoVariance, poeSaveEntry, poeMakeLive, poeRequestVariance, poCutOverride), and the model below (_pcuKitVm) only reads what the old screen reads. The rules (poeCheck, poePart,
+   poeEntryClean, the 70-130 % gate) stay in this file; ui-kit/src/logic/cutting.js decides what the screen shows of them. The finished PO ('done') is still drawn by today's povDone.
+   When the kit is off, slow or fails, today's drawing below _poeRender comes back with everything that was typed. Names: _pcuKit*. */
+let _pcuKit=null,_pcuKitFell=false,_pcuKitBusy=false;
+const _pcuKitD=function(key,params){return _poeD(key,params).toString();};   // the words, in the language of the screen, as plain text
+const _pcuKitWant=()=>!_pcuKitFell&&typeof kitEnabled==='function'&&typeof kitMount==='function'&&kitEnabled('CuttingEntry')===true&&!(typeof phI18nUrduOn==='function'&&phI18nUrduOn());
+function _pcuKitDrop(){if(_pcuKit){clearTimeout(_pcuKit.t);if(typeof kitUnmount==='function')kitUnmount(_pcuKit.host);}_pcuKit=null;}
+/* The kit draws a moment after the store changes, so a focus by id waits for it. true = it was put off (it runs again in a moment). */
+function _pcuKitLater(f){if(!_pcuKit||_pcuKitBusy)return false;setTimeout(function(){_pcuKitBusy=true;try{f();}finally{_pcuKitBusy=false;}},0);return true;}
+function _pcuKitDrawn(){if(_pcuKit)_pcuKit.draw();}   // the sheet's drawing arrived (js/po-sheet.js)
+function _pcuKitFailed(po){if(!_pcuKit||_pcuKit.name!=='CuttingSheet')return false;_pcuKit.failed=_povKey(po);_pcuKit.draw();return true;}   // the sheet could not be drawn: its facts are shown in words (js/po-sheet.js)
+function _pcuKitTry(host){
+  const view=_poe.view,name=view==='sheet'?'CuttingSheet':view==='entry'?'CuttingEntry':'';
+  if(!name||!_pcuKitWant()){_pcuKitDrop();return false;}
+  if(_pcuKit&&_pcuKit.name!==name)_pcuKitDrop();
+  let K=_pcuKit;
+  if(!K){
+    K=_pcuKit=_pcuKitMake(name);while(host.firstChild)host.removeChild(host.firstChild);host.appendChild(K.host);
+    kitMount(K.host,name,{store:{get:function(){return K.snap;},subscribe:function(f){K.subs.add(f);return function(){K.subs.delete(f);};}},actions:_pcuKitActs},function(){_pcuKitDrop();_pcuKitFell=true;if(_poe.active)_poeRender();},'CuttingEntry');
+  }else if(K.host.parentNode!==host){while(host.firstChild)host.removeChild(host.firstChild);host.appendChild(K.host);}
+  K.draw();return true;
+}
+function _pcuKitMake(name){
+  const K={name:name,host:document.createElement('div'),subs:new Set(),snap:null,t:0};
+  K.host.textContent='Opening the PO.';
+  K.draw=function(){
+    if(!_poe.active||!_poe.po)return;
+    K.snap=_pcuKitVm(name);K.subs.forEach(function(f){f();});
+    setTimeout(function(){const m=document.getElementById('pcu-marks');if(m&&_pcuKit===K){while(m.firstChild)m.removeChild(m.firstChild);const n=_poeMarks(_poe.po.id);if(n)m.appendChild(n);}},0);   // the managers' marks and comments: today's own parts, put into the screen
+  };
+  return K;
+}
+function _pcuKitBar(po,st,fs){
+  const on=st==='draft'||st==='in_progress',view=_poe.view;
+  const bar={back:_pcuKitD(_poe.back?'poe.back_list':'poe.back').replace(/^←\s*/,''),id:po.id,name:po.name||'',st:st,
+    stText:_pcuKitD(st==='live'?'poe.s_live':(st==='in_progress'?'poe.s_progress':(st==='cancelled'?'poe.s_cancelled':'poe.s_draft'))),
+    overdue:fs&&fs.overdue?_pcuKitD('poe.c_overdue'):'',hold:fs&&fs.onHold?_pcuKitD('poe.c_hold'):'',due:fs&&fs.due&&st==='in_progress'?_pcuKitD('poe.due',{when:_poeFmtDue(fs.due)}):'',
+    save:view==='entry'?_pcuKitD(_poe.dirty?'poe.unsaved':'poe.saved'):'',dirty:!!_poe.dirty,seeSheet:view==='entry'?_pcuKitD('poe.see_sheet'):'',
+    print:on&&(ponOwns(po)||ponOldToCut(po))?_pcuKitD('poe.print_sheet'):'',start:null};
+  if(view==='sheet'&&on){
+    if(_poeEditable())bar.start={label:_pcuKitD(st==='draft'?'poe.start':'poe.continue'),key:true};
+    else if(st==='in_progress')bar.start={label:_pcuKitD('poe.see_entry'),key:false};
+  }
+  return bar;
+}
+/* What is wrong or new above the view, as _poeNotices has it: {id, tone, text, extra, btns:[{act, label, key}]}. */
+function _pcuKitNotices(){
+  const out=[],add=function(id,tone,key,params,btns,extra){out.push({id:id,tone:tone,text:_pcuKitD(key,params),extra:extra||'',btns:btns||[]});};
+  if(_poe.newer)add('newer','bad','poe.m_newer',null,[{act:'showNewest',label:_pcuKitD('poe.show_newest')}]);
+  if(_poe.keep)add('keep','warn','poe.m_keep_old',{when:_poeFmtDue(_poe.keep.at)},[{act:'keepUse',label:_pcuKitD('poe.keep_use')},{act:'keepDrop',label:_pcuKitD('poe.keep_drop')}]);
+  const st=poeStageOf(_poe.po),old=_poe.view!=='done'&&(st==='draft'||st==='in_progress')&&ponOwns(_poe.po)?povOld(_poe.po):null;
+  if(old)add('old','bad',old.key,old.params,[{act:'print',label:_pcuKitD('poe.print_sheet'),key:true}],old.change||'');
+  _poe.late.forEach(function(k){add('late','warn','poe.late_'+(k.k||k),k);});
+  if(_poe.view!=='entry'&&_poe.msg){const m=_poe.msg;out.push({id:'msg',tone:m.kind==='bad'?'bad':m.kind==='warn'?'warn':'plain',text:m.key?_pcuKitD(m.key,m.params).toString():m.text,extra:'',btns:[]});}
+  return out;
+}
+/* The facts of the PO, the same cells and the same order as _poeInfoGrid: [label, value]. */
+function _pcuKitInfo(po,wc){
+  const rows=[],cell=function(lk,v){rows.push([_pcuKitD(lk).toString(),v===undefined||v===null||v===''?'—':String(v)]);};
+  cell('poe.k_po',po.id);cell('poe.k_issuedby',po.createdBy||'—');
+  cell('poe.k_pattern',_poPattern(po));cell('poe.k_article',po.name||'');cell('poe.k_code',po.code||'');cell('poe.k_fabric',po.fabric||'');
+  cell('poe.k_sizes',POE_SIZES.filter(function(s){return(Number(po.sizes&&po.sizes[s])||0)>0;}).map(function(s){return s+' '+po.sizes[s];}).join('   '));
+  cell('poe.k_qty',po.qty);
+  cell('poe.k_ratio',po.layers>0?_ponRatioOf(po):po.ratio||'');
+  if(typeof ponOwns==='function'&&ponOwns(po)){
+    if(po.layers>0)cell('poe.k_layers',po.layers);
+    cell('poe.k_colour',po.colour||'');
+    if(po.finishedColour)cell('poe.k_finished',po.finishedColour);
+    if(_ponTwo(po))cell('poe.k_fabric2',_ponTwo(po));
+    const w=vgpJobs(po).map(function(j){return _pcuKitD('poe.job_at',{job:_pcuKitD('poe.job_'+j.kind),vendor:j.vendor}).toString();});
+    cell('poe.k_work',w.length?w.join(', '):_pcuKitD('poe.w_none').toString());
+    cell('poe.k_prio',_pcuKitD('poe.p_'+(PON_PRIO[po.priority]?po.priority:'normal')).toString());
+  }
+  const t=wc.chk.totals;
+  cell('poe.k_weight',t.used>0?t.used+' '+t.unit:'');
+  cell('poe.k_avg',t.avgG!==null?t.avgG+' g':t.avgM!==null?t.avgM+' m':'');
+  return rows;
+}
+function _pcuKitNotes(po){
+  const added=Array.isArray(po.addNotes)?po.addNotes:[];
+  if(!po.notes&&!added.length)return null;
+  return{title:_pcuKitD('poe.k_notes').toString(),text:po.notes||'',added:added.map(function(n){return{by:n.byName+', '+_poeFmtDue(n.at)+': ',text:n.text};})};
+}
+function _pcuKitVm(name){
+  const po=_poe.po,st=poeStageOf(po),fs=_poeFlowState(),edit=_poeEditable(),on=st==='draft'||st==='in_progress';
+  const base={key:po.id,name:name,edit:edit,bar:_pcuKitBar(po,st,fs),notices:_pcuKitNotices(),ro:'',notes:_pcuKitNotes(po),busy:!!_poe.busy};
+  if(!edit&&on)base.ro={canEnter:poeCanEnter(_poeUser()),manager:poeIsManager(_poeUser())};
+  if(name==='CuttingSheet')return Object.assign(base,_pcuKitSheet(po,st,on));
+  const wc=_poeWorkingCheck(),chk=wc.chk,T=chk.totals,w=_poe.w,bk=_poeBuckets(),A=function(key,params){return _pcuKitD(key,params).toString();};
+  const ordered=function(s){return Number(po.sizes&&po.sizes[s])||0;};
+  const by=po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
+  const byDay=w.days.length>0;
+  const keys=Object.keys(bk).filter(function(k){return _poeAvailable(bk[k]).length>0;}).sort();
+  const fs2=fs||{};
+  return Object.assign(base,{
+    cutHead:A('poe.cut_head',{by:by}),info:_pcuKitInfo(po,wc),
+    rolls:w.rolls.map(function(r,i){
+      const b=bk[r.invKey],stt=_poeRollState(r),bad=_poeRollBad(r),odd=poeRollOdd(po,b);
+      return{i:i,code:r.rollCode,fabric:b?b.fabType+' '+(b.gsm||0)+'gsm '+b.color:r.invKey,full:r.weight+' '+(r.unit||'kg'),used:String(r.useWeight),err:bad?A(bad[0],bad[1]):'',left:bad?'—':_poeLeft(r),
+        state:{text:A(stt.key),cls:stt.cls},odd:odd?A('poe.odd_'+odd):''};
+    }),
+    usedText:T.used?T.used+' '+T.unit:'—',rollsText:A(w.rolls.length===1?'poe.roll_1':'poe.roll_n',{n:w.rolls.length}),
+    scan:_poe.scan,fabs:keys.map(function(k){return{k:k,t:bk[k].fabType+' · '+(bk[k].gsm||0)+'gsm · '+bk[k].color+' ('+_poeAvailable(bk[k]).length+')'};}),pickKey:bk[_poe.pick.key]?_poe.pick.key:'',
+    avail:bk[_poe.pick.key]?_poeAvailable(bk[_poe.pick.key]).map(function(r){return{code:r.rollCode,w:r.weight+' '+(bk[_poe.pick.key].unit||'kg'),on:!!_poe.pick.sel[r.rollCode]};}):[],
+    master:w.master,masters:edit?_poeMasters():[],
+    days:w.days.map(function(d,i){const o=poeDaySum([d]),day=_poeFmtDue(d.at).replace(/ \d\d:.*/,'');return{i:i,day:day,vals:POE_SIZES.map(function(s){return d.sizes[s]===undefined?'':d.sizes[s];}),sum:Object.keys(o).reduce(function(a,s){return a+o[s];},0),by:_povWho(d.by)};}),
+    sizes:POE_SIZES.map(function(s){
+      const v=_poeSplitNow(s);
+      return{z:s,ord:ordered(s),orderedText:ordered(s)?String(ordered(s)):'—',cut:w.sizes[s]===undefined?'':String(w.sizes[s]),split:w.splitText[s]===undefined?'':String(w.splitText[s]),
+        n:{text:w.splitText[s]===undefined?'':String(w.splitText[s]),bad:!!(v.p&&v.p.error),sum:v.sum,count:v.p&&!v.p.error?v.p.length:0,q:v.q}};
+    }),
+    byDay:byDay,ordTotal:Number(po.qty)||0,pieces:T.pieces,
+    T:{pieces:T.pieces,used:T.used,unit:T.unit,ordered:T.ordered,avgG:T.avgG,avgM:T.avgM,pct:T.pct,bundles:T.bundles,gate:T.gate?{open:!!T.gate.open,inside:!!T.gate.inside,min:T.gate.min,max:T.gate.open?null:T.gate.max}:null},
+    fields:chk.fields,complete:chk.complete,part:poePart(T),held:!!fs2.onHold,dirty:!!_poe.dirty,
+    msg:_poe.msg?{kind:_poe.msg.kind,text:_poe.msg.key?A(_poe.msg.key,_poe.msg.params):_poe.msg.text}:null,
+    dropped:wc.dropped.length?A('poe.m_dropped',{sizes:wc.dropped.join(', ')}):'',problem:wc.cl.problems.length?wc.cl.problems[0]:'',
+    jobs:edit&&_poe.summary===0?vgpJobs(po).map(function(j,i){return A(j.at==='qc'?'poe.job_dye_after':j.at==='dye'?'poe.job_after_dye':i?'poe.job_next':'poe.job_will',{vendor:j.vendor,job:_pcuKitD('poe.job_'+j.kind).toString()});}):[],
+    variance:!!_poe.variance,summary:_poe.summary,sum:edit&&_poe.summary>0?_pcuKitSummary(po,chk,wc):null,
+    mgr:_pcuKitMgr(po,st,T)
+  });
+}
+/* The question before going live: the facts of _poeSummaryNode, and the odd-weight question of the first step. */
+function _pcuKitSummary(po,chk,wc){
+  const T=chk.totals,A=function(key,params){return _pcuKitD(key,params).toString();},odd=poeOddWeight(po,T,typeof allPOs!=='undefined'?allPOs:[]);
+  return{title:A('poe.sum_title'),
+    tiles:[[A('poe.sum_rolls'),_poe.w.rolls.length+' · '+(T.used?T.used+' '+T.unit:'—')],[A('poe.sum_master'),_poe.w.master||'—'],[A('poe.sum_pieces'),T.pieces+(T.pct!==null?' ('+T.pct+'%)':'')],[A('poe.sum_bundles'),String(T.bundles)]],
+    rows:POE_SIZES.filter(function(s){return wc.cl.entry.sizes[s]>0;}).map(function(s){const sp=wc.cl.entry.split[s]||[];return[s,String(wc.cl.entry.sizes[s]),sp.join('-')+' ('+sp.length+')'];}),
+    odd:odd?{head:A('poe.odd_weight',{g:odd.g}),text:A(odd.avg?'poe.odd_avg':'poe.odd_first',{g:odd.avg,kg:T.used,n:T.pieces})}:null,
+    yes:A(odd?'poe.odd_yes':'poe.yes_live'),confirm:A('poe.confirm_text',{po:po.id})};
+}
+/* A manager looking at a PO that is not live: today's note, and the approval of a cut variance (poCutOverride) where it is allowed. */
+function _pcuKitMgr(po,st,T){
+  if(_poeEditable()||!poeIsManager(_poeUser())||!(st==='in_progress'||st==='draft'))return null;
+  const A=function(key,params){return _pcuKitD(key,params).toString();};
+  const can=typeof window!=='undefined'&&typeof window.poCutOverride==='function'&&st==='in_progress'&&typeof _poCutCanOverride==='function'&&_poCutCanOverride()&&!(po.cutOverride&&po.cutOverride.by);
+  return{note:A('poe.mgr_note'),var:can?A('poe.var_n',{a:T.pieces,b:T.ordered,pct:T.pct||0}):'',ph:A('poe.var_reason_ph'),btn:A('poe.approve_variance')};
+}
+/* The PO page: the sheet as it prints (the engine's drawing goes into #pov-paper), the notes beside it. */
+function _pcuKitSheet(po,st,on){
+  const own=ponOwns(po),sheet=own||ponOldToCut(po),A=function(key,params){return _pcuKitD(key,params).toString();};
+  const failed=!!_pcuKit&&_pcuKit.failed===_povKey(po),out={sheet:!!sheet&&!failed,paperKey:_povKey(po),drawn:!!_pov.svg&&_pov.key===_povKey(po),printed:'',phone:'',work:null,plain:null};
+  if(sheet&&!failed)setTimeout(function(){_povDraw(po);},0);
+  else out.plain={text:A(sheet?'pov.no_draw':'pov.no_sheet'),info:_pcuKitInfo(po,_poeWorkingCheck())};
+  if(own){const p=povPrinted(po);if(p.state!=='old')out.printed=A('pov.print_'+p.state,{when:_poeFmtDue(p.at),by:p.by});}
+  if(poeCanEnter(_poeUser())&&!_poeIsPc())out.phone=A('poe.ro_phone');
+  if(sheet&&!own&&typeof pwoMay==='function'&&pwoMay())out.work={text:'Outside work: '+(pwoKnown(po)?pwoText(pwoOf(po)):'not written on this PO'),known:!!pwoKnown(po),btn:pwoKnown(po)?'Change':'Write it'};
+  return out;
+}
+/* ── what the screen says and does: every one is today's own function ── */
+const _pcuKitActs={
+  say:function(key,params){return _pcuKitD(key,params).toString();},
+  back:function(){_poeBack();},
+  go:function(view){_poeGo(view);},
+  print:function(){return _poePrintSheet({});},
+  showNewest:function(){_poeTakeNewest();},
+  keepUse:function(){_poe.w=_poe.keep.w;_poe.keep=_poe.keep.old||null;_poeTouched();_poeRender();},
+  keepDrop:function(){_poe.keep=_poe.keep.old||null;_poeKeepSettle();_poeRender();},
+  work:function(){window.pwoOpen(_poe.po.id,{onDone:function(){if(_poe.active)_poeRender();}});},
+  /* typing: d = {k:'use',i} | {k:'cut',z} | {k:'day',i,z} | {k:'split',z} | {k:'master'} | {k:'scan'} */
+  type:function(d,v){
+    const w=_poe.w;
+    if(d.k==='use'){w.rolls[d.i].useWeight=v;}
+    else if(d.k==='cut'){w.sizes[d.z]=v;}
+    else if(d.k==='day'){w.days[d.i].sizes[d.z]=v;_poeDaysTyped();_poeLive();return;}
+    else if(d.k==='split'){w.splitText[d.z]=v;}
+    else if(d.k==='master'){w.master=v;}
+    else return;
+    _poeTouched();_poeLive();
+  },
+  scanInput:function(el){_poeScan.input(el);_pcuKitDrawn();},
+  scanKey:function(ev,el){_poeScan.key(ev,el);},
+  scanBlur:function(){_poeScan.cancel();},
+  add:function(){_poeAddScanned();},
+  pickFabric:function(k){_poe.pick={key:k,sel:{}};_poeRender();},
+  pickRoll:function(code,on){_poe.pick.sel[code]=on;_pcuKitDrawn();},
+  addPicked:function(){_poeAddPicked();},
+  removeRoll:function(i){_poe.w.rolls.splice(i,1);_poeTouched();_poeRender();},
+  dayAdd:function(){
+    _poeDayAdd();
+    const f=POE_SIZES.find(function(s){return(Number(_poe.po.sizes&&_poe.po.sizes[s])||0)>0;})||'S',n=_poe.w.days.length-1;
+    setTimeout(function(){const e=document.getElementById('poe-day-'+n+'-'+f);if(e&&e.focus)e.focus();},0);
+  },
+  dayRemove:function(i){_poe.w.days.splice(i,1);_poeDaysTyped();_poeRender();},
+  enter:function(ev,pre,z){_poeEnter(ev,pre,z);},
+  splitFocus:function(z,el){   // going into the box puts the caret behind what is there, so the next bundle is typed after the last
+    const n=_poeSplitNow(z);let v=el.value;
+    if(n.sum<n.q&&/\d$/.test(v)){v+=' ';_poe.w.splitText[z]=v;_pcuKitDrawn();}
+    setTimeout(function(){const e=el.value.length;try{if(e&&el.selectionStart===0&&el.selectionEnd===e)el.setSelectionRange(e,e);}catch(x){}},0);
+  },
+  splitPaste:function(ev,z,el){_poeSplitPaste(ev,el,z);},
+  lastOff:function(z){_poe.w.splitText[z]=_poeSplitCut(_poe.w.splitText[z]);_poeTouched();_poeLive();setTimeout(function(){const e=document.getElementById('poe-split-'+z);if(e&&e.focus)e.focus();},0);},
+  save:function(){_poeDoSave();},
+  openSummary:function(){_poe.summary=1;_poePaintRail();},
+  closeSummary:function(){if(_poe.busy)return;_poe.summary=0;_poePaintRail();},
+  live:function(){_poe.summary=2;_poePaintRail();_poeDoLive();},
+  ask:function(){_poeDoVariance();},
+  approve:function(reason){Promise.resolve(window.poCutOverride(_poe.po.fbKey||_poe.po.id,reason||'')).then(function(){_poeFresh();});}
+};
 
 if(typeof window!=='undefined'){
   window.addEventListener('beforeunload',function(e){if(poeTyping()&&_poeMem[_poeKeepKey()]){e.preventDefault();e.returnValue='';}});   // only when this browser could not keep the typing

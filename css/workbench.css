@@ -574,6 +574,8 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .prs .prs-mv .day .prs-key{flex:1 1 200px;min-height:52px;padding:0 22px;font-size:16px}
 .po .end{display:flex;align-items:center;justify-content:space-between;gap:16px}.po .end .prs-a{flex:none;min-width:60px;text-align:right}
 .po .moreb{min-width:0;font-size:15px}
+/* the new look (ui-kit PORegistry) puts today's "More" inside the kit, whose --muted and --border mean a surface and a line colour: give them back their old meaning there */
+.prs-more-old{--muted:var(--prs-mute);--border:var(--prs-line)}
 /* the message after a save */
 #prs-said>div{position:fixed;z-index:100000;left:16px;bottom:16px;display:flex;align-items:center;gap:16px;max-width:calc(100% - 32px);padding:8px 8px 8px 18px;min-height:60px;border-radius:10px;font-weight:600;background:var(--prs-ink);color:var(--prs-bg)}
 #prs-said button{min-height:44px;padding:0 14px;border:1px solid currentColor;border-radius:8px;font-weight:700}
