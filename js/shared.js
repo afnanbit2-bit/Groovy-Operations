@@ -1235,6 +1235,7 @@ function buildNav(){
   if(isOwner)mainItems.push({id:'activity',label:'Activity Log'});
   if(isOwner)mainItems.push({id:'monitor',label:'Monitor'});
   if(isOwner)mainItems.push({id:'users',label:'Users'});
+  if(typeof rpgCanSee==='function'&&rpgCanSee())mainItems.push({id:'roles',label:'Roles'});   // the role-giving screens (js/roles-page.js, loads after this file; per-user flags, off)
 
   // HRM: ONE sidebar/phone entry that leaves for the HRM portal (/hrm/), shown to EVERY signed-in user (19 Dec 2026, Ammar; was owners + managers only, 18 Dec, Afnan).
   // Non-owner/manager roles open the portal as a worker and see only their own records (netlify/lib/hrm-gate.mjs).
@@ -1643,6 +1644,7 @@ window.openMoreSheet=function(){
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
   if(isOwner)items.push({iconName:'user',label:'Users',pageId:'users'});
+  if(typeof rpgCanSee==='function'&&rpgCanSee())items.push({iconName:'user',label:'Roles',pageId:'roles'});
   window.openMobSheet('More',items);
 };
 
@@ -1806,6 +1808,7 @@ window.showPage=async function(id){
     else if(id==='store-dashboard')await loadStoreTransactions('recent');
   }
   if(currentPage!==id)return;   // another page was opened while this one was loading (a link to the Product Library, for Raees)
+  if(typeof rpgBanner==='function')rpgBanner(id);   // "Covering for B until date" on the pages of a covered seat
   renderPage(id);
 };
 
@@ -1829,6 +1832,7 @@ function renderPage(id){
   else if(id==='activity'){loadActivity();return;}
   else if(id==='monitor'){loadMonitor();return;}
   else if(id==='users')m.innerHTML=renderUsers();
+  else if(id==='roles'){if(typeof rpgRenderPage==='function')rpgRenderPage(m);else m.textContent='';}   // js/roles-page.js
   else if(id==='bug-tracker'){
     if(!bugsLoaded){m.innerHTML=gvSkeleton(6);loadBugReports().then(()=>{if(currentPage===id)m.innerHTML=renderBugTrackerPage();}).catch(e=>{if(currentPage===id)m.innerHTML='<div class="empty">Could not load bug reports: '+(e.message||'permission denied')+'</div>';});}
     else m.innerHTML=renderBugTrackerPage();
@@ -2007,7 +2011,8 @@ const BUG_PAGE_NAMES={
   'board-canvas':'Mood Board Canvas',
   'activity':'Activity Log',
   'monitor':'Monitor',
-  'users':'Users'
+  'users':'Users',
+  'roles':'Roles'
 };
 function getCurrentPageName(){ return BUG_PAGE_NAMES[currentPage]||currentPage||'Unknown Page'; }
 
@@ -2778,7 +2783,7 @@ function _qaNormalizeSession(){
 function _qaDenied(){const e=new Error('QA account is read-only');e.code='permission-denied';return e;}
 /** A Firestore REST (or RTDB, or Netlify function) request the harness may not send. Reads that Firestore
  *  spells as a POST (:runQuery and friends) pass; every other non-GET to those hosts is refused. */
-function _qaFetchBlocked(url,method){
+function _qaFetchBlocked(url,method,body){
   const m=String(method||'GET').toUpperCase();
   if(m==='GET'||m==='HEAD'||m==='OPTIONS')return false;
   const u=String(url||'');
@@ -2786,6 +2791,8 @@ function _qaFetchBlocked(url,method){
     // The SDK's own WebChannel (Listen/Write streams) is POST too; its writes are guarded at setDoc & co above, and blocking the channel
     // empties every read (found on the PR preview: every collection came back 0 docs).
     if(u.indexOf('google.firestore.v1.Firestore/')>-1)return false;
+    const look=(/^\/\.netlify\/functions\/role-grant\?look=(board|log|tasks)$/.exec(u)||[])[1];
+    if(look){try{if(JSON.parse(body).action===look)return false;}catch(e){}}   // the Roles page's reads (js/roles-page.js): address and body must name the same read; the function refuses this login every save
     if(/:(runQuery|batchGet|runAggregationQuery|listCollectionIds|listDocuments)(\?|$)/.test(u))return false;
     return true;
   }
@@ -2832,7 +2839,7 @@ function _gvInstallQaWriteGuard(){
     if(isQa()){
       const url=typeof input==='string'?input:(input&&input.url)||'';
       const method=(init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET';
-      if(_qaFetchBlocked(url,method)){
+      if(_qaFetchBlocked(url,method,init&&init.body)){
         _qaReadOnlyNotice();
         return Promise.resolve(new Response(JSON.stringify({error:{code:403,status:'PERMISSION_DENIED',message:'QA account is read-only'}}),{status:403,headers:{'Content-Type':'application/json'}}));
       }

@@ -9361,3 +9361,7 @@ textarea.pha-in{width:100%;min-height:72px;font:inherit}
 .phi-ins-refresh-btn{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .phi-ins-refresh-btn:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 /* ph-mod-jobcopy END */
+
+/* Roles (js/roles-page.js): the line above a page for somebody who covers that seat. In the flow, so nothing is hidden under it. */
+#rpg-cover-banner{padding:8px 16px;background:#FFEFC7;color:#5E3D00;border-bottom:1px solid var(--border);font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+[data-theme="dark"] #rpg-cover-banner{background:#3B2E10;color:#FFE1A0}
