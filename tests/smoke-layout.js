@@ -32,6 +32,11 @@
    Skips cleanly (exit 0) when no browser is available.
    ───────────────────────────────────────────────────────────────────────── */
 'use strict';
+// oklch(L C H) as rgb(), for the contrast probe
+function oklchRgb(L,C,H){
+  const h=H*Math.PI/180,a=C*Math.cos(h),b=C*Math.sin(h),l=(L+0.3963377774*a+0.2158037573*b)**3,m=(L-0.1055613458*a-0.0638541728*b)**3,s=(L-0.0894841775*a-1.291485548*b)**3;
+  return'rgb('+[4.0767416621*l-3.3077115913*m+0.2309699292*s,-1.2684380046*l+2.6097574011*m-0.3413193965*s,-0.0041960863*l-0.7034186147*m+1.707614701*s].map(x=>{x=Math.min(1,Math.max(0,x));return Math.round(255*(x<=0.0031308?12.92*x:1.055*x**(1/2.4)-0.055));}).join(', ')+')';
+}
 const fs=require('fs');
 const path=require('path');
 const http=require('http');
@@ -3580,12 +3585,13 @@ const FRAGMENTS={
     }
     return Promise.resolve({widths:n==='the filters'?[1900,1280]:[1900,1280,420],html:'<div id="main-content">'+h+'</div>'});   // on a phone the open filter panel covers the page on purpose
   }])),
+  // (the probe reads rgb only: the Studio colours are turned into it.)
   // The Store: a PO whose trims differ by size, on the Issue Stock screen and on the request (js/store.js with js/trims.js).
   ...Object.fromEntries(['the issue screen','the request'].map(n=>['store trims by size — '+n,()=>{
     const app=loadApp({files:['js/ph-core.js','js/por-core.js','js/vendor-pass.js','js/stitch-core.js','js/trims.js','js/store-stock-core.js','js/store.js','js/product-library.js','js/scan-box.js','js/po-trims-core.js','js/po-trims-save.js','js/po-trims.js'],session:{u:'raees',name:'Raees',role:'store'},globals:{allPOs:[],allItems:[{code:'NL4',name:'Sample tops label black with a long name',unit:'pcs',sizeSpecific:true,sizes:{S:3000,M:20,L:900,XL:12}},{code:'ZIP-60',name:'Sample zip',unit:'pcs',balance:40}],allTemplates:[],allPoEditRequests:[],allPoIssueRequests:[],allActivePOs:[],_issueViewingId:'R'}});
     app.run(`const __po={id:'PO-120',qty:200,sizes:{S:30,M:60,L:60,XL:40}},__t=[{itemCode:'NL4',itemName:'Sample tops label black with a long name',qtyPerPiece:1,bySize:{XL:{itemCode:'NL4',itemName:'x',qtyPerPiece:2}}},{itemCode:'ZIP-60',itemName:'Sample zip',qtyPerPiece:1}],__n=trimNeed(__t,__po);
       renderPoIssueBody(__po,{items:__t});allPoIssueRequests=[{id:'R',poId:'PO-120',poName:'Sample Orbit Tee',poQty:200,status:'pending',note:__n.note,snapshot:__n.lines.map((l,i)=>({...l,lineId:'L'+i,issued:0}))}]`);
-    return Promise.resolve({widths:[1280,420],html:'<div id="main-content"><div class="card">'+(n==='the request'?'<style>'+['grvy-studio','po-trims'].map(f=>require('fs').readFileSync(require('path').join(__dirname,'..','css',f+'.css'),'utf8')).join('')+'</style><div class="trp grvy-studio"><div class="trp-body">'+app.run('allPoIssueRequests[0].id="PIR-PO-120";_trpOne(__po)')+'</div></div>':app.el('iss-po-body').innerHTML)+'</div></div>'});
+    return Promise.resolve({widths:[1280,420],html:'<div id="main-content"><div class="card">'+(n==='the request'?'<style>'+['grvy-studio','po-trims'].map(f=>require('fs').readFileSync(require('path').join(__dirname,'..','css',f+'.css'),'utf8')).join('').replace(/oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,(m,L,C,H)=>oklchRgb(+L,+C,+H))+'</style><div class="trp grvy-studio"><div class="trp-body">'+app.run('allPoIssueRequests[0].id="PIR-PO-120";_trpOne(__po)')+'</div></div>':app.el('iss-po-body').innerHTML)+'</div></div>'});
   }])),
   /* Color Library ▸ TCX codes (29 Sept 2026): the tabs, the search box and
      the grid of reference rows, one of them already in the library and one

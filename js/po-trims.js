@@ -301,7 +301,7 @@ function trpRender(page,m){
   _trp.q='';
   const load=trpLoad();                                                               // at most once a minute
   if(id)trpOpen(id);else{_trp.open=null;_trpPaint();}
-  if(poFlowIsPc()&&!_trpTypingNow())inp.focus();
+  if(typeof poFlowIsPc==='function'&&poFlowIsPc()&&!_trpTypingNow())inp.focus();
   return load;
 }
 if(typeof document!=='undefined'&&document.addEventListener&&typeof window!=='undefined'&&window.addEventListener){

@@ -73,7 +73,7 @@ async function trpRecount(poId){
   if(rec)_trpHold(rec);
   return state;
 }
-/* The PO is live (js/po-entry.js, after that save has succeeded): count from the cut and ring Raees. Never throws, waits 8 seconds at most. '' or why he could not be told. */
+/* The PO is live (js/po-entry.js, after that save has succeeded): count from the cut and ring Raees. Never throws, waits 8 seconds at most for the count and 8 for the bell. '' or why he could not be told. */
 async function trpAfterLive(poId){
   const wait=p=>{let t;return Promise.race([p,new Promise((_,no)=>{t=setTimeout(()=>no(new Error('no answer')),8000);})]).finally(()=>clearTimeout(t));};
   try{
