@@ -146,9 +146,39 @@ the person they are asked about as a last argument or `ctx.codes`, never from th
 - Leave also needs the approver on the policy's list; `owners` there covers an Owner by role.
 - The two yes answers on a hiring request stay tied to the two named owners, as in the rules.
 
+## The comparison: `tools/roles/compare.js`
+
+Proves that a login has the same rights as before, on every side, and says what the codes alone would give. Plain node, reads files only, no network.
+BEFORE is the last main without roles (`BASE` in the file, taken with `git archive`) and never gets codes; AFTER is this code with the codes of the login.
+
+```
+node tools/roles/compare.js --people <file> [--accounts <file>]                 one gain or loss = exit 1, with the login and the check
+node tools/roles/compare.js --people <file> [--accounts <file>] --roles-only    what is still missing before the old lists can go: a report, never a failure
+```
+
+- **`--people`**: `[{"login","codes":[ids or codes],"email"?,"baseRole"?,"signup"?}]`. `baseRole` is needed for a sign-up login only. It says who holds which
+  role, so a file inside any git folder is refused; keep the output out of git too. Built-in logins that are not in it are compared with no codes.
+- **`--accounts`**: `[{"username","role","status"}]`, one row per sign-up login and nothing else (no names, employee ids, phone numbers). An owner makes it
+  READ-ONLY: Firebase console, Firestore, default database, `user_accounts`, and copies those three fields by hand; or a script of their own that only calls
+  `get()` on that collection and writes those three fields to a file outside the repo. Nothing in this repo reads the live collection for it. Accounts that are not
+  `active` are named and left out.
+- **What is asked.** App: every row of `tests/role-checks-table.js`, every function of `js/` whose name says it is a yes-or-no question about the login, the side
+  menu, the phone menu and its More sheet. Server: every function that lets people in by address. Portal: every yes or no the stores work out, and the questions of
+  `src/logic`, in plain node (types stripped by node 22.13 or newer, or by the portal's esbuild; otherwise NOT compared, and it says so). Rules: every `allow` whose
+  text, or a helper under it, changed; what is known about the caller is filled in, and what is left must be the same condition on the document.
+- **Nothing left out.** In a marked copy every `gvHasRole`, `gvUserHasRole`, `byToken`, `byRecords`, `accountHas`, `rolHas` and `session.has` call must be reached
+  and must open for each of its codes; one that is not is a failure, with its line.
+- **Sides.** `PAIRS` in `tools/roles/sides.js` holds the same check on app, portal, server and rules; a role that does not open it on each is listed. A screen that
+  opens where the rules refuse is marked with `->` and fails the test.
+- **A change that moves rights on purpose** adds a line to `MEANT` in `compare.js` (by check, never by login).
+- **What it cannot see:** a live rules file or a live token that differs from the code; the 1000-step limit of the rules; checks written straight into a page on
+  `session.role`; whether a page behind an opened check works for a login with another base role; overlapping `match` blocks taken together.
+- `tests/roles-compare.test.js` runs it on made-up people and plants a wrong role in a copy of each side to see it found. There the rules are compared by never /
+  depends / always; run the command before a rules change goes out, it compares the whole condition.
+
 ## How to retire an old name list
 
-1. The check reads "role OR old list" and the comparison shows the same result for every login.
+1. The check reads "role OR old list" and the comparison (above) shows the same result for every login.
 2. Every person on the list holds the role that replaces it (`list`), and has signed in or waited an hour since.
 3. In ONE change: delete the list, its half of the check, the tests that pin it, and its entry in the name guard's allow-list. Rules that tighten go out
    after the code.
@@ -157,5 +187,5 @@ the person they are asked about as a last argument or `ctx.codes`, never from th
 Next, in the rules first: a Payroll Checker (`pck`) sees payroll but cannot save the check of a payslip, so `_canCheckPayslips` (app) and `canCheckPayslips` (portal) take `own` alone.
 The code joins both when the rules allow that one write.
 
-Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access`, `roles-beside-names` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
+Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access`, `roles-beside-names`, `roles-compare` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
 `roles.access.test.ts`.
