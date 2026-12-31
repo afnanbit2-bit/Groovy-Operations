@@ -157,3 +157,8 @@ the person they are asked about as a last argument or `ctx.codes`, never from th
 
 Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-beside-names` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`.
 Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`, `roles.access.test.ts`.
+Next, in the rules first: a Payroll Checker (`pck`) sees payroll but cannot save the check of a payslip, so `_canCheckPayslips` (app) and `canCheckPayslips` (portal) take `own` alone.
+The code joins both when the rules allow that one write.
+
+Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access`, `roles-beside-names` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`,
+`roles.access.test.ts`.

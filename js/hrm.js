@@ -252,7 +252,7 @@ function _canProcessPayroll(){ return session&&(['afnan','ammar'].includes(sessi
 function _canManagePayslips(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm','ppr','pcl')); }
 // Second check on a payslip (January payroll, Ammar's rule): Mustafa prepares and clears, Afnan or Ammar checks in between.
 // ONE place says who may check (the portal mirrors it in stores/payrollWriter.ts, PayEnv.canCheck). A status GATE only: no money is touched.
-function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&(['afnan','ammar'].includes(u.u)||gvUserHasRole(u.u,'own','pck')); }
+function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&(['afnan','ammar'].includes(u.u)||gvUserHasRole(u.u,'own')); }   // pck joins when the rules let a checker write the check: today that code only reads payslips
 // Is this APPROVED payslip without a valid check? (no check, or the net moved since the checker saw it). A draft, paid or legacy slip is never judged.
 function _payUnchecked(slip){
   return !!slip&&slip.status==='approved'&&(!slip.checkedBy||Number(slip.checkedNet)!==Number(slip.netPayable));
