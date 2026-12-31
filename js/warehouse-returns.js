@@ -501,7 +501,7 @@ async function _wrtSaveRs(rs){
   const cn=rs.cn||wrtCnNorm(rs.input||'');
   if(_wrt.busy[cn])return{ok:false,code:'busy'};
   if(rs.busy&&rs.saving)return{ok:false,code:'busy'};
-  const stop=(msg,code,extra)=>{rs.busy=false;rs.msg=msg;_wrtSettle(rs);return Object.assign({ok:false,code},extra||{});};
+  const stop=(msg,code,extra)=>{rs.busy=false;rs.msg=msg;rs.retry=code==='failed'||code==='offline';_wrtSettle(rs);return Object.assign({ok:false,code},extra||{});};
   if(_wrtOffline())return stop('No connection. Receiving a returned parcel needs one - nothing was saved.','offline');
   if(!_wrtHavePd())return stop('The Project Denim code is not loaded - reload the page.','nopd');
   const unm=!!rs.unmatched,mismatch=!unm&&!!rs.px&&rs.mmNeeded;
@@ -1010,7 +1010,7 @@ function _wrtKitCard(rs){
   if(!_wrtK.ids.has(rs))_wrtK.ids.set(rs,++_wrtK.n);
   const px=rs.px||{},r=rs.receipt||{},form=rs.form||{lines:[]};
   return{id:_wrtK.ids.get(rs),kind:rs.kind,cn:rs.cn||'',input:rs.input||'',order:String(px.orderRefNumber||rs.order||r.orderRef||''),city:String(px.cityName||rs.city||r.city||''),status:String(px.status||rs.status||''),
-    known:!!rs.px,items:rs.items===undefined?null:rs.items||[],reading:rs.items===undefined&&!rs.unmatched,itemsNote:rs.itemsNote||'',busy:!!rs.busy,msg:rs.msg||'',why:rs.denim?'':rs.why||'',
+    known:!!rs.px,items:rs.items===undefined?null:rs.items||[],reading:rs.items===undefined&&!rs.unmatched,itemsNote:rs.itemsNote||'',busy:!!rs.busy,msg:rs.msg||'',retry:!!rs.retry&&!!rs.msg,why:rs.denim?'':rs.why||'',
     denim:!!rs.denim,unmatched:!!rs.unmatched,ask:!!rs.mmNeeded&&!rs.unmatched,asked:!!rs.mmOk,again:!!(rs.priorC||rs.again),partial:!!rs.partial,condition:rs.condition||'',cond:rs.cond||'ok',note:rs.note||'',restock:rs.restock||'',
     lines:rs.denim&&rs.parcel?rs.parcel.items.map((it,i)=>{const l=form.lines[i]||{};return{title:it.title+(it.size?' / '+it.size:''),sku:it.sku||'',sent:it.qty,back:String(l.qtyBack==null?'':l.qtyBack),condition:l.condition||'good'};}):[],
     cands:(rs.cands||[]).map(c=>({cn:c.cn,sub:[c.order,c.city,c.status].filter(Boolean).join(', '),items:c.items.length?wrtItemsSummary(c.items):'no item text'})),

@@ -1953,3 +1953,12 @@
 - Gotcha: `role` in the token keeps its old meaning; a built-in login has no `role` claim and must not get one (the portal would stop using its own table for it).
 - Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
 - Next: every check becomes "role OR old list" (step 3).
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
+
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.

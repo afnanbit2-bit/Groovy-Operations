@@ -89,3 +89,19 @@ Owner (via Afnan): the Returns scan was slow ("after one scan it waits"), should
 - What is taken off stays in `draft.gone`, so each removal can be undone, also after more scans. A typed total below the scanned count asks first.
 - An owner corrects a receipt in the same page, with a reason. The old numbers stay in `edits`.
 - The page never adds up a stock figure. The owners' page (expected against received) is not built yet.
+
+## Warehouse returns on the kit: 'ReturnsScan' (30 Dec 2026, cache v603, switched off)
+- **Only the drawing is new.** `ui-kit/src/screens/returns/ReturnsScan.tsx` draws a snapshot (`_wrtKitSnap`) and calls back into `js/warehouse-returns.js` (`_wrtKitActs`): same functions, same writes, same gates as today's screen. `tests/kit-returns.test.js` presses each button on both screens and compares the calls and the saved records.
+- **Switch:** `KIT_PILOT_SCREENS.ReturnsScan` (nobody listed). If the kit is off or fails to load, today's screen is drawn with the parcel still on it.
+- **Scans** use `js/scan-box.js`. A fast scan while the cursor is in a note, a quantity or a search box is taken out of that box and looked up; hand typing is left alone. While a parcel is open the next scan waits its turn. An empty Enter within 400 ms of a code is ignored (some scanners send two).
+- **New, no new stored field:** sound and vibration (switch per device), a session list with CSV export (in memory, empty after a reload), "from another courier" (Bridge by tracking number; the others only by order number), and what happens to the returned units: a text at the end of the receipt's note, `[Restock: put back in stock]` or `[Restock: do not restock]`. It does NOT change stock.
+- **Denim lines:** "Missing" sets the quantity to 0, because `pdLineNorm` treats 0 back as missing and a missing line with a quantity as good.
+- **Kit:** sheets, dialogs and select lists sit at z-index 1000, above the app's phone bar (100). Before, the bar covered the bottom of a sheet.
+
+## Courier Settings, PostEx Pipeline / COD / CPR on the kit (task 09, 30 Dec 2026, cache v608, switched off)
+- **View only.** Keys in `KIT_PILOT_SCREENS`: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts` (nobody listed). Off or failed to load = today's tab. Hooks and models: the end of `js/fulfillment.js` (`_postexMore*`, `_fulfillSetKit*`); logic `ui-kit/src/logic/courier-more.js`; tests `tests/kit-courier-more.test.js`.
+- **Stages** come from `psStage` / `psTone` only, so the counts equal today's tabs. "Delivery En-Route" keeps today's meaning (still in flight).
+- **`owed` on a parcel row** = COD if delivered, less its charges, less what PostEx released. The rows add up to "Outstanding from PostEx".
+- **No parcel is called late.** The app has no such limit, so ages are plain groups (0 to 2, 3 to 5, 6 to 10, 11 to 20, 21 or more days).
+- **Receipts** are Open or Cleared: cleared = PostEx marked every shipment on it as settled (`settle`). There is no "unmatched".
+- **Settings** shows the rows and hands every change to today's form, with its own save and checks. "Used on N days" is counted from the reports the page has already read (400 at most): no new read.
