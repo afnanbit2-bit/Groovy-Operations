@@ -1,6 +1,6 @@
 [
  {
-  "label": "a store vendor that moved to the vendor accounts: only an owner marks it, and the mark stays",
+  "label": "store vendor moved to vendor accounts: only an owner marks it - the mark stays",
   "old_text": "match /acct_vendors/{doc}     { allow read: if qin(); allow create, update: if isStoreAccounts(); allow delete: if isAcctSuper(); }",
   "new_text": "match /acct_vendors/{doc}     { allow read: if qin(); allow create: if isStoreAccounts() && (!('moved' in rqd()) || isMasterAccounts()); allow update: if isStoreAccounts() && (rqg('moved', null) == rsg('moved', null) || (isMasterAccounts() && rqd().moved is map)); allow delete: if isAcctSuper(); }"
  },
