@@ -52,8 +52,8 @@ const ROL_TABLE=_rolDeepFreeze([
   {id:'designer',code:'dsg',label:'Designer',kind:'seat',grantedBy:['own'],grantable:true},
   {id:'printing_vendor',code:'ppv',label:'Primary Printing Vendor',kind:'partner',grantedBy:['own'],grantable:true},
   {id:'denim_partner',code:'dnm',label:'Denim partner: main',kind:'partner',grantedBy:['own'],grantable:false},
-  {id:'denim_accounts',code:'dna',label:'Denim partner: accounts',kind:'partner',grantedBy:['own'],grantable:false},
-  {id:'denim_restock',code:'dnr',label:'Denim partner: restock',kind:'partner',grantedBy:['own'],grantable:false},
+  {id:'denim_partner_accounts',code:'dna',label:'Denim partner: accounts',kind:'partner',grantedBy:['own'],grantable:false},
+  {id:'denim_partner_restock',code:'dnr',label:'Denim partner: restock',kind:'partner',grantedBy:['own'],grantable:false},
   {id:'qa_test',code:'qat',label:'QA Test',kind:'seat',grantedBy:['own'],grantable:false},
   {id:'paid_pr_approver',code:'xpr',label:'Paid PR approver',kind:'flag',grantedBy:['own'],grantable:true},
   {id:'scoring_admin',code:'xsc',label:'Scoring admin',kind:'flag',grantedBy:['own'],grantable:true}

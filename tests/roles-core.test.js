@@ -16,7 +16,7 @@ const WANT = {
   bnd: 'bundling_worker|own,opm', ctl: 'cutting_lead|own,opm', stl: 'stitching_lead|own,opm', str: 'store_manager|own,opm',
   ffl: 'fulfilment_lead|own,opm', ffo: 'fulfilment_operator|own,opm', csl: 'support_lead|own,opm', csa: 'support_agent|own,opm',
   fac: 'facilities_staff|own,opm', col: 'content_ops_lead|own', dsg: 'designer|own', ppv: 'printing_vendor|own',
-  dnm: 'denim_partner|own', dna: 'denim_accounts|own', dnr: 'denim_restock|own', qat: 'qa_test|own',
+  dnm: 'denim_partner|own', dna: 'denim_partner_accounts|own', dnr: 'denim_partner_restock|own', qat: 'qa_test|own',
   xpr: 'paid_pr_approver|own', xsc: 'scoring_admin|own'
 };
 const CLOSED = ['dnm', 'dna', 'dnr', 'qat'];

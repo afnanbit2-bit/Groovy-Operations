@@ -1955,6 +1955,7 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
 ## Roles, not names: step 2, the table and the log (branch claude/roles-2-table-and-log, 31 Dec 2026, sw v613)
 - js/roles-core.js is the one role table; copies for the portal and the ES modules are generated (`npm run gen:roles` in hrm-portal/). Doc: docs/claude/roles.md.
 - role-grant.js (list, grant, remove, resync) and role-expiry.js (every 15 minutes) are OFF until `ROLES_ENABLED=1`. Nothing reads the codes yet. No screen, no rules change.
