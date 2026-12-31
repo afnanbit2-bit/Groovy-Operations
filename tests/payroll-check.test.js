@@ -385,7 +385,7 @@ module.exports=async function(){
     const ind=fs.readFileSync(path.join(__dirname,'..','js','payroll-individual.js'),'utf8');
     s.ok('no top-level name in payroll-individual.js broke the prefix rule (pindCheck, pindCheckSelected, _pindCanCheck, _pindClearCheck)',/function pindCheck\(|async function pindCheck\(/.test(ind)&&/function pindCheckSelected|async function pindCheckSelected/.test(ind));
     const idx=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261230holexp1/.test(idx)&&/payroll-individual\.js\?v=20261230holexp1/.test(idx)&&/payslip-screen\.js\?v=20261230holexp1/.test(idx)&&/payroll-history\.js\?v=20261228paycheck2/.test(idx)&&/main\.css\?v=20261231v609prodops/.test(idx));
+    s.ok('index.html loads the changed files with a new ?v=',/hrm\.js\?v=20261231v614hrm"/.test(idx)&&/payroll-individual\.js\?v=20261230holexp1/.test(idx)&&/payslip-screen\.js\?v=20261230holexp1/.test(idx)&&/payroll-history\.js\?v=20261231v614payrollhistory/.test(idx)&&/main\.css\?v=20261231v609prodops/.test(idx));
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
   return s;

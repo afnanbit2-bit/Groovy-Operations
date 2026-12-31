@@ -127,7 +127,7 @@ function gpxGateOutPlan(live, ctx) {
   if (note) g.note = note;
   return { ok: true, patch: { gateOut: g } };
 }
-function gpxCanClearGateOut(u) { const x = String(u || '').trim().toLowerCase(); return !!x && GPX_OWNERS.indexOf(x) >= 0; }
+function gpxCanClearGateOut(u) { const x = String(u || '').trim().toLowerCase(); return !!x && (GPX_OWNERS.indexOf(x) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(x, 'own')); }
 function gpxCanRemovePhoto(u, pass) { try { return typeof gpeCan === 'function' && gpeCan('edit', u, pass); } catch (e) { return false; } }
 function gpxClearPlan(live, ctx) {
   ctx = ctx || {};

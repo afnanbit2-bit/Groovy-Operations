@@ -1525,7 +1525,7 @@ function _storeDashboardOldHtml(){
 // 25 Sept 2026: "give ammar the same access as i do"). App-layer only:
 // store_items is signedIn()-writable in firestore.rules.
 const _STORE_SUPER_USERS=['afnan','ammar'];
-function _storeIsSuper(){return !!(typeof session!=='undefined'&&session&&_STORE_SUPER_USERS.includes(session.u));}
+function _storeIsSuper(){return !!(typeof session!=='undefined'&&session&&(_STORE_SUPER_USERS.includes(session.u)||gvHasRole('own')));}
 
 async function syncStoreItems(){
   if(!_storeIsSuper()){showToast('Only Afnan or Ammar can run a full stock overwrite.',true);return;}

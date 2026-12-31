@@ -51,8 +51,8 @@ function _poeUnit(u){
   return(s==='m'||s==='meter'||s==='meters'||s==='metre'||s==='metres')?'m':'kg';
 }
 /** May this username type the data? */
-function poeCanEnter(u){return typeof u==='string'&&POE_ENTRY_USERS.indexOf(u)>=0;}
-function poeIsManager(u){return typeof u==='string'&&POE_MANAGERS.indexOf(u)>=0;}
+function poeCanEnter(u){return typeof u==='string'&&(POE_ENTRY_USERS.indexOf(u)>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'ctl'));}
+function poeIsManager(u){return typeof u==='string'&&(POE_MANAGERS.indexOf(u)>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm'));}
 
 /**
  * Clean what was typed into the shape that is stored. Never throws. Returns {entry, problems[]}: a value that is not valid is a problem
@@ -854,7 +854,7 @@ function _poeNotes(po){
 // ── the cut block: 1 fabric, 2 master, 3 sizes ──
 function _poeCutBlock(po,st,edit,wc){
   const blk=_poeE('section','poe-cut');
-  const by=po.entryStartedBy?(poeCanEnter(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
+  const by=po.entryStartedBy?(POE_ENTRY_USERS.includes(po.entryStartedBy)?'Kashif':po.entryStartedBy):'Kashif';
   blk.appendChild(_poeTE('div','poe-cut-head','poe.cut_head',{by:by}));
 
   const a=_poeE('div','poe-sec');a.appendChild(_poeSecTitle('1','poe.fabric_used'));

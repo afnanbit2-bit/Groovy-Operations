@@ -28,7 +28,7 @@ const GPR_TYPE_LABEL = { garments: 'Garments', fabric: 'Fabric', item: 'Item / a
 
 function _gprEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _gprUser() { try { return (typeof session !== 'undefined' && session && session.u) ? String(session.u).trim().toLowerCase() : ''; } catch (e) { return ''; } }
-function gprCanSee(u) { const x = String(u == null ? '' : u).trim().toLowerCase(); return !!x && GPR_DECIDERS.indexOf(x) >= 0; }
+function gprCanSee(u) { const x = String(u == null ? '' : u).trim().toLowerCase(); return !!x && (GPR_DECIDERS.indexOf(x) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(x, 'own', 'opm')); }
 function _gprPktDay(ms) {            // the PKT day of an instant; the same maths as js/gp-load.js (UTC+5, no DST)
   if (typeof gplDayOfMs === 'function') return gplDayOfMs(ms);
   const n = Number(ms); if (!isFinite(n)) return '';

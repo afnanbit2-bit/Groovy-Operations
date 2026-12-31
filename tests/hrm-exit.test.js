@@ -411,7 +411,7 @@ module.exports=async function(){
     s.ok('without the one-open-exit check a second exit is accepted',!M.hexitValidate(IN(),Object.assign({emp:E1},CTX({existing:row()}))).errors.some(e=>/already has an exit/.test(e))&&HX.hexitValidate(IN(),Object.assign({emp:E1},CTX({existing:row()}))).errors.some(e=>/already has an exit/.test(e)));
     M=loadMut("if(old.length>=HEXIT_AUDIT_MAX)return null;","");
     s.ok('without the cap the audit grows past 80 rows',(()=>{const full=row({audit:new Array(80).fill({at:1,by:'afnan',byName:'A',action:'edited',note:''})});return!M.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error&&!!HX.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error;})());
-    M=loadMut("function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}","function hexitCan(u){return true;}");
+    M=loadMut("function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm','hra');}","function hexitCan(u){return true;}");
     s.ok('without the who-check anyone (arfat) can start an exit',!M.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error&&!!HX.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error);
   }
 

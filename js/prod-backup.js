@@ -108,7 +108,7 @@ const PB_HISTORY_TIMEOUT_MS=60000;
 
 // session is a top-level `let` in js/shared.js — a lexical global reachable
 // by bare name, never a window property. Fails CLOSED with no session.
-function pbCanUse(){return !!(typeof session!=='undefined'&&session&&_PB_USERS.indexOf(session.u)>-1);}
+function pbCanUse(){return !!(typeof session!=='undefined'&&session&&(_PB_USERS.indexOf(session.u)>-1||gvHasRole('own')));}
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 // defineProperty, not assignment: a key called __proto__ must become an own

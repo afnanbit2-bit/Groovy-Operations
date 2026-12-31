@@ -17,7 +17,7 @@ const QCDC_LABEL=Object.freeze({receipt:'Packing receipt',transfer:'Stock transf
 
 function qcdcCan(u){
   const n=typeof u==='string'?u:(typeof session!=='undefined'&&session&&typeof session.u==='string'?session.u:'');
-  return QCDC_USERS.indexOf(String(n).trim().toLowerCase())>-1;
+  return QCDC_USERS.indexOf(String(n).trim().toLowerCase())>-1||typeof gvUserHasRole==='function'&&gvUserHasRole(n,'own','opm');
 }
 function _qcdcMs(v){
   if(typeof v==='number'&&isFinite(v))return v;
