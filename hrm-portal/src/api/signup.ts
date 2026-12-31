@@ -103,6 +103,15 @@ export interface AddRequestInput {
   mobile: string
 }
 
+/** `roles` (ids of js/roles-core.js) is left out altogether when none is ticked or the roles area is off: the request is then exactly the older one. */
+export interface ApproveInput {
+  id: string
+  employeeId: string
+  role: SignupRole
+  username: string
+  roles?: string[]
+}
+
 export interface ApprovalResult {
   request: SignupRequest
   /** The ONLY time the code is returned. The server keeps a hash. */
@@ -118,7 +127,7 @@ export interface SignupApi {
   add(input: AddRequestInput): Promise<SignupRequest>
   /** Server-side availability: unique ignoring case against accounts, employees.username and other requests. */
   usernameAvailable(username: string, forRequestId?: string): Promise<boolean>
-  approve(input: { id: string; employeeId: string; role: SignupRole; username: string }): Promise<ApprovalResult>
+  approve(input: ApproveInput): Promise<ApprovalResult>
   reject(input: { id: string; reason: string }): Promise<SignupRequest>
   regenerate(input: { id: string }): Promise<ApprovalResult>
   /** Owner only, read only: who already has a login and where it came from. */
@@ -263,7 +272,7 @@ export class HttpSignupApi implements SignupApi {
   async usernameAvailable(username: string, forRequestId?: string) {
     return (await this.call<{ available: boolean }>('username-available', { username, id: forRequestId })).available === true
   }
-  async approve(input: { id: string; employeeId: string; role: SignupRole; username: string }) {
+  async approve(input: ApproveInput) {
     return this.issued(await this.call<Record<string, unknown>>('approve', { requestId: input.id, ...input }), input.id)
   }
   async reject(input: { id: string; reason: string }) {
