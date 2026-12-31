@@ -122,6 +122,23 @@ module.exports=async function(){
     a.db.fabric_movements.old={type:'out',subtype:'return_out',fabType:'Jersey',gsm:220,color:'Black',unit:'kg',qty:0,rollCodes:[],ts:mk.ts(1)};await a.run('_fspOpen()');eq('an old empty one is not offered for a credit',a.run('_fsp.C.returns.length'),2);
   }
 
+  s.section('Back, the bar, full screen and closing a dialog, as in Vendors');
+  {
+    const T=mk.tab(),a=mk('afnan',{tab:T,world:{fabric_book:FULL()}});await a.run('_fspOpen()');const back=()=>a.app.ctx.history.back(),at=()=>JSON.parse(a.run('JSON.stringify([_fsp.view,_fsp.tab,_vna.q,_vna.range.key])')),jr=jrOf(a),go=x=>a.run('_VNA_DO.'+x),n=()=>a.ctl.steps.length;
+    s.ok('the first view: where we are and full screen, no Back',/Accounts \/ Fabric suppliers/.test(plain(page(a)))&&/data-a="full"/.test(page(a))&&!/data-a="back"/.test(page(a)));
+    go("range('month')");go("fgo('price')");a.run("_vna.q='flee'");go(`fopen('${jr}')`);s.ok('a supplier: back to where we came from',/Back to Prices to enter/.test(plain(page(a)))&&/Accounts \/ Fabric suppliers \/ JR Traders/.test(plain(page(a))),plain(page(a)).slice(0,200));eq('its page starts without the search',at(),['supplier','ledger','','month']);
+    go("ftab('unpaid')");const k=n();go("fgo('worth')");go('back()');eq('Back: the same tab and dates, no new step',[at(),n()],[['supplier','unpaid','','month'],k]);back();eq('Back of the browser: the prices, with the search',at(),['price','ledger','flee','month']);back();eq('... then the overview',at(),['over','ledger','','month']);
+    a.ctl.steps.length=0;a.ctl.steps.push({state:null});a.run(`_fsp.view='supplier';_fsp.supplier='${jr}'`);s.ok('no step before it (after a reload): Back goes to the overview',/Back to Overview/.test(plain(page(a))));go('back()');eq('... it does',at()[0],'over');
+    go('full()');s.ok('full screen has a way out',/Exit full screen/.test(plain(page(a))));go("fgo('worth')");s.ok('... and stays on the next view',/Exit full screen/.test(plain(page(a))));
+    for(const [t,id] of [['fsup','Akhlaq'],['fsup',jr],['fbuy','P-FAB-002'],['fback','R-mv1-FAB-001'],['fpay',''],['fadj',''],['frate','drill__260gsm__olive'],['fvoid','P-FAB-002'],['fhist','P-FAB-002']]){a.run(`_fsp.supplier='${jr}'`);type(a,t,id);s.ok(t+': a cross, no Cancel, nothing about invoices',/data-a="close"[^>]*aria-label="Close"/.test(dlg(a))&&!/>(Cancel|Close)</.test(dlg(a))&&!/invoice/i.test(dlg(a)));}
+    const start=()=>a.run('_vna.dlg.start=JSON.stringify(_vna.dlg.d);_fsp.back=true'),keep=()=>a.run('_FSP_PG.keep()');type(a,'fpay','');start();go('close()');eq('nothing typed: the cross closes it',a.run('!!_vna.dlg'),false);
+    type(a,'fpay','');start();a.run("_vna.dlg.d.amount='700'");keep();const m=n();back();eq('typed, then Back: asked first, the page stays',[a.run('_vna.dlg.leave'),a.run('_vna.dlg.d.amount'),at()[0],n(),!!T.getItem('gv-fsp-afnan')],[true,'700','worth',m,true]);s.ok('... with both answers',/Close without saving\?/.test(plain(dlg(a)))&&/data-a="stay"/.test(dlg(a))&&/data-a="leave"/.test(dlg(a)));
+    go('stay()');eq('Keep it open',[a.run('_vna.dlg.leave'),a.run('_vna.dlg.d.amount')],[false,'700']);go('leave()');keep();eq('do not save: closed, and not kept',[a.run('!!_vna.dlg'),T.getItem('gv-fsp-afnan')],[false,null]);
+    a.ctl.steps.length=0;a.ctl.steps.push({state:null});a.run("_vnaMark();_vna.q='jers';_vna.range.key='last';currentPage='vendor-accounts';_vnaTurn(_VNA_PG);_vnaMark()");eq('Vendors has its own search and dates, and its own step',[a.run('[_vna.q,_vna.range.key].join()'),n()],[',all',2]);
+    a.run("currentPage='fabric-suppliers';_vnaTurn(_FSP_PG)");eq('... and here they are as they were',a.run('[_vna.q,_vna.range.key].join()'),'jers,last');
+    a.app.ctx.M={innerHTML:''};a.run('document.body.classList.toggle("vna-full",true);_vnaMount(M,_FCT_PG)');eq('the roll count has no button for it, so full screen ends there',a.run('document.body.classList.contains("vna-full")'),false);
+  }
+
   s.section('typed and not saved: a reload brings it back');
   {
     const T=mk.tab(),again=async(book,u)=>{const a=mk(u||'afnan',{tab:T,world:{fabric_book:book||BOOK()}});a.run('_fsp.back=false');await a.run('_fspOpen()');return a;},keep=a=>a.run('_FSP_PG.keep()'),key='gv-fsp-afnan';
@@ -131,7 +148,7 @@ module.exports=async function(){
     a=await again();eq('a payment, on the page of its supplier',[a.run('_vna.dlg.d.amount'),a.run('_fsp.supplier')===jr],['700',true]);
     a.ctl.after=()=>{throw new Error('offline');};await save(a);keep(a);const book=JSON.parse(J(Object.values(a.db.fabric_book)));a=await again(book);s.ok('it was saved, only the answer was lost: said so, not offered twice',!a.run('_vna.dlg')&&a.toasts.some(t=>/is saved/.test(t))&&rows(a,'payment').length===1);
     await a.run("_fspPrice('FAB-004')");keep(a);eq('all saved: nothing is kept',T.getItem(key),null);
-    type(a,'fadj','',{amount:'5'});keep(a);s.ok('kept',!!T.getItem(key));a.run('_vna.dlg=null');keep(a);eq('Cancel clears it',T.getItem(key),null);
+    type(a,'fadj','',{amount:'5'});keep(a);s.ok('kept',!!T.getItem(key));a.run('_vna.dlg=null');keep(a);eq('closing clears it',T.getItem(key),null);
     a=await again();type(a,'fbuy','FAB-002',{rate:'9'});keep(a);a=await again(FULL());s.ok('somebody else entered it: closed, and said',!a.run('_vna.dlg')&&a.toasts.some(t=>/somebody else/.test(t)));
     type(a,'fbuy','P-FAB-002',{rate:'9',reason:'x'});keep(a);const c=FULL();c.find(d=>d.no==='P-FAB-002').rev=2;a=await again(c);s.ok('an edit of a row that changed: back, with a warning',a.run('_vna.dlg.d.rate')==='9'&&/Somebody else changed/.test(err(a)[1]));
     T.removeItem('u');mk('afnan',{tab:T});eq('signed out: gone',T.getItem(key),null);s.ok('never in localStorage',!/localStorage[.[]/.test(fs.readFileSync(path.join(ROOT,'js/fabric-suppliers.js'),'utf8')));

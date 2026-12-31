@@ -1,5 +1,5 @@
 /* Accounts > Vendors (js/vendor-accounts.js). Colours only from css/grvy-studio.css. Every rule starts with .vna, so nothing else changes.
-   Edge to edge. Rows are cards when the page itself is under 880px wide, whatever the window is. */
+   Edge to edge. Rows are cards when the page itself is under 1000px wide, whatever the window is. */
 #main-content:has(>.vna){padding:0;min-width:0;background:none}
 .vna{container-type:inline-size;min-height:100%;background:var(--background);color:var(--foreground);font-size:15px;line-height:1.5}
 .vna *{min-width:0}
@@ -20,7 +20,7 @@
 .vna .vna-err{color:var(--destructive-soft-foreground);font-size:13px;line-height:1.4;white-space:normal}
 
 .vna .vna-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--touch);padding:0 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--foreground);font-size:14px;font-weight:500;line-height:1.3;white-space:nowrap;text-decoration:none;cursor:pointer;transition:background-color .15s}
-.vna .vna-btn:hover{background:var(--muted)}
+@media (hover:hover){.vna .vna-btn:not(.vna-main,.vna-bad,[aria-pressed=true]):hover{background:var(--muted)}}
 .vna .vna-main,.vna .vna-tog[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
 .vna .vna-main:hover{background:color-mix(in oklab,var(--primary) 82%,var(--background))}
 .vna .vna-bad{background:var(--destructive);border-color:var(--destructive);color:var(--destructive-foreground)}
@@ -40,7 +40,14 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 .vna input::placeholder{color:var(--muted-foreground);opacity:1}
 
 .vna-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.vna-back{margin:-10px 0 -14px}
+.vna-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.vna .vna-backbtn{min-height:44px;padding:0 16px 0 10px;font-size:15px;font-weight:600}
+.vna-path{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;color:var(--muted-foreground);font-size:14px}
+.vna-path i{font-style:normal}
+.vna-path b{color:var(--foreground)}
+.vna .vna-path .vna-link{margin:0;padding:0 2px}
+body.vna-full:has(#vna) :is(.topbar,#sidebar,#mob-nav,#bug-report-fab,#kit-shell){display:none!important}
+body.vna-full:has(#vna) .app-body{padding:0!important}
 .vna-read{display:inline-flex;align-items:center;gap:14px;white-space:nowrap}
 .vna-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .vna-card{background:var(--card);border-radius:calc(var(--radius) + 4px);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent)}
@@ -57,6 +64,19 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 @keyframes vna-wait{to{opacity:.45}}
 .vna-note{display:flex;align-items:center;gap:10px 12px;padding:10px 16px;border-radius:calc(var(--radius) + 4px);background:var(--warning-soft);color:var(--warning-soft-foreground);font-size:14px}
 .vna-note p{flex:1}
+.vna-decide p{font-size:15px}
+.vna-split b{white-space:nowrap}
+.vna .vna-sum .vna-split{flex:1 1 100%}
+.vna .vna-split b{font-size:inherit;color:var(--foreground)}
+.vna-nums>.vna-split{grid-column:1/-1}
+.vna-paysw{padding-inline-start:12px;border-inline-start:1px solid var(--border)}
+.vna-narrow,.vna .vna-dbtn{display:none}
+.vna-payinv{display:grid;gap:8px;padding:12px;border:1px solid var(--border);border-radius:var(--radius)}
+.vna-payinv .vna-btn{width:100%;white-space:normal}
+.vna-waits{color:var(--warning-soft-foreground)}
+.vna-oldbal{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;border-top:1px solid var(--border);font-size:14px}
+.vna-oldbal>b{white-space:nowrap}
+.vna .vna-offer .vna-link{min-height:32px;margin:0;padding:0;font-size:13px;text-align:end}
 .vna-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap}
 .vna-chip.need{background:var(--warning-soft);color:var(--warning-soft-foreground)}
 .vna-chip.paid{background:var(--success-soft);color:var(--success-soft-foreground)}
@@ -99,10 +119,13 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 @keyframes vna-in{from{opacity:0;transform:translateY(6px)}}
 
 .vna-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.vna-dates label{color:var(--muted-foreground)}
-.vna .vna-dates select{width:auto;min-width:150px}
-.vna .vna-dates input{width:150px}
-.vna-pair{display:flex;align-items:center;gap:8px}
+.vna .vna-pickd svg{display:block}
+.vna-when{display:inline-flex;align-items:center;gap:2px;font-size:15px;white-space:nowrap}
+.vna .vna-x{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--touch);height:var(--touch);padding:0;border:0;border-radius:var(--radius);background:none;color:var(--foreground);cursor:pointer}
+.vna .vna-x:hover{background:var(--muted)}
+.vna .vna-q{align-self:center;width:32px;height:32px;border:1px solid var(--border);border-radius:99px;color:var(--muted-foreground);font-size:14px;font-weight:600}
+.vna-helpt{flex:1 1 100%}
+.vna input.vna-cal{position:absolute;width:1px;height:1px;min-height:0;padding:0;border:0;opacity:0;pointer-events:none}
 .vna-find{display:flex;align-items:center;gap:8px}
 .vna .vna-find input{width:220px}
 .vna-acts2{display:flex;flex-wrap:wrap;gap:8px}
@@ -136,10 +159,29 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 .vna-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .vna-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 
+.vna-filters{display:grid;gap:8px;padding:0 16px 14px}
+.vna-gh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:48px;padding:6px 16px;border-top:1px solid var(--border);background:color-mix(in oklab,var(--muted) 50%,transparent)}
+.vna-dec{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);font-size:14px}
+.vna-dec>div{flex:1}
+.vna-dec .vna-sub{display:inline;margin-inline-start:8px}
+.vna-decb{display:flex;align-items:center;gap:20px}
+.vna .vna-box{flex:none;width:22px;height:22px;accent-color:var(--primary);cursor:pointer}
+.vna .vna-in-l{display:inline;min-height:0;margin:0;padding:2px 0;font-size:inherit;text-decoration:underline;text-underline-offset:3px}
+.vna-padl{padding:12px 16px}
+.vna-stick{position:sticky;bottom:12px;z-index:2}
+.vna-t.inv td.vna-tickc{width:44px}
+.vna-t.inv tbody tr.off b{font-weight:400}
+.vna-t.inv thead+tbody td.n .vna-warn{justify-content:flex-end}
+.vna-manyl{max-height:180px;overflow-y:auto}
+
 .vna .vna-dlg{width:min(520px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto;padding:0;border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);background:var(--card);color:var(--foreground);font-size:15px;line-height:1.5;overflow:auto}
 .vna-dlg::backdrop{background:oklch(0 0 0/.5)}
 .vna-dlg[open]{animation:vna-in .18s ease-out}
 .vna-in{display:grid;gap:14px;padding:18px}
+.vna-dh{display:flex;align-items:flex-start;gap:12px}
+.vna-dh>div{flex:1}
+.vna-dh .vna-x{margin:-8px -8px -4px 0}
+.vna-fixed{display:flex;align-items:center;min-height:var(--touch);font-size:18px;font-variant-numeric:tabular-nums}
 .vna-pays{padding:10px 12px;border-radius:var(--radius);background:var(--muted);font-size:14px}
 .vna-pays p+p{margin-top:2px}
 .vna-leave{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:10px 12px;border-radius:var(--radius);background:var(--warning-soft);color:var(--warning-soft-foreground)}
@@ -160,9 +202,18 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
 .vna-item .vna-mute{flex:none;white-space:nowrap}
 .vna-item svg{visibility:hidden}.vna-item[aria-pressed=true] svg{visibility:visible}
 
-@container (min-width:881px){.vna-t.lines th:nth-child(2){width:22%}.vna-t.lines th:nth-child(4){width:18%}.vna-t.lines th:nth-child(5){width:14%}}
-@container (min-width:1060px){.vna-t.lines td[data-l=Units] .vna-sub{white-space:nowrap}}
-@container (max-width:880px){
+@container (min-width:1001px){.vna-t.lines th:nth-child(2){width:20%}.vna-t.lines th:nth-child(4){width:16%}.vna-t.lines th:nth-child(5){width:14%}}
+@container (min-width:1001px){.vna-t.lines td:nth-child(2){min-width:122px}.vna-t.lines td:is(.left,.second) .vna-sub{min-width:100px}.vna-t.lines td[data-l=Units] .vna-sub{min-width:124px}}
+@container (min-width:1700px){
+  .vna .vna-page{gap:20px;padding:24px 32px 96px}
+  .vna h1{font-size:28px}.vna h2{font-size:18px}
+  .vna-t{font-size:16px}.vna-t td{padding-block:13px}
+  .vna-nums b{font-size:26px}.vna .vna-sum b{font-size:24px}
+  .vna :is(.vna-btn,.vna-link,.vna-chip){font-size:15px}
+  .vna :is(.vna-sub,.vna-small,.vna-nums span),.vna .vna-dash h2{font-size:14px}
+  .vna-dec,.vna-best,.vna-mon{font-size:16px}.vna-mon{grid-template-columns:44px minmax(0,1fr);line-height:20px}
+}
+@container (max-width:1000px){
   .vna .vna-page{padding:16px 16px 96px}
   .vna-t,.vna-t :is(tbody,tfoot){display:block}
   .vna-t thead{display:none}
@@ -183,7 +234,10 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
   .vna-t tbody td.second:is(td,:first-child){order:-1;text-align:end}
   .vna-t td.second .vna-warn{text-align:start}
   .vna-t td.vna-end{align-self:end}
+  .vna-t.inv td.vna-tickc:is(td,:first-child){position:absolute;top:12px;inset-inline-end:16px;width:auto}
+  .vna-t.inv tr{position:relative}
   .vna-t td.vna-none{text-align:center!important}
+  .vna .vna-offer .vna-link{text-align:start}
   .vna-enter,.vna-rowacts{justify-content:flex-start}
   .vna .vna-enter input{flex:1;width:auto;text-align:start}
   .vna-paycell .vna-err{text-align:start}
@@ -194,17 +248,48 @@ html[data-theme="dark"] .vna :is(input,select){color-scheme:dark}
   .vna-nums.four{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @container (max-width:560px){
-  .vna .vna-page{gap:12px;padding:12px 12px 96px}
+  .vna .vna-page{gap:8px;padding:8px 12px 96px}
   .vna-dash,.vna-dash:has(.four){grid-template-columns:minmax(0,1fr);padding:12px 0}
   .vna-dash>div,.vna-dash>.vna-nums{grid-column:auto;padding:0 12px;border:0!important}
   .vna-nums{gap:10px 8px}.vna-nums b{font-size:16px}.vna-nums div{display:flex;flex-direction:column;justify-content:flex-end}
 .vna-nums span{font-size:12.5px}
   .vna .showmore{display:block}
   .vna-dash:not(.all) .extra{display:none}
-  .vna .vna-dates select{flex:1}
-  .vna-pair{flex:1 1 100%}
-  .vna .vna-pair input{flex:1;width:auto}
-  .vna-find{flex:1 1 100%}
+  .vna-dates .vna-btn{flex:1 1 auto;padding:0 8px}
+  .vna-dates .vna-togs{width:100%}
+  .vna .vna-dates .vna-dbtn{display:inline-flex;flex:0 1 auto;padding:0 14px}
+  .vna-dates{gap:4px}
+  .vna-dates:not(.open)>.vna-togs,.vna-when b{display:none}
+  .vna-line{flex-wrap:nowrap}
+  .vna-line:has(.open){flex-wrap:wrap}
+  .vna-line .vna-read{font-size:0;gap:0}
+  .vna .vna-vacts{width:auto}
+  .vna .vna-vacts .vna-btn{flex:none}
+  .vna-vacts .vna-wide{display:none}
+  .vna-narrow{display:block}
+  .vna-narrow .vna-menu{inset-inline:auto 0}
+  .vna .vna-narrow .vna-more{padding:0 8px;color:var(--foreground)}
+  .vna-head:has(.vna-vacts){flex-wrap:nowrap;gap:8px}
+  .vna-head:has(.vna-vacts) p{display:none}
+  .vna-head:has(.vna-vacts) h1{font-size:18px}
+  .vna-decide{padding:4px 12px}
+  .vna-dash:not(.all){display:flex;align-items:center;padding:4px 0}
+  .vna-dash:not(.all) .vna-nums{flex:1;display:block}
+  .vna-dash:not(.all) .vna-nums>:not(.lead){display:none}
+  .vna-dash:not(.all) .lead{flex-direction:row;align-items:baseline;justify-content:flex-start;gap:8px}
+  .vna-top{padding:10px 12px}
+  .vna-top>.vna-togs:first-child{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-12px;padding-inline:12px}
+  .vna-top>.vna-togs:first-child .vna-btn{flex:none}
+  .vna-paysw{padding:0;border:0}
+  .vna-t.inv thead+tbody td.n .vna-warn{justify-content:flex-start}
+  .vna .vna-paysw .vna-btn{padding:0 10px}
+  .vna-bar .vna-fullbtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .vna-backbtn~.vna-path{order:3;flex:1 1 100%}
+  .vna-dec{flex-wrap:wrap}
+  .vna-dec>div{flex:1 1 220px}
+  .vna-dec .vna-sub{display:block;margin:0}
+  .vna-stick .vna-btn{flex:1;white-space:normal}
+  .vna-find{flex:1 1 100px}
   .vna .vna-find input{flex:1;width:auto}
   .vna-acts2{width:100%}
   .vna-acts2 .vna-btn{flex:1 1 40%}

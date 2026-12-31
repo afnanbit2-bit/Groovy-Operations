@@ -1,6 +1,6 @@
 /* fabric-suppliers.js: Accounts > Fabric suppliers, the screen and its reads and saves. Prefix fsp. For Afnan and Ammar only; Afnan enters, Ammar looks and records payments.
    The test login opens the page and is told it cannot see fabric costs: nothing is read for it. Mustafa and everybody else have no menu line, no page and no figure (and the rule of fabric_book refuses them).
-   Every sum and check is js/fabric-suppliers-core.js (fsc). The frame (mount, dialogs, clicks, one save at a time) is the one of js/vendor-accounts.js, whose tables get this page's lines at the end of this file.
+   Every sum and check is js/fabric-suppliers-core.js (fsc). The frame (mount, bar, Back, dates, dialogs, clicks, one save at a time) is the one of js/vendor-accounts.js, whose tables get this page's lines at the end of this file.
    Reads: the book, the returns (movements "return_out", gate passes "return_vendor"), and the receipts and fabric stock the app holds already. All of them again when they are 12 hours old, or with Refresh: only the server's answer counts, and only when every part came.
    Only this page is drawn again, so typed text, focus and scroll stay. docs/claude/fabric-suppliers.md */
 const FSP_PAGE='fabric-suppliers',_FSP_OLD=12*3600000;
@@ -15,13 +15,11 @@ const _fspJobs=()=>_POS_LOADS.filter(j=>['fabricin','fabric_inventory'].includes
 const _fspStockAt=()=>_fspJobs().some(j=>j.cached)?0:Math.max(_fsp.stockAt,_posLoadAt&&!(_posLoadFailed||[]).includes('fabricin')&&!(_posOptFailed||[]).some(f=>f.name==='fabric_inventory')?_posLoadAt:0);
 const _fspAt=()=>Math.min(_fsp.at,_fsp.recAt);
 const _fspDue=()=>!_fspStockAt()||Date.now()-_fspAt()>=_FSP_OLD;
-/* With no internet the device can answer with a few old rows, and what is missing would look deleted. */
-const _fspServer=s=>{if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error('offline'),{code:'unavailable'});return s;};
-const _fspDocs=async q=>_fspServer(await getDocs(q)).docs;
+const _fspDocs=async q=>_vadServer(await getDocs(q)).docs;
 /* All or nothing: no part is put in place before every part has arrived. */
 async function _fspRead(stock){
   const at=Date.now(),jobs=stock?_fspJobs():[],id=d=>Object.assign({_id:d.id},d.data());
-  const [b,m,p,...got]=await Promise.all([_fspDocs(collection(db,'fabric_book')),_fspDocs(query(collection(db,'fabric_movements'),where('subtype','==','return_out'))),_fspDocs(query(collection(db,'gatepasses'),where('gpReason','==','return_vendor')))].concat(jobs.map(async j=>_fspServer(await j.run()))));
+  const [b,m,p,...got]=await Promise.all([_fspDocs(collection(db,'fabric_book')),_fspDocs(query(collection(db,'fabric_movements'),where('subtype','==','return_out'))),_fspDocs(query(collection(db,'gatepasses'),where('gpReason','==','return_vendor')))].concat(jobs.map(async j=>_vadServer(await j.run()))));
   const book=b.map(d=>d.data());
   _fsp.mine.forEach(d=>{const x=book.find(r=>r.no===d.no);if(!x||x.rev<d.rev||x.rev===d.rev&&d.status==='void')vadPut(book,d);});   // saved here while it was read
   jobs.forEach((j,i)=>{j.apply(got[i]);j.cached=false;});if(stock)_fsp.stockAt=at;
@@ -58,7 +56,7 @@ function _fspCalc(){
   _fsp.C={o,returns,wait:returns.filter(r=>!r.row&&!r.before),price:fscToPrice(o),flags:fscFlags(o,returns),worth:fscWorth(o),loose:fscLoose(_fsp.book,o.receipts.concat(returns.map(r=>({supplier:r.text}))))};
 }
 
-/* ── typed and not saved: kept for this tab under the user's name, so a reload loses nothing. A save, Cancel and signing out clear it. Never localStorage ── */
+/* ── typed and not saved: kept for this tab under the user's name, so a reload loses nothing. A save, closing the dialog and signing out clear it. Never localStorage ── */
 const _FSP_KEPT='gv-fsp-',_fspSent=r=>[r.ts,(r.edits[r.edits.length-1]||{}).at||0].join();
 try{if(!sessionStorage.getItem('u'))Object.keys(sessionStorage).filter(k=>k.startsWith(_FSP_KEPT)).forEach(k=>sessionStorage.removeItem(k));}catch(_){}   // every way out of the app takes 'u' away and loads it again
 function _fspKeep(){
@@ -98,17 +96,24 @@ const _fspState=f=>({moving:`<span class="vna-chip paid">${_vnaI('ok')}Moving</s
 const _fspDays=n=>n===null?'Not known':n?_vnaMany(n,'day')+' ago':'Today';
 
 /* ── the page ── */
+const _FSP_VIEW={over:'Overview',price:'Prices to enter',worth:'Fabric worth'};
+const _fspName=()=>_fsp.view==='supplier'&&_fsp.book?(_fspS(_fsp.supplier)||{}).name||'':_FSP_VIEW[_fsp.view]||'';
+const _fspBar=()=>_vnaBarOf(_fsp.view==='over'?['<b aria-current="page">Fabric suppliers</b>']:[_vnaB('fgo','over','Fabric suppliers','vna-link'),`<b aria-current="page">${_vnaEsc(_fspName())}</b>`],_fsp.view==='over'?'':(_vnaHist()||{}).up||_FSP_VIEW.over);
 function _fspHead(){
   const t=_fspAt(),d=t?new Date(t):null,time=d?(vacToday(t)===vacToday()?'':_vnaDay(vacToday(t))+', ')+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'}):'';
   const right=`<span class="vna-small vna-mute vna-read"><span role="status">${_fsp.load?'Reading':time?'Updated '+time:''}</span>${_vnaB('fagain','','Refresh','vna-btn',_fsp.load?' disabled':'')}</span>`;
   const s=_fsp.view==='supplier'&&_fsp.book&&_fspS(_fsp.supplier),C=_fsp.C;
   const err=_fsp.fail?`<div class="vna-note" role="alert" data-k="fail">${_vnaI('warn',18)}<p>${C?'Could not refresh. ':''}${_vnaEsc(_fsp.fail)}${C?` These are the figures of ${time}.`:''}</p>${_vnaB('fagain','','Try again')}</div>`:'';
-  if(s)return`<div class="vna-back">${_vnaB('fgo','over',_vnaI('back')+'Fabric suppliers','vna-link')}</div>`+_vnaHead(_vnaEsc(s.name),`From ${_vnaDay(s.date)}.${s.names.length?' Also written '+s.names.map(_vnaEsc).join(', ')+'.':''}`,right)+err;
+  if(s){
+    // on a phone all but the payment stand in "More" (css)
+    const more=[['fexcel','Export to Excel','']].concat(_fspMay('supplier')?[['fsup','Edit supplier',s.no],['fadj','Adjust','']]:[]);
+    return _fspBar()+_vnaHead(_vnaEsc(s.name),`From ${_vnaDay(s.date)}.${s.names.length?' Also written '+s.names.map(_vnaEsc).join(', ')+'.':''}`,!C?'':`<div class="vna-acts2 vna-vacts">${more.map(([k,t,id])=>_vnaB(k,id,t,'vna-btn vna-wide',k==='fexcel'&&_vna.busy==='excel'?' disabled':'')).join('')}${_vnaB('fpay','','Record payment','vna-btn vna-main')}<span class="vna-narrow">${_vnaMenu('acts',s.name,more)}</span></div>`)+err+`<div class="vna-line">${C?_vnaDates(_fspSay):''}<span class="vna-grow"></span>${right}</div>`;
+  }
   const n=C?C.price.filter(r=>r.need).length+C.wait.length:0;
-  return _vnaHead('Fabric suppliers','Only Afnan and Ammar see this.',right)+err+(C?`<div class="vna-togs" role="group" aria-label="Show">${[['over','Overview'],['price','Prices to enter'+(n?` (${n})`:'')],['worth','Fabric worth']].map(([k,t])=>_vnaTog('fgo',k,t,_fsp.view===k)).join('')}</div>`:'');
+  return _fspBar()+_vnaHead('Fabric suppliers','Only Afnan and Ammar see this.',right)+err+(C?`<div class="vna-togs" role="group" aria-label="Show">${Object.entries(_FSP_VIEW).map(([k,t])=>_vnaTog('fgo',k,t+(k==='price'&&n?` (${n})`:''),_fsp.view===k)).join('')}</div>`:'');
 }
 function _fspHTML(){
-  if(!_fspOwner())return _vnaHead('Fabric suppliers','')+'<div class="vna-card vna-pad vna-stop"><p>This login can\'t see fabric costs.</p></div>';
+  if(!_fspOwner())return _fspBar()+_vnaHead('Fabric suppliers','')+'<div class="vna-card vna-pad vna-stop"><p>This login can\'t see fabric costs.</p></div>';
   if(!_fsp.C)return _fspHead()+(_fsp.fail?'':'<div class="vna-card vna-pad vna-wait" aria-hidden="true"><i></i><i></i><i></i><i></i></div>');
   return _fspHead()+({price:_fspPriceHTML,worth:_fspWorthHTML}[_fsp.view]||(_fsp.view==='supplier'&&_fspS(_fsp.supplier)?_fspSupplierHTML:_fspOverHTML))();
 }
@@ -183,8 +188,8 @@ const _FSP_TAB={
   }
 };
 function _fspSupplierHTML(){
-  const s=_fspS(_fsp.supplier),g=fscLedger(_fsp.book,s.no,_vnaRange()),owed=fscBalance(_fsp.book,s.no),n=_fsp.C.price.filter(r=>r.need&&r.supplier===s).length+_fsp.C.wait.filter(r=>r.supplier===s).length,may=_fspMay('supplier');
-  return`<div class="vna-acts2">${_vnaB('fexcel','','Export to Excel','vna-btn',_vna.busy==='excel'?' disabled':'')}${may?_vnaB('fsup',s.no,'Edit supplier')+_vnaB('fadj','','Adjust'):''}${_vnaB('fpay','','Record payment','vna-btn vna-main')}</div>`+(n?_fspNote('sp',`<b>${n} of its receipts or returns ${n===1?'waits':'wait'} for a price.</b>`,_vnaB('fgo','price','Open')):'')+_fspFlagHTML(s.no)+_vnaDates(_fspSay)
+  const s=_fspS(_fsp.supplier),g=fscLedger(_fsp.book,s.no,_vnaRange()),owed=fscBalance(_fsp.book,s.no),n=_fsp.C.price.filter(r=>r.need&&r.supplier===s).length+_fsp.C.wait.filter(r=>r.supplier===s).length;
+  return(n?_fspNote('sp',`<b>${n} of its receipts or returns ${n===1?'waits':'wait'} for a price.</b>`,_vnaB('fgo','price','Open')):'')+_fspFlagHTML(s.no)
     +`<div class="vna-card fsp-tiles">${owed<0?_fspTile('Paid ahead, today',_vnaRs(-owed),'','','lead'):_fspTile('Left to pay, today',_vnaRs(owed),'','','lead')}${_fspTile('Owed before',_vnaRs(g.forward+g.open))}${_fspTile('Bought',_vnaRs(g.bought))}${_fspTile('Went back',_vnaRs(g.back))}${_fspTile('Adjusted',_vnaRs(g.adjust))}${_fspTile('Paid',_vnaRs(g.paid))}</div>
     <div class="vna-card"><div class="vna-top"><div class="vna-togs" role="group" aria-label="Show">${_FSP_TABS.map(([k,t])=>_vnaTog('ftab',k,t,_fsp.tab===k)).join('')}</div></div>${_FSP_TAB[_fsp.tab](s)}</div>`;
 }
@@ -278,9 +283,9 @@ async function _fspFixIt(id,keep){
 }
 
 /* ── this page in the frame ── */
-const _fspGo=x=>{Object.assign(_fsp,x);Object.assign(_vna,{q:'',n:_VNA_MORE,ln:_VNA_MORE,menu:''});_vnaTop();};
-const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),html:()=>_fspHTML(),calc:()=>_fspCalc(),keep:()=>_fspKeep(),book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
-  proofSave:async(r,f)=>{const u=await _vadUpload(f);if(u.error)return u;const w=vacProof(r,u,vadMeta());return w.error?w:_fspSave(w);},
+const _fspGo=x=>_vnaGo(Object.assign({q:''},x));
+const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),what:'fabric accounts',at:[[_fsp,['view','supplier','tab','all','filt']],[_vna,['range','q','n','ln']]],name:()=>_fspName(),parent:()=>({view:'over'}),html:()=>_fspHTML(),calc:()=>_fspCalc(),keep:()=>_fspKeep(),book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
+  proofSave:async(r,f)=>{const u=await _vadUpload(f);if(u.error)return u;const w=vacProof(r,u,vadMeta(),_fsp.book);return w.error?w:_fspSave(w);},
   still:D=>{const r=_vnaRowOf(D.id);return'reason' in D.d||D.type==='proofadd'?!!r&&r.status!=='void':D.type==='fbuy'?_fsp.C.price.some(x=>x.id===D.id):D.type==='fback'?_fsp.C.wait.some(x=>x.id===D.id):true;},
   about:r=>[(_fspS(r.vendor)||{}).name,r.fab||r.src||(r.kind==='rate'?r.fabric:r.kind==='supplier'?'':r.no)].filter(Boolean).join(', '),
   saved:(D,r)=>{if(D.type==='fbuy')delete _fsp.row[r.fab];return r.no;},
@@ -293,12 +298,13 @@ Object.assign(_VNA_DO,{fagain:()=>_fspOpen(true),fgo:id=>_fspGo({view:id}),fopen
   ffilt:id=>{if(_fsp.view!=='worth')_fspGo({view:'worth',filt:id});else{_fsp.filt=id;_vna.n=_VNA_MORE;_vnaPaint();}},froll:id=>{_fsp.open[id]=!_fsp.open[id];_vnaPaint();},fprice:id=>_fspPrice(id),ffix:id=>_fspFixIt(id),fkeep:id=>_fspFixIt(id,true),
   funit:id=>{const D=_vna.dlg,r=_fspBuyOf(D.id);D.d.unit=id;D.d.qty=id===r.unit?String(r.qty):'';_vnaTouched();},
   fedit:(id,el)=>_vnaDlgOpen({purchase:'fbuy',back:'fback',payment:'fpay',adjust:'fadj',supplier:'fsup',rate:'frate'}[_vnaRowOf(id).kind],id,el),
-  fexcel:()=>{const s=_fspS(_fsp.supplier),r=_vnaRange();return _vnaXlsx(fscExport({book:_fsp.book,supplier:s,range:r,who:_vnaWho,what:_fspWhat}),[s.name,r.from||(r.to?'start':'all'),r.to]);}});
-['fsup','fbuy','fback','fpay','fadj','frate','fvoid','fhist'].forEach(k=>{_VNA_DO[k]=(id,el)=>_vnaDlgOpen(k,id,el);});
+  fexcel:()=>{const s=_fspS(_fsp.supplier),r=_vnaRange();return _vnaXlsx(()=>fscExport({book:_fsp.book,supplier:s,range:r,who:_vnaWho,what:_fspWhat}),[s.name,r.from||(r.to?'start':'all'),r.to]);}});
+['fsup','fbuy','fback','fpay','fadj','frate','fvoid','fhist'].forEach(k=>{_VNA_DO[k]=(id,el)=>_vnaDlgOpen(k,id!=='acts'?id:k==='fsup'?_fsp.supplier:'',el);});   // 'acts': from "More" of the supplier
+_VNA_PGS[FSP_PAGE]=_FSP_PG;
 
 function fspRenderPage(m){
   if(!fspCanSee()){m.innerHTML='<div class="empty">Fabric suppliers are for Afnan and Ammar.</div>';return;}
-  if(_vnaMount(m,_FSP_PG)){_vna.q='';_fsp.back=false;}
+  if(_vnaMount(m,_FSP_PG))_fsp.back=false;
   _fspCalc();
   _vnaPaint();_fspOpen();
 }

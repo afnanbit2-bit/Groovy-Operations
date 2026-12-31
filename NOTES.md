@@ -1924,7 +1924,26 @@
 - New: js/vendor-accounts-core.js, js/vendor-accounts-data.js, netlify/functions/vendor-proof.js, rules-candidates/vendor-book.edits.json, docs/claude/vendor-accounts.md, tests vendor-accounts-core, vendor-accounts-data, vendor-proof, rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), netlify/functions/ma-backup.js (one name). js/ma-core.js, js/master-accounts.js and js/print-engine.js are as on main.
 - The screen: new js/vendor-accounts.js, css/vendor-accounts.css, tests/vendor-accounts-screen.test.js, tests/vendor-accounts-seed.js. Changed: js/shared.js (menu, phone menu, page), js/product-library-edit.js (one line), index.html, sw.js, tests/smoke-layout.js (two pages; its contrast check now reads oklch).
 - js/vendor-accounts-data.js: `vadAuto` reads the POs it acts on again, so an old open tab cannot take a bill back to old pieces.
+### After the two testers (31 Dec, sw v608; reports in the project files, vendor-accounts/scenarios)
+- Causes confirmed: `vadAuto` cleared its running mark before it was set; a payment checked only the copy in memory; the dye vendor came from the library in memory; a bill's day was the day somebody looked.
+- Done: vadNews and touch; To check list; other vendor, no charge, change date; hand line and PO with one number; price for one bill only (`once`); take-off up to the whole bill; set-up day empties the amount; only what moved is read; gate pass counts and the take-off they offer; left to pay in parts; To pay filter; five Excel sheets.
+- Bill day = PO day in `vacBillDay` (Decided, Afnan, 31 Dec). Older dyed POs without a vendor count as Febknit's.
+- Changed outside the module: `dyeVendor` on the PO (js/po-work-core.js), `vgpJobs(po,plain)` (js/vendor-pass.js).
+- Not built, by the brief: a fifth vendor, one job split between two vendors, M4 to M8.
+### Afnan's seven changes (31 Dec, sw v610)
+- Decided by Afnan: a bill carries the PO's date; a PO on a paid invoice is locked for Mustafa, only Afnan or Ammar change it; no Cancel buttons, a cross; decisions in one line.
+- New: js/vendor-invoices.js (vin, pure), js/vendor-accounts-views.js (Decisions, invoices), print variant `vendor-invoice` in js/print-engine.js, tests/vendor-invoice-pdf.test.js. Changed: core (lock, `vacSame`, `vacKeep`, `vacAppDid`), data (`vadInvoice`, `vadInvoiceUpdate`, `vadSave` checks `same`), screen, css, rule draft.
+- Rule draft: 252,009 B of 256,000 compiled; with the fabric draft of claude/project-thread-gfiqkz 255,361 B, 639 B free. Both fit, nothing else does.
+- Ours: bills are not paid one by one while on an open invoice, except by the menu; voiding the payment of an invoice cancels the invoice; several at once are saved one by one; the dates of an invoice go by the bill's date.
+- Gotcha: the rule update of a bill must choose `vbTouch` or `vbBill` by `edits` first, else the 1,000 expression limit is hit. `doc.__groovyOut===true` (not truthy): the fake doc of the golden print tests answers every property.
+### Last round after the second run (31 Dec, sw v611)
+- Done: PO not back or in Decisions starts unticked on Make invoice (`vacWork`, `vinWait`); how much of an invoice is for work not back, older unpaid POs (`under` in `vinPdf`); a PO cancelled or deleted on an open invoice stops the payment until Update (`vinGone`); owners' Decisions after payment (`short`, `keepshort`, `keepgone`); Record payment offers the open invoice; paying more than owed is asked; `pieces` on an adjustment; Read again on the invoice; phone layout; To pay switch beside the tabs.
+- Many cancelled invoices: the rule reads the earlier invoice of each bill and one save may read 20 documents, so more than 17 are refused with a message (`vinMake`).
+- Slow page: `vacPrice` went through the whole book for every line. `_vacPrices` looks at the bills of that product only.
+- `#vna-cal` (hidden box of the calendar) was as wide as the page and made it scroll sideways: its css was weaker than the one for text boxes.
+- The rule draft is unchanged.
 ### Gotchas
+- 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
 - A payment above what is owed is allowed and shows as "paid ahead".
 - The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
@@ -1934,7 +1953,11 @@
 ### Next
 - Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.
 
-# Fabric suppliers and the roll count (branch claude/project-thread-gfiqkz, on top of the vendor accounts branch, 31 Dec 2026, sw v604)
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
+
+# Fabric suppliers and the roll count (branch claude/project-thread-gfiqkz, on top of the vendor accounts branch, 31 Dec 2026, sw v612)
 ### Goal
 - Accounts > Fabric suppliers for Afnan and Ammar, the worth of the fabric, moving and dead fabric, kg or metres in Fabric In, one physical count. Reference: docs/claude/fabric-suppliers.md. Test copy only.
 ### Decisions (Afnan)
@@ -1946,11 +1969,12 @@
 ### Gotchas
 - `roll.status` has a new value, `missing`: ask for `in_stock`, never "not issued".
 - "Correct fabric" makes new rolls: it hands over `addedAt` and `count`, so what was not counted stays left to count.
-- Offline, `getDocs` can answer from the device with a few rows: money pages must refuse `metadata.fromCache`. vendor accounts (`vadLoad`) does not yet.
+- Offline, `getDocs` can answer from the device with a few rows: money pages must refuse `metadata.fromCache` (`_vadServer`).
 - A return saved with no roll in stock wrote an empty 0 kg `return_out`; `_fabInvUpsert` refuses it now, `fscReturns` skips old ones.
-- The fabric rule needs `vbFile` and `vbTrace` of the vendor rule: that one goes first. Both unpublished, so tests/invariants.test.js fails on `vendor_book` and `fabric_book`.
+- The fabric rule needs `vbFile`, `vbTrace` and `vbVoid` of the vendor rule: that one goes first. Both unpublished, so tests/invariants.test.js fails on `vendor_book` and `fabric_book`.
 - Rules language: `keys()` is a List, it has no `union`; use `concat`.
 ### Done
+- 31 Dec, v612: vendor branch ec23b485 merged. Its frame (bar, Back of browser and phone, date buttons, cross, full screen) serves this page through `_FSP_PG` / `_VNA_PGS`; each page has its own dates and search; the history state carries the page (`p`). Rule cut from 3,352 to 3,048 B (`fbMay`, `vbVoid`); live text (md5 98f43525) with both books 255,057 of 256,000 B, 943 free: the next rule needs room made first.
 - Review of 31 Dec: 12 faults fixed, a test for each (reads all or nothing, device answers refused, receipt weight kept, credit snapshot, old names, one supplier per name, unpaid list adds up, unit and missing rolls). js/pos.js: `_posRunLoads` marks `job.cached`.
 ### Next
 - Afnan tries the test copy (project files, fabric-suppliers/test-copy). Then vendor accounts live, this rule's publish request, merge, Afnan sets up the suppliers, the count.

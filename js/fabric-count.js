@@ -69,7 +69,7 @@ function _fctHTML(){
     ${M.missing.length?`<div class="vna-card"><div class="vna-top"><h2>Not found</h2><span class="vna-small vna-mute">They are in no total and cannot be issued.</span></div><ul class="fct-list">${M.missing.map(x=>_fctLine(x,acts(_vnaB('fctfound',x.r.rollCode,'Found')),`${fscFabric(x.s)}. Confirmed by ${x.r.missingBy}, ${_fctDay(x.r.missingAt)}`)).join('')}</ul></div>`:''}
     ${off?'':`<p class="vna-mute">A roll is here but not in the app? ${_vnaB('fctin','','Enter it in Fabric In','fsp-in')}</p>`}`;
 }
-const _FCT_PG={id:'fabric-count',can:()=>true,html:()=>_fctHTML(),calc:()=>{},typed:(el,a,b)=>{if(b==='q'){_fct.q=el.value;_fct.err='';}else{_fct.S.w=el.value;_fct.S.err='';}}};
+const _FCT_PG={id:'fabric-count',what:'rolls',can:()=>true,html:()=>_fctHTML(),calc:()=>{},typed:(el,a,b)=>{if(b==='q'){_fct.q=el.value;_fct.err='';}else{_fct.S.w=el.value;_fct.S.err='';}}};
 /* js/fabric.js switchFabTab. What was typed and the roll in hand stay when the tab is left and opened again. */
 function fctRender(el){_vnaMount(el,_FCT_PG);_vnaPaint();if(!_fctOff())_fabFocusScan(_fct.S?'fct-w':'fct-scan');}
 const _fctFocus=id=>{_vnaPaint();const x=_vnaEl(id);if(x){x.focus();if(x.select)x.select();}};

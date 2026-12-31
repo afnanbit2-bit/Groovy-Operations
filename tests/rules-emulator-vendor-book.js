@@ -14,8 +14,8 @@ console.log(`live ${L.md5(live)}: ${size(live)} B compiled, with the vendor book
 if(process.argv.includes('--size'))return;
 
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
-const {initializeTestEnvironment}=dep('@firebase/rules-unit-testing'),{doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,where,runTransaction}=dep('firebase/firestore');
-const core=require('./harness.js').loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js']}),J=JSON.stringify;
+const {initializeTestEnvironment}=dep('@firebase/rules-unit-testing'),{doc,setDoc,updateDoc,getDoc,getDocs,deleteDoc,collection,query,where,runTransaction,writeBatch}=dep('firebase/firestore');
+const core=require('./harness.js').loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js']}),J=JSON.stringify;
 const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).join(',')}))`));   // through JSON: a harness object belongs to another realm
 
 (async()=>{
@@ -26,7 +26,7 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await env.withSecurityRulesDisabled(async x=>{const f=x.firestore();for(const v of VS)await setDoc(doc(f,'vendor_book',v.no),v);await setDoc(doc(f,'ma_parties','a'),{name:'Nisa',kind:'vendor'});});
   let bad=0,n=0;
   const t=async(name,want,f)=>{let ok=true;try{await f();}catch(e){ok=false;if(!/permission|denied/i.test(e.code+' '+e.message)){console.log('  ERR',e.message);ok=null;}}n++;if(ok!==want)bad++;console.log((ok===want?'  ok   ':'  FAIL ')+name+(ok===want?'':' -> '+(ok?'allowed':'refused')));};
-  const ref=(f,id)=>doc(f,'vendor_book',id),put=(f,w)=>()=>{if(w.error)throw new Error('the core refused: '+w.error);return setDoc(ref(f,w.id),w.data);},raw=(f,id,d)=>()=>setDoc(ref(f,id),d);
+  const ref=(f,id)=>doc(f,'vendor_book',id),put=(f,w)=>()=>{if(w.error)throw new Error('the core refused: '+w.error);const b=writeBatch(f);[].concat(w,w.touch||[]).forEach(x=>b.set(ref(f,x.id),x.data));return b.commit();},raw=(f,id,d)=>()=>setDoc(ref(f,id),d);
   const got=async id=>{let d;await env.withSecurityRulesDisabled(async x=>{d=(await getDoc(ref(x.firestore(),id))).data();});return d;};
   const seed=async d=>env.withSecurityRulesDisabled(x=>setDoc(ref(x.firestore(),d.no),d));
   const pos=[{id:'PO-1404',flow:2,code:'T1',name:'Tee',qty:120,createdAt:day,jobs:[{kind:'embroidery',vendor:'Nisa Embroidery'}]}];
@@ -40,6 +40,7 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   for(const u of ['raees','arfat','umair','uzaib','abbas'])await t(u+' lists the book',false,()=>getDocs(collection(as(u),'vendor_book')));
   await t('nobody signed in lists the book',false,()=>getDocs(collection(env.unauthenticatedContext().firestore(),'vendor_book')));
 
+  const all=(f,l)=>()=>runTransaction(f,async tx=>{l.forEach(w=>w.merge?tx.set(doc(f,w.col||'vendor_book',w.id),w.data,{merge:true}):tx.set(doc(f,w.col||'vendor_book',w.id),w.data));});
   console.log('bills');
   const bill=V('vacSetPrice',await line(),'82.50',me('mustafa')),b=bill.data,mod=o=>Object.assign({},b,{ts:now()},o);
   for(const [name,o,id] of [['as Afnan',{by:'afnan'}],['with a phone clock an hour off',{ts:now()-3600000}],['minus',{amount:-9900}],['0 rupees',{amount:0,rate:0}],['half a rupee',{amount:9900.5}],['amount is not pieces x price',{amount:9901}],
@@ -60,7 +61,18 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await t('in somebody else\'s name',false,raw(AM,bill.id,twist((d,e)=>{e.by='mustafa';})));
   await t('the product is changed with it',false,raw(AM,bill.id,twist(d=>{d.article='T9';})));
   await t('Ammar changes the price, traced',true,put(AM,e1));
-  const cut=[Object.assign({},pos[0],{cutAt:'x',cutQty:{S:118}})],p1=V('vacPieceEdits',V('vacLines',{pos:cut,book:VS.concat(await got(bill.id))}),me('mustafa')).save[0];
+  const dayW=V('vacEdit',await got(bill.id),{date:'2026-01-02'},me('mustafa'),'Came late');
+  await t('another day, traced',true,put(M,dayW));
+  await t('… a day before the vendor starts',false,raw(M,bill.id,(w=>Object.assign(w.data,{date:'2025-12-31'}))(V('vacEdit',await got(bill.id),{date:'2026-01-03'},me('mustafa'),'x'))));
+  const mv=V('vacMove',await line(),'V-febk01','He did it',me('mustafa'),VS);await t('another vendor did it, traced',true,put(M,mv));await env.withSecurityRulesDisabled(x=>setDoc(ref(x.firestore(),bill.id),dayW.data));
+  const fr=V('vacFree',await line(),'Done again for free',me('mustafa'));await t('no charge, but with an amount',false,raw(M,bill.id,Object.assign(JSON.parse(J(fr.data)),{amount:5})));await t('no charge, traced',true,put(M,fr));
+  await t('… and a price again',true,put(M,V('vacSetPrice',await line(),90,me('mustafa'),{reason:'x'})));
+  await env.withSecurityRulesDisabled(x=>setDoc(ref(x.firestore(),bill.id),e1.data));
+  const fresh=n=>V('vacLines',{pos:[Object.assign({},pos[0],{id:n})],book:VS})[0],n1=V('vacFree',fresh('PO-1501'),'Sample',me('mustafa'));
+  await t('a new line without charge and without a reason',false,raw(M,n1.id,Object.assign({},n1.data,{note:' '})));await t('… with a reason',true,put(M,n1));
+  await t('a new bill of a day before the vendor starts',false,raw(M,'PO-1502-embroidery',Object.assign(V('vacSetPrice',fresh('PO-1502'),5,me('mustafa')).data,{date:'2025-12-31'})));
+  await t('a price kept for one bill only must say so as yes or no',false,raw(M,'PO-1502-embroidery',Object.assign(V('vacSetPrice',fresh('PO-1502'),5,me('mustafa')).data,{once:1})));
+  const cut=[Object.assign({},pos[0],{cutAt:'x',cutQty:{S:118}})],p1=V('vacPieceEdits',V('vacLines',{pos:cut,book:VS.concat(await got(bill.id))}),me('mustafa'))[0];
   await t('the first history row is rewritten',false,raw(M,bill.id,(()=>{const d=JSON.parse(J(p1.data));d.edits[0].reason='x';return d;})()));
   await t('the cut is final: 118 pieces, traced',true,put(M,p1));
 
@@ -72,11 +84,18 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await t('Mustafa pays by bank, with proof',true,put(M,pay('mustafa',{method:'bank',proof:file('a')})));
   await t('Ammar pays another way, with proof',true,put(AM,pay('ammar',{method:'other',proof:file('a')})));
   await t('the test login pays',false,raw(as('claude'),'VP-261230-CLAUDE',Object.assign(pay('claude').data,{no:'VP-261230-CLAUDE'})));
-  const w1=pay('mustafa'),w2=Object.assign(pay('mustafa'));w2.data.bill=bill.id;w2.data.amount=10620;
+  const w1=pay('mustafa'),w2=pay('mustafa');w2.data.bill=bill.id;w2.data.amount=10620;w2.touch=(b=>({id:b.no,data:Object.assign({},b,{rev:b.rev+1})}))(await got(bill.id));
   await t('Mustafa pays, it counts at once',true,put(M,w1));
   await t('Mustafa pays that one bill',true,put(M,w2));
   await t('the same payment sent twice',false,put(M,w1));
   const w3=pay('afnan');await t('Afnan pays',true,put(A,w3));
+  const b0=await got(bill.id);
+  const mk1=amount=>{const w=V('vacPayment',{vendor:'V-nisa01',amount,method:'cash',bill:bill.id,line:{id:bill.id,vendor:'V-nisa01',left:99999,row:b0}},me('mustafa'),VS);return w;},x1=mk1(5),x2=mk1(6);
+  await t('for one bill, without raising the bill',false,raw(M,x1.id,x1.data));
+  await t('… and the bill is changed with it',false,put(M,Object.assign({},x1,{touch:Object.assign({},x1.touch,{data:Object.assign({},x1.touch.data,{amount:1})})})));
+  await t('for one bill, which goes up by one',true,put(M,x1));
+  await t('two at the same moment on one bill: the second is refused',false,put(M,x2));
+  await t('… and the bill is as it was',J(Object.assign({},await got(bill.id),{rev:0}))===J(Object.assign({},b0,{rev:0})),async()=>{});
   await t('a payment is made bigger',false,()=>updateDoc(ref(M,w1.id),{amount:900}));
   const pr=V('vacProof',w1.data,file('a'),me('mustafa')),tw=f=>{const d=JSON.parse(J(pr.data));f(d,d.edits[0]);return d;};
   await t('proof and a new amount together',false,raw(M,w1.id,tw(d=>{d.amount=900;})));
@@ -92,8 +111,15 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   console.log('adjustments');
   const ln=async()=>V('vacLines',{pos:cut,book:VS.concat(await got(bill.id))})[0],adj=async(u,amount)=>V('vacAdjust',{line:await ln(),amount,note:'Ten spoiled'},me(u)),a1=await adj('mustafa','-500');
   for(const [name,o] of [['0',{amount:0}],['half a rupee',{amount:-1.5}],['more off than the bill',{amount:-10621}],['no reason',{note:' '}],['no such bill',{bill:'PO-9-printing'}],['a payment as its bill',{bill:w1.id}],['another vendor',{vendor:'V-febk01'}],['another PO',{po:'PO-9'}],['as Afnan',{by:'afnan'}],['born void',{status:'void'}],['one more field',{method:'cash'}]])
-    await t('adjustment refused: '+name,false,raw(M,a1.id,Object.assign({},a1.data,o)));
+    await t('adjustment refused: '+name,false,put(M,Object.assign({},a1,{data:Object.assign({},a1.data,o)})));
   await t('Raees adjusts a bill',false,raw(as('raees'),a1.id,Object.assign({},a1.data,{by:'raees'})));
+  const H=V('vacAddPo',{po:'1600',job:'embroidery',vendor:'V-nisa01',articleName:'Canvas bag',pieces:50,rate:20},me('mustafa'),{pos:[],book:VS});await t('a line typed by hand',true,put(M,H));
+  const app={id:'PO-1600',flow:2,code:'T6',name:'Cap',qty:70,createdAt:day,ts:now()+9e5,jobs:[{kind:'embroidery',vendor:'Nisa Embroidery'}]},cl=V('vacLines',{pos:[app],book:VS.concat(await got('PO-1600-embroidery'))})[0];
+  const CO={pos:[app],book:VS.concat(cl.row)},apart=V('vacClash',cl,{how:'other',no:'1600-A'},me('mustafa'),CO);
+  await t('it is another PO: a number of its own and the old row void, in one save',true,all(M,apart.writes));await env.withSecurityRulesDisabled(x=>setDoc(ref(x.firestore(),H.id),cl.row));
+  await t('… or it is the PO of the app: its product and pieces, traced',cl.warn==='clash',put(M,V('vacClash',cl,{how:'same'},me('mustafa'),CO)));
+  await t('half a damaged piece',false,put(M,Object.assign({},a1,{data:Object.assign({},a1.data,{pieces:1.5})})));
+  await t('Mustafa takes 500 off, but the bill is not raised',false,raw(M,a1.id,a1.data));
   await t('Mustafa takes 500 off',true,put(M,a1));
   await t('… and changes it afterwards',false,()=>updateDoc(ref(M,a1.id),{amount:-400}));
   const a2=await adj('ammar','700');await t('Ammar adds 700',true,put(AM,a2));
@@ -104,7 +130,6 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await env.withSecurityRulesDisabled(async x=>{await setDoc(sv(x.firestore(),'s1'),{name:'Aqib Prints',kind:'service'});await setDoc(sv(x.firestore(),'s2'),{name:'Thread',kind:'goods'});});
   const plan={pos:[{id:'PO-9',flow:2,createdAt:day,jobs:[{kind:'sublimation',vendor:'Aqib'}]}],book:[],stores:[{id:'s1',name:'Aqib Prints',moved:null,balance:300}],today:day};
   const su=(u,x)=>V('vacSetup',Object.assign({row:V('vacSetupPlan',plan).find(r=>r.job==='sublimation'),day,opening:300,stores:['s1']},x),me(u),plan);
-  const all=(f,l)=>()=>runTransaction(f,async tx=>{l.forEach(w=>w.merge?tx.set(doc(f,w.col||'vendor_book',w.id),w.data,{merge:true}):tx.set(doc(f,w.col||'vendor_book',w.id),w.data));});
   const s1=su('afnan');if(s1.error)throw new Error(s1.error);
   await t('Mustafa sets a vendor up',false,raw(M,s1.vendor.no,Object.assign({},s1.vendor,{by:'mustafa'})));
   await t('a vendor under another id',false,raw(A,'V-other01',Object.assign({},s1.vendor,{no:'V-other01'})));
@@ -139,6 +164,42 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await t('Mustafa voids the bill',true,put(M,V('vacVoid',await got(bill.id),'Wrong vendor',me('mustafa'),[])));
   const back=V('vacEdit',await got(bill.id),{vendor:'V-febk01'},me('mustafa'),'It was Febknit');
   await t('a void bill entered again keeps its void in the history',back.data.edits[2].before.voidReason==='Wrong vendor',put(M,back));
+  console.log('invoices, and the lock of a paid one');
+  const N=60,ipos=Array.from({length:N},(_,i)=>({id:'PO-'+(3000+i),flow:2,code:'I'+i,name:'Tee '+i,qty:10,createdAt:day,jobs:[{kind:'embroidery',vendor:'Nisa Embroidery'}]})),ibook=async()=>{let l;await env.withSecurityRulesDisabled(async x=>{l=(await getDocs(collection(x.firestore(),'vendor_book'))).docs.map(d=>d.data());});return l.filter(d=>d.kind==='vendor'||/^(PO-3|NE-|VP-I|VA-I)/.test(d.no)||String(d.bill).startsWith('PO-3')||String(d.bill).startsWith('NE-'));};
+  for(const l of V('vacLines',{pos:ipos,book:VS}))await seed(V('vacSetPrice',l,10,me('mustafa')).data);
+  const io=async()=>{const book=await ibook();return{book,lines:V('vacLines',{pos:ipos,book})};},il=async n=>(await io()).lines.find(l=>l.po==='PO-'+n);
+  const mkI=async(u,ids)=>{const o=await io();return V('vinMake',{vendor:'V-nisa01',range:{from:'',to:''},ids:ids||o.lines.filter(l=>l.left>0&&!l.inv&&l.po<'PO-3055').map(l=>l.id)},me(u),o);};
+  const early=await V('vacAdjust',{line:await il(3000),amount:-5,note:'x'},me('mustafa'));await t('an adjustment before',true,put(M,early));
+  const i1=await mkI('mustafa'),twin=await mkI('ammar',['PO-3000-embroidery']);if(i1.error)throw new Error(i1.error);
+  await t('an invoice in the name of another',false,put(M,Object.assign({},i1,{data:Object.assign({},i1.data,{by:'afnan'})})));
+  await t('born paid',false,put(M,Object.assign({},i1,{data:Object.assign({},i1.data,{status:'paid'})})));
+  await t('a bill that is not on it takes its number',false,put(M,Object.assign({},i1,{touch:i1.touch.concat(V('vinMake',{vendor:'V-nisa01',range:{from:'',to:''},ids:['PO-3056-embroidery']},me('mustafa'),await io()).touch)})));
+  await t('Mustafa makes one of 55 bills, all in one save',true,put(M,i1));
+  await t('one of its bills on a second invoice',false,put(AM,Object.assign({},twin,{id:'NE-9912-900',data:Object.assign({},twin.data,{no:'NE-9912-900'}),touch:[{id:'PO-3000-embroidery',data:Object.assign({},await got('PO-3000-embroidery'),{inv:'NE-9912-900',rev:9})}]})));
+  await t('Raees reads it',false,()=>getDoc(ref(as('raees'),i1.id)));
+  await t('its amount is changed without a history row',false,()=>updateDoc(ref(M,i1.id),{amount:1}));
+  await t('marked paid without a payment',false,()=>updateDoc(ref(M,i1.id),{status:'paid',payment:w1.id,rev:2}));
+  await t('Mustafa changes a bill of an open invoice',true,put(M,V('vacSetPrice',await il(3001),11,me('mustafa'),{reason:'x'})));
+  const iu=V('vinUpdate',await got(i1.id),me('mustafa'),await io());await t('the new figures, traced',true,put(M,iu));
+  const ip=async(u,x)=>{const o=await io();return V('vacPayment',Object.assign({vendor:'V-nisa01',bill:i1.id,inv:await got(i1.id),lines:o.lines,method:'cash'},x),me(u),o.book);},p0=await ip('mustafa');if(p0.error)throw new Error(p0.error);
+  await t('paid with less than is due',false,put(M,Object.assign({},p0,{data:Object.assign({},p0.data,{amount:5})})));
+  await t('a payment that leaves the invoice open',false,raw(M,p0.id,p0.data));
+  await t('Mustafa pays it, payment and invoice in one save',true,put(M,p0));
+  await t('… and once more',false,put(M,Object.assign({},p0,{id:'VP-260101-AAAAAA',data:Object.assign({},p0.data,{no:'VP-260101-AAAAAA'})})));
+  const lk=async(name,w)=>{const mus=w(me('mustafa')),own=w(me('afnan'));await t('locked for Mustafa: '+name,false,put(M,mus));return own;};
+  const L0=await il(3000),free=f=>Object.assign({},L0,{locked:false,inv:''}),B=(await ibook()).map(d=>d.no===i1.id?Object.assign({},d,{status:'open'}):d);   // the core refuses these itself: it is told that nothing is locked, so the rule has to
+  const price=await lk('price',m=>V('vacSetPrice',free(),12,m,{reason:'x'}));
+  await lk('date',m=>V('vacEdit',L0.row,{date:'2026-01-03'},m,'x'));await lk('another vendor',m=>V('vacEdit',L0.row,{vendor:'V-febk01'},m,'x'));await lk('no charge',m=>V('vacEdit',L0.row,{status:'free'},m,'x'));
+  const adj2=await lk('adjustment',m=>V('vacAdjust',{line:free(),amount:-1,note:'x'},m));await lk('cancel its adjustment',m=>V('vacVoid',early.data,'x',m,B.filter(d=>d.kind!=='invoice')));
+  await lk('void',m=>V('vacVoid',Object.assign({},L0.row),'x',m,B.filter(d=>d.kind==='vendor')));await lk('its payment void',m=>Object.assign(V('vacVoid',p0.data,'x',m,[]),{touch:null}));
+  await lk('another proof',m=>V('vacProof',p0.data,file('d'),m,[]));await lk('one more payment on it',m=>Object.assign(V('vacPayment',{vendor:'V-nisa01',amount:1,method:'cash',bill:L0.id,line:Object.assign(free(),{left:5})},m,B)));
+  await t('locked for Mustafa: the bill leaves the invoice',false,()=>updateDoc(ref(M,L0.id),{inv:null,rev:L0.row.rev+1}));
+  await t('locked for Mustafa: the paid invoice cancelled',false,raw(M,i1.id,vd(await got(i1.id),'mustafa','x')));
+  await t('a bill that is not on it stays free',true,put(M,V('vacSetPrice',await il(3057),12,me('mustafa'),{reason:'x'})));
+  await t('Afnan changes the price, traced',true,put(A,price));const a3=V('vacAdjust',{line:await il(3000),amount:-1,note:'x'},me('afnan'));await t('Afnan adjusts it',true,put(A,a3));
+  await t('the figures of a paid invoice are changed, by Afnan',false,put(A,V('_vacTrace',await got(i1.id),Object.assign({},await got(i1.id),{amount:1}),me('afnan'),'x')));
+  const pv=V('vacVoid',p0.data,'Bounced',me('afnan'),await ibook());await t('Afnan voids its payment, and the invoice with it',true,put(A,pv));
+  const i2=await mkI('mustafa',['PO-3000-embroidery']);await t('its bills can go on a new invoice',true,put(M,i2));await t('Mustafa cancels an open one',true,put(M,V('vacVoid',i2.data,'Wrong',me('mustafa'),await ibook())));
   await t('delete, by Mustafa',false,()=>deleteDoc(ref(M,bill.id)));await t('delete, by Afnan',false,()=>deleteDoc(ref(A,bill.id)));
   console.log(bad?`${bad} of ${n} NOT as expected`:`all ${n} as expected`);await env.cleanup();process.exit(bad?1:0);
 })().catch(e=>{console.log(e);process.exit(1);});

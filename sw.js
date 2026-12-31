@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v604';
+const CACHE_VERSION = 'v612';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -112,8 +112,10 @@ const PRECACHE_URLS = [
   '/js/marketing.js',
   '/js/ma-core.js',
   '/js/vendor-accounts-core.js',
+  '/js/vendor-invoices.js',
   '/js/vendor-accounts-data.js',
   '/js/vendor-accounts.js',
+  '/js/vendor-accounts-views.js',
   '/js/fabric-suppliers-core.js',
   '/js/fabric-suppliers.js',
   '/js/fabric-count.js',
@@ -170,6 +172,9 @@ const PRECACHE_URLS = [
   '/js/product-library-load.js',
   '/js/product-library-fill.js',
   '/js/stock-calc.js',
+  '/js/receive-core.js',
+  '/js/receive-stock.js',
+  '/js/receive-compare.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',
   '/js/stock-money-calc.js',
@@ -181,6 +186,7 @@ const PRECACHE_URLS = [
   '/js/po-outside.js',
   '/js/po-suggest.js',
   '/js/kit-mount.js',
+  '/js/app-shell.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',
