@@ -141,4 +141,8 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - **Open (Ammar and Afnan):** the loan approval command still reads its own role documents while the dashboard reads the roles build; Approve shows only when both agree. Decide which one moves.
 - **Open:** an HR Approver who is not also Owner or Operations Manager has no loans block (no screen for that role yet).
 - **Not available yet (shown as such):** orders late, QC numbers, cutting plan, dispatch, deliveries, B-stock, payroll amounts.
-- **Next:** emulator and browser checks on made-up data, then a draft pull request for Afnan's review.
+- **Status:** built and checked on made-up data (emulators and a browser); draft pull request open, stacked on PR 320 (roles step 3), so it needs a rebase when the roles stack restacks. Flag stays off (`DASHK_PILOT_USERS` empty, `DASHK_LOAN_APPROVE=false`); nobody's access changes.
+- **Waits on:** the roles steps merged; role records seeded by an Owner; the kit deploy line is on main; the `CMD_LOAN_APPROVE` switch (live) for Approve; `reportsTo` data for branch views; Afnan's review; Ammar's go.
+- **Ask to Afnan:** please review the `dash-summary` function and its HRM reads (employees, requests, loans), and the three-step lookup of the caller's employee record.
+- **Later (needs a mock first):** GRVY Sales goal tiles, and the "needs Ammar" list.
+- **Not available yet (shown as such):** orders late (needs a daily summary record and a rules change by Afnan), QC pass rate, defects and lots, cutting plan, dispatch, holds by reason, deliveries, B-stock; payroll amounts are left out on purpose.

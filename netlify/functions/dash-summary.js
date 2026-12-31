@@ -68,18 +68,23 @@ function empRow(id, e) {
   };
 }
 const fingerprint = (r) => [r.status, r.designation, r.department, r.reportsTo, r.username].join('|');
-// The caller's employee: the id in the verified token, else the one `user_accounts/{uid}` names (the same link role-grant uses). Never derived from the
-// address. No link, no record: a non-owner is refused (403).
-async function loadOwnRecord(hdb, admin, t) {
-  let id = typeof t.empId === 'string' && t.empId && t.empId.indexOf('/') < 0 ? t.empId : '';
-  if (!id && t.uid) {
+// The caller's employee, found in this order: the id in the verified token, the one `user_accounts/{uid}` names (the same link role-grant uses),
+// then the one whose username is the built-in login's name (what the dashboard always did). The last step only finds a record to read; it grants
+// nothing: access comes from the codes, the owner list and the record's designation, never from this lookup. No record: a non-owner is refused (403).
+async function loadOwnRecord(hdb, admin, t, email) {
+  const take = (v) => (typeof v === 'string' && v && v.indexOf('/') < 0 ? v : '');
+  const byId = async (id) => { if (!id) return null; const s = await hdb.collection('employees').doc(id).get(); return s.exists ? empRow(s.id || id, s.data() || {}) : null; };
+  let row = await byId(take(t.empId));
+  if (row) return row;
+  if (t.uid) {
     const a = await admin.firestore().collection('user_accounts').doc(t.uid).get();
-    const v = a && a.exists ? (a.data() || {}).employeeId : '';
-    id = typeof v === 'string' && v && v.indexOf('/') < 0 ? v : '';
+    row = await byId(take(a && a.exists ? (a.data() || {}).employeeId : ''));
+    if (row) return row;
   }
-  if (!id) return null;
-  const s = await hdb.collection('employees').doc(id).get();
-  return s.exists ? empRow(s.id || id, s.data() || {}) : null;
+  const m = /^([a-z0-9._]{1,40})@groovy\.op$/.exec(email || '');
+  if (!m) return null;
+  const q = await hdb.collection('employees').where('username', '==', m[1]).limit(2).get();
+  return q.docs.length ? empRow(q.docs[0].id, q.docs[0].data() || {}) : null;
 }
 async function loadAllEmployees(hdb) {
   let q = hdb.collection('employees');
@@ -449,7 +454,7 @@ const handler = async function (event) {
       if (scope.kind !== 'self') employees = await loadAllEmployees(hdb);
     } else {
       if (acting) console.log('dash-summary acting uid=' + t.uid);
-      emp = await loadOwnRecord(hdb, admin, t);
+      emp = await loadOwnRecord(hdb, admin, t, email);
       if (!owner && (!emp || emp.status === 'inactive')) return ERR(403, 'No access.');
       const tier = emp ? scopeLib.tierFromDesignation(emp.designation) : 'staff';
       dept = emp ? emp.department : '';

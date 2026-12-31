@@ -2,7 +2,7 @@
    real handler netlify/functions/dash-summary.js answers. Nothing here can reach production: it refuses to start without the three
    emulator host variables, and the project id is a demo- one. All people, ids and numbers are made up.
 
-   Run (from the repo root; firebase-tools 13 and firebase-admin 13 installed in a scratch folder, Java 11+ on the path):
+   Run (from the repo root; firebase-tools 13 and firebase-admin 12 installed in a scratch folder, Java 11+ on the path):
      NODE_PATH=/path/to/scratch/node_modules /path/to/scratch/node_modules/.bin/firebase emulators:exec \
        --only auth,firestore,database --project demo-dash-summary "node dev/emulator/dash-summary.js"
    The loan Approve block also runs the real netlify/functions/cmd-loan-approve.js with CMD_LOAN_APPROVE=live against the same emulators; it needs
@@ -61,12 +61,12 @@ async function callKeep(token, query, method) {
   const fs = admin.firestore();
   const rt = admin.app().database(RTDB_URL);
 
-  section('seed (made-up people; owner and Operations Manager use the two real login addresses the code lists, nobody else does)');
+  section('seed (made-up people; the owner address is the shared owner list; every other role is a code in the verified token)');
   const E = (name, department, designation, username, extra) => Object.assign({ name, department, designation, username, status: 'active', basicSalary: 77777, cnic: '00000-0000000-0', phone: '0000-0000000', bankAccount: 'PK00SECRETSECRET', paygrade: 'P3' }, extra || {});
   const people = [
     // [employee id, uid, email, record or null, custom claims]
     ['E-OWN', 'U-OWN', 'ammar@groovy.op', null, {}],
-    ['E-OM', 'U-OM', 'mustafa@groovy.op', E('Ops Manager', 'E-Commerce', 'Ecom Manager', 'mustafa', { k40UserId: 'K9' }), { empId: 'E-OM' }],
+    ['E-OM', 'U-OM', 'mustafa@groovy.op', E('Ops Manager', 'E-Commerce', 'Ecom Manager', 'mustafa', { k40UserId: 'K9' }), { empId: 'E-OM', r: ['opm'] }],
     ['E-HEAD', 'U-HEAD', 'qc.head@groovy.op', E('Quality Head', 'Quality Check', 'QC Manager', 'qc.head', { k40UserId: 'K1' }), { empId: 'E-HEAD' }],
     ['E-QC2', 'U-QC2', 'qc.staff@groovy.op', E('Quality Staff', 'Quality Check', 'QC Ops', 'qc.staff', { k40UserId: 'K2' }), { empId: 'E-QC2' }],
     ['E-LEAD', 'U-LEAD', 'cut.lead@groovy.op', E('Cutting Lead', 'Cutting', 'Cutting Incharge', 'cut.lead', { k40UserId: 'K3' }), { empId: 'E-LEAD' }],
@@ -142,7 +142,7 @@ async function callKeep(token, query, method) {
 
   section('Operations Manager (Mustafa)');
   r = await call(tok['E-OM']);
-  ok('ops scope with loans and the payroll block', r.code === 200 && r.body.scope.kind === 'ops' && !!r.body.loans && !!r.body.payroll, r.raw.slice(0, 160));
+  ok('opm role: ops scope with the loans block and NO payroll block (payroll needs a payroll code)', r.code === 200 && r.body.scope.kind === 'ops' && !!r.body.loans && !('payroll' in r.body), r.raw.slice(0, 160));
   ok('ops sees the floor including himself', names(r).includes('Ops Manager') && names(r).length === 6, names(r).join());
 
   section('department head and team lead (own department)');
@@ -354,21 +354,21 @@ async function callKeep(token, query, method) {
     // viewing as
     for (const pv of ['owner', 'ops', 'head', 'staff']) { r = await call(tok['E-OWN'], { previewRole: pv }); ok('owner viewing as ' + pv + ': no approve object, no raw loan id', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw)); }
     // act-as: a loan-permitted login acting as someone
-    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM', actAs: 'U-QC2', actAsExp: Date.now() + 600000, actId: 'LOG1' });
+    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM', r: ['opm'], actAs: 'U-QC2', actAsExp: Date.now() + 600000, actId: 'LOG1' });
     const actTok = await signIn('mustafa@groovy.op', pw);
     r = await call(actTok);
     ok('an act-as session of a loan-permitted login: 200 but NO approve object and no raw loan id', r.code === 200 && !/"approve":|loan-[a-e]/.test(r.raw), String(r.code) + ' ' + r.raw.slice(0, 100));
     c = await runCmd(actTok, bodyFor(apB2, 'req-actactactact-1'));
     ok('the command itself refuses an act-as token (403 NOT_ALLOWED)', c.code === 403 && c.body.outcome === 'NOT_ALLOWED' && (await stored('loan-b')).status === 'pending', J(c));
-    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM' });
+    await admin.auth().setCustomUserClaims('U-OM', { empId: 'E-OM', r: ['opm'] });
     const omTok = await signIn('mustafa@groovy.op', pw);
-    // Mustafa: loan-permitted on the dashboard (email list) AND hr_approver in staff_roles
+    // Mustafa: Operations Manager ROLE in the token (loans block) AND hr_approver in staff_roles (what the command asks)
     r = await call(omTok);
     const apOM = approveOf(r, 'loan-c');
-    ok('Mustafa (loan-permitted by email AND a staff_roles hr_approver document): approve present on the loan rows, none on the request row', !!apOM && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve));
+    ok('Mustafa (opm role in the token AND a staff_roles hr_approver document): approve present on the loan rows, none on the request row', !!apOM && items(r).filter((x) => x.type === 'loanRequest').every((x) => !x.approve));
     c = await runCmd(omTok, bodyFor(apOM, 'req-cccc-1'));
     ok('Mustafa with staff_roles hr_approver: the command accepts (200 OK)', c.code === 200 && c.body.outcome === 'OK', J(c));
-    // the sets differ: loan-permitted on the dashboard (email list) but no staff_roles document -> the command would refuse him, so NO approve is sent
+    // the sets differ: the roles build lets him see loans but there is no staff_roles document -> the command would refuse him, so NO approve is sent
     const apD = approveOf(await call(tok['E-OWN']), 'loan-d');
     await fs.collection('staff_roles').doc('U-OM').delete();
     r = await call(omTok);
@@ -399,6 +399,74 @@ async function callKeep(token, query, method) {
   await rt.ref('attendance/' + day).remove();
   r = await call(tok['E-OWN']);
   ok('an empty attendance day is a zero floor, not an error', r.code === 200 && r.body.attendance.in === 0 && r.body.attendance.notIn === 13, J(r.body.attendance));
+
+  section('roles in the token: what each code opens (made-up callers, real Auth emulator tokens; claim r = the role codes)');
+  const { QA_EMAIL, QA_UID } = require(path.join(__dirname, '../../netlify/lib/bridge-core.js'));
+  const mk = async (uid, email, claims, rec, eid) => {
+    await admin.auth().createUser({ uid, email, password: pw });
+    if (claims && Object.keys(claims).length) await admin.auth().setCustomUserClaims(uid, claims);
+    if (rec) await fs.collection('employees').doc(eid).set(rec);
+    return signIn(email, pw);
+  };
+  const staffRec = (name, uname, k) => E(name, 'Quality Check', 'QC Ops', uname, k ? { k40UserId: k } : {});
+  const rtok = {};
+  rtok.roleOwner = await mk('U-ROWN', 'role.owner@groovy.op', { r: ['own'] });                                       // Owner role, off the owner list, no record
+  rtok.hra = await mk('U-HRA', 'hra.only@groovy.op', { empId: 'E-HRA', r: ['hra'] }, staffRec('Hra Staff', 'hra.only'), 'E-HRA');
+  rtok.ppr = await mk('U-PPR', 'ppr.only@groovy.op', { empId: 'E-PPR', r: ['ppr', 'pck', 'pcl'] }, staffRec('Payroll Staff', 'ppr.only'), 'E-PPR');
+  rtok.opm = await mk('U-OPM2', 'opm.only@groovy.op', { empId: 'E-OPM2', r: ['opm'] }, E('Ops Two', 'Stitching', 'Stitching Incharge', 'opm.only'), 'E-OPM2');
+  rtok.opmPay = await mk('U-OPP', 'opm.pay@groovy.op', { empId: 'E-OPP', r: ['opm', 'ppr'] }, E('Ops Pay', 'Stitching', 'Stitching Incharge', 'opm.pay'), 'E-OPP');
+  rtok.label = await mk('U-LAB', 'label.only@groovy.op', { empId: 'E-LAB', r: ['bnd', 'fac', 'zzz'] }, staffRec('Label Staff', 'label.only'), 'E-LAB');
+  rtok.outsider = await mk('U-OUT', 'outsider@example.com', { empId: 'E-QC2', r: ['own', 'opm'] });
+  rtok.qa = await mk(QA_UID, QA_EMAIL, { empId: 'E-QC2', r: ['own', 'opm'] });
+  rtok.byName = await mk('U-BYN', 'by.name@groovy.op', {}, staffRec('Name Only Staff', 'by.name'), 'E-BYN');          // built-in login: no empId, no user_accounts link
+  await fs.collection('user_accounts').doc('U-UAL').set({ employeeId: 'E-QC2' });
+  rtok.linked = await mk('U-UAL', 'linked.acct@groovy.op', {});                                                       // found by user_accounts
+  rtok.actOwner = await mk('U-ACT', 'act.owner@groovy.op', { empId: 'E-QC2', r: ['own', 'opm'], actAs: 'U-QC2', actAsExp: Date.now() + 600000, actId: 'LOG2' });
+  const noMoney = (rr) => !('loans' in rr.body) && !('payroll' in rr.body) && !/"approve":/.test(rr.raw);
+
+  r = await call(rtok.roleOwner);
+  ok('Owner ROLE, not on the owner list, no employee record: owner view with loans and payroll', r.code === 200 && r.body.scope.kind === 'all' && !!r.body.loans && !!r.body.payroll, String(r.code));
+  r = await call(rtok.roleOwner, { previewRole: 'staff' });
+  ok('... and may use Viewing-as; the preview never carries approve', r.code === 200 && r.body.scope.template === 'staff' && noMoney(r));
+  r = await call(rtok.opm);
+  ok('opm: ops scope, loans block, NO payroll block', r.code === 200 && r.body.scope.kind === 'ops' && !!r.body.loans && !('payroll' in r.body), J(Object.keys(r.body)));
+  r = await call(rtok.opmPay);
+  ok('opm + payroll codes: the payroll block appears (the ops template has one)', r.code === 200 && r.body.scope.kind === 'ops' && !!r.body.payroll && !!r.body.loans);
+  r = await call(rtok.ppr);
+  ok('ppr, pck, pcl on a staff record: staff scope, no payroll block (staff has none), no loans', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  r = await call(rtok.hra);
+  ok('hra on a staff record: staff scope, no loans block (the roles table has no HR Approver template)', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  r = await call(tok['E-QC2']);
+  ok('no role at all: own scope, no money', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  r = await call(tok['E-HEAD']);
+  ok('no role, a department head: that department only, no money', r.body.scope.template === 'head' && noMoney(r) && names(r).includes('Quality Head') && !names(r).includes('Cutting Lead'));
+  r = await call(rtok.label);
+  ok('label codes and a made-up code open nothing', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  r = await call(rtok.actOwner);
+  ok('act-as: own and opm in an acting token open nothing; the person acted as is not widened', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r), J(r.body && r.body.scope));
+  r = await call(rtok.actOwner, { previewRole: 'owner' });
+  ok('act-as: previewRole is not honoured', r.code === 200 && r.body.scope.template !== 'owner' && noMoney(r));
+  r = await call(rtok.qa);
+  ok('the look-only login with own and opm in its token: never wider than own scope, no money', r.code === 403 || (r.code === 200 && r.body.scope.kind === 'self' && noMoney(r)), String(r.code));
+  r = await call(rtok.outsider);
+  ok('an outside address with own and opm in its token: nothing opened', r.code === 403 || (r.code === 200 && r.body.scope.kind === 'self' && noMoney(r)), String(r.code));
+  r = await call(rtok.byName);
+  ok('a built-in login with no empId and no user_accounts link is found by its login name (no new refusal), staff scope, no money', r.code === 200 && r.body.me.name === 'Name Only Staff' && r.body.scope.kind === 'self' && noMoney(r), r.raw.slice(0, 120));
+  r = await call(rtok.linked);
+  ok('no empId in the token: the user_accounts link names the record', r.code === 200 && r.body.me.name === 'Quality Staff', r.raw.slice(0, 120));
+  r = await call(tok['E-NONE']);
+  ok('found by none of the three steps and not an owner: 403, no data', r.code === 403 && !/Quality|attendance/.test(r.raw));
+
+  // loan Approve for a role-only owner: allowed only with a staff_roles owner or hr_approver document (what the command asks)
+  if (rules) {
+    await fs.collection('loans').doc('loan-r').set({ status: 'pending', principal: 30000, calcMonths: 6, calcInstallment: 5000, totalAmount: 30000, gradeAtApproval: 'P3', remainingBalance: 30000, eligibility: { ok: true, reasons: [] }, requestedAt: Date.now() - 3600000, createdVia: 'policy', employeeId: 'E-BORR-e', employeeName: 'Loan Borrower E', requestedBy: 'loan.borrower.e' });
+    r = await call(rtok.roleOwner);
+    ok('role-only owner WITHOUT a staff_roles document: loan rows listed, NO approve (the command would refuse)', r.code === 200 && items(r).some((x) => x.type === 'loan') && !/"approve":/.test(r.raw));
+    await fs.collection('staff_roles').doc('U-ROWN').set({ status: 'active', username: 'role.owner', displayName: 'Role Owner', role: 'owner' });
+    r = await call(rtok.roleOwner);
+    ok('role-only owner WITH a staff_roles owner document: approve is present', items(r).some((x) => x.type === 'loan' && x.approve && x.approve.loanId === 'loan-r'));
+    await fs.collection('staff_roles').doc('U-ROWN').delete();
+  }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

@@ -45,6 +45,9 @@ const check = (name, ok, note) => { rows.push(ok); console.log((ok ? 'PASS ' : '
   check('flag off: no request to dash-summary', summaryReqs.length === 0);
   await page.screenshot({ path: path.join(SHOTS, 'legacy-flag-off.png') });
   const flagOffLen = st.len;
+  // byte for byte: with the flag off, the page holds exactly what renderDashboard() returns (read in the same tick, before any later fill-in)
+  const same = await page.evaluate(() => { const want = renderDashboard(); showPage('dashboard'); const m = document.getElementById('main-content'); return { same: m.innerHTML === (function () { const d = document.createElement('div'); d.innerHTML = want; return d.innerHTML; })(), len: want.length }; });
+  check('flag off: the dashboard page is byte for byte what renderDashboard() returns', same.same === true && same.len > 500, JSON.stringify(same));
 
   await page.evaluate(() => { KIT_PILOT_USERS.push('afnan'); DASHK_PILOT_USERS.push('afnan'); });
   mode = '404'; await openDash(); st = await state();
