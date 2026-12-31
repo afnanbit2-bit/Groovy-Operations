@@ -32,8 +32,8 @@
 const GPC_PARTY_USERS = ['abbas', 'mustafa', 'afnan', 'ammar'];      // edit party details; also edit passes
 const GPC_SETTINGS_USERS = ['afnan', 'ammar', 'mustafa'];            // change Gate Pass settings
 function _gpcUser(u) { return String(u == null ? '' : u).trim().toLowerCase(); }
-function gpcCanEditParty(u) { const x = _gpcUser(u); return !!x && GPC_PARTY_USERS.indexOf(x) >= 0; }
-function gpcCanEditSettings(u) { const x = _gpcUser(u); return !!x && GPC_SETTINGS_USERS.indexOf(x) >= 0; }
+function gpcCanEditParty(u) { const x = _gpcUser(u); return !!x && (GPC_PARTY_USERS.indexOf(x) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(x, 'own', 'opm')); }
+function gpcCanEditSettings(u) { const x = _gpcUser(u); return !!x && (GPC_SETTINGS_USERS.indexOf(x) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(x, 'own', 'opm')); }
 
 // ── the party key: lower-case, every run of non-alphanumerics to "_", trim "_", at most 60.
 // Proven on the real destination spellings (22 typed spellings collapse to 19 keys by this rule alone,

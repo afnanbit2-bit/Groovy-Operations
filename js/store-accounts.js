@@ -132,7 +132,7 @@ function _acctCanAdmin(){return !!session&&session.role==='owner';}
 // through here is a correction tool, not a workflow: Raees voids, owners
 // review, these two repair. Mirror: firestore.rules isAcctSuper().
 const _ACCT_SUPER_USERS=['afnan','ammar'];
-function _acctIsSuper(){return !!session&&_ACCT_SUPER_USERS.includes(session.u);}
+function _acctIsSuper(){return !!session&&(_ACCT_SUPER_USERS.includes(session.u)||gvHasRole('own'));}
 // Kept under the old name so js/shared.js's four nav sites need no rename.
 function _canViewCash(){return _acctCanView();}
 
@@ -143,7 +143,7 @@ function _canViewCash(){return _acctCanView();}
 // This is the app only: firestore.rules still let any signed-in login read acct_entries and acct_vendors.
 const ACCT_OUTSIDE_USERS=['afnan','ammar','mustafa'];
 const _ACCT_OUT_WAIT_MS=8000;     // the page waits this long for the gate passes that say who does outside work
-function _acctSeesOutside(){return !!session&&ACCT_OUTSIDE_USERS.includes(session.u)||typeof qaCanLook==='function'&&qaCanLook();}   // the test login looks; its saves are refused
+function _acctSeesOutside(){return !!session&&(ACCT_OUTSIDE_USERS.includes(session.u)||gvHasRole('own','opm'))||typeof qaCanLook==='function'&&qaCanLook();}   // the test login looks; its saves are refused
 // The usual four by name, whatever else is loaded: Asghar Printing, Nisa Embroidery / Al-Nisa, Aqib Sublimation, Febknit.
 const _ACCT_OUT_FIXED=/^(asghar$|asghar(ali)?print|nisa$|alnisa|nisaemb|aqib$|aqibsub|febknit)/;
 function _acctOutFixed(name){return _ACCT_OUT_FIXED.test(String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,''));}

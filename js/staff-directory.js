@@ -58,7 +58,7 @@ function _sdErr(e){
 }
 function _sdUser(){return (typeof session!=='undefined'&&session&&session.u)?String(session.u):'';}
 function _sdValidId(id){return typeof id==='string'&&_SD_ID_RE.test(id);}
-function sdCanRebuild(){return !!(typeof session!=='undefined'&&session&&_SD_OWNERS.indexOf(session.u)>=0);}
+function sdCanRebuild(){return !!(typeof session!=='undefined'&&session&&(_SD_OWNERS.indexOf(session.u)>=0||gvHasRole('own')));}
 
 /* ── the builder ─────────────────────────────────────────────────────── */
 // Pure. Copies ONLY the fields above out of an employee record; anything else on `emp` (salary, ids, bank,

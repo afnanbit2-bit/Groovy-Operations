@@ -474,7 +474,7 @@ let _fulfillClash=null;        // {date,live,pdf}: somebody else saved this day 
 /** View only (28 Dec 2026): the Settings tab OPENS for the QA harness (qaCanLook, js/shared.js); every save below still asks _fulfillCanSettings() and is refused. */
 function _fulfillCanLookSettings(){return _fulfillCanSettings()||(typeof qaCanLook==='function'&&qaCanLook());}
 function _fulfillCanSettings(){
-  return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0;
+  return typeof session!=='undefined'&&!!session&&typeof session.u==='string'&&(FULFILL_SETTINGS_USERS.indexOf(session.u.trim().toLowerCase())>=0||gvHasRole('own','opm'));
 }
 // Name-keyed maps are null-prototype objects: a courier called 'constructor' or '__proto__' must be an ordinary key.
 function _fulfillNM(src){const o=Object.create(null);if(src)for(const k of Object.keys(src))Object.defineProperty(o,k,{value:src[k],enumerable:true,writable:true,configurable:true});return o;}

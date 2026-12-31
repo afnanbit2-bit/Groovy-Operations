@@ -495,8 +495,8 @@ function poMoreAfter(po){
 // isMustafa()-style per-person pattern as the other Sept 2026 grants
 // (fabric delete/edit, loans, payslips) — deliberately not role-wide, so
 // Arfat (also role='manager') does not get it too.
-function _poCanEdit(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
-function _poCanDelete(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
+function _poCanEdit(){return !!(session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')));}
+function _poCanDelete(){return !!(session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')));}
 
 // ── The REAL production flow (Oct 2026) ──────────────────────────────────
 // shared.js STAGES (so STAGE_KEYS) lists cutting, printing, bundling,
@@ -710,7 +710,7 @@ function _poLinkSummary(res){
   if(res.own>0)parts.push('production already recorded on the PO itself ('+res.own+' item'+(res.own===1?'':'s')+')');
   return parts.join(', ');
 }
-function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
+function _poCanCancel(){return !!(session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')));}
 // A PO that is cut, or cut in part, cannot be cancelled, old-style or new (Afnan): the pieces exist, so it goes on or is finished.
 // Cut pieces typed in data entry count at once (cutEntry.sizes), before the PO is made live.
 const _poHasPieces=o=>!!o&&typeof o==='object'&&Object.keys(o).some(k=>Number(o[k])>0);
@@ -1169,7 +1169,7 @@ function _poCutPktDay(ms){
 }
 // Who may widen a cut: owners, and Mustafa by username (the Sept 2026 grant
 // shape — never role-wide, which would hand it to Arfat as well).
-function _poCutCanOverride(){return!!(session&&(session.role==='owner'||session.u==='mustafa'));}
+function _poCutCanOverride(){return!!(session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')));}
 // What the cutting screen says about an approved variance. Everything that was
 // typed by someone is escaped: this goes into innerHTML.
 function _poCutOverrideNote(po){

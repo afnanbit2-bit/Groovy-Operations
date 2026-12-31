@@ -34,8 +34,8 @@ const GPE_FIELD_LABEL = { article: 'Article', spec: 'Specification', dest: 'Dest
 function _gpeLow(u) { return String(u == null ? '' : u).trim().toLowerCase(); }
 function _gpeMe() { try { return (typeof session !== 'undefined' && session && session.u) ? _gpeLow(session.u) : ''; } catch (e) { return ''; } }
 function _gpeMeName() { try { return (typeof session !== 'undefined' && session && (session.name || session.u)) ? String(session.name || session.u) : ''; } catch (e) { return ''; } }
-function gpeIsManager(u) { const x = _gpeLow(u); return !!x && GPE_MANAGE.indexOf(x) >= 0; }
-function gpeIsOwner(u) { const x = _gpeLow(u); return !!x && GPE_OWNERS.indexOf(x) >= 0; }
+function gpeIsManager(u) { const x = _gpeLow(u); return !!x && (GPE_MANAGE.indexOf(x) >= 0 || gvUserHasRole(x, 'own', 'opm')); }
+function gpeIsOwner(u) { const x = _gpeLow(u); return !!x && (GPE_OWNERS.indexOf(x) >= 0 || gvUserHasRole(x, 'own')); }
 function _gpeErr(code, msg, extra) { const e = new Error(msg); e.gpCode = code; if (extra) Object.assign(e, extra); return e; }
 function _gpeEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function _gpeSid(id) { return String(id == null ? '' : id).replace(/[^A-Za-z0-9_-]/g, ''); }

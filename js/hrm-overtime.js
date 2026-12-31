@@ -10,7 +10,7 @@
        minutes, never raise them above what the day computed. Each decision is stored in overtime_approvals/{employeeId}_{date} with the old decision
        kept in `edits`, and logged. A payslip pays approved minutes only; anything pending is not paid. */
 
-function hovtCanApprove(){return typeof session!=='undefined'&&!!session&&HSHIFT_OT_USERS.indexOf(session.u)>=0;}
+function hovtCanApprove(){return typeof session!=='undefined'&&!!session&&(HSHIFT_OT_USERS.indexOf(session.u)>=0||gvHasRole('own','opm','hra'));}
 function _hovtEsc(s){return typeof _hrmEsc==='function'?_hrmEsc(s):String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 // A value as a JS string argument in an inline handler: JS-escaped, then HTML-escaped (the attribute is decoded before the script is read).
 function _hovtJs(v){return typeof _hrmJsArg==='function'?_hrmJsArg(v):"'"+_hovtEsc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n'))+"'";}

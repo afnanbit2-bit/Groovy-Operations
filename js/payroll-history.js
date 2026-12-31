@@ -18,7 +18,7 @@
 // isOwner() only) and hrm.js's _canProcessPayroll(); tests/payroll-history.test.js holds the two equal.
 const _PHIST_OWNERS=['afnan','ammar'];
 function _phistUser(){return typeof session!=='undefined'&&session?session:null;}
-function _phistIsOwner(){const u=_phistUser();return !!(u&&_PHIST_OWNERS.indexOf(u.u)>=0);}
+function _phistIsOwner(){const u=_phistUser();return !!(u&&(_PHIST_OWNERS.indexOf(u.u)>=0||gvUserHasRole(u.u,'own')));}
 // Who may open the History view: the payroll page's own audience (afnan, ammar, mustafa).
 function _phistCanSee(){return typeof _canViewPayroll==='function'&&!!_canViewPayroll();}
 
@@ -378,7 +378,7 @@ function payEarlierCheck(input,ctx){
   input=input||{};ctx=ctx||{};
   const bad=(code,message)=>({ok:false,code,message,doc:null,period:null,cycle:null});
   const user=ctx.user||_phistUser();
-  if(!user||_PHIST_OWNERS.indexOf(user.u)<0)return bad('forbidden','Only Afnan or Ammar can record an earlier payment.');
+  if(!user||_PHIST_OWNERS.indexOf(user.u)<0&&!gvUserHasRole(user.u,'own'))return bad('forbidden','Only Afnan or Ammar can record an earlier payment.');
   const emp=ctx.emp;
   if(!emp||!emp._id)return bad('missing','Choose an employee.');
   if(_phistInactive(emp)&&Array.isArray(ctx.employees)&&_phistActiveTwin(emp,ctx.employees))

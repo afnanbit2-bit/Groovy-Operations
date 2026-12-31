@@ -79,7 +79,7 @@ const _brgSess = () => { try { return typeof session !== 'undefined' && session 
 function brgCanBook(u) {
   const s = u == null ? _brgSess() : { u };
   const n = s && typeof s.u === 'string' ? s.u.trim().toLowerCase() : '';
-  return !!n && BRG_USERS.indexOf(n) >= 0 && !(s && (s.qa === true || s.role === 'qa'));   // the QA account is owner-shaped but the server refuses it
+  return !!n && (BRG_USERS.indexOf(n) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(n, 'own', 'opm', 'ffl', 'csl')) && !(s && (s.qa === true || s.role === 'qa'));   // the QA account is owner-shaped but the server refuses it
 }
 /* View only (29 Dec 2026): the QA test login LOOKS at every Bridge screen (qaCanLook, js/shared.js). brgCanBook stays the ONLY gate for booking, cancelling, labels, advice, charges, cities and the connection test. */
 const brgCanLook = () => brgCanBook() || (typeof qaCanLook === 'function' && qaCanLook() === true);

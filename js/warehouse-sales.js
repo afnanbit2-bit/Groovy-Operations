@@ -60,7 +60,7 @@
 // ── Audience ─────────────────────────────────────────────────────────────
 const _WHS_USERS=['umair'];
 function _whsSession(){return (typeof session!=='undefined'&&session)||null;}
-function whsCanView(){const s=_whsSession();return !!(s&&(s.role==='owner'||_WHS_USERS.indexOf(s.u)>=0));}
+function whsCanView(){const s=_whsSession();return !!(s&&(s.role==='owner'||_WHS_USERS.indexOf(s.u)>=0||gvHasRole('own','ffl')));}
 function whsCanEntry(){return whsCanView();}
 function _whsIsOwner(){const s=_whsSession();return !!(s&&s.role==='owner');}
 // The Store Accounts correction pair (afnan, ammar). Fails CLOSED if

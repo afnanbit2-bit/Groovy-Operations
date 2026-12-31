@@ -4,8 +4,8 @@ Access belongs to a **role** a person holds, not to a username. Three separate t
 **login** (one Firebase account of one person) and the **role** (a duty, held from a date, until a date or until removed, given by someone for a
 reason). Code asks "does this login hold role X" and never names anybody.
 
-Status (step 2): the table, the records, the log and the grant function exist and are **switched off**. Nothing reads the codes yet; the old name
-lists still decide everything. There is no screen for granting.
+Status: the table, the records, the log and the grant function exist and are **switched off** (step 2). In the app every access check by name reads
+"on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything. There is no screen for granting.
 
 ## The table: `js/roles-core.js`
 
@@ -42,6 +42,25 @@ does not wait: it reads the caller's roles from the records.
 
 Act-as: the session is the target's login, so it carries the target's roles, never the Owner's. The grant tool refuses it. The look-only test login is
 refused too, as caller and as holder.
+
+## In the app: `session.r`
+
+- `session.r` is the array of codes from this login's own ID token. `_gvTakeRoles(session, user)` (`js/auth.js`) reads it right after each place that
+  builds a session: password, passkey, act-as (`js/actas.js`), restore (`js/shared.js`). `[]` for a missing, late, offline or failing read.
+- The read is never awaited on the way in. `startApp` gives it at most 150 ms, after the token wait it always had, so the first page opens with the
+  codes. Later codes are still taken and the menu is drawn again; the page on screen is not.
+- It is read once per session. A token that refreshes with other codes while the app is open changes the rules at once, the app only at the next
+  reload or sign-in. A reload uses the token on the device, up to an hour old: signing in again is the sure way.
+- `gvHasRole('own','opm')`: does the signed-in login hold one of these. `gvUserHasRole(u, ...)`: the same for a check that is handed a username; false
+  for anybody but the signed-in person, whose codes are the only ones known. Both are false for the test login, an outside Denim login and a label,
+  as `hasRole()` in the rules. They stand beside the old list: `LIST.includes(session.u)||gvHasRole(...)`.
+- A file that node also loads (`module.exports` at its foot) asks `typeof gvUserHasRole==='function'&&...`: on a server the list alone answers.
+- No role stands beside: bell and task recipients, default assignees, shown names, the "new look" pilot lists, the bundling check (a label), and a
+  few powers of one person that no role expresses.
+- `tests/role-checks-table.js` lists each check with the codes that open it; `tests/roles-beside-names.test.js` asks every one with every code. A new
+  check, or another code on an old one, goes into that table in the same change. The test harness hands every sandbox the real two functions.
+- Not changed: checks on `session.role`, `canPO`, `canFabric` and `stages`. A role given to a login with another base role opens the check but not
+  always the menu or page around it.
 
 ## Records (Firestore, default database)
 
@@ -88,4 +107,4 @@ Switching off later also stops expiry: codes already in tokens stay.
    after the code.
 4. Watch it for a week. The way back is to revert that change; the roles stay as they are.
 
-Tests: `roles-core`, `roles-server`, `roles-copies` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`.
+Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-beside-names` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`.

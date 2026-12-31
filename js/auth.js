@@ -159,11 +159,46 @@ const QA_PAGES=['boards','boards-all','board-canvas'];
 // has it any more) and never test role==='owner' to mean a person. The writes are refused by firestore.rules (the
 // real fence) and, as a convenience, by _gvInstallQaWriteGuard (js/shared.js).
 function _gvSessionFrom(def,uid){
-  const s={...def,uid};
+  const s={...def,uid,r:[]};   // role codes: none until _gvTakeRoles has read this login's own token
   if(s.role===QA_ROLE){s.qa=true;s.role='owner';s.canPO=true;s.canFabric=true;s.stages=null;}
   return s;
 }
 function isQaSession(){ return !!(typeof session!=='undefined' && session && (session.qa===true || session.role===QA_ROLE)); }
+
+// == Roles on the session (roles, not names, step 3; docs/claude/roles.md) ==
+// session.r = the role codes in this login's OWN ID token (js/roles-core.js), [] for everything that goes wrong. Called at every place
+// that builds a session, right after it. NEVER awaited there: a token past its hour needs the network, and nothing on the way into the
+// app may wait for that. The codes are put on the session they were asked for and no other, so an owner's never land on the login they
+// act as, nor the other way round. Codes that arrive after the menu was drawn draw it again.
+let _gvRolesRead=null;
+function _gvTakeRoles(s,fbUser){
+  const read=(async()=>{
+    try{
+      if(!s||!fbUser||fbUser.uid!==s.uid||typeof fbUser.getIdTokenResult!=='function'||typeof rolCodes!=='function')return;
+      const t=await fbUser.getIdTokenResult(),codes=rolCodes(t&&t.claims);
+      if(!codes.length||session!==s)return;
+      s.r=codes;
+      const a=document.getElementById('scr-app');
+      if(a&&a.style.display==='flex'){buildNav();document.getElementById('nav-'+currentPage)?.classList.add('on');}
+    }catch(_){}
+  })();
+  _gvRolesRead=read;
+  return read;
+}
+// startApp has just waited for the same token, so the codes are there a moment later: the first page opens with them. At most 150 ms.
+function _gvRolesSoon(){return Promise.race([_gvRolesRead,new Promise(r=>setTimeout(r,150))]);}
+// ROLE CHECKS
+// Does the signed-in login hold one of these roles? The mirror of hasRole() in firestore.rules: never for the test login or an outside
+// Denim login, and never for a label. Stands BESIDE the old name lists ("on the list OR holds the role"), which stay as they are.
+function gvHasRole(...codes){
+  const s=typeof session!=='undefined'?session:null;
+  return !!s&&s.qa!==true&&s.role!=='qa'&&s.role!=='denim_partner'&&typeof rolHas==='function'&&rolHas(s.r,...codes);
+}
+// The same for a check that is handed a username: only the signed-in person's roles are known here, so anybody else gets false.
+function gvUserHasRole(u,...codes){
+  return typeof u==='string'&&!!u&&typeof session!=='undefined'&&!!session&&u.trim().toLowerCase()===session.u&&gvHasRole(...codes);
+}
+// END ROLE CHECKS
 
 // == The Board (Sept 2026) ==
 // Audience by USERNAME here, mirrored BY EMAIL in firestore.rules
@@ -183,8 +218,8 @@ const BOARD_OWNERS=['ammar','afnan'];
 // member paths -- including being refused on someone else's locked item --
 // and never an owner.
 const BOARD_USERS=['ammar','afnan','daniyal','mustafa','saim','claude'];
-function isBoardUser(){  return !!(typeof session!=='undefined' && session && BOARD_USERS.indexOf(session.u)>-1); }
-function isBoardOwner(){ return !!(typeof session!=='undefined' && session && BOARD_OWNERS.indexOf(session.u)>-1); }
+function isBoardUser(){  return !!(typeof session!=='undefined' && session && (BOARD_USERS.indexOf(session.u)>-1||gvHasRole('own','opm','col','dsg'))); }
+function isBoardOwner(){ return !!(typeof session!=='undefined' && session && (BOARD_OWNERS.indexOf(session.u)>-1||gvHasRole('own'))); }
 
 // ── The Sales Team ▸ Marketing (Sept 2026) ──
 // Access keys off ROLE, never a name: whoever holds creator_content_ops_lead
@@ -198,11 +233,11 @@ function isBoardOwner(){ return !!(typeof session!=='undefined' && session && BO
 const MKT_LEAD_ROLE='creator_content_ops_lead';
 function isContentOpsLead(){ return !!(session && session.role===MKT_LEAD_ROLE); }
 function canAccessMarketing(){ return !!(session && (session.role==='owner' || session.role===MKT_LEAD_ROLE)); }
-function canApprovePaidPR(){ return !!(session && session.canApprovePaidPR===true); }
+function canApprovePaidPR(){ return !!(session && (session.canApprovePaidPR===true||gvHasRole('xpr'))); }
 // Scoring settings (the bands and tier thresholds every creator is scored
 // by) are another per-account FLAG — Ammar only, not the other owner and
 // not the lead. Mirrored in firestore.rules isScoringAdmin(), by email.
-function canEditScoring(){ return !!(session && session.canEditScoring===true); }
+function canEditScoring(){ return !!(session && (session.canEditScoring===true||gvHasRole('xsc'))); }
 // Packing/dispatch role (Faizan) — receives finished pieces, runs QC handoff
 // reconciliation, and books stock transfers. Username/role gated.
 function isPacking(){ return !!(session && session.role==='packing'); }
@@ -261,6 +296,7 @@ window.doLogin=async function(){
       gateChanged=true;
     }
     session=_gvSessionFrom(def,cred.user.uid);
+    _gvTakeRoles(session,cred.user);
     window._loginFailCount=0;
     _authStore('groovy-keep-signed-in',keep?'1':'0');
     if(keep)_authStore('groovy_remembered_user',u);
@@ -519,6 +555,7 @@ async function startApp(){
   buildNav();
   if(typeof shellStart==='function')shellStart();   // the new menu (js/app-shell.js), off for everyone; never awaited
   if(auth.currentUser){try{await auth.currentUser.getIdToken();}catch(_){}}
+  await _gvRolesSoon();
   // THE BOARD IS HOME for its five users (session 2, Ammar's decision 4):
   // the drop runs on it, so it is the first thing they see. Each role's
   // own data still loads exactly as before -- only the page they land on
@@ -1663,6 +1700,7 @@ window.loginWithFingerprint=async function(pick,opts){
     const def=USER_DEFS.find(x=>String(x.email||'').toLowerCase()===email);
     if(!def){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
     session=_gvSessionFrom(def,c.user.uid);
+    _gvTakeRoles(session,c.user);
     _authStore('groovy-keep-signed-in','1');_authStore('groovy_remembered_user',def.u);
     window._loginRememberAccount(def.u,def.name);
     loginInProgress=false;

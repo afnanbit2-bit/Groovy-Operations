@@ -52,13 +52,13 @@ function _phSessionU(){return(typeof session!=='undefined'&&session&&typeof sess
 function _phWho(u){return u===undefined?_phSessionU():(typeof u==='string'?u:'');}
 // QA (qaCanLook, js/shared.js) is on the audience for ITSELF only (u omitted, or its own username): it LOOKS at every tab; ph-write.js and the rules refuse its saves.
 function _phQaSelf(u){return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_phSessionU());}
-function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
-function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1||_phQaSelf(u);}
+function phCanSee(u){return _PH_USERS.indexOf(_phWho(u))>-1||gvUserHasRole(_phWho(u),'own','opm','ctl')||_phQaSelf(u);}
+function phCanManage(u){return _PH_MANAGE_USERS.indexOf(_phWho(u))>-1||gvUserHasRole(_phWho(u),'own','opm')||_phQaSelf(u);}
 // May record a cutting-floor action: the whole audience (managers included).
 function phCanRecordFloor(u){return phCanSee(u);}
 // The two owners (rules: isOwner()). Only an owner flips the hard PC-only switch or marks a
 // cut job 'overridden'.
-function phIsOwner(u){const w=_phWho(u);return w==='afnan'||w==='ammar';}
+function phIsOwner(u){const w=_phWho(u);return w==='afnan'||w==='ammar'||gvUserHasRole(w,'own');}
 function phCanSetPcOnly(u){return phIsOwner(u);}
 
 /* QC reconciliation (QC2, 15 Oct 2026). Faizan (login faizan) and, since M2, Haris and Shahmeer are QC Ops: he keeps his `packing` ROLE and is granted this BY
@@ -69,7 +69,7 @@ function phCanSetPcOnly(u){return phIsOwner(u);}
      QC OPS    = QC FLOOR + the managers (rules isQcOps()): who may receive. Only a manager closes a PO OUTSIDE tolerance, and
                         only an owner replaces a cut snapshot or reopens a closed reconciliation (js/ph-qc-write.js). */
 const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
-function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
+function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1||gvUserHasRole(_phWho(u),'qcm','qcc','pkg');}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 
 /* ── The collections and their bounds ─────────────────────────────────── */

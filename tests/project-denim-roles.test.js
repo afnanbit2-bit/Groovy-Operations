@@ -5,7 +5,7 @@
    NOT proved: the rules engine (tests/rules-emulator-denim.js), a real screen (the Playwright run), a real sign-in. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
-const {suite,ROOT}=require('./harness');
+const {suite,roleChecks,ROOT}=require('./harness');
 const P=require('./project-denim-parcels.test.js');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
@@ -17,7 +17,7 @@ const GROOVY=/groovy|net pool|pool|60%|manufactur|trims|rto freight|marketing|po
 module.exports=async function(){
   const s=suite('project-denim-roles');
   const C=vm.createContext({console});
-  vm.runInContext(read('js/pdv2-roles.js')+';this.T=PDV2RL_TABLE;this.R=pdv2rlRole;this.can=pdv2rlCan;this.tabs=pdv2rlTabs;this.aud=pdv2rlAudience;this.ext=pdv2rlIsExternal;this.TABS=PDV2RL_TABS;this.CAN=PDV2RL_CAN;',C);
+  vm.runInContext(read('js/roles-core.js')+roleChecks()+read('js/pdv2-roles.js')+';this.T=PDV2RL_TABLE;this.R=pdv2rlRole;this.can=pdv2rlCan;this.tabs=pdv2rlTabs;this.aud=pdv2rlAudience;this.ext=pdv2rlIsExternal;this.TABS=PDV2RL_TABS;this.CAN=PDV2RL_CAN;',C);
   const T=C.T,by=r=>T.filter(x=>x.role===r).map(x=>x.email).sort();
 
   s.section('the table equals the rules (by email)');
