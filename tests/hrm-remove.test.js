@@ -27,7 +27,7 @@ const OWNER={uid:'u1',name:'Afnan',u:'afnan',title:'Co-Founder',role:'owner',ema
 const OWNER2={uid:'u2',name:'Ammar',u:'ammar',title:'Co-Founder',role:'owner',email:'ammar@groovy.op'};
 const MUSTAFA={uid:'u3',name:'Mustafa',u:'mustafa',title:'Manager',role:'manager',email:'mustafa@groovy.op'};
 const WORKER={uid:'u4',name:'Zed Worker',u:'zed',title:'Worker',role:'worker',email:'zed@groovy.op'};
-const NOW_MONTH=new Date().toISOString().slice(0,7);
+const NOW_MONTH=new Date(Date.now()+5*3600000).toISOString().slice(0,7); // Karachi month, like the app's _payTodayPkt (UTC differs from 19:00 UTC on the last day of a month)
 const TAG='<img src=x onerror=alert(1)>';
 
 function rig(o){
