@@ -1796,7 +1796,7 @@
 - A PO opened from Production Ops stays inside: `phOpenPO` (js/ph-ui.js), called by `openPODetail`; `_prs.out` is its Close. `poeOpen` without a box opens the Cutting tab there. `_poRedraw` (js/pos.js) after a save.
 - Garment dye with a gate pass: pieces QC counts while Febknit has the lot do not end it (`dyeOut`, js/por-core.js); the pass coming back does. With a word only, the next count ends it.
 ## Gotchas
-- (Replaced 30 Dec: Mustafa records in the vendor accounts, not in Store Accounts; the patch below is not to be approved.) Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
+- (Published after all: 30 Dec 2026, 12:20 UTC, live 5f331437, see LEDGER.md on rules-live-log. With the vendor accounts Mustafa records there and has no form in Store Accounts; the published rule stays as it is.) Written on 28 Dec: Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
 - Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec).
 
 # Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v571)
@@ -1942,17 +1942,44 @@
 - Slow page: `vacPrice` went through the whole book for every line. `_vacPrices` looks at the bills of that product only.
 - `#vna-cal` (hidden box of the calendar) was as wide as the page and made it scroll sideways: its css was weaker than the one for text boxes.
 - The rule draft is unchanged.
+### Main joined again, release prepared (31 Dec, sw v612)
+- Main has new-look Store Accounts screens, switched off (`_acctKit...Model`, js/store-accounts.js). They read the lists `_acctHideOutside` leaves, so the four stay out. Two repairs: moved vendors are not in the "outside work" list of `_acctKitVendorsModel`; Mustafa's recording and `outNote` are gone from `_acctKitVendorModel` and StoreVendor.tsx. Test: acct-outside ("new look").
+- ui-kit/src/logic/accounts.js is used by its test only, no screen reads it. If a screen ever does, give it the lists after `_acctHideOutside`, and the unlisted payments for the balances.
+- Nothing else on main touches the printing bills, ph-core, the Product Library or the gate pass.
+- Rule request prepared in the project files (vendor-accounts/release), not in this repo. Nothing published.
 ### Gotchas
 - 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
 - A payment above what is owed is allowed and shows as "paid ahead".
 - The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
 - Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
-- `propose.js` run by hand says CONFLICT on the shortened live text (it does not pass the readable copy); the workflow does.
+- `propose.js` run by hand says CONFLICT on the shortened live text: it does not pass `READABLE_DIR` (folder with the READABLE files of rules-live-log) to publish.js; the workflow does.
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
 ### Next
-- Afnan tries the test copy (project files, vendor-accounts/test-copy). Then: the rule's publish request, the Cloudinary keys checked in Netlify, merge, the set-up by an owner.
+- Steps in order: RELEASE.md in the project files, vendor-accounts/release (rule, Cloudinary keys, merge, set-up by an owner). Waits for Afnan's word.
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v610: main has v603)
+- View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
+- The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
+- Test: tests/acct-view.test.js.
+
+## Store Accounts, last two kit screens (PR 279)
+- StoreConsumables and StoreReview, flags off for everyone; flag off = _acctConsumablesOldHtml / _acctReviewOldHtml, byte for byte.
+- The old functions still do every save. They read inputs by id, so the kit's values go into hidden inputs (#acct-kit-bridge) first. What must outlive a page redraw (typed close form, refusal, open window) is in _acctKitForm, not in React.
+- acctConsGenerate and acctCloseMonth take an optional ui {no, ask}: refusals on the page, a kit window instead of confirm(). A yes after the figures moved while the window was open is refused.
+- The close list is _acctCloseBlockers from js/acct-view.js (PR 294, merged into this branch).
+- Warehouse Sales vm.cap is now _WHS_LOAD_CAP*_WHS_MAX_PAGES, as the old page prints it.
 
 ## New menu (task 07, 30 Dec 2026)
 - Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
 - Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
+
+## Returns scan on the kit (task 08, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. To switch on: names under `'ReturnsScan'` in `KIT_PILOT_SCREENS`. Details: docs/claude/warehouse-fulfilment.md.
+- To try on a real scanner before switching on: a fast scan while the cursor is in the note box, and two boxes scanned quickly one after the other.
+
+## Production Ops Reports and Health on the kit (task 12, 30 Dec 2026)
+- Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
+- Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).

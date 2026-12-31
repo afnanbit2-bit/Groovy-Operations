@@ -130,6 +130,14 @@ module.exports=async function(){
       const p=af.html(id,set);s.ok(`${u}: ${id} ${set} names none of the four and none of their money`,!/asghar|nisa|febknit|feb knit|aqib/i.test(p)&&!/30011|20023|1047|2081|6143/.test(num(p)),(p.match(/.{60}(asghar|nisa|febknit|feb knit|aqib).{60}/i)||[''])[0]);
       s.ok(`${u}: ${id} says so`,p.includes(['raees','arfat'].includes(u)?'Outside work vendors are not included.':'Vendors kept in Accounts &gt; Vendors are not included.'));
     }
+    // the new-look screens (ui-kit) draw what these models hold: the same marking, whoever has the flag
+    for(const [name,set] of [['Ledger',"_acctView='all'"],['Ledger',"_acctView='payables'"],['Ledger',"_acctView='cash'"],['Vendors',''],['Category',"_acctCategoryId='Other'"],['Runner',"_acctRunnerId='Noman'"],['Review','']]){
+      const m=af.run(`(()=>{document.getElementById=()=>null;${set};_acctPage=0;return JSON.stringify(_acctKit${name}Model());})()`);
+      s.ok(`${u}: new look, ${name} ${set} holds none of the four`,m.length>60&&!/asghar|nisa|febknit|feb knit|aqib|"(asg|feb)"/i.test(m)&&!/30011|20023|1047|2081|6143/.test(m),(m.match(/.{60}(asghar|nisa|febknit|feb knit|aqib|30011|20023|1047|2081|6143).{60}/i)||[''])[0]);
+    }
+    const kit=x=>x.run("(()=>{_acctView='cash';const m=_acctKitLedgerModel();return JSON.stringify([m.tiles.filter(t=>t.key!=='payables').map(t=>[t.key,t.value]),m.opening,m.closing,_acctKitReviewModel().close.cash]);})()");
+    s.eq(u+': new look, the money is the same after the move',kit(af),kit(b4));
+    s.ok(u+': new look on, the vendor page still says where it is',/kept in Accounts > Vendors now/.test(af.run("(()=>{const k=_acctKitOn;_acctKitOn=()=>true;_acctVendorId='asg';const h=_acctVendorPage();_acctKitOn=k;return h;})()")));
     const p=af.html('acct-vendor',"_acctVendorId='asg'");s.ok(u+': an old link says where it is, no money',/kept in Accounts > Vendors now/.test(p)&&!/Statement|Balance owed|GP-/.test(p));
     s.ok(u+': not in the pickers',!/asghar|nisa|knit|aqib/i.test(af.run("_acctVendorOptions('')")));
     await af.run('window.acctExportStatement()');await af.run('window.acctExportPayables()');s.ok(u+': nor in the Excel files',!/asghar|nisa|febknit|aqib/i.test(J(af.xlsx)));
