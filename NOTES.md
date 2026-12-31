@@ -1964,7 +1964,7 @@
 - Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
 - Next: every check becomes "role OR old list" (step 3).
 
-## Roles, not names: step 3 in the app (31 Dec 2026, sw v614)
+## Roles, not names: step 3 in the app (31 Dec 2026, sw v613)
 - Every access check by name in js/ is now "old list OR gvHasRole(codes)". Old lists unchanged, name-guard counts unchanged. Nobody holds a code yet.
 - session.r comes from the login's own ID token (_gvTakeRoles, js/auth.js), never awaited, [] on any failure. Details: docs/claude/roles.md.
 - The checks and their codes: tests/role-checks-table.js (one row each, tested with every code). Reusable to compare two versions login by login.

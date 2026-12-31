@@ -4,10 +4,9 @@ Access belongs to a **role** a person holds, not to a username. Three separate t
 **login** (one Firebase account of one person) and the **role** (a duty, held from a date, until a date or until removed, given by someone for a
 reason). Code asks "does this login hold role X" and never names anybody.
 
-Status: the table, the records, the log and the grant function exist and are **switched off** (step 2). In the app every access check by name reads
-"on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything. There is no screen for granting.
-Status (step 3): the grant function is **switched off**, so no token carries a code yet. The server functions and the HR portal read the codes beside
-the old name lists: a check is "on the old list OR holds the role". There is no screen for granting.
+Status (step 3): the grant function is **switched off**, so no token carries a code yet. In the app, the server functions and the HR portal every access
+check by name reads "on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything. There is no
+screen for granting.
 
 ## The table: `js/roles-core.js`
 
@@ -185,8 +184,6 @@ node tools/roles/compare.js --people <file> [--accounts <file>] --roles-only    
    after the code.
 4. Watch it for a week. The way back is to revert that change; the roles stay as they are.
 
-Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-beside-names` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`.
-Tests: `roles-core`, `roles-server`, `roles-copies`, `roles-access` (`node tests/run.js roles`), `hrm-portal/tests/roles.parity.test.ts`, `roles.access.test.ts`.
 Next, in the rules first: a Payroll Checker (`pck`) sees payroll but cannot save the check of a payslip, so `_canCheckPayslips` (app) and `canCheckPayslips` (portal) take `own` alone.
 The code joins both when the rules allow that one write.
 
