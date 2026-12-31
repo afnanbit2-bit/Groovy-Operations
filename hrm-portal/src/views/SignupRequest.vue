@@ -14,6 +14,8 @@ import { useSignupStore } from '@/stores/signup'
 import { DEFAULT_SIGNUP_ROLE, MAX_WRONG_TRIES, SIGNUP_ROLE_LABELS, SignupApiError, type ApprovalResult, type SignupRole } from '@/api/signup'
 import { useToast } from '@/composables'
 import LoaderLogo from '@/components/LoaderLogo.vue'
+import RolesArea from '@/components/RolesArea.vue'
+import { useKitPart, type TickedRole } from '@/lib/kit'
 
 const route = useRoute()
 const s = useSignupStore()
@@ -29,6 +31,12 @@ const busy = ref(false)
 const err = ref('')
 const THEME: Record<string, string> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Activated: 'blue', Expired: 'gray' }
 const FTHEME: Record<string, string> = { 'Ambiguous match': 'amber', 'Already has a login': 'lg-acc', 'Name differs': 'violet' }
+
+// The roles area (flag 'Roles:signup', off): off, or nothing ticked, and the approval sends exactly what it always did.
+const rolesOn = useKitPart('Roles:signup', !blocked.value)
+const ticked = ref<TickedRole[]>([])
+const area = ref<InstanceType<typeof RolesArea> | null>(null)
+const doneAs = ref('')
 
 onMounted(async () => {
   if (!blocked.value) await s.load()
@@ -87,10 +95,12 @@ async function doApprove(v: { role: SignupRole; username: string }) {
   busy.value = true
   err.value = ''
   try {
-    issued.value = await s.approve({ id: r.value.id, employeeId: rec.value.employeeId, role: v.role, username: v.username })
+    issued.value = await s.approve({ id: r.value.id, employeeId: rec.value.employeeId, role: v.role, username: v.username, ...(ticked.value.length ? { roles: ticked.value.map((x) => x.id) } : {}) })
+    doneAs.value = issued.value.username
     dlg.value = ''
   } catch (e) {
     err.value = message(e)
+    area.value?.again() // a seat may have been taken meanwhile
   } finally {
     busy.value = false
   }
@@ -232,7 +242,9 @@ function codeClosed() {
         </div>
       </div>
 
-      <ApproveDialog v-if="dlg === 'approve'" :name="r.name" :request-id="r.id" :suggested="sugRole" :availability="s.usernameAvailable" :busy="busy" :error="err" @close="close" @approve="doApprove" />
+      <RolesArea v-if="rolesOn && (pend || dlg === 'approve' || doneAs)" ref="area" style="margin-top: 14px" :employee-id="shown?.employeeId || ''" :name="shown?.name || r.name" :can-approve="canApprove" :hint="hint" :done-as="doneAs" @change="ticked = $event" @approve="dlg = 'approve'" />
+
+      <ApproveDialog v-if="dlg === 'approve'" :name="r.name" :request-id="r.id" :suggested="sugRole" :availability="s.usernameAvailable" :busy="busy" :error="err" :roles="rolesOn ? ticked.map((x) => x.label) : null" @close="close" @approve="doApprove" />
       <ConfirmReasonDialogs v-if="dlg === 'reject'" kind="reject" :name="r.name" :busy="busy" :error="err" @close="close" @reject="doReject" />
       <ConfirmReasonDialogs v-if="dlg === 'regen'" kind="regenerate" :name="r.name" :username="r.username" :busy="busy" :error="err" @close="close" @regenerate="doRegen" />
       <CodeDialog v-if="issued" :name="issued.request.name" :username="issued.username" :code="issued.code" :number-on-file="issued.numberOnFile" :typed-mobile="issued.request.mobile" @close="codeClosed" />
