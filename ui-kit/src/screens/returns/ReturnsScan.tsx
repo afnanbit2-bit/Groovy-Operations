@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { SaveButton } from '@/components/SaveButton'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,7 +26,7 @@ type Item = { title: string; variant: string; sku: string; qty: number }
 type Line = { title: string; sku: string; sent: number; back: string; condition: string }
 type CardVm = {
   id: number; kind: 'loading' | 'saved' | 'already' | 'choose' | 'notfound' | 'invalid' | 'badcn' | 'error' | 'ready'
-  cn: string; input: string; order: string; city: string; status: string; known: boolean; items: Item[] | null; reading: boolean; itemsNote: string; busy: boolean; msg: string; why: string
+  cn: string; input: string; order: string; city: string; status: string; known: boolean; items: Item[] | null; reading: boolean; itemsNote: string; busy: boolean; retry?: boolean; msg: string; why: string
   denim: boolean; unmatched: boolean; ask: boolean; asked: boolean; again: boolean; partial: boolean; condition: string; cond: string; note: string; restock: string; lines: Line[]
   cands: { cn: string; sub: string; items: string }[]; receipt: string; canVoid: boolean; twice: string; err: string; other: { courier: string; order: string } | null
 }
@@ -179,7 +180,7 @@ function ReadyForm({ c, look, actions }: { c: CardVm; look: boolean; actions: Ac
       {c.msg ? <Note tone="problem" title="Not saved">{c.msg}</Note> : null}
       {c.again ? <p className="text-sm text-muted-foreground">An earlier receipt of this parcel was voided. Receiving it again keeps that record.</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button className="h-11 px-5" disabled={c.busy || look} onClick={actions.save}>{c.busy ? 'Saving...' : enter ? 'Receive (Enter)' : 'Receive'}</Button>
+        <SaveButton className="px-5" state={c.busy ? 'saving' : c.retry ? 'failed' : 'idle'} error="" disabled={look} onClick={actions.save}>{enter ? 'Receive (Enter)' : 'Receive'}</SaveButton>
         <Button variant="outline" className="h-11" onClick={actions.clear}>Cancel</Button>
       </div>
     </div>
