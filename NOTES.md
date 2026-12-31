@@ -1991,7 +1991,7 @@
 - Everything still behind ROLES_ENABLED (off). Not run against live Firebase.
 - Gotcha: one-holder seats made ctl useless as "just any role" in tests; use stl or qcc.
 
-## Roles, not names: step 4, the Roles page (branch claude/roles-4b-screens, 31 Dec 2026, sw v616)
+## Roles, not names: step 4, the Roles page (branch claude/roles-4b-screens, 31 Dec 2026, sw v615)
 - Page id `roles`, menu word "Roles" (side menu and More sheet). Tabs: people "Give or remove", cover "Cover", leaver "Leaver", log "Log". One per-user flag each (`Roles:people`, `Roles:cover`, `Roles:leaver`, `Roles:log`, plus `Roles:signup` for the portal), all off: no menu entry, no call, no banner.
 - `js/roles-page.js` (prefix rpg): model, calls, saving, banner. `ui-kit/src/screens/roles/` draws only. The rules are asked from `js/roles-give.js`; the server decides again.
 - Another tab: `rpgRegisterTab(id,{load,vm,actions})` from its own file, its screen in `roles/register.ts`, drawn inside `parts/Frame`.
