@@ -236,7 +236,29 @@ function logTaskDone(tx, db, id, employeeId, now, caller) {
   tx.set(db.collection(LOG).doc(id + '-done'), logLine('exit', id, { role: '', code: '', employeeId, uid: null, to: null }, now, caller.uid, caller.employeeIds[0], 'Login disabled by hand: the owner\'s task is done'));
 }
 
+// What this login holds RIGHT NOW, read from the live records on every call: never the token, never a cache. A server command that
+// moves money asks this (netlify/functions/cmd-loan-approve.js). Only open, started, not-yet-ended, not-closing records count
+// (core.activeCodes), and a login that is disabled, missing or not active in user_accounts holds nothing.
+// → {disabled, codes (labels left out), employeeIds (of the records that count), username (the login's own name), displayName}
+async function liveRolesOf(admin, db, uid, now) {
+  const none = { disabled: true, codes: [], employeeIds: [], username: '', displayName: '' };
+  if (typeof uid !== 'string' || !uid) return none;
+  let user;
+  try { user = await admin.auth().getUser(uid); }
+  catch (e) { if (e && e.code === 'auth/user-not-found') return none; throw e; }
+  if (user.disabled) return none;
+  const acct = await db.collection('user_accounts').doc(uid).get();
+  if (acct.exists && acct.data().status !== 'active') return none;
+  const mine = rows(await openQuery(db).where('uid', '==', uid).get()).filter(a => core.isActive(a, now));
+  const email = String(user.email || '');
+  return {
+    disabled: false, codes: core.activeCodes(mine, now),
+    employeeIds: Array.from(new Set(mine.map(a => a.employeeId).filter(x => typeof x === 'string' && x))),
+    username: email.indexOf('@') > 0 ? email.slice(0, email.indexOf('@')) : '', displayName: String(user.displayName || '')
+  };
+}
+
 module.exports = {
   ASSIGN, PENDING_DAYS, openQuery, rows, isPending, syncClaims, planGrants, recordGrant, beginRemove, beginEnd, finishEnd, completeEnds,
-  attachPending, detachLogin, endRequest, maintain, readOpen, readOne, endedSince, readLog, logTaskDone
+  attachPending, detachLogin, endRequest, maintain, readOpen, readOne, endedSince, readLog, logTaskDone, liveRolesOf
 };
