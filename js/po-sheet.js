@@ -36,7 +36,7 @@ let _pov={key:'',svg:''};   // the drawing of the open sheet: first without its 
 const _povMark=po=>{const m=phMarkOf(po.id);return{mark:m&&m.marks||null,markOk:phMarksState().ok};};   // as Production Ops read them
 function _povKey(po){const k=_povMark(po),n=poPrintMarkNow(po,k.mark,k.markOk);return[po.id,po.sheetVersion,po.editedAt,JSON.stringify([po.jobs,po.work]),(po.addNotes||[]).length,poeStageOf(po),n.priority,n.said].join('|');}
 async function _povDraw(po){
-  const key=_povKey(po),put=()=>{const b=document.getElementById('pov-paper');if(b&&b.getAttribute('data-key')===key)b.innerHTML=_pov.svg;};   // the engine's own markup, every stored text escaped in it
+  const key=_povKey(po),put=()=>{const b=document.getElementById('pov-paper');if(b&&b.getAttribute('data-key')===key){b.innerHTML=_pov.svg;if(typeof _pcuKitDrawn==='function')_pcuKitDrawn();}};   // the engine's own markup, every stored text escaped in it
   if(_pov.key===key){put();return;}
   _pov={key,svg:''};
   let data=null;
