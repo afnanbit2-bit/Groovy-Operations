@@ -1,5 +1,5 @@
 /* accounts.js: the one menu entry "Accounts". Prefix acn. It holds the pages of four modules under one bar of parts and adds one page of its own, Overview ("accounts").
-   Who sees a part is asked of the module itself (maCanSee, vnaCanSee, fspCanSee, _canViewCash), never decided here; a module that did not load is closed.
+   Who sees a part is asked of the module itself (maCanSee, vnaCanSee, _canViewCash), never decided here; a module that did not load is closed.
    The bar is #acn-bar, beside #main-content, because every module writes #main-content whole. showPage (js/shared.js) calls acnShow for every page: it draws the bar, or takes it away.
    Overview keeps no figure and works none out: it asks the modules. It is behind the lock of Master Accounts (maGate). Never one total of all parts: see _ACN_WHY.
    Browser Back: an entry of the history says its page, {acn: page id}. Vendors adds its own places to it ({vna,up}, js/vendor-accounts.js), and an entry with those alone is of Vendors. */

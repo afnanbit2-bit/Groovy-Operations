@@ -26,7 +26,7 @@ export default function StoreVendor({ vm, actions }: { vm: Vm; actions: Actions 
     <div className="space-y-4">
       <Card>
         <CardContent className="space-y-3">
-          <div><Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Vendors</Button></div>
+          <div><Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Store vendors</Button></div>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">
               <h2 className="text-xl font-bold">{vm.name} {vm.inactive ? <Badge variant="outline">inactive</Badge> : null} {vm.outsideWork ? <Badge variant="outline">outside work</Badge> : null}</h2>
