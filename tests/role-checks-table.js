@@ -22,6 +22,8 @@ const rows=[
   ['isQCWorker()',QC],['canSeePrinting()',['own','ppv','stl','qcm','qcc']],['canViewQCReport()',QC],["_embCanSetRate({rateByHand:true,_id:'x'})",OM],
   ['canLockRecipe()',[]],['isBundleWorker()',[]],
   ["posMyStages().includes('qc')",QC],
+  // the Roles page: who may give any role at all (each tab also has a per-user flag)
+  ['rpgMayGive()',['own','opm','qcm']],
   // js/fabric.js, js/fulfillment.js, gate passes
   ['_fabCanDelete()',OM],['_fabCanLabel()',['own','ctl']],['_fulfillCanSettings()',OM],['_gpCanForceDelete()',OM],
   ['gpcCanEditParty(session.u)',OM],['gpcCanEditSettings(session.u)',OM],['gpeIsManager(session.u)',OM],['gpeIsOwner(session.u)',['own']],

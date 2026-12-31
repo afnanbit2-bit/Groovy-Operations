@@ -2783,7 +2783,7 @@ function _qaNormalizeSession(){
 function _qaDenied(){const e=new Error('QA account is read-only');e.code='permission-denied';return e;}
 /** A Firestore REST (or RTDB, or Netlify function) request the harness may not send. Reads that Firestore
  *  spells as a POST (:runQuery and friends) pass; every other non-GET to those hosts is refused. */
-function _qaFetchBlocked(url,method){
+function _qaFetchBlocked(url,method,body){
   const m=String(method||'GET').toUpperCase();
   if(m==='GET'||m==='HEAD'||m==='OPTIONS')return false;
   const u=String(url||'');
@@ -2791,7 +2791,8 @@ function _qaFetchBlocked(url,method){
     // The SDK's own WebChannel (Listen/Write streams) is POST too; its writes are guarded at setDoc & co above, and blocking the channel
     // empties every read (found on the PR preview: every collection came back 0 docs).
     if(u.indexOf('google.firestore.v1.Firestore/')>-1)return false;
-    if(/^\/\.netlify\/functions\/role-grant\?look=(board|log|tasks)$/.test(u))return false;   // the Roles page's reads (js/roles-page.js); the function refuses this login every save
+    const look=(/^\/\.netlify\/functions\/role-grant\?look=(board|log|tasks)$/.exec(u)||[])[1];
+    if(look){try{if(JSON.parse(body).action===look)return false;}catch(e){}}   // the Roles page's reads (js/roles-page.js): address and body must name the same read; the function refuses this login every save
     if(/:(runQuery|batchGet|runAggregationQuery|listCollectionIds|listDocuments)(\?|$)/.test(u))return false;
     return true;
   }
@@ -2838,7 +2839,7 @@ function _gvInstallQaWriteGuard(){
     if(isQa()){
       const url=typeof input==='string'?input:(input&&input.url)||'';
       const method=(init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET';
-      if(_qaFetchBlocked(url,method)){
+      if(_qaFetchBlocked(url,method,init&&init.body)){
         _qaReadOnlyNotice();
         return Promise.resolve(new Response(JSON.stringify({error:{code:403,status:'PERMISSION_DENIED',message:'QA account is read-only'}}),{status:403,headers:{'Content-Type':'application/json'}}));
       }
