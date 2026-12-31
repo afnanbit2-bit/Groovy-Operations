@@ -80,6 +80,10 @@ records. So a cover ends at most 15 minutes plus one token refresh after its dat
 **Switch: `ROLES_ENABLED`** (Netlify environment). On only when `1` or `true`; then redeploy. Unset: `role-grant` answers 503 and `role-expiry` does nothing.
 Switching off later also stops expiry: codes already in tokens stay.
 
+## First reader of the table: the `loan.approve` command
+
+`netlify/functions/cmd-loan-approve.js` no longer reads `staff_roles` (that collection never existed live and must not be created). It calls `liveRolesOf` in `netlify/lib/roles-server.js` on EVERY request: the open `role_assignments` of the caller's uid that are active now (`isActive`: started, not ended, not closing, not past `to`), refused outright when the login is disabled, missing or not `active` in `user_accounts`. Never the token claim, never a cache. `design/policy/policy.js` `fromAssignments` maps codes to its own names (`CODE_TO_ROLE`: own=owner, hra=hr_approver, mgr=manager, str=store, qcm and qcc=qc); Operations Manager has no name there and never implies loan approval, which stays Owner and HR Approver only. The own-loan block compares the borrower's employee id with the employee ids on the caller's assignments (the `editedBy` block still compares the login name, as old loans store a name). The command stays OFF (`CMD_LOAN_APPROVE`).
+
 ## How to retire an old name list
 
 1. The check reads "role OR old list" and the comparison shows the same result for every login.

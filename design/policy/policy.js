@@ -7,13 +7,13 @@
 
    Today only `loans` is real. Its approval rules copy what the app does now (firestore.hrm.rules loans, hrm-portal stores/loans.ts):
      - an owner or an HR approver may approve a PENDING loan;
-     - an HR approver may not approve the loan of their own employee record, nor a request they edited themselves;
+     - an HR approver may not approve the loan of their own employee record (told by EMPLOYEE ID on their assignment), nor a request they edited themselves (editedBy is a username in old data);
      - a request whose stored eligibility says "not eligible" needs an owner AND a written override reason.
    Owners keep today's rights: no own-loan block for them (the rules never had one). */
 'use strict';
 
 /** @typedef {'owner'|'manager'|'hr_approver'|'store'|'qc'|'floor'|'worker'} Role */
-/** @typedef {{status?: string, disabled?: boolean, role?: string, roles?: string[], username?: string, displayName?: string}} LiveUserDoc */
+/** @typedef {{status?: string, disabled?: boolean, role?: string, roles?: string[], employeeIds?: string[], username?: string, displayName?: string}} LiveUserDoc */
 /** @typedef {{ok: true} | {ok: false, code: 'NOT_ALLOWED'|'SELF_APPROVAL', reason: string}} Verdict */
 
 /** @type {readonly Role[]} */
@@ -25,6 +25,19 @@ const ROLE_RANK = ROLES;
 /** The only document that may name a person's roles: `status` must be 'active' and not disabled; `role` is one name,
     `roles` any extra ones (a manager who is also an HR approver). Unknown names are ignored (a typo grants nothing). */
 const USER_DOC_ACTIVE = 'active';
+
+/** Which policy name each code of the role assignment table (js/roles-core.js) means. Operations Manager (opm) is NOT here: it never
+    implies loan approval. Labels and every other code mean nothing here. tests/roles-copies.test.js ties this to the table. */
+const CODE_TO_ROLE = Object.freeze({ own: 'owner', mgr: 'manager', hra: 'hr_approver', str: 'store', qcm: 'qc', qcc: 'qc' });
+
+/** The live user document, made from what netlify/lib/roles-server.js liveRolesOf reads from the assignment table on every call:
+    {disabled, codes, employeeIds, username, displayName}. @returns {LiveUserDoc} */
+function fromAssignments(live) {
+  if (!live || typeof live !== 'object' || live.disabled !== false) return { status: 'disabled', roles: [] };
+  const roles = [];
+  for (const c of Array.isArray(live.codes) ? live.codes : []) if (Object.prototype.hasOwnProperty.call(CODE_TO_ROLE, c)) roles.push(CODE_TO_ROLE[c]);
+  return { status: USER_DOC_ACTIVE, roles, employeeIds: Array.isArray(live.employeeIds) ? live.employeeIds.slice() : [], username: live.username || '', displayName: live.displayName || '' };
+}
 
 const policy = Object.freeze({
   loans: Object.freeze({
@@ -71,11 +84,11 @@ function mayApproveLoans(actor) {
   return resolveRoles(actor).some((r) => by.indexOf(r) >= 0);
 }
 
-/** Pure decision for one loan. `employee` = the borrower's employee record (its `username` is how "self" is told);
+/** Pure decision for one loan. `employee` = the borrower's employee record (its `_id`, or loan.employeeId, is how "self" is told);
     `opts.override` = the written override reason the approver supplied ('' / absent = none).
     @param {LiveUserDoc|null|undefined} actor the LIVE user document, never token claims
     @param {{status?: string, editedBy?: string, eligibility?: {ok?: boolean}}} loan
-    @param {{username?: string}|null|undefined} employee
+    @param {{_id?: string}|null|undefined} employee the borrower's employee record (its id is how "self" is told)
     @param {{override?: string}} [opts]
     @returns {Verdict} */
 function canApprove(actor, loan, employee, opts) {
@@ -85,7 +98,9 @@ function canApprove(actor, loan, employee, opts) {
   const exempt = roles.some((r) => a.notExempt.indexOf(r) >= 0);
   const me = norm(actor && actor.username);
   if (!exempt) {
-    if (me && employee && norm(employee.username) === me) return { ok: false, code: 'SELF_APPROVAL', reason: 'An approver cannot approve their own loan.' };
+    const borrower = String((employee && employee._id) || (loan && loan.employeeId) || '');
+    const mine = Array.isArray(actor && actor.employeeIds) ? actor.employeeIds : [];
+    if (borrower && mine.indexOf(borrower) >= 0) return { ok: false, code: 'SELF_APPROVAL', reason: 'An approver cannot approve their own loan.' };
     if (me && loan && norm(loan.editedBy) === me) return { ok: false, code: 'SELF_APPROVAL', reason: 'You changed this request, so another approver must approve it.' };
   }
   const notEligible = !!(loan && loan.eligibility && loan.eligibility.ok === false);
@@ -94,4 +109,4 @@ function canApprove(actor, loan, employee, opts) {
   return { ok: true };
 }
 
-module.exports = { ROLES, policy, resolveRoles, resolveRole, mayApproveLoans, canApprove };
+module.exports = { ROLES, CODE_TO_ROLE, fromAssignments, policy, resolveRoles, resolveRole, mayApproveLoans, canApprove };
