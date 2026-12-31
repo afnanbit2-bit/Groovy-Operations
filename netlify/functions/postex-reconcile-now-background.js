@@ -11,6 +11,7 @@
  * the return value, so read the result in postex_sync_meta/reconcile_report.
  */
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const { runReconcile } = require("../lib/postex-reconcile");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"];
@@ -32,8 +33,8 @@ const handler = async function (event) {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     caller = await admin.auth().verifyIdToken(idToken, true);
   } catch (e) { return json(401, { error: "Could not verify who you are - sign in again and retry." }); }
-  const email = caller && typeof caller.email === "string" ? caller.email : "";
-  if (OWNER_EMAILS.indexOf(email) < 0) return json(403, { error: "Only the owners can run the PostEx reconciler." });
+  let email = caller && typeof caller.email === "string" ? caller.email : "";
+  if (OWNER_EMAILS.indexOf(email) < 0 && !(email = await byToken(admin, caller, "own"))) return json(403, { error: "Only the owners can run the PostEx reconciler." });
 
   const mode = body.mode === "backfill" ? "backfill" : "daily";
   if (mode === "backfill" && !(DAY_RE.test(String(body.fromDate || "")) && DAY_RE.test(String(body.toDate || "")) && body.fromDate <= body.toDate)) {

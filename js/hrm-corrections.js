@@ -27,7 +27,7 @@ const HCORR_TYPE_LABELS={add_punch:'Add a missing punch',fix_time:'Fix a wrong t
 const HCORR_DAY_STATUS_OF={add_punch:'none',fix_time:'none',day_present:'present',day_unpaid:'unpaid'};
 const HCORR_REASON_MIN=10,HCORR_REASON_MAX=300,HCORR_OPS_MAX=2,HCORR_EDITS_MAX=19;
 
-function hcorrCan(u){return HCORR_USERS.indexOf(String(u==null?'':u))>=0;}
+function hcorrCan(u){return HCORR_USERS.indexOf(String(u==null?'':u))>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm','hra');}
 function hcorrCanCorrect(){return typeof session!=='undefined'&&!!session&&hcorrCan(session.u);}
 // the people whose own punches the employee widgets read: owners and managers may read the collection (firestore.rules), a worker may not
 function hcorrCanRead(){return typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.role==='manager');}

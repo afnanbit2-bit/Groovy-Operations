@@ -1,0 +1,285 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "Roles beside names, step 3 (additive): every address check also accepts a role code from the login token; address lists unchanged",
+ "session": "afnan",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "function authed() { return request.auth != null; }",
+    "new_text": "function hasRole(c) { return authed() && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(sp(c)) && signedIn(); }\nfunction authed() { return request.auth != null; }",
+    "label": "hasRole"
+   },
+   {
+    "old_text": "function isOwner() {\nreturn signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op'));",
+    "new_text": "function isOwner() {\nreturn signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op')) || hasRole('own');",
+    "label": "isOwner"
+   },
+   {
+    "old_text": "function isManager() {\nreturn signedEmailIn(sp('mustafa@groovy.op,arfat@groovy.op'));",
+    "new_text": "function isManager() {\nreturn signedEmailIn(sp('mustafa@groovy.op,arfat@groovy.op')) || hasRole('mgr,opm');",
+    "label": "isManager"
+   },
+   {
+    "old_text": "function isMustafa() {\nreturn signedIn() && userEmail() == 'mustafa@groovy.op';",
+    "new_text": "function isMustafa() {\nreturn signedIn() && userEmail() == 'mustafa@groovy.op' || hasRole('opm');",
+    "label": "isMustafa"
+   },
+   {
+    "old_text": "function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op'; }",
+    "new_text": "function isPatternCutting() { return signedIn() && userEmail() == 'uzaib@groovy.op' || hasRole('ctl'); }",
+    "label": "isPatternCutting"
+   },
+   {
+    "old_text": "return authed() && userEmail() in\nsp('ammar@groovy.op,afnan@groovy.op,daniyal@groovy.op,mustafa@groovy.op,saim@groovy.op,claude@groovy.op');",
+    "new_text": "return authed() && userEmail() in\nsp('ammar@groovy.op,afnan@groovy.op,daniyal@groovy.op,mustafa@groovy.op,saim@groovy.op,claude@groovy.op') || hasRole('own,opm,col,dsg');",
+    "label": "isBoardUser"
+   },
+   {
+    "old_text": "function isBoardOwner() {\nreturn signedEmailIn(sp('ammar@groovy.op,afnan@groovy.op'));",
+    "new_text": "function isBoardOwner() {\nreturn signedEmailIn(sp('ammar@groovy.op,afnan@groovy.op')) || hasRole('own');",
+    "label": "isBoardOwner"
+   },
+   {
+    "old_text": "function isStoreAccounts() { return isOwner() || (signedIn() && userEmail() == 'raees@groovy.op'); }",
+    "new_text": "function isStoreAccounts() { return isOwner() || (signedIn() && userEmail() == 'raees@groovy.op') || hasRole('str'); }",
+    "label": "isStoreAccounts"
+   },
+   {
+    "old_text": "function isAcctSuper() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op')); }",
+    "new_text": "function isAcctSuper() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op')) || hasRole('own'); }",
+    "label": "isAcctSuper"
+   },
+   {
+    "old_text": "function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op'); }",
+    "new_text": "function isWhSales() { return isOwner() || (signedIn() && userEmail() == 'umair@groovy.op') || hasRole('ffl'); }",
+    "label": "isWhSales"
+   },
+   {
+    "old_text": "function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }",
+    "new_text": "function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op' || hasRole('ffl'); }",
+    "label": "isFulfil"
+   },
+   {
+    "old_text": "function isProdOps() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,uzaib@groovy.op')); }",
+    "new_text": "function isProdOps() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,uzaib@groovy.op')) || hasRole('own,opm,ctl'); }",
+    "label": "isProdOps"
+   },
+   {
+    "old_text": "function isProdOpsManager() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }",
+    "new_text": "function isProdOpsManager() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')) || hasRole('own,opm'); }",
+    "label": "isProdOpsManager"
+   },
+   {
+    "old_text": "|| (pofKashif() && (pofEntryOk()",
+    "new_text": "|| ((pofKashif() || hasRole('ctl')) && (pofEntryOk()",
+    "label": "cut entry branch"
+   },
+   {
+    "old_text": "&& rqd().cutEntry.get('updatedBy', '') == 'uzaib'",
+    "new_text": "&& phBy(rqd().cutEntry.get('updatedBy', ''))",
+    "label": "entry stamp"
+   },
+   {
+    "old_text": "&& rqg('entryStartedBy', '') == 'uzaib'))",
+    "new_text": "&& phBy(rqg('entryStartedBy', ''))))",
+    "label": "entry start stamp"
+   },
+   {
+    "old_text": "&& rqg('cutEntry', {}).get('committedBy', '') == 'uzaib'",
+    "new_text": "&& phBy(rqg('cutEntry', {}).get('committedBy', ''))",
+    "label": "live stamp 1"
+   },
+   {
+    "old_text": "&& rqg('liveBy', '') == 'uzaib'",
+    "new_text": "&& phBy(rqg('liveBy', ''))",
+    "label": "live stamp 2"
+   },
+   {
+    "old_text": "function isProjectDenim() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }",
+    "new_text": "function isProjectDenim() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')) || hasRole('own,opm'); }",
+    "label": "isProjectDenim"
+   },
+   {
+    "old_text": "function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op'); }",
+    "new_text": "function isStoreOps() { return isOM() || (signedIn() && userEmail() == 'raees@groovy.op') || hasRole('str'); }",
+    "label": "isStoreOps"
+   },
+   {
+    "old_text": "d.by == 'mustafa'",
+    "new_text": "phBy(d.by)",
+    "label": "outside bills stamp"
+   },
+   {
+    "old_text": "function isQcWorker() { return signedIn() && userEmail() in ['haris@groovy.op', 'shahmeer@groovy.op']; }",
+    "new_text": "function isQcWorker() { return signedIn() && userEmail() in ['haris@groovy.op', 'shahmeer@groovy.op'] || hasRole('qcm,qcc'); }",
+    "label": "isQcWorker"
+   },
+   {
+    "old_text": "signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op'));",
+    "new_text": "signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op,sami@groovy.op')) || hasRole('own,opm,ffl,csl');",
+    "label": "bridge_parcels"
+   },
+   {
+    "old_text": "function isHrmExcuser() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')); }",
+    "new_text": "function isHrmExcuser() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op')) || hasRole('own,opm,hra'); }",
+    "label": "isHrmExcuser"
+   },
+   {
+    "old_text": "function isWhReturns() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op')); }",
+    "new_text": "function isWhReturns() { return signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,umair@groovy.op')) || hasRole('own,opm,ffl'); }",
+    "label": "isWhReturns"
+   },
+   {
+    "old_text": "isProjectDenim() && userEmail() in sp('afnan@groovy.op,ammar@groovy.op');",
+    "new_text": "isProjectDenim() && (userEmail() in sp('afnan@groovy.op,ammar@groovy.op') || hasRole('own'));",
+    "label": "isDenimOwner"
+   },
+   {
+    "old_text": "function isContentOpsLead() {\nreturn signedEmailIn(['daniyal@groovy.op']);",
+    "new_text": "function isContentOpsLead() {\nreturn signedEmailIn(['daniyal@groovy.op']) || hasRole('col');",
+    "label": "isContentOpsLead"
+   },
+   {
+    "old_text": "function isPaidPRApprover() {\nreturn signedEmailIn(['ammar@groovy.op']);",
+    "new_text": "function isPaidPRApprover() {\nreturn signedEmailIn(['ammar@groovy.op']) || hasRole('xpr');",
+    "label": "isPaidPRApprover"
+   },
+   {
+    "old_text": "function isScoringAdmin() {\nreturn signedEmailIn(['ammar@groovy.op']);",
+    "new_text": "function isScoringAdmin() {\nreturn signedEmailIn(['ammar@groovy.op']) || hasRole('xsc');",
+    "label": "isScoringAdmin"
+   },
+   {
+    "old_text": "function isQcFloor() { return signedEmailIn(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']); }",
+    "new_text": "function isQcFloor() { return signedEmailIn(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op']) || hasRole('qcm,qcc,pkg'); }",
+    "label": "isQcFloor"
+   },
+   {
+    "old_text": "function isMasterAccounts() {\nreturn signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op'));",
+    "new_text": "function isMasterAccounts() {\nreturn signedEmailIn(sp('afnan@groovy.op,ammar@groovy.op')) || hasRole('own,acl');",
+    "label": "isMasterAccounts"
+   },
+   {
+    "old_text": "function isGpManager() { return signedEmailIn(sp('abbas@groovy.op,mustafa@groovy.op,afnan@groovy.op,ammar@groovy.op')); }",
+    "new_text": "function isGpManager() { return signedEmailIn(sp('abbas@groovy.op,mustafa@groovy.op,afnan@groovy.op,ammar@groovy.op')) || hasRole('own,opm'); }",
+    "label": "isGpManager"
+   },
+   {
+    "old_text": "function joOM() { return userEmail() in sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,arfat@groovy.op'); }",
+    "new_text": "function joOM() { return userEmail() in sp('afnan@groovy.op,ammar@groovy.op,mustafa@groovy.op,arfat@groovy.op') || hasRole('own,opm,mgr'); }",
+    "label": "joOM"
+   },
+   {
+    "old_text": "&& !(isMustafa()\n&& rsg('username','') in sp('afnan,ammar'))",
+    "new_text": "&& (isOwner() || !(rsg('username','') in sp('afnan,ammar')))",
+    "label": "profile fence"
+   },
+   {
+    "old_text": "||(o.createdBy == u||u in ['ammar','afnan'])&&joShapeOk(n)",
+    "new_text": "||(o.createdBy == u||u in ['ammar','afnan']||hasRole('own'))&&joShapeOk(n)",
+    "label": "opening edit"
+   },
+   {
+    "old_text": "t == 'approved'&&u in ['ammar','afnan']&&joMoveOk(o,n)",
+    "new_text": "t == 'approved'&&(u in ['ammar','afnan']||hasRole('own'))&&joMoveOk(o,n)",
+    "label": "opening after approval"
+   },
+   {
+    "old_text": "function qom() { return isQaRead() || isOM(); }",
+    "new_text": "function qom() { return isQaRead() || isOM(); }\nfunction qhr() { return qom() || hasRole('hra'); }",
+    "label": "queue reads helper"
+   },
+   {
+    "old_text": "function isPatternAdmin() { return isOwner() || isMustafa(); }",
+    "new_text": "function isPatternAdmin() { return isOwner() || isMustafa(); }\nfunction isPayPrep() { return isOwner() || isMustafa() || hasRole('ppr,pcl'); }",
+    "label": "payslip writer helper"
+   },
+   {
+    "old_text": "match /payslips/{doc} {\nallow read:   if qom() || psReadOwn();\nallow create: if (isOwner() || isMustafa())",
+    "new_text": "match /payslips/{doc} {\nallow read:   if qom() || hasRole('ppr,pck,pcl') || psReadOwn();\nallow create: if isPayPrep()",
+    "label": "payslips read and create"
+   },
+   {
+    "old_text": "allow update: if (isOwner() || isMustafa())\n&& !psExt(rsd())",
+    "new_text": "allow update: if isPayPrep()\n&& !psExt(rsd())",
+    "label": "payslips update"
+   },
+   {
+    "old_text": "allow delete: if (isOwner() || isMustafa())\n&& (!psExt(rsd())",
+    "new_text": "allow delete: if isPayPrep()\n&& (!psExt(rsd())",
+    "label": "payslips delete"
+   },
+   {
+    "old_text": "return (isOwner() || isMustafa())\n&& r.status == 'recorded'",
+    "new_text": "return isPayPrep()\n&& r.status == 'recorded'",
+    "label": "purchase on payslip"
+   },
+   {
+    "old_text": "return (isOwner() || isMustafa())\n&& r.status == 'void'",
+    "new_text": "return isPayPrep()\n&& r.status == 'void'",
+    "label": "purchase credit"
+   },
+   {
+    "old_text": "match /pay_rates/{id} {\nallow read:   if isQaRead() || isOwner() || isMustafa();",
+    "new_text": "match /pay_rates/{id} {\nallow read:   if isQaRead() || isPayPrep();",
+    "label": "pay_rates read"
+   },
+   {
+    "old_text": "match /piece_paid/{gpId} {\nallow read:   if isQaRead() || isOwner() || isMustafa();\nallow create: if (isOwner() || isMustafa())",
+    "new_text": "match /piece_paid/{gpId} {\nallow read:   if isQaRead() || isPayPrep();\nallow create: if isPayPrep()",
+    "label": "piece_paid"
+   },
+   {
+    "old_text": "match /attendance_excuses/{id} {\nallow read:   if qom()",
+    "new_text": "match /attendance_excuses/{id} {\nallow read:   if qhr()",
+    "label": "attendance_excuses read"
+   },
+   {
+    "old_text": "match /overtime_approvals/{id} {\nallow read:   if qom()",
+    "new_text": "match /overtime_approvals/{id} {\nallow read:   if qhr()",
+    "label": "overtime_approvals read"
+   },
+   {
+    "old_text": "match /attendance_corrections/{id} {\nallow read:   if qom()",
+    "new_text": "match /attendance_corrections/{id} {\nallow read:   if qhr()",
+    "label": "attendance_corrections read"
+   },
+   {
+    "old_text": "match /leave_requests/{id} {\nallow read:   if qom()",
+    "new_text": "match /leave_requests/{id} {\nallow read:   if qhr()",
+    "label": "leave_requests read"
+   },
+   {
+    "old_text": "match /employee_exits/{id} {\nallow read:   if qom()",
+    "new_text": "match /employee_exits/{id} {\nallow read:   if qhr()",
+    "label": "employee_exits read"
+   },
+   {
+    "old_text": "match /leave_adjustments/{id} {\nallow read: if qom()",
+    "new_text": "match /leave_adjustments/{id} {\nallow read: if qhr()",
+    "label": "leave_adjustments read"
+   },
+   {
+    "old_text": "match /shift_requests/{id} {\nallow read: if qom()",
+    "new_text": "match /shift_requests/{id} {\nallow read: if qhr()",
+    "label": "shift_requests read"
+   },
+   {
+    "old_text": "match /attendance_requests/{id} {\nallow read: if qom()",
+    "new_text": "match /attendance_requests/{id} {\nallow read: if qhr()",
+    "label": "attendance_requests read"
+   },
+   {
+    "label": "acct_entries update order - same answers - fewer steps",
+    "old_text": "allow update: if isAcctSuper() || acctControl() || acctReview() || acctOwnEdit();",
+    "new_text": "allow update: if isAcctSuper() || acctControl() || acctOwnEdit() || acctReview();"
+   },
+   {
+    "label": "acctControl order - same answers - fewer steps",
+    "old_text": "return (isStoreAccounts() || (!('edits' in keys) && acctOutOwn(r)))\n&& keys.hasOnly(sp('status,voidedAt,voidedBy,voidReason,confirmedAt,confirmedBy,stockPosted,stockError,stockTx,vendorBillAmount'))",
+    "new_text": "return keys.hasOnly(sp('status,voidedAt,voidedBy,voidReason,confirmedAt,confirmedBy,stockPosted,stockError,stockTx,vendorBillAmount'))\n&& (isStoreAccounts() || (!('edits' in keys) && acctOutOwn(r)))"
+   }
+  ]
+ }
+}

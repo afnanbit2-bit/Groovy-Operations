@@ -2,6 +2,7 @@
 // A correction is an OVERLAY: one document `attendance_corrections/{employeeId}_{YYYY-MM-DD}` per person per day, merged over the RTDB punches by
 // the ONE pure function `merge`. The K40 punches themselves are never altered. Parity: tests/corrections.parity.test.ts loads the ORIGINAL file.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { rolHas } from '@/auth/rolesTable'
 import type { PunchMap, PunchRec } from '@/data/attendanceSource'
 import { memoBy } from './dayMemo'
 type Rec = Record<string, any>
@@ -38,7 +39,7 @@ export interface Correction {
   edits: Rec[]
 }
 
-export const can = (u: unknown) => (USERS as readonly string[]).indexOf(String(u == null ? '' : u)) >= 0 // hcorrCan
+export const can = (u: unknown, codes: readonly string[] = []) => (USERS as readonly string[]).indexOf(String(u == null ? '' : u)) >= 0 || rolHas(codes, 'own', 'opm', 'hra') // hcorrCan; `codes` = the actor's roles
 export const corrId = (empId: string, date: string) => String(empId) + '_' + String(date) // hcorrId
 const isDayStr = memoBy((s: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
@@ -123,14 +124,14 @@ export function validate(input: CorrInput | null): { ok: true; errors: []; value
 const editOf = (d: Rec) => ({ type: d.type, ops: d.ops, dayStatus: d.dayStatus, reason: d.reason, status: d.status, by: d.by, byName: String(d.byName || '').slice(0, 60), at: d.at })
 
 /** hcorrBuild: the document for creating or changing a correction. */
-export function build(emp: unknown, date: string, input: CorrInput | null, by: string, byName: string, at: number, prev?: Rec | null, opts: { today?: string } = {}): { id: string; data: Omit<Correction, '_id'>; mode: 'create' | 'update' } | { error: string; errors?: string[] } {
+export function build(emp: unknown, date: string, input: CorrInput | null, by: string, byName: string, at: number, prev?: Rec | null, opts: { today?: string; codes?: readonly string[] } = {}): { id: string; data: Omit<Correction, '_id'>; mode: 'create' | 'update' } | { error: string; errors?: string[] } {
   const e: Rec = (emp as Rec) || {}
   const eid = e._id || e.id
   if (!eid) return { error: 'Pick a person.' }
   if (!String(e.k40UserId == null ? '' : e.k40UserId).trim()) return { error: (e.name || 'This person') + ' is not tracked by the clock (no K40 id), so there is no attendance to correct.' }
   if (!isDay(date)) return { error: 'That is not a day.' }
   if (opts.today && date > opts.today) return { error: 'That day has not happened yet.' }
-  if (!can(by)) return { error: 'Only Afnan, Ammar and Mustafa can correct attendance.' }
+  if (!can(by, opts.codes)) return { error: 'Only Afnan, Ammar and Mustafa can correct attendance.' }
   const v = validate(input)
   if (!v.ok) return { error: v.errors[0], errors: v.errors }
   const data: Omit<Correction, '_id'> = { employeeId: eid, employeeName: String(e.name || '').slice(0, 80), date, type: v.value.type, ops: v.value.ops, dayStatus: v.value.dayStatus, reason: v.value.reason, status: 'active', by: String(by || ''), byName: String(byName || '').slice(0, 60), at: Number(at) || 0, edits: [] }
@@ -144,9 +145,9 @@ export function build(emp: unknown, date: string, input: CorrInput | null, by: s
 }
 
 /** hcorrVoidBuild */
-export function voidBuild(prev: Rec | null, reason: unknown, by: string, byName: string, at: number): { id: string; data: Rec; mode: 'update' } | { error: string } {
+export function voidBuild(prev: Rec | null, reason: unknown, by: string, byName: string, at: number, codes: readonly string[] = []): { id: string; data: Rec; mode: 'update' } | { error: string } {
   if (!prev || !prev.employeeId || !isDay(prev.date)) return { error: 'There is nothing to void.' }
-  if (!can(by)) return { error: 'Only Afnan, Ammar and Mustafa can void a correction.' }
+  if (!can(by, codes)) return { error: 'Only Afnan, Ammar and Mustafa can void a correction.' }
   if (prev.status === 'void') return { error: 'That correction is already void.' }
   const r = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : ''
   if (r.length < REASON_MIN) return { error: 'Write why it is voided (at least ' + REASON_MIN + ' characters).' }

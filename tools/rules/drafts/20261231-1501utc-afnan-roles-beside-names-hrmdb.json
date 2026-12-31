@@ -1,0 +1,126 @@
+{
+ "mode": "publish",
+ "who": "Afnan's Claude",
+ "what_changed": "HRM database: roles beside names, step 3 (additive). Every address check also accepts a role code from the login token; address lists unchanged",
+ "session": "afnan",
+ "database": "hrm-db",
+ "patch": {
+  "edits": [
+   {
+    "old_text": "function strM(v, hi) { return v is string && v.size() <= hi; }",
+    "new_text": "function hasRole(c) { return request.auth != null && 'r' in rtk() && rtk().r is list && rtk().r.hasAny(c.split(',')) && signedIn(); }\nfunction strM(v, hi) { return v is string && v.size() <= hi; }",
+    "label": "hasRole"
+   },
+   {
+    "old_text": "function isOwner() {\nreturn signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'];",
+    "new_text": "function isOwner() {\nreturn signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op'] || hasRole('own');",
+    "label": "isOwner"
+   },
+   {
+    "old_text": "function isManager() {\nreturn signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'];",
+    "new_text": "function isManager() {\nreturn signedIn() && userEmail() in ['mustafa@groovy.op','arfat@groovy.op'] || hasRole('mgr,opm');",
+    "label": "isManager"
+   },
+   {
+    "old_text": "function isMustafa() {\nreturn signedIn() && userEmail() == 'mustafa@groovy.op';",
+    "new_text": "function isMustafa() {\nreturn signedIn() && userEmail() == 'mustafa@groovy.op' || hasRole('opm');",
+    "label": "isMustafa"
+   },
+   {
+    "old_text": "function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op'; }",
+    "new_text": "function isFulfil() { return signedIn() && rtk().get('email', '') == 'umair@groovy.op' || hasRole('ffl'); }",
+    "label": "isFulfil"
+   },
+   {
+    "old_text": "function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op']; }",
+    "new_text": "function isHrmExcuser() { return signedIn() && userEmail() in ['afnan@groovy.op','ammar@groovy.op','mustafa@groovy.op'] || hasRole('own,opm,hra'); }",
+    "label": "isHrmExcuser"
+   },
+   {
+    "old_text": "function qom() { return isQaRead() || isOM(); }",
+    "new_text": "function qom() { return isQaRead() || isOM(); }\nfunction qhr() { return qom() || hasRole('hra'); }",
+    "label": "queue reads helper"
+   },
+   {
+    "old_text": "function isPatternAdmin() { return isOwner() || isMustafa(); }",
+    "new_text": "function isPatternAdmin() { return isOwner() || isMustafa(); }\nfunction isPayPrep() { return isOwner() || isMustafa() || hasRole('ppr,pcl'); }",
+    "label": "payslip writer helper"
+   },
+   {
+    "old_text": "match /payslips/{doc} {\nallow read:   if qom() || psReadOwn();\nallow create: if (isOwner() || isMustafa())",
+    "new_text": "match /payslips/{doc} {\nallow read:   if qom() || hasRole('ppr,pck,pcl') || psReadOwn();\nallow create: if isPayPrep()",
+    "label": "payslips read and create"
+   },
+   {
+    "old_text": "allow update: if (isOwner() || isMustafa())\n&& !psExt(rsd())",
+    "new_text": "allow update: if isPayPrep()\n&& !psExt(rsd())",
+    "label": "payslips update"
+   },
+   {
+    "old_text": "allow delete: if (isOwner() || isMustafa())\n&& (!psExt(rsd())",
+    "new_text": "allow delete: if isPayPrep()\n&& (!psExt(rsd())",
+    "label": "payslips delete"
+   },
+   {
+    "old_text": "return (isOwner() || isMustafa())\n&& r.status == 'recorded'",
+    "new_text": "return isPayPrep()\n&& r.status == 'recorded'",
+    "label": "purchase on payslip"
+   },
+   {
+    "old_text": "return (isOwner() || isMustafa())\n&& r.status == 'void'",
+    "new_text": "return isPayPrep()\n&& r.status == 'void'",
+    "label": "purchase credit"
+   },
+   {
+    "old_text": "match /pay_rates/{id} {\nallow read:   if isQaRead() || isOwner() || isMustafa();",
+    "new_text": "match /pay_rates/{id} {\nallow read:   if isQaRead() || isPayPrep();",
+    "label": "pay_rates read"
+   },
+   {
+    "old_text": "match /piece_paid/{gpId} {\nallow read:   if isQaRead() || isOwner() || isMustafa();\nallow create: if (isOwner() || isMustafa())",
+    "new_text": "match /piece_paid/{gpId} {\nallow read:   if isQaRead() || isPayPrep();\nallow create: if isPayPrep()",
+    "label": "piece_paid"
+   },
+   {
+    "old_text": "match /attendance_excuses/{id} {\nallow read:   if qom()",
+    "new_text": "match /attendance_excuses/{id} {\nallow read:   if qhr()",
+    "label": "attendance_excuses read"
+   },
+   {
+    "old_text": "match /overtime_approvals/{id} {\nallow read:   if qom()",
+    "new_text": "match /overtime_approvals/{id} {\nallow read:   if qhr()",
+    "label": "overtime_approvals read"
+   },
+   {
+    "old_text": "match /attendance_corrections/{id} {\nallow read:   if qom()",
+    "new_text": "match /attendance_corrections/{id} {\nallow read:   if qhr()",
+    "label": "attendance_corrections read"
+   },
+   {
+    "old_text": "match /leave_requests/{id} {\nallow read:   if qom()",
+    "new_text": "match /leave_requests/{id} {\nallow read:   if qhr()",
+    "label": "leave_requests read"
+   },
+   {
+    "old_text": "match /employee_exits/{id} {\nallow read:   if qom()",
+    "new_text": "match /employee_exits/{id} {\nallow read:   if qhr()",
+    "label": "employee_exits read"
+   },
+   {
+    "old_text": "match /leave_adjustments/{id} {\nallow read: if qom()",
+    "new_text": "match /leave_adjustments/{id} {\nallow read: if qhr()",
+    "label": "leave_adjustments read"
+   },
+   {
+    "old_text": "match /shift_requests/{id} {\nallow read: if qom()",
+    "new_text": "match /shift_requests/{id} {\nallow read: if qhr()",
+    "label": "shift_requests read"
+   },
+   {
+    "old_text": "match /attendance_requests/{id} {\nallow read: if qom()",
+    "new_text": "match /attendance_requests/{id} {\nallow read: if qhr()",
+    "label": "attendance_requests read"
+   }
+  ]
+ }
+}

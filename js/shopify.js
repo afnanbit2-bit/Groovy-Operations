@@ -1423,7 +1423,7 @@ function _siMoneyHidden(){
     const s=(typeof session!=='undefined')?session:null;
     if(!s)return true;
     if(s.u==='umair'||s.role==='fulfillment')return true;
-    return!(s.role==='owner'||s.u==='mustafa'||s.role==='csr_lead'||s.role==='creator_content_ops_lead');
+    return!(s.role==='owner'||s.u==='mustafa'||gvHasRole('own','opm')||s.role==='csr_lead'||s.role==='creator_content_ops_lead');
   }catch(e){return true;}
 }
 function _siPKR(n){if(n==null||_siMoneyHidden())return'—';return'PKR '+n.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:0});}
@@ -2085,7 +2085,7 @@ const _SI_TK_HASH=/^#inventory(?:\/([A-Za-z0-9_-]*))?(?:\/([A-Za-z0-9_-]+(?:\/p\
 const _SI_TK_RAIL_KEY='groovy-si-rail';
 let _siTkOn=false,_siTkPaintT=null,_siTkMin=false;
 function _siTkAllowed(){   // the Inventory Intel audience: owners + mustafa (nav), the CSR lead and the Marketing lead (their role scopes grant the page), and the fulfilment role (units only: see _siMoneyHidden)
-  try{return typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.u==='mustafa'||session.role==='csr_lead'||session.role==='creator_content_ops_lead'||session.role==='fulfillment');}catch(e){return false;}
+  try{return typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')||session.role==='csr_lead'||session.role==='creator_content_ops_lead'||session.role==='fulfillment');}catch(e){return false;}
 }
 function _siTkRailHtml(){
   const n=_siNaBadge();
@@ -5906,7 +5906,7 @@ function _siNaTrustHtml(t){
 // Shown only while returns are unsynced AND the signed-in person is an owner (the server re-checks the ID token against its owner list).
 const _SI_RR_DAYS=365;
 let _siRrBusy=false,_siRrMsg='';
-function _siRrIsOwner(){return typeof session!=='undefined'&&!!session&&(session.u==='afnan'||session.u==='ammar');}
+function _siRrIsOwner(){return typeof session!=='undefined'&&!!session&&(session.u==='afnan'||session.u==='ammar'||gvHasRole('own'));}
 function _siRrHtml(){
   let synced=true;try{synced=_siAxIndex().quality.returns.synced;}catch(_){}
   if(synced||!_siRrIsOwner())return'';

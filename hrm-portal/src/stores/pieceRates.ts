@@ -18,7 +18,7 @@ export const usePieceRatesStore = defineStore('pieceRates', () => {
   const busy = ref(false)
   const writeOn = computed(() => who.on('policyWrite'))
   const isOwner = computed(() => who.isOwner.value && !who.readOnly.value)
-  const canView = computed(() => who.isStaff.value && (who.isOwner.value || who.u.value === 'mustafa'))
+  const canView = computed(() => who.isStaff.value && (who.isOwner.value || who.u.value === 'mustafa' || who.session.has('opm', 'ppr', 'pcl')))
   const dayTick = ref(0)
   const today = computed(() => (dayTick.value, todayKarachi())) // re-read on every load; the writes call todayKarachi() when they run
   const view = computed(() => P.ppieceRatesView(rows.value, today.value))

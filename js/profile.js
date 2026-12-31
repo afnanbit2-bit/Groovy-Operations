@@ -166,7 +166,7 @@ window.profileNameColor=function(username){
 
 // ── Permissions ──
 function _profIsAdmin(){
-  return !!(session&&_PROFILE_ADMINS.indexOf(session.u)>=0);
+  return !!(session&&(_PROFILE_ADMINS.indexOf(session.u)>=0||gvHasRole('own','opm')));
 }
 // May the signed-in person edit this account's profile?
 function _profCanEditUser(username){
@@ -174,7 +174,7 @@ function _profCanEditUser(username){
   if(username===session.u)return true;                 // always your own
   if(!_profIsAdmin())return false;
   // Mustafa may edit every other employee, but not the two owners.
-  if(_PROFILE_PROTECTED.indexOf(session.u)<0&&_PROFILE_PROTECTED.indexOf(username)>=0)return false;
+  if(_PROFILE_PROTECTED.indexOf(session.u)<0&&!gvHasRole('own')&&_PROFILE_PROTECTED.indexOf(username)>=0)return false;
   return true;
 }
 // May the signed-in person set this account's password directly?

@@ -48,12 +48,12 @@ const PBUY_CREDIT_FIELDS=['creditOpen','creditSlipId','creditAppliedAt'];
 
 function _pbuySess(){return (typeof session!=='undefined'&&session)?session:null;}
 function _pbuyU(){const s=_pbuySess();return s&&typeof s.u==='string'?s.u:'';}
-function pbuyCanSee(){return _PBUY_USERS.indexOf(_pbuyU())>=0;}
+function pbuyCanSee(){return _PBUY_USERS.indexOf(_pbuyU())>=0||gvHasRole('own','opm','ffl');}
 /** View only (28 Dec 2026): the QA harness LOOKS at Purchases (qaCanLook, js/shared.js); recording and voiding still ask pbuyCanSee() and are refused. */
 function pbuyCanLook(){return pbuyCanSee()||(typeof qaCanLook==='function'&&qaCanLook());}
-function pbuyCanVoid(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0;}
-function pbuyCanErp(){return _PBUY_ERP_USERS.indexOf(_pbuyU())>=0;}
-function _pbuyIsOwner(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0;}
+function pbuyCanVoid(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0||gvHasRole('own');}
+function pbuyCanErp(){return _PBUY_ERP_USERS.indexOf(_pbuyU())>=0||gvHasRole('own','ffl');}
+function _pbuyIsOwner(){return _PBUY_VOID_USERS.indexOf(_pbuyU())>=0||gvHasRole('own');}
 
 // ── small helpers ────────────────────────────────────────────────────────────────────────────────────────────────────────
 function _pbuyEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}

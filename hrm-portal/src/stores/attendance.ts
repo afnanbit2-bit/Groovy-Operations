@@ -68,8 +68,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
 
   const isStaff = computed(() => session.role.value !== 'worker')
   const actingAs = computed(() => (session.isDev.value || session.isQa.value ? (session.role.value === 'owner' ? 'afnan' : 'mustafa') : session.username.value || ''))
-  const canCorrect = computed(() => isStaff.value && !session.isQa.value && C.can(actingAs.value))
-  const canExcuse = computed(() => isStaff.value && !session.isQa.value && S.EXCUSE_USERS.includes(actingAs.value as any))
+  const canCorrect = computed(() => isStaff.value && !session.isQa.value && C.can(actingAs.value, session.codes.value))
+  const canExcuse = computed(() => isStaff.value && !session.isQa.value && (S.EXCUSE_USERS.includes(actingAs.value as any) || session.has('own', 'opm', 'hra')))
   const correctionsWriteOn = computed(() => featureOn('correctionsWrite', { dev: session.isDev.value, readOnly: session.isQa.value }))
   const policy = computed(() => S.shiftPolicy(rawPolicy.value))
 
@@ -455,7 +455,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     await ensureServerClock()
     const voiding = opts.mode === 'void'
     if (!voiding) {
-      const pre = C.build(emp, date, input, actingAs.value, session.name.value, serverNow(), null, { today: today.value })
+      const pre = C.build(emp, date, input, actingAs.value, session.name.value, serverNow(), null, { today: today.value, codes: session.codes.value })
       if ('error' in pre) return fail(pre.error)
     } else if ((opts.voidReason || '').replace(/\s+/g, ' ').trim().length < C.REASON_MIN) return fail('Write why it is voided (at least ' + C.REASON_MIN + ' characters).')
     if (busy.has(id)) return fail('This day is already being saved.')
@@ -478,7 +478,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
         if (have !== opts.expectedEdits) return fail('This day was changed by someone else while you were editing it. Reopen it and try again.')
       }
       const now = serverNow()
-      const b = voiding ? C.voidBuild(prev, opts.voidReason, actingAs.value, session.name.value, now) : C.build(emp, date, input, actingAs.value, session.name.value, now, prev, { today: today.value })
+      const b = voiding ? C.voidBuild(prev, opts.voidReason, actingAs.value, session.name.value, now, session.codes.value) : C.build(emp, date, input, actingAs.value, session.name.value, now, prev, { today: today.value, codes: session.codes.value })
       if ('error' in b) return fail(b.error)
       await store.value.setStaff('Attendance Correction', id, b.data as Rec)
       cache.delete(date)
