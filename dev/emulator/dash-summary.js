@@ -84,6 +84,10 @@ async function callKeep(token, query, method) {
     if (rec) await fs.collection('employees').doc(eid).set(rec);
     tok[eid] = await signIn(email, pw);
   }
+  // Role records (role_assignments, one open record per role held): a money block needs the token's code AND an open record. Made-up grants only.
+  let gN = 0;
+  const grantRec = (uid, code, extra) => fs.collection('role_assignments').doc('g' + (++gN)).set(Object.assign({ role: code, code, uid, employeeId: '', from: Date.now() - 1e6, to: null, closing: null, endedAt: null }, extra || {}));
+  await grantRec('U-OM', 'opm');
   // attendance in the Realtime Database, attendance/{day}/{k40}/{pushId}
   const P = (time, type) => ({ time, type, timestamp: day + ' ' + time + ':00' });
   await rt.ref('attendance/' + day).set({
@@ -418,6 +422,8 @@ async function callKeep(token, query, method) {
   rtok.label = await mk('U-LAB', 'label.only@groovy.op', { empId: 'E-LAB', r: ['bnd', 'fac', 'zzz'] }, staffRec('Label Staff', 'label.only'), 'E-LAB');
   rtok.outsider = await mk('U-OUT', 'outsider@example.com', { empId: 'E-QC2', r: ['own', 'opm'] });
   rtok.qa = await mk(QA_UID, QA_EMAIL, { empId: 'E-QC2', r: ['own', 'opm'] });
+  await grantRec('U-ROWN', 'own'); await grantRec('U-HRA', 'hra'); await grantRec('U-PPR', 'ppr'); await grantRec('U-PPR', 'pck'); await grantRec('U-PPR', 'pcl');
+  await grantRec('U-OPM2', 'opm'); await grantRec('U-OPP', 'opm'); await grantRec('U-OPP', 'ppr');
   rtok.byName = await mk('U-BYN', 'by.name@groovy.op', {}, staffRec('Name Only Staff', 'by.name'), 'E-BYN');          // built-in login: no empId, no user_accounts link
   await fs.collection('user_accounts').doc('U-UAL').set({ employeeId: 'E-QC2' });
   rtok.linked = await mk('U-UAL', 'linked.acct@groovy.op', {});                                                       // found by user_accounts
@@ -433,9 +439,21 @@ async function callKeep(token, query, method) {
   r = await call(rtok.opmPay);
   ok('opm + payroll codes: the payroll block appears (the ops template has one)', r.code === 200 && r.body.scope.kind === 'ops' && !!r.body.payroll && !!r.body.loans);
   r = await call(rtok.ppr);
-  ok('ppr, pck, pcl on a staff record: staff scope, no payroll block (staff has none), no loans', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  ok('ppr, pck, pcl on a staff record: staff scope, the payroll block (by role), no loans', r.code === 200 && r.body.scope.kind === 'self' && !!r.body.payroll && !('loans' in r.body) && !/"approve":/.test(r.raw));
   r = await call(rtok.hra);
-  ok('hra on a staff record: staff scope, no loans block (the roles table has no HR Approver template)', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
+  ok('HR Approver alone on a staff record: staff scope kept, the loans block (counts and loan rows), no payroll', r.code === 200 && r.body.scope.kind === 'self' && !!r.body.loans && !('payroll' in r.body) && items(r).some((x) => x.type === 'advance' || x.type === 'loan'), J(Object.keys(r.body)));
+  // the staleness proof: a token that still carries the code after the record ended, and one with no record at all
+  const hraDocs = await fs.collection('role_assignments').where('uid', '==', 'U-HRA').get();
+  await hraDocs.docs[0].ref.update({ endedAt: Date.now() - 1000 });
+  r = await call(rtok.hra);
+  ok('EMULATOR PROOF: the token still says hra, the record says ended: NO loans block, the rest of the dashboard renders', r.code === 200 && noMoney(r) && r.body.scope.kind === 'self' && !!r.body.requests && !!r.body.attendance, J(Object.keys(r.body)));
+  await hraDocs.docs[0].ref.update({ endedAt: null });
+  r = await call(rtok.hra);
+  ok('... and the same caller with the record open again has it at once (the 2 minute cache is re-checked)', r.code === 200 && !!r.body.loans);
+  await hraDocs.docs[0].ref.update({ endedAt: Date.now() - 1000 });
+  r = await call(rtok.hra);
+  ok('... and ended again inside the cache window: dropped at once', r.code === 200 && !('loans' in r.body));
+  await hraDocs.docs[0].ref.update({ endedAt: null });
   r = await call(tok['E-QC2']);
   ok('no role at all: own scope, no money', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r));
   r = await call(tok['E-HEAD']);
@@ -446,8 +464,14 @@ async function callKeep(token, query, method) {
   ok('act-as: own and opm in an acting token open nothing; the person acted as is not widened', r.code === 200 && r.body.scope.kind === 'self' && noMoney(r), J(r.body && r.body.scope));
   r = await call(rtok.actOwner, { previewRole: 'owner' });
   ok('act-as: previewRole is not honoured', r.code === 200 && r.body.scope.template !== 'owner' && noMoney(r));
+  await fs.collection('staff_roles').doc(QA_UID).set({ status: 'active', role: 'owner' });
   r = await call(rtok.qa);
-  ok('the look-only login with own and opm in its token: never wider than own scope, no money', r.code === 403 || (r.code === 200 && r.body.scope.kind === 'self' && noMoney(r)), String(r.code));
+  ok('the look-only login: a full look-only owner view, money blocks included, NEVER an approve object (even with an owner staff_roles document)', r.code === 200 && r.body.scope.template === 'owner' && r.body.scope.lookOnly === true && !!r.body.loans && !!r.body.payroll && !/"approve":/.test(r.raw), String(r.code));
+  for (const role of ['ops', 'head', 'lead', 'staff', 'helper']) {
+    r = await call(rtok.qa, { previewRole: role, previewDepartment: 'Cutting' });
+    ok('the look-only login may view as ' + role + ' (no approve)', r.code === 200 && r.body.scope.template === role && !/"approve":/.test(r.raw), String(r.code));
+  }
+  await fs.collection('staff_roles').doc(QA_UID).delete();
   r = await call(rtok.outsider);
   ok('an outside address with own and opm in its token: nothing opened', r.code === 403 || (r.code === 200 && r.body.scope.kind === 'self' && noMoney(r)), String(r.code));
   r = await call(rtok.byName);

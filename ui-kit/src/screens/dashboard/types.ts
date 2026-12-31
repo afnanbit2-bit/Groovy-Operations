@@ -42,7 +42,7 @@ export type Ext = {
 }
 
 export type DashModel = {
-  scope: { kind: string; template: string; department?: string; tier?: string }
+  scope: { kind: string; template: string; department?: string; tier?: string; lookOnly?: boolean }
   generatedAt: string
   me?: { id: string; name: string; department: string; designation: string }
   attendance?: Unavail & { day?: string; total?: number; in?: number; out?: number; notIn?: number; late?: number; lateUnavailable?: boolean; people?: Person[]; mine?: { state: string; firstIn?: string; lastPunch?: string } }

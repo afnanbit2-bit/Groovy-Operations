@@ -20,7 +20,7 @@ Data only. No screen, no rules change, nothing switched on. Files: `netlify/func
   403 and the entry is dropped; a changed designation, department, `reportsTo` or username drops the entry and the answer is rebuilt.
 
 Response: `{scope:{kind,template,department,tier}, generatedAt, me, attendance, requests:{attendance,shift,leave}, announcements,
-hiring, tiles, loans, payroll}`, each block present only if the template allows it. A source that fails or is not built yet is `{unavailable:true}`.
+hiring, tiles, loans, payroll}`, each block present only if the template (or, for loans and payroll, the caller's role) allows it. A source that fails or is not built yet is `{unavailable:true}`.
 Sources: RTDB `attendance/{PKT day}` (self scope reads only the caller's own k40 path); Firestore (HRM handle) `employees`,
 `attendance_requests` and `shift_requests` (status `waiting`), `leave_requests`, `advance_requests` and `loan_requests` (`pending`), `job_openings`
 (`Open`), `announcements`, `hrm_policies/main`, approved `shift_requests`, `attendance_corrections` of the day; default DB `order_holds`,
@@ -42,6 +42,14 @@ the function the dashboard uses on the same fixtures and compares the numbers.
   yesterday is a Sunday) has no report. The day is the Karachi day.
 - **Unavailable, with a `why` field:** `tiles.ordersLate` (the Late orders list reads the whole 45-day order and parcel window), `tiles.qc`
   (the app has no pass rate; the QC Live POs model scans `pos`, `po_qc_recon`, `po_qc_lots`), `payroll`.
+
+## The look-only test login (1 Jan 2027)
+The test login must open every page look-only (CLAUDE.md). Browser: THE shared check is `qaCanLook()` (js/shared.js); `js/dash-kit.js dashKitOn` admits it with the pilot list
+empty (as `kitEnabled` admits it to every kit screen); its name is in no list. Server: `role-access.js isLookOnly(token, email)`, the pinned identity (address AND uid, the same
+pin `tokenCodes` and the HRM gate use; never acting). The function serves it the owner view by default and honours `previewRole` for it like an owner (every template, money blocks
+in the owner and ops previews), sets `scope.lookOnly: true`, and NEVER attaches `approve` (`approveOk` is false for it). The kit shows a "Look only" badge, draws Review only
+(`approveOn(model, ...)` is false for `scope.lookOnly`, and `dashKitProps` hands it no approve props). It reads real data like every other QA read; the rules and the
+write guard still refuse any save. Tests: dash-summary "the look-only test login", roles-access (`isLookOnly`), kit-dashboard section 10.
 
 ## Run against the emulators
 `dev/emulator/dash-summary.js` runs the real handler and the real Admin SDK against the Auth, Firestore and Realtime Database emulators. It
@@ -71,8 +79,19 @@ Exit code 0 means every check passed. It uses the same Realtime Database URL as 
   | payroll | own, ppr, pck, pcl | the payroll block |
   | loans | own, opm, hra | the loans block |
 
-  The blocks themselves exist only in the owner and ops templates (`WIDE_SHAPE`): a payroll or HR role on a head, lead or staff scope adds nothing, and an
-  HR Approver who is not also Operations Manager or Owner has no loans block yet (no template for them; open point below). Payroll amounts are not read.
+  **Money blocks are granted by role, whatever the template (1 Jan 2027).** `decideScope` sets `canSeePayroll` / `canSeeLoans` from the rows above on every scope, and
+  `shape(template, raw, caps)` adds `loans` / `payroll` to ANY template exactly when the cap is the boolean `true` (a template alone never shows them; a cap adds only those two
+  blocks). So an HR Approver alone on a staff scope sees the loans block (company-wide counts and loan rows; the rest of the page stays their own scope), a payroll role sees
+  the payroll block. The kit draws them under the person's own view (`MoneyExtra`). Payroll amounts are not read.
+- **Live check of money roles (1 Jan 2027).** The token keeps a role up to about an hour after it ended. For a caller who gets a money block by a ROLE code (not the owner
+  list, not the look-only login) the function confirms the token's codes against the live assignment records first: `role-access.js liveCodes` (the same query
+  `byRecords` uses; `byRecords` now calls it). Only the codes the records confirm open a money block (`moneyCodes` into `decideScope`); an unreadable record confirms
+  nothing, so no money block and the rest of the dashboard still renders. The scope itself (owner / ops / tier) still comes from the token, so a stale `own` or `opm`
+  token keeps its WIDE SCOPE until it refreshes; only money is live (open point). Verified: tests/dash-summary.test.js "a role that ended" fails against the previous
+  head (token-only gave the block), and `dev/emulator/dash-summary.js` shows it over real emulators.
+  **Cost:** one extra Firestore read per such caller per call, cached or not. The 2-minute cache is kept for the heavy reads, but every hit re-asks the money question
+  (`callerMoney`) and compares it with the answer stored in the entry (`mk`); a role that ended, was given, or a refreshed token without the code drops the entry and the
+  answer is rebuilt. Callers with no money code, and owner-list callers, cost no extra read.
 - Everyone else: the tier from the designation (`TIER_PHRASES`, approved ladder) decides. A head or lead gets the `reportsTo` branch (self plus everyone below;
   same rules as the HRM portal's hierarchy: an employee id beats a username, per loop the lowest-id member's link is dropped, 8 levels with the top = 1,
   inactive people dropped) when anyone reports to them, else their own department. A caller whose own chain is broken (in or below a loop, or deeper than 8)
@@ -137,3 +156,15 @@ A kit screen, `Dashboard`, in `ui-kit/` (view only; the legacy page keeps every 
 - `reportsTo` on employee records (hierarchy thread). Until it is filled, heads and leads get their own department.
 - Per-department templates on the server (QC, Fulfilment, Support, Cutting, Store, Sales and Marketing, Design) and the `ext` tiles still marked unavailable.
 - Wiring the buttons (every write stays in the legacy page), the kit deploy step (netlify.toml, CI), and turning a flag on for a pilot.
+
+## When PR 324 lands (loan command moves from `staff_roles` to the assignment table)
+Read-only look at origin/claude/project-thread-m6qcb5 (base claude/roles-2-table-and-log), not merged. What changes for the command: `authorize` keeps its name and shape
+(`loanApproveCommand(rules).authorize(user)`, `mayApproveLoans`), but `user` is no longer the `staff_roles` document: it is `fromAssignments(await roles.liveRolesOf(admin, admin.firestore(), uid, now))`
+(new exports: `fromAssignments`, `CODE_TO_ROLE` in design/policy/policy.js; `liveRolesOf` in netlify/lib/roles-server.js). Codes map own -> owner, hra -> hr_approver (mgr, str, qcm, qcc too);
+`opm` never approves. The self-approval test uses employee ids on the assignments.
+Dashboard lines to change, in `netlify/functions/dash-summary.js` only:
+1. the `require` of `loanApproveCommand` (line 24): add `const roles = require('../lib/roles-server.js'); const { fromAssignments } = require('../../design/policy/policy.js');`
+2. `commandAllows` (lines 182 to 192, comment included): replace the `staff_roles/{uid}` read by `const live = await roles.liveRolesOf(admin, admin.firestore(), uid, Date.now()); return loanApproveCommand(null).authorize(fromAssignments(live)) === null;` (keep the try/catch: any error = false). `liveRolesOf` also reads Auth and `user_accounts`, so it is 2 more reads than today for a caller who may see loans, uncached; it can share the live-record read with `callerMoney` if both are done once (open choice).
+3. the call at the end of the handler (`approveOk`, line 498) stays as it is.
+No change in dash-ext.js or dash-scope.js (the `approve` attach in `requestItemsOf` and the `shape` rule only look at `approveOk` and `canSeeLoans`).
+Tests to change: tests/dash-summary.test.js "loan queues" (the `staff_roles` seeds U-MU/QA become role_assignments records; an hr_approver record is `code: 'hra'`; "disabled"/"inactive" cases become a closing or ended record, a disabled Auth user, a `user_accounts` status other than active), and the `staff_roles` seeds in dev/emulator/dash-summary.js (lines near "loan Approve" and "role-only owner"). Effect on screens: the open decision above (the two lists disagree) goes away: an HR Approver sees Approve exactly when the loans block says they hold the role.

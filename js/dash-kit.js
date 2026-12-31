@@ -4,7 +4,7 @@
    no fetch, no kit load, today's renderDashboard() page is drawn exactly as before.
    With the flag on it asks /.netlify/functions/dash-summary (identity comes from the ID token only; nothing the page sends can widen scope)
    and hands the response to the kit screen as `model`. Any failure (no token, network, non-200, kit does not load, render error) draws the
-   old dashboard. Every button is view-only (dashKitAction does nothing) EXCEPT the loan Approve: DASHK_LOAN_APPROVE (below, OFF) lets the screen
+   old dashboard. The look-only test login (qaCanLook) opens it too, with a full read view and no Approve. Every button is view-only (dashKitAction does nothing) EXCEPT the loan Approve: DASHK_LOAN_APPROVE (below, OFF) lets the screen
    show Approve on a loan row that carries `approve`, and dashKitSendApprove() posts to /.netlify/functions/cmd-loan-approve with the signed-in
    person's own ID token. With the constant off, the screen is told nothing about it and every loan row shows the Review button.
    Docs: docs/claude/dashboard-scope.md */
@@ -15,9 +15,13 @@ const DASHK_PILOT_USERS = [];   // sign-in names (session.u). Empty = off. Add a
 const DASHK_LOAN_APPROVE = false;
 const DASHK_APPROVE_URL = '/.netlify/functions/cmd-loan-approve';
 
+// The look-only test login: THE shared check (qaCanLook, js/shared.js). It opens this screen with the pilot list empty, as it opens every kit screen
+// (kitEnabled lets it in); the function then answers it with a full read view. Never add its name to DASHK_PILOT_USERS.
+function dashKitLook() { try { return typeof qaCanLook === 'function' && qaCanLook() === true; } catch (e) { return false; } }
+
 function dashKitOn() {
   const s = typeof session !== 'undefined' && session ? session : null;
-  return !!(s && s.u && DASHK_PILOT_USERS.indexOf(s.u) > -1 && typeof kitEnabled === 'function' && kitEnabled());
+  return !!(s && s.u && (DASHK_PILOT_USERS.indexOf(s.u) > -1 || dashKitLook()) && typeof kitEnabled === 'function' && kitEnabled());
 }
 
 async function dashKitFetch() {
@@ -51,7 +55,7 @@ async function dashKitSendApprove(body) {
 // The screen's options: the switch constant decides whether the loan Approve parts are handed over at all.
 function dashKitProps(model, refresh) {
   const p = { model, onAction: dashKitAction };
-  if (DASHK_LOAN_APPROVE === true) { p.loanApprove = true; p.sendApprove = dashKitSendApprove; p.onRefresh = refresh; }
+  if (DASHK_LOAN_APPROVE === true && !dashKitLook()) { p.loanApprove = true; p.sendApprove = dashKitSendApprove; p.onRefresh = refresh; }
   return p;
 }
 
@@ -71,4 +75,4 @@ function dashKitShow(m, drawOld) {
   return true;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { DASHK_PILOT_USERS, DASHK_LOAN_APPROVE, dashKitOn, dashKitShow, dashKitFetch, dashKitSendApprove, dashKitProps };
+if (typeof module !== 'undefined' && module.exports) module.exports = { DASHK_PILOT_USERS, DASHK_LOAN_APPROVE, dashKitLook, dashKitOn, dashKitShow, dashKitFetch, dashKitSendApprove, dashKitProps };

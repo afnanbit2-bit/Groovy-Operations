@@ -262,6 +262,12 @@ export function newRequestId(rnd) {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => { const n = Math.floor(r() * 16); return (ch === 'x' ? n : (n & 3) | 8).toString(16) })
 }
 
+/** Is this the look-only test login's view? The function says so (`scope.lookOnly`); that view draws Review links only, never Approve, whatever else it holds. */
+export const isLookOnly = (model) => !!(model && model.scope && model.scope.lookOnly === true)
+
+/** Is the loan Approve button switched on for this model? Off for the page switch, for a missing send function and for the look-only view. */
+export const approveOn = (model, switchOn, hasSend) => switchOn === true && hasSend === true && !isLookOnly(model)
+
 /** Does this item carry what the command needs? (the server sends `approve` only to a permitted caller who is not previewing or acting) */
 export const canApprove = (item) => !!(item && item.type === 'loan' && item.approve && typeof item.approve.loanId === 'string' && item.approve.loanId
   && Number.isSafeInteger(item.approve.amount) && item.approve.amount > 0 && typeof item.approve.version === 'string')

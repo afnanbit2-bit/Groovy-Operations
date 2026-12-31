@@ -146,3 +146,5 @@ matrix and a regression differential over every path parsed from the rules).
 * Gate the VIEW with `qaCanLook()` and keep the WRITE check on the old list: the page opens, every save is refused by the write guard (`_gvInstallQaWriteGuard`) and by the rules.
 * The test fails otherwise: `tests/qa-look-everywhere.test.js` renders every page id as QA. A page closed on purpose goes on its `CLOSED_ON_PURPOSE` list with a reason (today: Master Accounts, owner decision).
 * A page that reads a collection QA cannot read needs `isQaRead() ||` on that rule first (`tests/qa-read-guard.test.js`); list it in the PR.
+
+* **Role dashboard (1 Jan 2027).** The dashboard opens for the test login through `qaCanLook()` (js/dash-kit.js) and, on the server, `role-access.js isLookOnly` (pinned address and uid). It gets a full look-only view (owner view, `previewRole` for the other templates) and never an `approve` object. See docs/claude/dashboard-scope.md.
