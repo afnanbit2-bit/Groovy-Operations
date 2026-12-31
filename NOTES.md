@@ -2000,3 +2000,6 @@
 - The look-only login sees every tab as an Owner would, all saving buttons off. Its write guard lets role-grant through only when address (`?look=`) and body name the same read.
 - `rpgMayGive` names the granting codes: change it with a `grantedBy` in `js/roles-core.js` (tests/kit-roles.test.js compares them).
 - Browser test: `dev/emulator/roles-screens.js` (no emulator, no Java: the real functions on an in-memory Firestore).
+
+## CSS order for the roles page (31 Dec 2026, no sw bump beyond v615)
+- The roles banner CSS sits just before the ph-mod-* trailing run of css/main.css (`/* roles-page START/END */`), tokens only. Gotcha: a new CSS block goes before that run, never after it; the ph-* suites fail otherwise.
