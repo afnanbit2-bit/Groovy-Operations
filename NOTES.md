@@ -1914,6 +1914,8 @@
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
 
 # Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v610: main has v603)
 - View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
 - The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
 - Test: tests/acct-view.test.js.
@@ -1924,3 +1926,7 @@
 - acctConsGenerate and acctCloseMonth take an optional ui {no, ask}: refusals on the page, a kit window instead of confirm(). A yes after the figures moved while the window was open is refused.
 - The close list is _acctCloseBlockers from js/acct-view.js (PR 294, merged into this branch).
 - Warehouse Sales vm.cap is now _WHS_LOAD_CAP*_WHS_MAX_PAGES, as the old page prints it.
+
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.

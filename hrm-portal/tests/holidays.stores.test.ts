@@ -62,7 +62,11 @@ describe('save', () => {
     expect(copy[0]).toMatchObject({ op: 'set', id: 'holidays' })
     expect(Object.keys(copy[0].data!).sort()).toEqual(['holidays', 'updatedAt', 'updatedBy'])
     expect(copy[0].data!.holidays).toEqual(w[0].data!.holidays)
-    w.splice(w.indexOf(copy[0]), 1) // the rest is the main app's three writes, untouched
+    w.splice(w.indexOf(copy[0]), 1)
+    const leave = w.filter((c) => c.collection === 'hrm_policy_public') // the workers' leave copy holds the dates too, so a moved day off moves there as well
+    expect(leave).toHaveLength(1)
+    expect(leave[0].data!.leaveHolidays).toEqual([inMonth(10), inMonth(20)])
+    w.splice(w.indexOf(leave[0]), 1) // the rest is the main app's three writes, untouched
     expect(w.map((c) => [c.op, c.collection])).toEqual([['update', 'hrm_policies'], ['set', 'policy_change_log'], ['set', 'hrm_notifications']])
     expect(w[0].id).toBe('main')
     expect(Object.keys(w[0].data!).sort()).toEqual(['holidays', 'lastUpdatedAt', 'lastUpdatedBy'])
@@ -85,17 +89,51 @@ describe('save', () => {
       expect(W(f)).toEqual([])
     }
   })
-  it('moon dates not confirmed, duplicate days and no change write nothing', async () => {
+  it('duplicate days and no change write nothing', async () => {
     vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
     sign('owner', 'afnan')
     const st = useHolidaysStore()
     await st.load()
-    const moon = draftWith([[inMonth(20), 'Eid al-Fitr']])
-    moon.rows[0] = { ...moon.rows[0], moon: true, confirmed: false, source: 'suggested', suggestedDate: inMonth(20) }
-    expect((await st.save(moon, 'A fine reason')).message).toMatch(/moon sighting/)
     expect((await st.save(draftWith([[inMonth(20), 'A'], [inMonth(20), 'B']]), 'A fine reason')).message).toContain('already on the list')
     expect((await st.save(draftWith([]), 'A fine reason')).message).toBe('No change.')
     expect(W(f)).toEqual([])
+  })
+  it('an expected date saves and tells nobody; moving and confirming it tells everyone, in one row that moves', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
+    sign('owner', 'afnan')
+    const st = useHolidaysStore()
+    await st.load()
+    const d = draftWith([[inMonth(10), 'Eid al-Fitr']])
+    d.rows[0] = { ...H.setRowName(d.rows[0], 'Eid al-Fitr'), days: 3 }
+    expect((await st.save(d, 'Dates for the year')).ok).toBe(true)
+    const days = (a: number, status: string) => [0, 1, 2].map((i) => ({ date: inMonth(a + i), name: 'Eid al-Fitr', status }))
+    let w = W(f)
+    expect(w.map((c) => c.collection)).not.toContain('hrm_notifications')
+    expect(w.find((c) => c.collection === 'hrm_policies')!.data!.holidays).toEqual(days(10, 'expected'))
+    expect(w.find((c) => c.collection === 'hrm_public')!.data!.holidays).toEqual(days(10, 'expected')) // the copy workers read carries the mark
+    expect((await st.mark(H.holidayGroups(st.list)[0], 1, 'expected')).message).toMatch(/moved to .* still expected\. Everyone is told/)
+    expect(st.list).toEqual(days(11, 'expected'))
+    expect((await st.mark(H.holidayGroups(st.list)[0], 0, 'confirmed')).ok).toBe(true)
+    expect(st.list).toEqual(days(11, 'confirmed'))
+    w = W(f)
+    const notes = w.filter((c) => c.collection === 'hrm_notifications').map((c) => String(c.data!.message))
+    expect(notes).toHaveLength(2)
+    expect(notes[0]).toContain(H.EXPECTED_UR)
+    expect(notes[1]).toMatch(/confirmed/)
+    const logs = w.filter((c) => c.collection === 'policy_change_log')
+    expect(logs).toHaveLength(3) // every change is in the log
+    expect(logs[1].data).toMatchObject({ oldValue: days(10, 'expected'), newValue: days(11, 'expected') })
+  })
+  it('a list somebody else changed meanwhile is not written over', async () => {
+    vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')
+    sign('owner', 'afnan')
+    const st = useHolidaysStore()
+    await st.load()
+    await f.update('hrm_policies', 'main', { holidays: [{ date: inMonth(5), name: 'Theirs' }] })
+    const n = W(f).length
+    expect((await st.save(draftWith([[inMonth(20), 'Mine']]), 'A fine reason')).message).toMatch(/changed by someone else/)
+    expect(W(f)).toHaveLength(n)
+    expect(st.list).toEqual([{ date: inMonth(5), name: 'Theirs' }])
   })
   it('the store refuses when the rules refuse (denied write): not saved, the shared list is untouched', async () => {
     vi.stubEnv('VITE_HOLIDAYS_WRITE', 'live')

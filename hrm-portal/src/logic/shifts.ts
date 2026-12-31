@@ -203,9 +203,19 @@ function otPolicy(p: Rec, invalid: string[]): OtPolicy {
   }
 }
 
+/** Set on a holiday that follows the moon: 'expected' (saved before the moon was sighted) or 'confirmed'. A row without one counts as confirmed. */
+export type HolidayStatus = 'expected' | 'confirmed'
+export function holidayRow(date: string, name: string, status?: unknown): Holiday {
+  return status === 'expected' || status === 'confirmed' ? { date, name, status } : { date, name }
+}
+/** The name as every attendance and leave view shows it. */
+export const holidayLabel = (h: Holiday): string => h.name + (h.status === 'expected' ? ' (expected)' : '')
+/** _hshiftHolClash: two holidays share a day only when one of them follows the moon (and they are not the same one twice). */
+export const holidayClash = (list: Holiday[], row: Holiday): boolean => list.some((h) => h.date === row.date && (h.name.toLowerCase() === row.name.toLowerCase() || (!h.status && !row.status)))
 export interface Holiday {
   date: string
   name: string
+  status?: HolidayStatus
 }
 const holName = (n: unknown) => (typeof n === 'string' ? n.trim().replace(/\s+/g, ' ') : '')
 function holidayList(raw: unknown, bad: string[]): Holiday[] {
@@ -215,16 +225,14 @@ function holidayList(raw: unknown, bad: string[]): Holiday[] {
     bad.push('holidays')
     return out
   }
-  const seen: Record<string, boolean> = {}
   raw.forEach((x: any, i: number) => {
     const ok = x && typeof x === 'object' && !Array.isArray(x) && isDay(x.date)
     const name = ok ? holName(x.name) : ''
-    if (!ok || !name || name.length > HOLIDAY_NAME_MAX || Object.prototype.hasOwnProperty.call(seen, x.date) || out.length >= HOLIDAY_MAX) {
+    if (!ok || !name || name.length > HOLIDAY_NAME_MAX || holidayClash(out, holidayRow(x.date, name, x.status)) || out.length >= HOLIDAY_MAX) {
       bad.push('holidays[' + i + ']')
       return
     }
-    seen[x.date] = true
-    out.push({ date: x.date, name })
+    out.push(holidayRow(x.date, name, x.status))
   })
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   return out
@@ -293,7 +301,8 @@ export function shiftPolicy(policies: unknown): NormPolicy {
   const holidays = holidayList(p.holidays, invalid)
   const holidayMap: Record<string, string> = Object.create(null)
   holidays.forEach((h) => {
-    holidayMap[h.date] = h.name
+    const w = holidayLabel(h)
+    holidayMap[h.date] = holidayMap[h.date] ? holidayMap[h.date] + ' and ' + w : w
   })
   const rawT: Rec = p.shiftTemplates && typeof p.shiftTemplates === 'object' && !Array.isArray(p.shiftTemplates) ? p.shiftTemplates : {}
   const templates = {} as Record<TemplateKey, Template>

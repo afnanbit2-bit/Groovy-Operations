@@ -194,6 +194,13 @@ async function _plibRead(k,force,full){   // one part; full: all of it or only w
 }
 // Only the product records, for another section (Production Ops, Standards). old: the new read failed, so this is the last saved copy.
 async function plibArticlesLoad(){await _plibOpenCopy();await(_plibRun||_plibRead('art'));_plibKeep();}
+// The barcodes, names and sizes, for Receive stock (js/receive-stock.js). bars is the list's own table, so an old or a duplicate barcode means the same there as here.
+async function plibBarsLoad(){await _plibOpenCopy();await(_plibRun||Promise.all(['art','shop'].map(k=>_plibRead(k))));_plibKeep();}
+function plibBars(){   // null: never read on this device
+  if(!_plibD||!_plibD.art||!_plibD.shop)return null;
+  const M=_plibModel(),list=M.items.filter(i=>i.code&&!i.ret).map(i=>({a:i.code,name:i.name,sizes:i.sizes,text:i.text}));
+  return{bars:M.bars,list,byCode:new Map(M.items.filter(i=>i.code).map(i=>[i.code,{a:i.code,name:i.name,sizes:i.sizes}]))};
+}
 function plibArticles(){
   const l=_plibD&&_plibD.art&&Object.values(_plibD.art),bad=!!(_plibD&&_plibD.P.art&&_plibD.P.art.err);
   return{state:l?l.length?'ok':'empty':bad?'failed':'loading',list:l||null,old:bad};

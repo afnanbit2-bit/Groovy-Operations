@@ -28,6 +28,9 @@ const INPUTS: unknown[] = [
   [{ date: '2026-02-30', name: 'Bad day' }, { date: 'bad', name: 'x' }, { date: ' 2026-05-01 ', name: 'Labour Day' }],
   [{ date: '2026-05-01', name: 'x'.repeat(60) }], [{ date: '2026-05-01', name: 'x'.repeat(61) }],
   many.slice(0, 60), many,
+  // the moon mark (30 Dec 2026)
+  [{ date: '2027-03-10', name: 'Eid', status: 'expected' }, { date: '2027-03-11', name: 'Eid', status: 'confirmed' }, { date: '2027-03-12', name: 'Eid', status: 'odd' }],
+  [{ date: '2027-08-14', name: 'Fixed' }, { date: '2027-08-14', name: 'Moon', status: 'expected' }], [{ date: '2027-08-14', name: 'Moon', status: 'expected' }, { date: '2027-08-14', name: 'moon' }],
 ]
 
 describe('validateHolidays / holidaySummary / dayWords match the originals', () => {
@@ -44,6 +47,29 @@ describe('validateHolidays / holidaySummary / dayWords match the originals', () 
   })
 })
 
+describe('expected holidays: both apps say the same', () => {
+  const x = (date: string, name: string, status?: string) => (status ? { date, name, status } : { date, name })
+  const A = [x('2027-03-10', 'Eid', 'expected'), x('2027-03-11', 'Eid', 'expected'), x('2027-03-23', 'Fixed'), x('2027-08-14', 'Fixed 2')]
+  const LISTS: any[] = [[], A, A.map((h) => ({ ...h, status: h.status && 'confirmed' })), [x('2027-03-11', 'Eid', 'expected'), x('2027-03-12', 'Eid', 'expected'), ...A.slice(2)], A.slice(2), A.slice(0, 1),
+    [x('2027-08-14', 'Fixed 2'), x('2027-08-14', 'Moon', 'expected')], [x('2027-03-10', 'Eid'), x('2027-03-11', 'Eid')]]
+  it('grouping, the notice, the reminder, the payroll hold and the day label', () => {
+    for (const a of LISTS) {
+      const la = H.storedList({ holidays: a })
+      expect(la).toEqual(j(O.hshiftPolicy({ holidays: a }).holidays))
+      expect(H.holidayGroups(la)).toEqual(j(O.hshiftHolidayGroups(la)))
+      for (const b of LISTS) expect(H.holidayNotice(la, H.storedList({ holidays: b }))).toBe(O.hshiftHolidayNotice(la, H.storedList({ holidays: b })))
+      for (const d of ['2027-03-04', '2027-03-05', '2027-03-15', '2027-08-09']) expect(H.holidaysDue(a, d)).toEqual(j(O.hshiftHolidaysDue(a, d)))
+      for (const [s, e] of [['2027-03-01', '2027-03-31'], ['2027-02-01', '2027-02-28'], ['2027-03-11', '2027-03-20'], ['2027-08-01', '2027-08-31']]) expect(H.payHoldText(a, s, e)).toBe(O.hshiftPayHoldText(a, s, e))
+      const pol = { shiftTemplatesActive: true, shiftTemplatesFrom: '', holidays: a }
+      for (const d of ['2027-03-09', '2027-03-10', '2027-03-12', '2027-08-14']) {
+        expect(S.holidayOf(S.shiftPolicy(pol), d)).toBe(O.hshiftHolidayOf(O.hshiftPolicy(pol), d))
+        expect(L.holidayFn(pol)(d)).toBe(O.hleaveHolidayFn(pol)(d))
+      }
+      expect(L.holidayDates(pol)).toEqual(j(O.hleaveHolidayDates(pol)))
+    }
+  })
+})
+
 describe('what the portal writes is read back the same by the main app', () => {
   const d0 = H.startDraft(2026, [], H.suggestFor(2026, [
     { date: '2026-03-23 00:00:00', name: 'Pakistan Day', type: 'public', rule: '03-23' },
@@ -51,12 +77,12 @@ describe('what the portal writes is read back the same by the main app', () => {
     { date: '2026-08-14 00:00:00', name: 'Independence Day', type: 'public', rule: '08-14' },
   ], '2026-01-01'))
   const eid = d0.rows.find((r) => r.moon)!
-  const draft = { ...d0, rows: d0.rows.map((r) => (r.id === eid.id ? H.shiftRow(r, 1) : r)) } // HR moved Eid to 21 Mar
+  const draft = { ...d0, rows: d0.rows.map((r) => (r.id === eid.id ? H.setRowExpected(r, false) : r)) } // Eid is suggested for 21 Mar (a day after the package) and confirmed
   const plan = H.planSave([], draft)
   it('plan is ok and is exactly the validated list', () => {
     expect(plan.ok).toBe(true)
     if (!plan.ok) return
-    expect(plan.newList).toEqual([{ date: '2026-03-21', name: 'Eid al-Fitr' }, { date: '2026-03-23', name: 'Pakistan Day' }, { date: '2026-08-14', name: 'Independence Day' }])
+    expect(plan.newList).toEqual([{ date: '2026-03-21', name: 'Eid al-Fitr', status: 'confirmed' }, { date: '2026-03-23', name: 'Pakistan Day' }, { date: '2026-08-14', name: 'Independence Day' }])
     expect(j(O.hshiftValidateHolidays(plan.newList)).value).toEqual(plan.newList)
   })
   it('the original reader, the leave day count and the portal ports agree', () => {

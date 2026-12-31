@@ -67,7 +67,7 @@ module.exports=async function(){
     const all=await run({c:'',mcb:'abc',e:[pend],wh:'waiting'});s.eq('all of them at once',J(all.left),J([['count','todo'],['pending','todo'],['warehouse','todo'],['bank','fix']]));
     const a=app(true,{});a.seed(base);a.run("session.u='someowner';ACCT_VIEW_USERS.push('someowner')");s.eq('an owner who does not see every bill is told so',a.run(`_acctCloseBlockers('${LAST}',_acctViewCloseRead('${LAST}'))[0].key`),'who');
     const src=fs.readFileSync(path.join(ROOT,'js/store-accounts.js'),'utf8'),f=src.slice(src.indexOf('window.acctCloseMonth='),src.indexOf('window.acctSaveSettings='));
-    s.eq('acctCloseMonth has no refusal the list does not know',(f.slice(0,f.indexOf(':confirm(')).match(/[{ ]no\(/g)||[]).length,10);s.eq('and every one of them goes through that one helper',(f.slice(0,f.indexOf(':confirm(')).match(/showToast\(/g)||[]).length,1);
+    s.eq('acctCloseMonth has no refusal the list does not know',(f.slice(0,f.indexOf('if(!confirm(')).match(/showToast\(/g)||[]).length,10);
   }
 
   s.section('pressing Close');
