@@ -1972,7 +1972,7 @@
 - QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
 - No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
 - Repairs are look only: QC writes both ends in `qcDispositions`.
-- Round 2 (owner, 31 Dec): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
+- Round 2 (owner, 1 Jan): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
 - Accounts and rates per operation: a later round, nothing of it is in the code.
 - No conversion for round-1 entries (`out` without `made`): none was ever live.
 - Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
