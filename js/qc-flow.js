@@ -501,24 +501,22 @@ function qcfDueStatus(firstLotDay,today,policy){
 
 /* ===== QC ROSTER: PLACEHOLDER DATA (one block; tests/name-guard-allow.json counts its names) ============================================
    employee id -> {name, role:'qc_checker'|'packing'|'qc_manager', stations:[login the person may act under]}.
-   THE IDS BELOW ARE PLACEHOLDERS (EMP-PLACEHOLDER-<name>): no real employee id is in this repository's code or fixtures (read: js/hrm.js keeps the
-   id in employees/{id}._id; tests use 'EMP-017'-style fixtures only). Before go-live an owner replaces each id with the person's real employees id
-   (GO-LIVE-ACCOUNTS.md). The roles and stations are read from the owner's notes (roles-not-names-plan) and are UNVERIFIED for Fawad.
+   THE KEYS BELOW ARE THE REAL employees/{id} document ids (js/hrm.js keeps the id in employees/{id}._id; staff_directory/{id} uses the same id). The roles and
+   stations are read from the owner's notes (roles-not-names-plan). The Packing Team is Faizan and Basit only (a third packer is pending Ammar's answer).
    netlify/lib/qc-pin-core.js holds the same block (a drift test compares them). ================================================================ */
 /* transition: personal logins (review lead 3, 1 Jan 2027). With the switch on, Haris's and Faizan's OWN logins (haris, faizan) need a PIN stamp like every save, and the
    QC Team / Packing Team logins are usable only once the station logins are wanted (their rows and lists are in the branch, and switch-gated: js/qc-v1-write.js). So, for the transition only, the person whose own login it is may also stamp
    under it: QCF_TRANSITION_PERSONAL = {employee id: that person's own login}. It opens NO new right (both logins already act as QC checkers today; only the person
    who owns the login can stamp there). TO REMOVE once everybody works on the station logins: set it to {} (here AND in netlify/lib/qc-pin-core.js; a test holds them equal). */
-const QCF_TRANSITION_PERSONAL=Object.freeze({'EMP-PLACEHOLDER-haris':'haris','EMP-PLACEHOLDER-faizan':'faizan'});
+const QCF_TRANSITION_PERSONAL=Object.freeze({'zCuTdnXxgp0LfQbWZ2d8':'haris','EgngetnoSn4o5lX0o6sa':'faizan'});
 function _qcfTp(id,list){const x=QCF_TRANSITION_PERSONAL[id];return Object.freeze(x?list.concat([x]):list);}
 const QCF_ROSTER=Object.freeze({
-  'EMP-PLACEHOLDER-haris':   Object.freeze({name:'Haris',   role:'qc_checker',stations:_qcfTp('EMP-PLACEHOLDER-haris',['qcteam'])}),
-  'EMP-PLACEHOLDER-rida':    Object.freeze({name:'Rida',    role:'qc_checker',stations:Object.freeze(['qcteam'])}),
-  'EMP-PLACEHOLDER-usman':   Object.freeze({name:'Usman',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
-  'EMP-PLACEHOLDER-shahmeer':Object.freeze({name:'Shahmeer',role:'qc_manager',stations:Object.freeze(['qcteam','shahmeer'])}),
-  'EMP-PLACEHOLDER-faizan':  Object.freeze({name:'Faizan',  role:'packing',   stations:_qcfTp('EMP-PLACEHOLDER-faizan',['packing'])}),
-  'EMP-PLACEHOLDER-basit':   Object.freeze({name:'Basit',   role:'packing',   stations:Object.freeze(['packing'])}),
-  'EMP-PLACEHOLDER-fawad':   Object.freeze({name:'Fawad',   role:'packing',   stations:Object.freeze(['packing'])})
+  'zCuTdnXxgp0LfQbWZ2d8':   Object.freeze({name:'Haris',   role:'qc_checker',stations:_qcfTp('zCuTdnXxgp0LfQbWZ2d8',['qcteam'])}),
+  'rYUYvHOW5d99nCQUTFYI':    Object.freeze({name:'Rida',    role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  '1ATslTw0wPhTANjZXrRo':   Object.freeze({name:'Usman',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  'qtfh2MUMV0n0L8elTr4f':Object.freeze({name:'Shahmeer',role:'qc_manager',stations:Object.freeze(['qcteam','shahmeer'])}),
+  'EgngetnoSn4o5lX0o6sa':  Object.freeze({name:'Faizan',  role:'packing',   stations:_qcfTp('EgngetnoSn4o5lX0o6sa',['packing'])}),
+  '23emq8kecqo1G7P7eO68':   Object.freeze({name:'Basit',   role:'packing',   stations:Object.freeze(['packing'])})
 });
 /* ===== end of the roster ==================================================================================================================== */
 const QCF_ROSTER_ROLES=Object.freeze(['qc_checker','packing','qc_manager']);

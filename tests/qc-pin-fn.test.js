@@ -56,7 +56,7 @@ async function body(env, errs) {
   const everything = [];   // every response body, for the "no PIN anywhere" check
   const P = async (tok, b) => { const r = await post(tok, b); everything.push(r.raw); return r; };
 
-  const E = { haris: 'EMP-PLACEHOLDER-haris', faizan: 'EMP-PLACEHOLDER-faizan', shahmeer: 'EMP-PLACEHOLDER-shahmeer', basit: 'EMP-PLACEHOLDER-basit', rida: 'EMP-PLACEHOLDER-rida', arfat: 'EMP-999', claude: 'EMP-998', mustafa: 'EMP-997', afnan: 'EMP-996' };
+  const E = { haris: 'zCuTdnXxgp0LfQbWZ2d8', faizan: 'EgngetnoSn4o5lX0o6sa', shahmeer: 'qtfh2MUMV0n0L8elTr4f', basit: '23emq8kecqo1G7P7eO68', rida: 'rYUYvHOW5d99nCQUTFYI', arfat: 'EMP-999', claude: 'EMP-998', mustafa: 'EMP-997', afnan: 'EMP-996' };
   const PIN = '907314', BAD = '135792', NEW = '246801';
 
   s.section('function shape (guard: tests/netlify-modern.test.js)');
@@ -135,7 +135,7 @@ async function body(env, errs) {
   s.section('status: manager only, never a hash');
   r = await P('shahmeer', { action: 'status' });
   const row = u => (r.body.people || []).find(p => p.employeeId === u);
-  s.ok('a manager lists the whole roster with has-PIN / locked', r.code === 200 && r.body.people.length === 7 && row(E.faizan).hasPin === true && row(E.haris).hasPin === false && row(E.faizan).locked === false && !row(E.claude) && row(E.shahmeer).role === 'qc_manager' && row(E.shahmeer).name === 'Shahmeer', J(r.body).slice(0, 200));
+  s.ok('a manager lists the whole roster with has-PIN / locked', r.code === 200 && r.body.people.length === 6 && row(E.faizan).hasPin === true && row(E.haris).hasPin === false && row(E.faizan).locked === false && !row(E.claude) && row(E.shahmeer).role === 'qc_manager' && row(E.shahmeer).name === 'Shahmeer', J(r.body).slice(0, 200));
   await P('afnan', { action: 'set', employeeId: E.basit, pin: PIN });
   for (let i = 0; i < 5; i++) await P('packing', { action: 'verify', employeeId: E.basit, pin: BAD });
   r = await P('mustafa', { action: 'status' });
@@ -146,7 +146,7 @@ async function body(env, errs) {
   s.section('people: the by-name list, roster people only, managers only');
   r = await P('shahmeer', { action: 'people' });
   const want = Object.keys(core.ROSTER).map(id => ({ employeeId: id, displayName: core.ROSTER[id].name, role: core.ROSTER[id].role, station: core.ROSTER[id].stations[0] }));
-  s.ok('the QC manager gets exactly {employeeId, displayName, role, station} for every roster person', r.code === 200 && J(r.body.people) === J(want) && r.body.people.length === 7 && r.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station'), J(r.body).slice(0, 200));
+  s.ok('the QC manager gets exactly {employeeId, displayName, role, station} for every roster person', r.code === 200 && J(r.body.people) === J(want) && r.body.people.length === 6 && r.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station'), J(r.body).slice(0, 200));
   s.ok('only QC and Packing roles are listed (no manager-of-managers, no owner, no stranger)', r.body.people.every(p => ['qc_checker', 'packing', 'qc_manager'].indexOf(p.role) > -1) && !r.body.people.some(p => p.employeeId === E.afnan || p.employeeId === E.mustafa || p.employeeId === E.claude));
   s.ok('the answer carries no hash, salt, count, lock or PIN flag', !/"hash"|"salt"|"fails"|"locked"|"hasPin"|"lockedAt"/.test(r.raw));
   s.ok('the ops manager and an owner may read it', (await P('mustafa', { action: 'people' })).code === 200 && (await P('afnan', { action: 'people' })).code === 200);
@@ -258,9 +258,9 @@ async function body(env, errs) {
   s.ok('same people may set a PIN, for every roster person and every login', Object.keys(core.ROSTER).every(id => Object.keys(core.PEOPLE).every(u => core.canManagePinOf(u, id) === a.run('qcfCanManagePin(' + J(u) + ',' + J(id) + ')'))));
   const a2 = harness.loadApp({ files: [] });
   for (const f of ['js/ph-core.js', 'js/qc-flow.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace("name:'Rida',    role:'qc_checker'", "name:'Rida',    role:'qc_manager'"), a2.ctx, { filename: f });
-  s.ok('(modified roster, second QC manager) the browser rule matches the server: QC manager cannot manage another QC manager or self, ops manager and owner can', a2.run('qcfPerson("EMP-PLACEHOLDER-rida").role') === 'qc_manager' && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-rida")') === false && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-shahmeer")') === false && a2.run('qcfCanManagePin("mustafa","EMP-PLACEHOLDER-rida")') === true && a2.run('qcfCanManagePin("afnan","EMP-PLACEHOLDER-rida")') === true && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-haris")') === true);
+  s.ok('(modified roster, second QC manager) the browser rule matches the server: QC manager cannot manage another QC manager or self, ops manager and owner can', a2.run('qcfPerson("rYUYvHOW5d99nCQUTFYI").role') === 'qc_manager' && a2.run('qcfCanManagePin("shahmeer","rYUYvHOW5d99nCQUTFYI")') === false && a2.run('qcfCanManagePin("shahmeer","qtfh2MUMV0n0L8elTr4f")') === false && a2.run('qcfCanManagePin("mustafa","rYUYvHOW5d99nCQUTFYI")') === true && a2.run('qcfCanManagePin("afnan","rYUYvHOW5d99nCQUTFYI")') === true && a2.run('qcfCanManagePin("shahmeer","zCuTdnXxgp0LfQbWZ2d8")') === true);
   s.ok('same person / station rule', Object.keys(core.ROSTER).every(id => Object.keys(core.PEOPLE).every(u => core.mayActUnder(id, u) === a.run('qcfMayActUnder(' + J(id) + ',' + J(u) + ')'))));
-  s.ok('same employee-id rule on odd inputs', ['constructor', '__proto__', '', null, 'EMP-1', 'EMP-PLACEHOLDER-haris', ' EMP-PLACEHOLDER-haris'].every(x => core.employeeOk(x) === a.run('qcfEmployeeOk(' + J(x) + ')')));
+  s.ok('same employee-id rule on odd inputs', ['constructor', '__proto__', '', null, 'EMP-1', 'zCuTdnXxgp0LfQbWZ2d8', ' zCuTdnXxgp0LfQbWZ2d8'].every(x => core.employeeOk(x) === a.run('qcfEmployeeOk(' + J(x) + ')')));
   s.ok('user-key rules agree on odd inputs', ['Haris@GROOVY.OP', 'haris@x.com', 'constructor', '__proto__', '', null, ' shahmeer '].every(u => core.userKey(u) === a.run('qcfUserKey(' + J(u) + ')')));
   s.eq('iterations match QCF_PIN_ITER', core.ITER, a.run('QCF_PIN_ITER'));
   s.eq('lock limit matches QCF_POLICY_DEFAULTS.pinLockAfter', core.LOCK_AFTER, a.run('QCF_POLICY_DEFAULTS.pinLockAfter'));
@@ -271,7 +271,7 @@ async function body(env, errs) {
   s.ok('same PIN format rule', ['1234', '123456', '123', '1234567', 'abcd', '12 4', ''].every(p => core.formatOk(p) === a.run('qcfPinFormatOk(' + J(p) + ')')));
   // the same check sequence through both: right, 4 wrong, locked, right-while-locked
   const seq = ['4821', '0000', '0000', '0000', '0000', '0000', '4821', 'x'];
-  let rb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","' + SALT + '",kdf)))()'));
+  let rb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","' + SALT + '",kdf)))()'));
   let rs = Object.assign({}, rb);
   const outB = [], outS = [];
   for (let i = 0; i < seq.length; i++) {

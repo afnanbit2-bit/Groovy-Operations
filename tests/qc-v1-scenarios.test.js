@@ -155,14 +155,14 @@ module.exports=async function(){
   s.section('7. EX-1007 two people, a locked PIN');
   {
     const out=JSON.parse(await arun(`
-      let A=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf),B=await qcfPinSet("EMP-PLACEHOLDER-haris","7350","${SALT}",kdf);
+      let A=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf),B=await qcfPinSet("zCuTdnXxgp0LfQbWZ2d8","7350","${SALT}",kdf);
       const res=[];
       for(let i=0;i<5;i++){const c=await qcfPinCheck(A,"0000",kdf,100+i);A=c.record;res.push(c.result+c.record.fails);}
       const a6=await qcfPinCheck(A,"4821",kdf,200);
       const b1=await qcfPinCheck(B,"7350",kdf,201);
       const reset=qcfPinReset(A,"shahmeer",300);
       const afterReset=await qcfPinCheck(reset.record,"4821",kdf,301);
-      const re=await qcfPinSet("EMP-PLACEHOLDER-faizan","9911","${SALT}",kdf);
+      const re=await qcfPinSet("EgngetnoSn4o5lX0o6sa","9911","${SALT}",kdf);
       const again=await qcfPinCheck(re,"9911",kdf,302);
       const chkReset=qcfPinReset(A,"haris",300);
       return JSON.stringify({res,aLocked:A.lockedAt,a6:a6.result,a6ok:a6.ok,bRes:b1.result,bOk:b1.ok,bFails:B.fails,bLocked:B.lockedAt,resetOk:reset.ok,afterReset:afterReset.result,again:again.result,chkReset:chkReset.ok});`));

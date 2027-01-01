@@ -4,10 +4,10 @@
     "hrm-portal/src/auth/userDefs.ts": {"abbas": 3, "afnan": 3, "ammar": 3, "arfat": 3, "asghar": 3, "babar": 3, "claude": 3, "daniyal": 3, "denim_accounts": 2, "denim_restock": 2, "faizan": 3, "haris": 3, "kashif": 1, "mustafa": 3, "packing": 4, "qcteam": 2, "raees": 3, "saim": 3, "sami": 3, "takhlique": 3, "umair": 3, "uzaib": 2, "waqas": 3, "zohaib": 3},
     "hrm-portal/src/data/devFixtures.ts": {"afnan": 24, "ammar": 4, "mustafa": 28, "packing": 2},
     "js/auth.js#USER_DEFS": {"abbas": 3, "afnan": 3, "ammar": 3, "arfat": 3, "asghar": 3, "babar": 3, "claude": 3, "daniyal": 3, "denim_accounts": 2, "denim_restock": 2, "faizan": 3, "haris": 3, "kashif": 1, "mustafa": 3, "packing": 4, "qcteam": 2, "raees": 3, "saim": 3, "sami": 3, "takhlique": 3, "umair": 3, "uzaib": 2, "waqas": 3, "zohaib": 3},
-    "js/qc-flow.js": {"afnan": 1, "ammar": 1, "claude": 1, "faizan": 3, "fawad": 1, "haris": 3, "mustafa": 1, "packing": 10, "qcteam": 6, "shahmeer": 3},
+    "js/qc-flow.js": {"afnan": 1, "ammar": 1, "claude": 1, "faizan": 3, "haris": 3, "mustafa": 1, "packing": 8, "qcteam": 6, "shahmeer": 3},
     "netlify/lib/hrm-userdefs.mjs": {"abbas": 1, "afnan": 1, "ammar": 1, "arfat": 1, "asghar": 1, "babar": 1, "claude": 1, "daniyal": 1, "denim_accounts": 1, "denim_restock": 1, "faizan": 1, "haris": 1, "mustafa": 1, "packing": 3, "qcteam": 1, "raees": 1, "saim": 1, "sami": 1, "takhlique": 1, "umair": 1, "uzaib": 1, "waqas": 1, "zohaib": 1},
     "netlify/lib/legacy-logins.js": {"abbas": 1, "afnan": 1, "ammar": 1, "arfat": 1, "asghar": 1, "babar": 1, "claude": 1, "daniyal": 1, "denim_accounts": 1, "denim_restock": 1, "faizan": 1, "haris": 1, "mustafa": 1, "packing": 1, "qcteam": 1, "raees": 1, "saim": 1, "sami": 1, "takhlique": 1, "umair": 1, "uzaib": 1, "waqas": 1, "zohaib": 1},
-    "netlify/lib/qc-pin-core.js": {"afnan": 1, "ammar": 1, "claude": 1, "faizan": 3, "fawad": 1, "haris": 3, "mustafa": 1, "packing": 7, "qcteam": 5, "shahmeer": 3},
+    "netlify/lib/qc-pin-core.js": {"afnan": 1, "ammar": 1, "claude": 1, "faizan": 3, "haris": 3, "mustafa": 1, "packing": 5, "qcteam": 5, "shahmeer": 3},
     "netlify/lib/signup-core.js": {"abbas": 1, "afnan": 2, "ammar": 2, "arfat": 1, "asghar": 1, "babar": 1, "claude": 1, "daniyal": 1, "denim_accounts": 1, "denim_restock": 1, "faizan": 1, "haris": 1, "mustafa": 1, "packing": 3, "qcteam": 1, "raees": 1, "saim": 1, "sami": 1, "takhlique": 1, "umair": 1, "uzaib": 1, "waqas": 1, "zohaib": 1}
   },
   "inCode": {

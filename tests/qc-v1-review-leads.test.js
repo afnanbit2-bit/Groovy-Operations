@@ -11,7 +11,7 @@ const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
   'js/ph-data.js':[["Object.freeze(['faizan','haris','shahmeer'])","Object.freeze(['faizan','haris','shahmeer','qcteam','packing'])"]]};
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const ROS={haris:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],rida:['EMP-PLACEHOLDER-rida','Rida','qc_checker'],faizan:['EMP-PLACEHOLDER-faizan','Faizan','packing']};
+const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker'],rida:['rYUYvHOW5d99nCQUTFYI','Rida','qc_checker'],faizan:['EgngetnoSn4o5lX0o6sa','Faizan','packing']};
 const stampFor=(who,station,o)=>{o=o||{};const r=ROS[who],now=o.iat||CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:station,iat:now,exp:o.exp||now+300000})+'.sig'};};
 const fresh=()=>{CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;const S=makeStore();seed(S);return S;};
 
@@ -154,7 +154,7 @@ module.exports=async function(){
     const core=require('../netlify/lib/qc-pin-core');
     const a=devs.haris.app;
     s.ok('server and browser roster agree (stations incl. the transition rows)',J(a.run('QCF_ROSTER'))===J(core.ROSTER));
-    s.ok('the server lets Haris verify under login haris and Faizan under faizan, nobody else',core.mayActUnder('EMP-PLACEHOLDER-haris','haris')&&core.mayActUnder('EMP-PLACEHOLDER-faizan','faizan')&&!core.mayActUnder('EMP-PLACEHOLDER-rida','haris')&&!core.mayActUnder('EMP-PLACEHOLDER-basit','faizan')&&!core.mayActUnder('EMP-PLACEHOLDER-haris','faizan'));
+    s.ok('the server lets Haris verify under login haris and Faizan under faizan, nobody else',core.mayActUnder('zCuTdnXxgp0LfQbWZ2d8','haris')&&core.mayActUnder('EgngetnoSn4o5lX0o6sa','faizan')&&!core.mayActUnder('rYUYvHOW5d99nCQUTFYI','haris')&&!core.mayActUnder('23emq8kecqo1G7P7eO68','faizan')&&!core.mayActUnder('zCuTdnXxgp0LfQbWZ2d8','faizan'));
     s.ok('one constant marks the transition (QCF_TRANSITION_PERSONAL), set to {} it removes the rows',a.run('Object.keys(QCF_TRANSITION_PERSONAL).length')===2);
   }
 

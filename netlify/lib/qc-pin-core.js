@@ -22,18 +22,17 @@ const PEOPLE = Object.freeze({
 });
 const MANAGERS = Object.freeze(['qc_manager', 'ops_manager', 'owner']);      // QCF_CLOSE_CHAIN: who resets a PIN
 /* ===== QC ROSTER: PLACEHOLDER DATA (same block as QCF_ROSTER in js/qc-flow.js; tests/qc-pin-fn.test.js fails on any difference) ============
-   employee id -> {name, role, stations}. The ids are PLACEHOLDERS (EMP-PLACEHOLDER-<name>): an owner swaps in the real employees ids at go-live. */
+   employee id -> {name, role, stations}. The keys are the real employees/{id} document ids. */
 // transition: personal logins (same constant as QCF_TRANSITION_PERSONAL in js/qc-flow.js; set to {} in BOTH to remove): the person whose own login it is may also verify under it.
-const TRANSITION_PERSONAL = Object.freeze({ 'EMP-PLACEHOLDER-haris': 'haris', 'EMP-PLACEHOLDER-faizan': 'faizan' });
+const TRANSITION_PERSONAL = Object.freeze({ 'zCuTdnXxgp0LfQbWZ2d8': 'haris', 'EgngetnoSn4o5lX0o6sa': 'faizan' });
 function tp(id, list) { const x = TRANSITION_PERSONAL[id]; return Object.freeze(x ? list.concat([x]) : list); }
 const ROSTER = Object.freeze({
-  'EMP-PLACEHOLDER-haris':   Object.freeze({ name: 'Haris',    role: 'qc_checker', stations: tp('EMP-PLACEHOLDER-haris', ['qcteam']) }),
-  'EMP-PLACEHOLDER-rida':    Object.freeze({ name: 'Rida',     role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
-  'EMP-PLACEHOLDER-usman':   Object.freeze({ name: 'Usman',    role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
-  'EMP-PLACEHOLDER-shahmeer':Object.freeze({ name: 'Shahmeer', role: 'qc_manager', stations: Object.freeze(['qcteam', 'shahmeer']) }),
-  'EMP-PLACEHOLDER-faizan':  Object.freeze({ name: 'Faizan',   role: 'packing',    stations: tp('EMP-PLACEHOLDER-faizan', ['packing']) }),
-  'EMP-PLACEHOLDER-basit':   Object.freeze({ name: 'Basit',    role: 'packing',    stations: Object.freeze(['packing']) }),
-  'EMP-PLACEHOLDER-fawad':   Object.freeze({ name: 'Fawad',    role: 'packing',    stations: Object.freeze(['packing']) })
+  'zCuTdnXxgp0LfQbWZ2d8':   Object.freeze({ name: 'Haris',    role: 'qc_checker', stations: tp('zCuTdnXxgp0LfQbWZ2d8', ['qcteam']) }),
+  'rYUYvHOW5d99nCQUTFYI':    Object.freeze({ name: 'Rida',     role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
+  '1ATslTw0wPhTANjZXrRo':   Object.freeze({ name: 'Usman',    role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
+  'qtfh2MUMV0n0L8elTr4f':Object.freeze({ name: 'Shahmeer', role: 'qc_manager', stations: Object.freeze(['qcteam', 'shahmeer']) }),
+  'EgngetnoSn4o5lX0o6sa':  Object.freeze({ name: 'Faizan',   role: 'packing',    stations: tp('EgngetnoSn4o5lX0o6sa', ['packing']) }),
+  '23emq8kecqo1G7P7eO68':   Object.freeze({ name: 'Basit',    role: 'packing',    stations: Object.freeze(['packing']) })
 });
 /* ===== end of the roster ===== */
 const EMP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;

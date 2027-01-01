@@ -16,7 +16,7 @@ const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]
 const KEYS='poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets,outcome,fault,note,undoes,reason,bundles'.split(',');
 // the drafted v2 field checks that matter here: only known keys, fault a string of 1..40, note a string of at most 200
 const rulesOk=d=>Object.keys(d).every(k=>KEYS.indexOf(k)>-1)&&(!('fault' in d)||(typeof d.fault==='string'&&d.fault.length>=1&&d.fault.length<=40))&&(!('note' in d)||(typeof d.note==='string'&&d.note.length<=200))&&(!('bundles' in d)||(Array.isArray(d.bundles)&&d.bundles.length<=60));
-const ROS={haris:['EMP-PLACEHOLDER-haris','Haris','qc_checker']};
+const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker']};
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const HQ=()=>{const r=ROS.haris,now=CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:'qcteam',iat:now,exp:now+3600000})+'.sig'};};
 const IDS=['count','size_article','shade','stitching','fabric','shape','measured_pieces','print'];

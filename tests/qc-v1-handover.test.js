@@ -13,7 +13,7 @@ const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
   'js/ph-data.js':[["Object.freeze(['faizan','haris','shahmeer'])","Object.freeze(['faizan','haris','shahmeer','qcteam','packing'])"]]};
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const ROS={haris:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],rida:['EMP-PLACEHOLDER-rida','Rida','qc_checker'],basit:['EMP-PLACEHOLDER-basit','Basit','packing'],fawad:['EMP-PLACEHOLDER-fawad','Fawad','packing']};
+const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker'],rida:['rYUYvHOW5d99nCQUTFYI','Rida','qc_checker'],basit:['23emq8kecqo1G7P7eO68','Basit','packing']};
 const stampFor=(who,station)=>{const r=ROS[who],now=CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:station,iat:now,exp:now+3600000})+'.sig'};};
 const IDS=['count','size_article','shade','stitching','fabric','shape','measured_pieces','print'];
 // the eight answers of one bundle; fail = {check id: note}; measured = [[chart, measured]]
@@ -126,7 +126,7 @@ module.exports=async function(){
   r=await p.transfer(PO,{S:33,M:40,L:25},{pin:BP()});
   s.ok('the STN for exactly passed + fixed (98) books',r.ok,r.msg);
   const stn=S.colKeys('stock_transfers').map(k=>S.get(k));
-  s.ok('the STN document: total 98, status booked, who (person + login) and emp',stn.length===1&&stn[0].total===98&&stn[0].status==='booked'&&stn[0].by==='Basit (Packing Team)'&&stn[0].emp==='EMP-PLACEHOLDER-basit'&&stn[0].poId===PO,J(stn));
+  s.ok('the STN document: total 98, status booked, who (person + login) and emp',stn.length===1&&stn[0].total===98&&stn[0].status==='booked'&&stn[0].by==='Basit (Packing Team)'&&stn[0].emp==='23emq8kecqo1G7P7eO68'&&stn[0].poId===PO,J(stn));
   s.eq('the PO keeps stockTransfers rows summing to 98',poNow().stockTransfers.reduce((n,x)=>n+x.qty,0),98);
   await p.refresh();
   pl=await pool(p);
@@ -152,7 +152,7 @@ module.exports=async function(){
   r=await pa.legacyReceive('PO-300',{S:10});
   s.ok('switch ON, Packing Team login, no stamp: refused, nothing saved',!r.ok&&/PIN/.test(r.msg)&&!(S.get('pos/PO-300').packingReceipts||[]).length,r.msg);
   r=await pa.legacyReceive('PO-300',{S:10},{pin:BP()});
-  s.ok('with the stamp the receipt saves and names the person and the employee id',r.ok&&S.get('pos/PO-300').packingReceipts[0].by==='Basit (Packing Team)'&&S.get('pos/PO-300').packingReceipts[0].emp==='EMP-PLACEHOLDER-basit',r.msg);
+  s.ok('with the stamp the receipt saves and names the person and the employee id',r.ok&&S.get('pos/PO-300').packingReceipts[0].by==='Basit (Packing Team)'&&S.get('pos/PO-300').packingReceipts[0].emp==='23emq8kecqo1G7P7eO68',r.msg);
 
   s.section('7. gaps: what the new core leaves that the old packing screens cannot read');
   // a) the B-stock sign-off, the count out of ironing, the A-stock box count and the stock receiver have no writer (mock screens 10, 13, 14, 17, 18)

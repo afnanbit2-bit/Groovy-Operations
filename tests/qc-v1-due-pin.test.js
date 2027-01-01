@@ -44,10 +44,10 @@ module.exports=async function(){
   s.ok('same pin + salt = same hash; a different salt gives another',h1===h2&&h1!==h3&&/^[0-9a-f]{64}$/.test(h1));
   const bad=async(code)=>{try{await run(code);return false;}catch(e){return true;}};
   s.ok('short salt, bad pin, no kdf refused',await bad('return qcfPinHash("1234","abc",kdf)')&&await bad('return qcfPinHash("12","'+SALT+'",kdf)')&&await bad('return qcfPinHash("1234","'+SALT+'")'));
-  s.ok('the pin is never stored in the record',(await run('const r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","'+SALT+'",kdf);return JSON.stringify(r).indexOf("4821")<0&&r.fails===0&&r.lockedAt===null&&r.employeeId==="EMP-PLACEHOLDER-faizan";')));
+  s.ok('the pin is never stored in the record',(await run('const r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","'+SALT+'",kdf);return JSON.stringify(r).indexOf("4821")<0&&r.fails===0&&r.lockedAt===null&&r.employeeId==="EgngetnoSn4o5lX0o6sa";')));
   s.ok('viewer and stranger hold no PIN',await bad('return qcfPinSet("claude","4821","'+SALT+'",kdf)')&&await bad('return qcfPinSet("arfat","4821","'+SALT+'",kdf)'));
   const out=await run(`
-    let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const log=[];const res=[];
+    let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);const log=[];const res=[];
     let c=await qcfPinCheck(r,"4821",kdf,1);res.push(c.result);log.push(c.log);r=c.record;
     for(let i=0;i<4;i++){c=await qcfPinCheck(r,"0000",kdf,10+i);res.push(c.result+c.record.fails);log.push(c.log);r=c.record;}
     const beforeLock=r.lockedAt;
@@ -58,18 +58,18 @@ module.exports=async function(){
   const o=JSON.parse(out);
   s.eq('sequence: right, 4 wrong, 5th wrong locks, right PIN refused while locked',o.res.join(','),'ok,wrong1,wrong2,wrong3,wrong4,locked5,locked5');
   s.ok('not locked before the 5th wrong try; locked at its time',o.beforeLock===null&&o.lockedAt===20);
-  s.ok('every try logged with {employeeId,at,result,fails}',o.log.length===7&&o.log.every(l=>l.employeeId==='EMP-PLACEHOLDER-faizan'&&'at' in l&&typeof l.result==='string'&&typeof l.fails==='number'));
-  s.ok('a right PIN resets the fail count',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);let c=await qcfPinCheck(r,"1111",kdf,1);c=await qcfPinCheck(c.record,"4821",kdf,2);return c.ok&&c.record.fails===0;`));
-  s.ok('a record is never changed in place',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const s0=JSON.stringify(r);await qcfPinCheck(r,"1111",kdf,1);return JSON.stringify(r)===s0;`));
-  s.ok('lock limit from the policy (3)',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);for(let i=0;i<3;i++){const c=await qcfPinCheck(r,"1111",kdf,i,3);r=c.record;}return r.lockedAt===2;`));
-  s.ok('no PIN set -> no_pin',await run(`const c=await qcfPinCheck({employeeId:"EMP-PLACEHOLDER-faizan",hash:"",fails:0,lockedAt:null},"4821",kdf,1);return c.result==="no_pin"&&!c.ok;`));
-  s.ok('a malformed pin is a wrong try, not a throw',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const c=await qcfPinCheck(r,"x",kdf,1);return c.result==="wrong"&&c.record.fails===1;`));
-  s.ok('reset by the QC manager clears the lock and blanks the PIN; entry logged',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);r.lockedAt=5;r.fails=5;const x=qcfPinReset(r,"shahmeer",99);return x.ok&&x.record.lockedAt===null&&x.record.fails===0&&x.record.hash===""&&x.log.result==="reset"&&x.log.by==="shahmeer"&&r.lockedAt===5;`));
-  s.ok('Mustafa and owners may reset (fallback)',a.run('["mustafa","afnan","ammar"].every(u=>qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan",hash:"x",fails:5,lockedAt:1},u,1).ok)'));
-  s.ok('a checker may not reset, nor the QA account',a.run('!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"haris",1).ok&&!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"claude",1).ok&&!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"faizan",1).ok'));
-  s.ok('a reset record can take a new PIN (check says no_pin until then)',await run(`const x=qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan",salt:"${SALT}",hash:"abc",fails:5,lockedAt:1},"shahmeer",1);const c=await qcfPinCheck(x.record,"4821",kdf,2);return c.result==="no_pin";`));
+  s.ok('every try logged with {employeeId,at,result,fails}',o.log.length===7&&o.log.every(l=>l.employeeId==='EgngetnoSn4o5lX0o6sa'&&'at' in l&&typeof l.result==='string'&&typeof l.fails==='number'));
+  s.ok('a right PIN resets the fail count',await run(`let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);let c=await qcfPinCheck(r,"1111",kdf,1);c=await qcfPinCheck(c.record,"4821",kdf,2);return c.ok&&c.record.fails===0;`));
+  s.ok('a record is never changed in place',await run(`let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);const s0=JSON.stringify(r);await qcfPinCheck(r,"1111",kdf,1);return JSON.stringify(r)===s0;`));
+  s.ok('lock limit from the policy (3)',await run(`let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);for(let i=0;i<3;i++){const c=await qcfPinCheck(r,"1111",kdf,i,3);r=c.record;}return r.lockedAt===2;`));
+  s.ok('no PIN set -> no_pin',await run(`const c=await qcfPinCheck({employeeId:"EgngetnoSn4o5lX0o6sa",hash:"",fails:0,lockedAt:null},"4821",kdf,1);return c.result==="no_pin"&&!c.ok;`));
+  s.ok('a malformed pin is a wrong try, not a throw',await run(`let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);const c=await qcfPinCheck(r,"x",kdf,1);return c.result==="wrong"&&c.record.fails===1;`));
+  s.ok('reset by the QC manager clears the lock and blanks the PIN; entry logged',await run(`let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);r.lockedAt=5;r.fails=5;const x=qcfPinReset(r,"shahmeer",99);return x.ok&&x.record.lockedAt===null&&x.record.fails===0&&x.record.hash===""&&x.log.result==="reset"&&x.log.by==="shahmeer"&&r.lockedAt===5;`));
+  s.ok('Mustafa and owners may reset (fallback)',a.run('["mustafa","afnan","ammar"].every(u=>qcfPinReset({employeeId:"EgngetnoSn4o5lX0o6sa",hash:"x",fails:5,lockedAt:1},u,1).ok)'));
+  s.ok('a checker may not reset, nor the QA account',a.run('!qcfPinReset({employeeId:"EgngetnoSn4o5lX0o6sa"},"haris",1).ok&&!qcfPinReset({employeeId:"EgngetnoSn4o5lX0o6sa"},"claude",1).ok&&!qcfPinReset({employeeId:"EgngetnoSn4o5lX0o6sa"},"faizan",1).ok'));
+  s.ok('a reset record can take a new PIN (check says no_pin until then)',await run(`const x=qcfPinReset({employeeId:"EgngetnoSn4o5lX0o6sa",salt:"${SALT}",hash:"abc",fails:5,lockedAt:1},"shahmeer",1);const c=await qcfPinCheck(x.record,"4821",kdf,2);return c.result==="no_pin";`));
   const b2=load({'js/qc-flow.js':x=>x.replace('if(fails>=lim)','if(fails>=lim+1)')});
   const b2c=b2.ctx;b2c.kdf=kdf;
-  s.ok('break: lock one try late is caught',!(await vm.runInContext(`(async()=>{let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);for(let i=0;i<5;i++){const c=await qcfPinCheck(r,"1111",kdf,i);r=c.record;}return r.lockedAt===4;})()`,b2c)));
+  s.ok('break: lock one try late is caught',!(await vm.runInContext(`(async()=>{let r=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf);for(let i=0;i<5;i++){const c=await qcfPinCheck(r,"1111",kdf,i);r=c.record;}return r.lockedAt===4;})()`,b2c)));
   return s;
 };

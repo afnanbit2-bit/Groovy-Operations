@@ -11,14 +11,14 @@
 const crypto = require('crypto'), path = require('path');
 const core = require(path.join(__dirname, '..', '..', 'netlify', 'lib', 'qc-pin-core.js'));
 
-const E = { haris: 'EMP-PLACEHOLDER-haris', rida: 'EMP-PLACEHOLDER-rida', usman: 'EMP-PLACEHOLDER-usman', shahmeer: 'EMP-PLACEHOLDER-shahmeer', faizan: 'EMP-PLACEHOLDER-faizan', basit: 'EMP-PLACEHOLDER-basit', fawad: 'EMP-PLACEHOLDER-fawad' };
+const E = { haris: 'zCuTdnXxgp0LfQbWZ2d8', rida: 'rYUYvHOW5d99nCQUTFYI', usman: '1ATslTw0wPhTANjZXrRo', shahmeer: 'qtfh2MUMV0n0L8elTr4f', faizan: 'EgngetnoSn4o5lX0o6sa', basit: '23emq8kecqo1G7P7eO68' };
 const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 async function runPinE2E(h) {
   const { check, step, base, ctx, acc, AUTH, fn, adminList, asUser } = h;
   const rnd = () => String(crypto.randomInt(100000, 999999));
   const used = new Set(), uniq = () => { let p; do { p = rnd(); } while (used.has(p)); used.add(p); return p; };
-  const PIN = { faizan: uniq(), basit: uniq(), haris: uniq(), rida: uniq(), shahmeer: uniq(), newFaizan: uniq(), wrong: uniq(), wrong2: uniq(), fawad: uniq() };
+  const PIN = { faizan: uniq(), basit: uniq(), haris: uniq(), rida: uniq(), shahmeer: uniq(), newFaizan: uniq(), wrong: uniq(), wrong2: uniq() };
   const tok = u => acc[u].idToken;
   const call = (u, body) => fn.post(Object.assign({ idToken: tok(u) }, body));
   const consoleLines = [];
@@ -29,9 +29,9 @@ async function runPinE2E(h) {
   check('GET is 405', r.status === 405);
   check('no token: 401', (await fn.post({ action: 'status' })).status === 401);
   check('a junk token: 401', (await fn.post({ idToken: 'not.a.token', action: 'status' })).status === 401);
-  check('people: the QC manager gets exactly {employeeId, displayName, role, station} for the 7 roster people', await (async () => {
+  check('people: the QC manager gets exactly {employeeId, displayName, role, station} for the 6 roster people', await (async () => {
     const x = await call('shahmeer', { action: 'people' });
-    return x.status === 200 && x.body.people.length === 7 && x.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station') && JSON.stringify(x.body.people) === JSON.stringify(core.peopleRows());
+    return x.status === 200 && x.body.people.length === 6 && x.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station') && JSON.stringify(x.body.people) === JSON.stringify(core.peopleRows());
   })());
   check('people: ops manager and owner may read it too', (await call('mustafa', { action: 'people' })).status === 200 && (await call('afnan', { action: 'people' })).status === 200);
   for (const a of ['people', 'status']) check('the Packing station cannot ' + a + ' (403)', (await call('packing', { action: a })).status === 403);
@@ -133,11 +133,11 @@ async function runPinE2E(h) {
   check('Chromium: the new PIN verifies', g.ok === true && !!g.pin.stamp, g);
   await asLogin('shahmeer');
   a2 = await adm('shahmeer', 'qcv1PinAdmin.people(OPTS)');
-  check('Chromium: qcv1PinAdmin.people() -> 7 people by name {name, role, station, employeeId}, sorted', a2.ok === true && a2.people.length === 7 && a2.people.every(p => Object.keys(p).sort().join() === 'employeeId,name,role,station') && a2.people.map(p => p.name).join() === 'Basit,Faizan,Fawad,Haris,Rida,Shahmeer,Usman', a2);
+  check('Chromium: qcv1PinAdmin.people() -> 6 people by name {name, role, station, employeeId}, sorted', a2.ok === true && a2.people.length === 6 && a2.people.every(p => Object.keys(p).sort().join() === 'employeeId,name,role,station') && a2.people.map(p => p.name).join() === 'Basit,Faizan,Haris,Rida,Shahmeer,Usman', a2);
   a2 = await adm('shahmeer', 'qcv1PinAdmin.set("' + E.shahmeer + '","' + PIN.wrong + '",OPTS)');
   check('Chromium: the QC manager setting their own PIN is refused by the client before any request', a2.ok === false && a2.code === 'forbidden');
   a2 = await adm('shahmeer', 'qcv1PinAdmin.status(OPTS)');
-  check('Chromium: qcv1PinAdmin.status -> hasPin / locked rows, no hash', a2.ok === true && a2.people.length === 7 && !/hash|salt|fails/.test(JSON.stringify(a2)) && a2.people.find(p => p.employeeId === E.basit).hasPin === true);
+  check('Chromium: qcv1PinAdmin.status -> hasPin / locked rows, no hash', a2.ok === true && a2.people.length === 6 && !/hash|salt|fails/.test(JSON.stringify(a2)) && a2.people.find(p => p.employeeId === E.basit).hasPin === true);
   await asLogin('packing');
   a2 = await adm('packing', 'qcv1PinAdmin.people(OPTS)');
   check('Chromium: the Packing login calling people() is refused by the client', a2.ok === false && a2.code === 'forbidden');
@@ -208,7 +208,7 @@ async function runPinE2E(h) {
       n++;
     }
     const lots = Object.values(await adminList('po_qc_lots')).filter(l => l.poId === PX), ents = Object.values(await adminList('po_qc_entries')).filter(e => e.poId === PX);
-    check('PO-9902 holds both lots by their own logins: by haris / faizan, byName the person, employee tag in the entry note', n === 2 && lots.length === 2 && lots.some(l => l.by === 'haris' && /^Haris/.test(l.byName)) && lots.some(l => l.by === 'faizan' && /^Faizan/.test(l.byName)) && ents.every(e => /\[emp EMP-PLACEHOLDER-(haris|faizan)\]/.test(e.note || '')), { lots: lots.map(l => [l.by, l.byName]), ents: ents.map(e => e.note) });
+    check('PO-9902 holds both lots by their own logins: by haris / faizan, byName the person, employee tag in the entry note', n === 2 && lots.length === 2 && lots.some(l => l.by === 'haris' && /^Haris/.test(l.byName)) && lots.some(l => l.by === 'faizan' && /^Faizan/.test(l.byName)) && ents.every(e => /\[emp (zCuTdnXxgp0LfQbWZ2d8|EgngetnoSn4o5lX0o6sa)\]/.test(e.note || '')), { lots: lots.map(l => [l.by, l.byName]), ents: ents.map(e => e.note) });
     const bad2 = errs2.filter(e => !/Failed to load resource/.test(e));
     check('no page error on the personal-login page', bad2.length === 0, bad2.slice(0, 3));
     await p2.close();
@@ -289,7 +289,7 @@ async function runPinE2E(h) {
     const gs = await getPin(E.rida, stPin.rida);
     const sortR = await p3.evaluate(async a => { try { await qcRecord(a.po, { fault: { rafu: 'stitching' }, pin: a.pin }); return { ok: true }; } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, { po: PZ, pin: gs.pin });
     const ents = Object.values(await adminList('po_qc_entries')).filter(e => e.poId === PZ);
-    check('qcteam: a stamped sort (18 passed, 2 to rework) is written as a disp entry by qcteam, tagged with Rida', sortR.ok && ents.some(e => e.type === 'disp' && e.by === 'qcteam' && /\[emp EMP-PLACEHOLDER-rida\]/.test(e.note || '')), { sortR, ents: ents.map(e => [e.type, e.by, e.note]) });
+    check('qcteam: a stamped sort (18 passed, 2 to rework) is written as a disp entry by qcteam, tagged with Rida', sortR.ok && ents.some(e => e.type === 'disp' && e.by === 'qcteam' && /\[emp rYUYvHOW5d99nCQUTFYI\]/.test(e.note || '')), { sortR, ents: ents.map(e => [e.type, e.by, e.note]) });
     const lotsZ = Object.values(await adminList('po_qc_lots')).filter(l => l.poId === PZ);
     check('qcteam: the lot is stored by qcteam and named after the person (byName Rida)', lotsZ.length === 1 && lotsZ[0].by === 'qcteam' && /^Rida/.test(lotsZ[0].byName), lotsZ.map(l => [l.by, l.byName]));
     const rcBefore = await adminGet('po_qc_recon/' + PZ);

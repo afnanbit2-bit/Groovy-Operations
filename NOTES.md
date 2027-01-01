@@ -2070,7 +2070,7 @@
 - Rule: a new QC login is added to both tables AND to these counts by hand; never add a name elsewhere in QC code.
 
 ## QC flow v1, 1 Jan 2027 decisions (employee PIN, stamp on every save, bundles, bells, due date) — branch claude/project-thread-ivken1, switch qcFlowV1 still OFF
-- PINs keyed by EMPLOYEE id: QCF_ROSTER (js/qc-flow.js) = ROSTER (netlify/lib/qc-pin-core.js), placeholder ids EMP-PLACEHOLDER-<name>; stamp {employeeId,name,role,station,iat,exp}. QC manager's own PIN: ops manager/owner only.
+- PINs keyed by EMPLOYEE id: QCF_ROSTER (js/qc-flow.js) = ROSTER (netlify/lib/qc-pin-core.js), real employees/{id} ids (staff_directory/{id} is the same id: verified js/staff-directory.js + rules sdMirrors); Fawad left out of both rosters pending Ammar (Packing Team = Faizan + Basit); roster stays in two mirrored places; stamp {employeeId,name,role,station,iat,exp}. QC manager's own PIN: ops manager/owner only.
 - Station logins qcteam/packing are in QCF_PEOPLE + PEOPLE (roles qc_station/packing_station) but NOT in ph-data _PH_QC_USERS / USER_DEFS / rules-mirrored lists: go-live step (qc-rules/GO-LIVE-ACCOUNTS.md).
 - Stamp is RECORDED, NOT PROVEN by the rules: byName "Haris (QC Team)" + note "[emp <id>]"; history rows data.employeeId; rework rows on the PO carry emp + fault. Server-verified proof = later.
 - Stamp required for stations + personal checker logins on lot, sort (qcRecord opts.pin), rework, undo, ask; optional for manager/owner logins. New lot of a flow 2 PO needs bundles (qcfLotBundlesOk); receive entry stores `bundles`.

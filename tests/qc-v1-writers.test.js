@@ -13,7 +13,7 @@ const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]
   'js/ph-data.js':[["Object.freeze(['faizan','haris','shahmeer'])","Object.freeze(['faizan','haris','shahmeer','qcteam','packing'])"]]};
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 // a stamp as netlify/functions/qc-pin.js signs it (the signature is NOT checked in the browser, so a fake one stands in): {employeeId, name, role, station, iat, exp}
-const ROS={haris:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],rida:['EMP-PLACEHOLDER-rida','Rida','qc_checker'],faizan:['EMP-PLACEHOLDER-faizan','Faizan','packing'],basit:['EMP-PLACEHOLDER-basit','Basit','packing'],shahmeer:['EMP-PLACEHOLDER-shahmeer','Shahmeer','qc_manager']};
+const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker'],rida:['rYUYvHOW5d99nCQUTFYI','Rida','qc_checker'],faizan:['EgngetnoSn4o5lX0o6sa','Faizan','packing'],basit:['23emq8kecqo1G7P7eO68','Basit','packing'],shahmeer:['qtfh2MUMV0n0L8elTr4f','Shahmeer','qc_manager']};
 const stampFor=(who,station,exp)=>{const r=ROS[who],now=CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:station,iat:now,exp:exp||now+3600000})+'.sig'};};
 const bundlesOf=sz=>Object.keys(sz).map(k=>({id:'B'+k,size:k,qty:sz[k]}));
 function norm(v){
@@ -80,10 +80,10 @@ module.exports=async function(){
   const lk=S.colKeys('po_qc_lots').filter(k=>/PO-404/.test(k)),lot=S.get(lk[0]);
   s.ok('the lot: by the login, byName the person, the bundles kept',lot.by==='qcteam'&&lot.byName==='Haris (QC Team)'&&J(lot.bundles.map(b=>b.id))===J(['BS','BM','BL']),J(lot));
   const ek=S.colKeys('po_qc_entries').filter(k=>/PO-404-R-/.test(k)),en=S.get(ek[0]);
-  s.ok('the receive entry: by the login, byName the person, `bundles` and the employee tag in `note`',en.type==='receive'&&en.by==='qcteam'&&en.byName==='Haris (QC Team)'&&en.note==='[emp EMP-PLACEHOLDER-haris]'&&en.bundles.length===3&&en.bundles[0].id==='BS',J(en));
+  s.ok('the receive entry: by the login, byName the person, `bundles` and the employee tag in `note`',en.type==='receive'&&en.by==='qcteam'&&en.byName==='Haris (QC Team)'&&en.note==='[emp zCuTdnXxgp0LfQbWZ2d8]'&&en.bundles.length===3&&en.bundles[0].id==='BS',J(en));
   s.ok('only keys the v2 rules allow (bundles and note included)',Object.keys(en).every(k=>'poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets,outcome,fault,note,undoes,reason,bundles'.split(',').indexOf(k)>-1)&&en.byName.length<=60&&en.note.length<=200&&en.bundles.length<=60);
   const lh=S.colKeys('pos/PO-404/history').map(k=>S.get(k)).filter(h=>h.type==='qc_lot_added')[0];
-  s.ok('the history row names the person too (byName and data.employeeId)',lh.byName==='Haris (QC Team)'&&lh.data.employeeId==='EMP-PLACEHOLDER-haris'&&lh.by==='qcteam');
+  s.ok('the history row names the person too (byName and data.employeeId)',lh.byName==='Haris (QC Team)'&&lh.data.employeeId==='zCuTdnXxgp0LfQbWZ2d8'&&lh.by==='qcteam');
   s.ok('qcEntryCount moved by one with the entry',S.get('pos/PO-404').qcEntryCount===1);
 
   s.section('ON: checker asks only, QC manager closes; bells by role');
@@ -130,7 +130,7 @@ module.exports=async function(){
   r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:HQ(),fault:'stitching'});
   s.ok('a sort with a valid stamp saves',r.ok,r.msg);
   const dk=S.colKeys('po_qc_entries').filter(k=>/-D-/.test(k)).pop(),de=S.get(dk);
-  s.ok('the sort entry names the person (byName, note tag); the rows on the PO name them too',de.type==='disp'&&de.by==='qcteam'&&de.byName==='Haris (QC Team)'&&de.note==='rafu:stitching [emp EMP-PLACEHOLDER-haris]'&&de.fault==='stitching'&&S.get('pos/PO-401').qcDispositions.every(x=>x.by==='Haris (QC Team)'&&x.emp==='EMP-PLACEHOLDER-haris'),J(de));
+  s.ok('the sort entry names the person (byName, note tag); the rows on the PO name them too',de.type==='disp'&&de.by==='qcteam'&&de.byName==='Haris (QC Team)'&&de.note==='rafu:stitching [emp zCuTdnXxgp0LfQbWZ2d8]'&&de.fault==='stitching'&&S.get('pos/PO-401').qcDispositions.every(x=>x.by==='Haris (QC Team)'&&x.emp==='zCuTdnXxgp0LfQbWZ2d8'),J(de));
   r=await q.dispose('PO-401','M',{passed:5,washing:4},{pin:stampFor('rida','qcteam'),fault:'fabric'});
   s.ok('a different person on the same login is named on their own save',r.ok&&S.get('po_qc_entries/'+S.colKeys('po_qc_entries').filter(k=>/-D-/.test(k)).pop().split('/')[1]).byName==='Rida (QC Team)',r.msg);
   await q.refresh();
@@ -151,15 +151,15 @@ module.exports=async function(){
   let wk=S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k));
   s.ok('one rework entry and qcEntryCount + 1',J([wk.length,S.get('pos/PO-401').qcEntryCount])===J([1,c0+1]));
   const e1=S.get(wk[0]);
-  s.ok('entry: type rework, outcome fixed, size, total, by the login, byName the person, employee tag, no fault',e1.type==='rework'&&e1.outcome==='fixed'&&e1.size==='S'&&e1.total===2&&e1.by==='qcteam'&&e1.byName==='Haris (QC Team)'&&e1.status==='live'&&e1.flow===2&&!('fault' in e1)&&/\[emp EMP-PLACEHOLDER-haris\]/.test(e1.note),J(e1));
+  s.ok('entry: type rework, outcome fixed, size, total, by the login, byName the person, employee tag, no fault',e1.type==='rework'&&e1.outcome==='fixed'&&e1.size==='S'&&e1.total===2&&e1.by==='qcteam'&&e1.byName==='Haris (QC Team)'&&e1.status==='live'&&e1.flow===2&&!('fault' in e1)&&/\[emp zCuTdnXxgp0LfQbWZ2d8\]/.test(e1.note),J(e1));
   s.ok('entry id is PO-nnn-W-<13>-<4>',/^po_qc_entries\/PO-401-W-\d{13}-[A-Za-z0-9]{4}$/.test(wk[0]));
   s.ok('only keys the drafted rules allow',Object.keys(e1).every(k=>'poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets,outcome,fault,note,undoes,reason,bundles'.split(',').indexOf(k)>-1));
   r=await RW(q,{size:'S',failed:1,fault:{type:'other',text:'seam open'},pin:stampFor('rida','qcteam')});
   s.ok('failed with a fault goes to B-stock',r.ok,r.msg);
   const fk=S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k)).map(k=>S.get(k)).filter(e=>e.outcome==='failed')[0];
-  s.ok('CLAIMS GROUNDWORK: the failed entry keeps PO, article, code, size, count, fault, who (name + employee id), when',fk.poId==='PO-401'&&fk.article&&fk.code&&fk.size==='S'&&fk.total===1&&fk.fault==='other'&&fk.byName==='Rida (QC Team)'&&/\[emp EMP-PLACEHOLDER-rida\]/.test(fk.note)&&/seam open/.test(fk.note)&&typeof fk.at==='number'&&fk.day,J(fk));
+  s.ok('CLAIMS GROUNDWORK: the failed entry keeps PO, article, code, size, count, fault, who (name + employee id), when',fk.poId==='PO-401'&&fk.article&&fk.code&&fk.size==='S'&&fk.total===1&&fk.fault==='other'&&fk.byName==='Rida (QC Team)'&&/\[emp rYUYvHOW5d99nCQUTFYI\]/.test(fk.note)&&/seam open/.test(fk.note)&&typeof fk.at==='number'&&fk.day,J(fk));
   const bs=S.get('pos/PO-401').qcDispositions.filter(x=>x.kind==='rework_to_bstock');
-  s.ok('the B-stock row on the PO carries the fault and the employee id too',bs.length===1&&bs[0].fault==='other'&&bs[0].emp==='EMP-PLACEHOLDER-rida'&&bs[0].by==='Rida (QC Team)'&&bs[0].size==='S'&&bs[0].qty===1,J(bs));
+  s.ok('the B-stock row on the PO carries the fault and the employee id too',bs.length===1&&bs[0].fault==='other'&&bs[0].emp==='rYUYvHOW5d99nCQUTFYI'&&bs[0].by==='Rida (QC Team)'&&bs[0].size==='S'&&bs[0].qty===1,J(bs));
   // the manager needs no stamp
   r=await RW(m,{size:'M',fixed:1});
   s.ok('the QC manager on his own login needs no PIN stamp',r.ok,r.msg);
@@ -176,9 +176,9 @@ module.exports=async function(){
   r=await UN(q,id1,'typed the wrong pieces',{pin:stampFor('rida','qcteam')});
   s.ok('undo saves, named by Rida',r.ok,J(r));
   const undo=S.get('po_qc_entries/'+id1.replace('-W-','-U-'));
-  s.ok('undo entry: type rework_undo, undoes the original, reason, count + 1, the person named, original stays live',undo&&undo.type==='rework_undo'&&undo.undoes===id1&&undo.reason==='typed the wrong pieces'&&undo.byName==='Rida (QC Team)'&&/\[emp EMP-PLACEHOLDER-rida\]/.test(undo.note)&&S.get('pos/PO-401').qcEntryCount===n0+1&&S.get('po_qc_entries/'+id1).status==='live');
+  s.ok('undo entry: type rework_undo, undoes the original, reason, count + 1, the person named, original stays live',undo&&undo.type==='rework_undo'&&undo.undoes===id1&&undo.reason==='typed the wrong pieces'&&undo.byName==='Rida (QC Team)'&&/\[emp rYUYvHOW5d99nCQUTFYI\]/.test(undo.note)&&S.get('pos/PO-401').qcEntryCount===n0+1&&S.get('po_qc_entries/'+id1).status==='live');
   const after=S.get('pos/PO-401').qcDispositions;
-  s.ok('the rework pieces are taken back by negative rows',after.filter(e=>e.voidOf).length===1&&after.filter(e=>e.voidOf)[0].qty===-2&&after.filter(e=>e.voidOf)[0].kind==='rework_to_barcode'&&after.filter(e=>e.voidOf)[0].emp==='EMP-PLACEHOLDER-rida');
+  s.ok('the rework pieces are taken back by negative rows',after.filter(e=>e.voidOf).length===1&&after.filter(e=>e.voidOf)[0].qty===-2&&after.filter(e=>e.voidOf)[0].kind==='rework_to_barcode'&&after.filter(e=>e.voidOf)[0].emp==='rYUYvHOW5d99nCQUTFYI');
   r=await UN(m,id1,'second try to undo it');
   s.ok('a second undo of the same entry is refused',!r.ok&&/already undone/.test(r.error),J(r));
   r=await UN(m,id1.replace('-W-','-U-'),'undo the undo please');
@@ -218,7 +218,7 @@ module.exports=async function(){
   r=await q.app.run('phQcAsk("PO-403",{recv:60,want:70},{pin:'+J(stampFor('haris','packing'))+'})');
   s.ok('phQcAsk with a stamp made on another login is refused',!r.ok&&r.code==='pin',J(r));
   r=await q.app.run('phQcAsk("PO-403",{recv:60,want:70},{pin:'+J(HQ())+'})');
-  s.ok('phQcAsk with Haris\'s stamp saves and names him on the question',r.ok&&S.get('pos/PO-403').qcAsk.byName==='Haris (QC Team)'&&S.get('pos/PO-403').qcAsk.employeeId==='EMP-PLACEHOLDER-haris',J(r));
+  s.ok('phQcAsk with Haris\'s stamp saves and names him on the question',r.ok&&S.get('pos/PO-403').qcAsk.byName==='Haris (QC Team)'&&S.get('pos/PO-403').qcAsk.employeeId==='zCuTdnXxgp0LfQbWZ2d8',J(r));
 
   s.section('ON: missing-bundle decision (history row qc_bundle_decision)');
   await m.refresh();await q.refresh();await a.refresh();
@@ -247,7 +247,7 @@ module.exports=async function(){
   s.ok('an owner may too',r.ok,J(r));
   r=await BD(m,'PO-403',['B2'],'hold','held until Monday',stampFor('shahmeer','shahmeer'));
   const bd2=S.colKeys('pos/PO-403/history').map(k=>S.get(k)).filter(h=>h.type==='qc_bundle_decision'&&h.data.decision==='hold')[0];
-  s.ok('a stamp brought by the manager is kept (data.employeeId)',r.ok&&bd2.data.employeeId==='EMP-PLACEHOLDER-shahmeer',J(r));
+  s.ok('a stamp brought by the manager is kept (data.employeeId)',r.ok&&bd2.data.employeeId==='qtfh2MUMV0n0L8elTr4f',J(r));
   r=await BD(m,'PO-403',['B2'],'hold','held until Monday',stampFor('haris','qcteam'));
   s.ok('a stamp made on another login is refused even for the manager',!r.ok&&r.code==='pin',J(r));
 

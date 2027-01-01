@@ -17,7 +17,7 @@ const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
   'js/ph-data.js':[["Object.freeze(['faizan','haris','shahmeer'])","Object.freeze(['faizan','haris','shahmeer','qcteam','packing'])"]]};
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const ROS={haris:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],rida:['EMP-PLACEHOLDER-rida','Rida','qc_checker'],basit:['EMP-PLACEHOLDER-basit','Basit','packing']};
+const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker'],rida:['rYUYvHOW5d99nCQUTFYI','Rida','qc_checker'],basit:['23emq8kecqo1G7P7eO68','Basit','packing']};
 const stampFor=(who,station)=>{const r=ROS[who],now=CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:station,iat:now,exp:now+3600000})+'.sig'};};
 const IDS=['count','size_article','shade','stitching','fabric','shape','measured_pieces','print'];
 const sheet=(bundle,fail,fault,measured)=>{
