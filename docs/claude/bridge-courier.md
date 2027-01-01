@@ -65,3 +65,9 @@ POST `{idToken}` to `/.netlify/functions/bridge-ping`. ONE read-only `citiesapi`
 
 ## QA test login: look only (29 Dec 2026)
 `claude@groovy.op` looks at every Bridge screen (Courier Performance Bridge section, the order panel in Order Lookup, the Settings connection card) through `brgCanLook()` in `js/bridge.js` (`brgCanBook() || qaCanLook()`); it shows parcels and status read-only with a "Look only" note, no booking form, no cancel / label / advice buttons and no Test connection. `brgCanBook()` is still the only gate for anything that books, cancels, prints, fetches charges, loads cities or files advice, and `_brgCall` / `_brgLoadInfo` return before any fetch for a login that may not book, so QA makes no `/.netlify/functions` call. Rule: `bridge_parcels` read is `isQaRead() || (signedIn() && userEmail() in [the five])`, write false. **The isQaRead() arm is in the repo file only, pending publish** (live is still the signed-in-only block, md5 fe2e393a); until it is published QA sees "Parcel records are not readable for this login". Tests: `tests/bridge-ui.test.js` section 1b, `tests/qa-look-everywhere.test.js`, `tests/e2e/bridge.e2e.js` `qaWalk` (360 and 1280, light and dark).
+
+## New look (task 09, 30 Dec 2026, switched off)
+- Keys in `KIT_PILOT_SCREENS`: `Bridge:booking` (the panel in Order Lookup), `Bridge:parcels` (Courier Performance, Bridge), `Bridge:connection` (the card in Courier Settings). Nobody is listed.
+- Only the drawing is new: `_brgKit*` in `js/bridge.js` builds the view, `_brgAct` and `_brgSetField` are the same code the old buttons and boxes use. Booking stays off: that is a server switch the browser only reads.
+- The Settings card is mounted by `window.brgRenderBridgeCard(host)` into `#kit-courier-settings-extras`.
+- The new-look Order Lookup screen (`OrderLookup`) has no place for the Bridge panel yet. Do not switch `OrderLookup` on for people who book with Bridge until it has.

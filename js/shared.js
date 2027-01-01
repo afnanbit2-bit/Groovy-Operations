@@ -1170,6 +1170,7 @@ function buildNav(){
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
+      +(typeof whrCanSave==='function'&&whrCanSave()?`<div class="nav-item" id="nav-fulfillment-receive" onclick="window.showFulfillTab('receive')">Receive stock</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
@@ -1555,6 +1556,7 @@ window.openFulfillMoreSheet=function(){
   const items=[];
   // Returns (js/warehouse-returns.js) sits first: it is the daily scan job, and the five-button phone bar has no room for a sixth entry.
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
+  if(typeof whrCanSave==='function'&&whrCanSave())items.push({iconName:'box',label:'Receive stock',onClick:"window.showFulfillTab('receive');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});

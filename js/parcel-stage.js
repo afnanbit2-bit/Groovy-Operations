@@ -25,6 +25,7 @@ const PS_STAGES=Object.freeze([
 ]);
 const PS_KINDS=Object.freeze(['pre','transit','delivered','rto','cancelled','unknown']);
 const PS_FLIGHT_KINDS=Object.freeze(['pre','transit']);   // not final: the parcel is still moving (or not yet booked)
+const PS_FIELDS=Object.freeze(['status','statusCategory']);   // the parcel fields psStage reads: a read of parcels that wants a stage must ask for these
 function psStageInfo(key){return PS_STAGES.find(s=>s.key===key)||PS_STAGES[PS_STAGES.length-1];}
 function psIsFinalKind(kind){return kind==='delivered'||kind==='rto'||kind==='cancelled';}
 
@@ -85,4 +86,4 @@ function psTone(stage){
 }
 function _psKey(v){return v&&typeof v==='object'?v.key:v;}
 
-if(typeof module!=='undefined'&&module.exports)module.exports={PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToPdBucket,psTone};
+if(typeof module!=='undefined'&&module.exports)module.exports={PS_FIELDS,PS_STAGES,PS_KINDS,PS_FLIGHT_KINDS,psStage,psStageInfo,psIsFinalKind,psToPdBucket,psTone};

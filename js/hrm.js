@@ -63,9 +63,9 @@ function _hrmOwnSlipsQuery(){
    days, deduction order, cap), so no amount is ever worked out from it (_hrmPolicyFull). */
 async function _hrmReadStaffPolicy(){
   const read=(c,id)=>getDoc(doc(db,c,id)).then(sn=>sn.exists()?sn.data():null).catch(()=>null);
-  const[shifts,leave]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave')]);
+  const[shifts,leave,hols]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave'),read('hrm_public','holidays')]);
   const p={...HRM_DEFAULT_POLICIES,...(shifts||{}),...(leave||{}),staffCopy:true};
-  if(leave&&Array.isArray(leave.leaveHolidays))p.holidays=leave.leaveHolidays.map(d=>({date:d,name:'Public holiday'}));
+  if(leave&&Array.isArray(leave.leaveHolidays)){const named=hols&&Array.isArray(hols.holidays)?hols.holidays:[];p.holidays=leave.leaveHolidays.map(d=>named.find(h=>h&&h.date===d)||{date:d,name:'Public holiday'});}
   return p;
 }
 function _hrmPolicyFull(){return !!hrmPolicies&&hrmPolicies.staffCopy!==true;}
@@ -358,7 +358,7 @@ function renderHRMDashboardWidget(){
       <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div class="greeting-time" id="hrm-clock">${nowStr}</div>
-  </div>`;
+  </div>${typeof hshiftHolidayReminderHTML==='function'?hshiftHolidayReminderHTML():''}`;
 
   // Owner KPI strip — populated async
   if(isOwner){
@@ -2814,7 +2814,7 @@ window.payrollSetView=function(v){
 
 function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
-  const tabs=_hrmAPayrollTabsHTML();
+  const tabs=(typeof hshiftHolidayReminderHTML==='function'?hshiftHolidayReminderHTML():'')+_hrmAPayrollTabsHTML();
   if(_payrollView==='history')return tabs+'<div id="payroll-history-host">'+gvLoaderSection('Loading history')+'</div>';
   if(_payrollView==='due')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-due-host">'+gvLoaderSection('Loading')+'</div>';
   if(_payrollView==='staff')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-staff-host">'+gvLoaderSection('Loading')+'</div>';
@@ -5593,6 +5593,11 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
     try{await setDoc(doc(db,'hrm_public','shifts'),hshiftMirror(hrmPolicies,Date.now(),session.name));}
     catch(e){showToast('Saved, but the copy workers read for their own attendance could not be updated ('+(e&&e.message?e.message:'refused')+').',true);}
   }
+  // Worker copy of the holiday list (hrm_public/holidays). Best effort, same as the copies above.
+  if(key==='holidays'){
+    try{await setDoc(doc(db,'hrm_public','holidays'),{holidays:newValue,updatedAt:Date.now(),updatedBy:session.name});}
+    catch(e){showToast('Saved, but the holiday list workers read could not be updated ('+(e&&e.message?e.message:'refused')+').',true);}
+  }
   // Log
   const logRef=doc(collection(db,'policy_change_log'));
   const logData={id:logRef.id,policyKey:key,oldValue,newValue,changedBy:session.name,changedAt:Date.now(),reason:reason||'',affectedEmployees:affected,notificationsSent:[]};
@@ -5601,7 +5606,7 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   // Notify all affected
   // opts.summary: a short sentence for the notification and the activity row, for a value too big to print (shift timings)
   const summary=opts&&opts.summary?String(opts.summary):'';
-  await _hrmNotify({type:'policy_change',title:'Policy updated',message:(summary?`${summary}. ${reason||''}`:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`).trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
+  if(!(opts&&opts.quiet))await _hrmNotify({type:'policy_change',title:'Policy updated',message:(summary?`${summary}. ${reason||''}`:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`).trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
   await logActivity('Policy changed',summary?`${key}: ${summary}`:`${key}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)}`);
 }
 

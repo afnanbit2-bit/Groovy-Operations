@@ -967,3 +967,10 @@ The decisions behind every change of Store stock, pure (no page, no database); `
 - **Fabric In keeps its lot on a retry** (`submitFabricIn`, js/fabric.js): `ssAttempt` over the entry on screen; the first press's fabric code (lot) is kept in `_fabInPlanned`. A second press of the same entry (lost answer, slow save) looks the code up in `fabricin`: found = "already saved", nothing added; not found = saved with the same lot and roll codes (the inventory's duplicate-roll check still refuses a second copy). A changed entry is a new receipt. Tests: section 7 of `tests/number-burn.test.js`.
 - Rules check: `tests/rules-emulator-store-stock.js` (emulator, by hand) shows the live and repo rules accept the purchase entry with `stockPosted:false, stockV:2`, the later `stockPosted/stockError/stockTx` patch, and refuse a second create of a log row id.
 - Tests: `tests/store-stock-core.test.js`, and the Accounts cases in `tests/store-accounts.test.js`.
+
+## View-only helpers (js/acct-view.js, 30 Dec 2026, OFF)
+- On for the sign-in names in `ACCT_VIEW_USERS` (empty = nobody). Off, or the file not loaded, every page is what js/store-accounts.js draws by itself: tests/acct-view.test.js compares them.
+- `_acctListTotals(rows, accounts, key)`: totals of ALL entries that match, not the page. Money in and out are what moved in our accounts: a bill on credit is shown apart ("Bought on credit"), a transfer between our accounts is neither, a float counts when it is given and not again when it is spent. Void and pending are counted, not added.
+- `_acctCloseBlockers(month, inputs)`: the list on Review & close. It decides nothing. `acctCloseMonth` is unchanged and always runs on press. A new refusal there needs a line here; the test counts them.
+- `_acctWhBlockText(last)` is the answer half of `_acctWhCloseBlock`, without the reload.
+- The vendor's page passes the vendor into the same `acctForm` call and locks the field.

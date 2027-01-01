@@ -49,6 +49,8 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.
+- 31 Dec 2026 branch claude/small-faults-perf (draft PR): PostEx tab read = olkLoadWindow with `_postexFields()` (live 33,166 parcels: ~26 s -> ~5 s; the localStorage copy never fit, now written only up to 5,000 rows); Master Accounts maLoad starts the Store Accounts read beside the ma_* reads and paints without it (`_maMirrorStart`); Gate Pass tab count = `gpnAllCount()` (voided included). Tests: postex-load (new), master-accounts-screens, gp-nav. Gotcha: a new parcel field read by a PostEx screen must go into `_POSTEX_FIELDS` or the screen sees it undefined.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
 - 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
 - 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
@@ -1933,3 +1935,50 @@
 - The old My Work page of the stitching login stays for old-style POs.
 ### Next
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
+
+# Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v610: main has v603)
+- View only, switched off (`ACCT_VIEW_USERS` in js/acct-view.js is empty). Built in the plain pages because PR 279 is not merged.
+- The runner's page already has Settle and Give float with the name filled in, so it only gets totals.
+- Test: tests/acct-view.test.js.
+
+## Store Accounts, last two kit screens (PR 279)
+- StoreConsumables and StoreReview, flags off for everyone; flag off = _acctConsumablesOldHtml / _acctReviewOldHtml, byte for byte.
+- The old functions still do every save. They read inputs by id, so the kit's values go into hidden inputs (#acct-kit-bridge) first. What must outlive a page redraw (typed close form, refusal, open window) is in _acctKitForm, not in React.
+- acctConsGenerate and acctCloseMonth take an optional ui {no, ask}: refusals on the page, a kit window instead of confirm(). A yes after the figures moved while the window was open is refused.
+- The close list is _acctCloseBlockers from js/acct-view.js (PR 294, merged into this branch).
+- Warehouse Sales vm.cap is now _WHS_LOAD_CAP*_WHS_MAX_PAGES, as the old page prints it.
+
+## New menu (task 07, 30 Dec 2026)
+- Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
+- Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
+
+## Returns scan on the kit (task 08, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. To switch on: names under `'ReturnsScan'` in `KIT_PILOT_SCREENS`. Details: docs/claude/warehouse-fulfilment.md.
+- To try on a real scanner before switching on: a fast scan while the cursor is in the note box, and two boxes scanned quickly one after the other.
+
+## Production Ops Reports and Health on the kit (task 12, 30 Dec 2026)
+- Off for everyone except the look-only test login. To switch on: names under `ProdOps` in `KIT_PILOT_SCREENS`. Details: docs/claude/production-ops.md.
+- Open: rewrite dev/emulator/prodops-screen.js for the two views (it was already behind since v584).
+
+## Kit action parts on three places (task 06, 30 Dec 2026)
+- Off for everyone except the look-only test login. Keys in `KIT_PILOT_SCREENS`: `HoldConfirm` (Delete PO, js/pos.js `poAskHold`), `BillDrop` (bill of a warehouse sale). The save button comes with `ReturnsScan`.
+- The parts live in the private kit repo first (`HoldToConfirmButton`, `SaveButton`, `DropZone`) and are copied to ui-kit/src/components. Change them there, then copy.
+- Hold is for what cannot be undone. Something that can be put back keeps a plain question.
+
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.
+
+## Name guard (roles, step 1, 31 Dec 2026)
+- tests/name-guard.test.js + tests/name-guard-allow.json: a new hard-coded login or person's name in the rules files, js/, netlify/ or hrm-portal/src/ fails CI. Tests only, no served file, no sw bump.
+- The list is file + name + count, no line numbers. It only shrinks: remove a name from code, then run `node tests/name-guard.test.js --shrink` in the same change. `--list` shows every place.
+- A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
+- Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
+- Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
+## Returns refresh, automatic catch-up (1 Jan 2027, branch claude/returns-refresh-auto, not pushed)
+- New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
+- No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
+- Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
