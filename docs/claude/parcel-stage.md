@@ -77,3 +77,7 @@ Other differences, not in the table: pd matches the whole lower-cased text exact
 
 ## Not verified
 Statuses beyond the ten pairs above (7 days only); whether `Un-Assigned`, `Undelivered`, `Under Verification`, `Expired`, or a contradictory status/category pair ever occurs live; the labels (`Not booked` vs `Unbooked`) are a choice; whether PostEx charges the reversal fee while a parcel is still `Return In-Transit` (the COD and CPR tabs count both as returns, as before).
+
+## How the PostEx tab reads its parcels (31 Dec 2026)
+`loadPostexData` (js/fulfillment.js) reads every `postex_orders` document booked from 2026-06-01 on through `olkLoadWindow` (js/order-lookup.js: REST first, 3-day slices in parallel, pages of 1,000, only the fields in `_postexFields()`; the SDK, whole documents one page after another, only when REST fails; the kept rows are cut to the same fields). Before, it ran one SDK query per calendar month on whole documents (about 27 s for 33,000 parcels). A screen that starts to read a new parcel field must add it to `_postexFields()`: `tests/postex-load.test.js` runs every screen on recording parcels and fails otherwise. The browser copy (`groovy_postex_cache_v1`, 45 minutes) is written only up to 5,000 parcels (`_POSTEX_CACHE_MAX_ROWS`): the browser keeps about 5 MB per site and 33,000 slim rows are about 18 MB, so on live it was never saved (verified: the key was empty after a full load) and every open is a read, which is now about 5 s.
+
