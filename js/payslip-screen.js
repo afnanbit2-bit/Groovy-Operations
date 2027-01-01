@@ -187,8 +187,10 @@ function _pslipFailedOf(s){
 }
 // The inputs the screen shows, from a stored payslip.
 function _pslipInputOf(s){
-  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:'',capOn:false,capWhy:''};
+  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:'',capOn:false,capWhy:'',pieceSimpleLines:[]};
   if(!s)return out;
+  if(Array.isArray(s.pieceSimpleLines))   // simple piece pay: the stored lines as the boxes show them (price in rupees, from integer paisa)
+    out.pieceSimpleLines=s.pieceSimpleLines.filter(l=>l&&typeof l==='object').map(l=>({variant:String(l.variant==null?'':l.variant),qty:String(_pslipNum(l.qty)),price:_pslipPaisa(l.pricePaisa)}));
   const pa=s.pieceAdjustment&&typeof s.pieceAdjustment==='object'?s.pieceAdjustment:null;      // Phase E: the owner's adjustment, as stored
   if(pa&&Number.isSafeInteger(pa.amount)){out.pieceAdj=String(pa.amount);out.pieceAdjReason=String(pa.reason||'');}
   const at=s.attendance&&typeof s.attendance==='object'?s.attendance:null;
@@ -206,7 +208,7 @@ function _pslipInputOf(s){
 
 // Attendance over the days attendance COUNTS for (an empty window, or a person the clock does not track, reads nothing).
 async function _pslipLoadAtt(st,force){
-  if(st.emp&&st.emp.payType==='piece'){st.failedDays=[];st.attError='';st.att=null;return;}     // Phase E: a piece payslip is not paid for time
+  if(st.emp&&(st.emp.payType==='piece'||st.emp.payType==='piecesimple')){st.failedDays=[];st.attError='';st.att=null;return;}     // Phase E: a piece payslip is not paid for time
   const today=_pslipToday();
   const win=pcoreAttendanceWindow(st.period,today,_pslipPolicy());
   st.failedDays=[];st.attError='';st.att=null;st.noPunch=[];
@@ -296,7 +298,7 @@ async function _pslipLoadPiece(st){
 function _pslipOtCtx(st){return st.ot&&st.ot.summary?{overtime:st.ot.summary}:{};}
 async function _pslipLoadOt(st){
   st.ot=null;st.otError='';
-  if(!st.can||!st.emp||st.emp.payType==='piece'||typeof pindOtPrepare!=='function'||!st.period)return;
+  if(!st.can||!st.emp||st.emp.payType==='piece'||st.emp.payType==='piecesimple'||typeof pindOtPrepare!=='function'||!st.period)return;
   try{st.ot=await pindOtPrepare(st.emp,st.period,_pslipToday());}
   catch(e){st.ot=null;st.otError=(e&&e.message)||'The overtime could not be read.';}
 }
@@ -318,7 +320,7 @@ async function pslipPreviewFor(emp,period){
   await _pslipLoadPiece(st);
   const doc=_pslipCompute(st);
   const tracked=String(emp.k40UserId==null?'':emp.k40UserId).trim()!=='';
-  const unread=st.attError||(tracked&&st.failedDays.length?'Some attendance days could not be read.':'')||st.purError||st.purNote||st.otError||(st.ot&&st.ot.unread?'The overtime could not be read.':'')||st.pieceError||'';
+  const unread=(emp.payType==='piecesimple'?'Piece pay is typed on the payslip.':'')||st.attError||(tracked&&st.failedDays.length?'Some attendance days could not be read.':'')||st.purError||st.purNote||st.otError||(st.ot&&st.ot.unread?'The overtime could not be read.':'')||st.pieceError||'';
   return{doc,unread};
 }
 // The deduction cap override the engine and the writer are told: a ticked box with a reason, nothing otherwise (a ticked box with no reason changes nothing and blocks saving, see _pslipCapBlocked).
@@ -345,6 +347,7 @@ function _pslipWriterInput(st){
   const out={manualDays:_pslipVal(i.manualDays),manualNote:String(i.manualNote||'').trim(),other:_pslipVal(i.other),otherNote:String(i.otherNote||'').trim(),loanDeduction:loan===''?'':_pslipVal(loan)};
   // Phase E: the adjustment goes to the writer only when an owner is editing a piece payslip (anyone else leaves the stored one alone)
   if(st.emp&&st.emp.payType==='piece'){const pa=_pslipPieceAdjInput(st);if(pa!==undefined)out.pieceAdjustment=pa;}
+  if(st.emp&&st.emp.payType==='piecesimple')out.pieceSimpleLines=(Array.isArray(i.pieceSimpleLines)?i.pieceSimpleLines:[]).map(l=>({variant:l.variant,qty:l.qty,price:l.price}));
   Object.assign(out,_pslipCapArg(st));
   return out;
 }
@@ -474,11 +477,80 @@ function _pslipPaintPieceEarn(st,v){
   if(st.pieceError&&(st.kind==='preview'||st.kind==='draft')){const n=_pslipNote('The piece pay could not be read, so it is not in these figures: '+st.pieceError,'pslip-warn');n.id='ps-piece-error';n.setAttribute('role','alert');s.appendChild(n);}
   if(st.piece&&st.piece.rateConflicts&&st.piece.rateConflicts.length){const n=_pslipNote('Two rates share the same start day for '+st.piece.rateConflicts.map(c=>c.articleCode||'all articles').join(', ')+': the one made last is used. An owner should void one.','pslip-warn');n.id='ps-piece-rate-tie';s.appendChild(n);}
 }
+// ── simple piece pay: variant lines (pieces cut x price), typed here ────────────────────────────────────────────
+/* A payslip of a 'piecesimple' person. The lines are typed on the payslip (variant, pieces cut, price each); the amount of a line and the total are
+   pcoreSimplePieceLines' (this screen adds no money logic). While the payslip is editable the lines are boxes with "Add another variant" and a remove
+   button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
+const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
+function _pslipSpLinePrice(l){return _pslipPaisa(l&&l.pricePaisa);}
+function _pslipPaintSimpleEarn(st,v){
+  const s=st.refs.earn,d=v.d;
+  const lines=Array.isArray(d.pieceSimpleLines)?d.pieceSimpleLines:[];
+  const editing=!!st.refs.spRows;
+  if(!editing){
+    if(!lines.length){const n=_pslipNote('No pieces are entered on this payslip.');n.id='ps-sp-none';s.appendChild(n);}
+    lines.forEach((l,i)=>{
+      if(!l||typeof l!=='object')return;
+      const row=_pslipRow((l.variant||'—')+' · '+_pslipNum(l.qty)+(_pslipNum(l.qty)===1?' piece':' pieces')+' × PKR '+_pslipSpLinePrice(l),_hrmFmtPKR(l.amount));
+      row.id='ps-sp-line-'+i;row.className+=' pslip-piece-line';s.appendChild(row);
+    });
+  }else{
+    // the boxes stay where they are (so typing keeps its place); only each line's amount is repainted
+    st.refs.spRows.forEach((r,i)=>{const l=lines[i];r.amt.textContent=l&&typeof l==='object'?_hrmFmtPKR(l.amount):'—';});
+  }
+  const t=_pslipRow('Piece pay (gross)',_hrmFmtPKR(d.pieceSimpleGross!==undefined?d.pieceSimpleGross:d.grossSalary));t.id='ps-sp-gross';t.className+=' pslip-piece-total';s.appendChild(t);
+  if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
+    const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
+  });
+  s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
+}
+// One editable line: variant, pieces cut, price each, its amount, and a remove button. `l` = {variant,qty,price} (text).
+function _pslipSpRow(st,l,box){
+  const w=_pslipEl('div','pslip-sp-row');
+  const idx=st.refs.spRows.length;
+  const v=_pslipInput('pslip-sp-variant-'+idx,'text',l.variant,{maxlength:'60',placeholder:'Variant',autocomplete:'off','aria-label':'Variant '+(idx+1)});
+  const q=_pslipInput('pslip-sp-qty-'+idx,'text',l.qty,{inputmode:'numeric',placeholder:'Pieces cut','aria-label':'Pieces cut, variant '+(idx+1)});
+  const p=_pslipInput('pslip-sp-price-'+idx,'text',l.price,{inputmode:'decimal',placeholder:'Price each','aria-label':'Price each, variant '+(idx+1)});
+  const a=_pslipEl('span','pslip-sp-amt','—');a.setAttribute('aria-label','Amount, variant '+(idx+1));
+  const x=_pslipEl('button','pslip-sp-x','×');x.setAttribute('type','button');x.setAttribute('title','Remove this variant');x.setAttribute('aria-label','Remove variant '+(idx+1));
+  const row={w,v,q,p,amt:a,x};
+  [v,q,p].forEach(n=>_pslipWire(st,n));
+  x.addEventListener('click',()=>{
+    if(st.closed||st.busy)return;
+    _pslipOnEdit(st);                                   // keep what was typed in the other rows
+    const i=st.refs.spRows.indexOf(row);
+    if(i>=0)st.input.pieceSimpleLines.splice(i,1);
+    _pslipSpBuild(st);_pslipOnEdit(st);
+  });
+  [v,q,p,a,x].forEach(n=>w.appendChild(n));
+  return row;
+}
+function _pslipSpBuild(st){
+  const box=st.refs.spBox;box.textContent='';
+  st.refs.spRows=[];
+  const head=_pslipEl('div','pslip-sp-head');
+  ['Variant','Pieces cut','Price each','Amount',''].forEach(t=>head.appendChild(_pslipEl('span','',t)));
+  box.appendChild(head);
+  const lines=st.input.pieceSimpleLines;
+  lines.forEach(l=>{const r=_pslipSpRow(st,l,box);st.refs.spRows.push(r);box.appendChild(r.w);});
+  if(!lines.length){const n=_pslipNote('No variants yet. Add one below.','pslip-sp-empty');n.id='ps-sp-empty';box.appendChild(n);}
+  const add=_pslipEl('button','pslip-btn pslip-sp-add','+ Add another variant');add.id='pslip-sp-add';add.setAttribute('type','button');
+  add.addEventListener('click',()=>{
+    if(st.closed||st.busy||st.input.pieceSimpleLines.length>=PSLIP_SP_MAX)return;
+    _pslipOnEdit(st);
+    st.input.pieceSimpleLines.push({variant:'',qty:'',price:''});
+    _pslipSpBuild(st);_pslipOnEdit(st);
+    const last=st.refs.spRows[st.refs.spRows.length-1];if(last&&last.v.focus)last.v.focus();
+  });
+  st.refs.spAdd=add;box.appendChild(add);
+  _pslipApplyEnabled(st);
+}
 // Earnings: the period's basic (or, for a piece payslip, the pieces).
 function _pslipPaintEarn(st,v){
   const s=st.refs.earn;s.textContent='';
   const d=v.d;
   if(d.payType==='piece'){_pslipPaintPieceEarn(st,v);return;}
+  if(d.payType==='piecesimple'){_pslipPaintSimpleEarn(st,v);return;}
   s.appendChild(_pslipRow('Basic Salary'+(v.cycle!=='monthly'?' ('+HRM_PAY_CYCLES[v.cycle].adj+' pay)':''),_pslipMoney(d.basicSalary)));
   // Shift timings Phase 3: overtime is its own earnings line (only when it paid something); what is still waiting is said in words
   if(_pslipNum(d.overtimePay)>0||_pslipNum(d.overtimeMinutes)>0){
@@ -735,7 +807,7 @@ function _pslipPaintCap(st,v){
 
 function _pslipPaintNet(st,v){
   const d=v.d,n=st.refs.net;n.textContent='';
-  n.appendChild(_pslipRow(d.payType==='piece'?'Pay for the week':(_pslipNum(d.overtimePay)>0?'After attendance and overtime':'After attendance'),_hrmFmtPKR(d.grossSalary)));
+  n.appendChild(_pslipRow(d.payType==='piece'?'Pay for the week':d.payType==='piecesimple'?'Piece pay':(_pslipNum(d.overtimePay)>0?'After attendance and overtime':'After attendance'),_hrmFmtPKR(d.grossSalary)));
   n.appendChild(_pslipRow('Deductions','- '+_hrmFmtPKR(d.totalDeductions)));
   if(_pslipNum(d.purchaseRefund)>0){const rr=_pslipRow('Purchase refund (credit for a voided purchase)','+ '+_hrmFmtPKR(d.purchaseRefund));rr.id='ps-net-refund';n.appendChild(rr);}
   const big=_pslipEl('div','pslip-net');
@@ -845,6 +917,8 @@ function _pslipApplyEnabled(st){
   if(b.unapprove)b.unapprove.disabled=st.busy;
   if(b.check){const why=_pslipCheckWhy(st);b.check.disabled=st.busy||!!why;b.check.title=why;}
   if(b.markpaid){b.markpaid.disabled=st.busy;b.markpaid.title=(st.slip&&_payUnchecked(st.slip))?'Not checked: a reason is needed to pay it anyway':'';}
+  if(r.spRows){r.spRows.forEach(x=>{x.v.disabled=!edit;x.q.disabled=!edit;x.p.disabled=!edit;x.x.disabled=!edit;});}
+  if(r.spAdd)r.spAdd.disabled=!edit||st.input.pieceSimpleLines.length>=PSLIP_SP_MAX;
   if(b.print)b.print.disabled=false;
   if(r.paidConfirm)r.paidConfirm.disabled=st.busy||(!!st.slip&&_payUnchecked(st.slip)&&!(r.noCheckReason&&_payNoCheckReason(r.noCheckReason.value)));
 }
@@ -869,6 +943,7 @@ function _pslipOnEdit(st){
   if(r.loanTyped)i.loanDeduction=String(r.loanTyped.value==null?'':r.loanTyped.value).trim();
   if(r.pieceAdj)i.pieceAdj=String(r.pieceAdj.value==null?'':r.pieceAdj.value).trim();
   if(r.pieceAdjReason)i.pieceAdjReason=String(r.pieceAdjReason.value==null?'':r.pieceAdjReason.value);
+  if(r.spRows)i.pieceSimpleLines=r.spRows.map(x=>({variant:String(x.v.value==null?'':x.v.value),qty:String(x.q.value==null?'':x.q.value).trim(),price:String(x.p.value==null?'':x.p.value).trim()}));
   if(r.capOn)i.capOn=!!r.capOn.checked;
   if(r.capWhy){i.capWhy=String(r.capWhy.value==null?'':r.capWhy.value);if(i.capWhy.trim()||i.capOn===false)st.capTouched=true;}
   if(!st.emp)return;
@@ -894,7 +969,14 @@ function _pslipRender(st){
   body.appendChild(_pslipHeader(st,v));
   r.notes=_pslipEl('div','pslip-notes');body.appendChild(r.notes);
 
-  const earn=_pslipSection('EARNINGS · آمدنی','ps-earnings');r.earn=_pslipEl('div','pslip-rows');earn.appendChild(r.earn);body.appendChild(earn);
+  const earn=_pslipSection('EARNINGS · آمدنی','ps-earnings');r.earn=_pslipEl('div','pslip-rows');
+  if(edit&&st.emp&&st.emp.payType==='piecesimple'){     // simple piece pay: the boxes come first, the amounts and the total under them
+    if(!Array.isArray(st.input.pieceSimpleLines))st.input.pieceSimpleLines=[];
+    if(!st.input.pieceSimpleLines.length)st.input.pieceSimpleLines.push({variant:'',qty:'',price:''});
+    r.spBox=_pslipEl('div','pslip-sp-box');r.spBox.id='pslip-sp-box';earn.appendChild(r.spBox);
+    _pslipSpBuild(st);
+  }
+  earn.appendChild(r.earn);body.appendChild(earn);
   if(edit&&st.emp&&st.emp.payType==='piece'&&_pslipPieceOwner()){
     // Phase E (decision E10): the owner's adjustment — a signed whole-rupee amount and the reason (rejects, rework). Owners only; Mustafa sees it as a line.
     const adj=_pslipInput('pslip-piece-adj','number',st.input.pieceAdj,{step:'1',placeholder:'0'});

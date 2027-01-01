@@ -296,9 +296,8 @@ Reports) arrive with later milestones.
 out · Money in · Transfer · Count · Owner put money in · Owner took money
 out · Opening balance · Journal · Commitment) and eight named with the
 milestone they arrive in (Collection M2; Bill, Payment, Purchase order,
-Receipt M3; Payout, Loan, Savings entry M4). Nav: a collapsible **"Master
-Accounts ▸"** sidebar section (not "Accounts", which the Store section
-already carries), **"Master Accounts ›"** in the owner's phone More sheet,
+Receipt M3; Payout, Loan, Savings entry M4). Nav: parts of the one
+menu entry "Accounts" (docs/claude/accounts.md; its Overview asks `maGate()`),
 and an owner dashboard card (cash in hand · how many need attention).
 
 ### The collections — all owner-only, read AND write

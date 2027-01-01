@@ -116,7 +116,7 @@ const OWNER_PAGES=['dashboard','po-create','po-registry','gatepass','fabric-inve
   'color-library','shopify-intel','prod-ops','qc-dept','hrm-employees','attendance','hrm-payroll','hrm-advances','hrm-loans',
   'mkt-creators','mkt-dispatches','mkt-paid-pr','mkt-reports',
   'library','tb-dash','tb-calendar','tb-lists','tb-inbox','me',
-  'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close'];
+  'ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close','vendor-accounts'];
 const JOBS=[
   {id:'owner-light',user:'afnan',theme:'light',pages:OWNER_PAGES},
   {id:'owner-dark',user:'afnan',theme:'dark',pages:OWNER_PAGES},
@@ -144,7 +144,9 @@ function DRIVE(){
     return el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+(c?'.'+c.trim().split(/\s+/).slice(0,2).join('.'):'')+(t?' "'+t+'"':'');}
   function sideScroller(el){var p=el.parentElement;while(p&&p!==document.body){var c=getComputedStyle(p);
     if(/(auto|scroll|hidden)/.test(c.overflowX)&&p.scrollWidth>p.clientWidth+1)return true;if(c.position==='fixed')return true;p=p.parentElement;}return false;}
-  function rgb(s){var m=String(s).match(/[\d.]+/g);return m?m.map(Number):[0,0,0,0];}
+  function rgb(s){if(/^okl/.test(s)){var x=rgb.x=rgb.x||document.createElement('canvas').getContext('2d',{willReadFrequently:true});   // the Studio colours
+      x.clearRect(0,0,1,1);x.fillStyle=s;x.fillRect(0,0,1,1);var d=x.getImageData(0,0,1,1).data;return[d[0],d[1],d[2],d[3]/255];}
+    var m=String(s).match(/[\d.]+/g);return m?m.map(Number):[0,0,0,0];}
   function lum(c){var a=c.slice(0,3).map(function(v){v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);});return 0.2126*a[0]+0.7152*a[1]+0.0722*a[2];}
   // The first opaque background under the text, or null when a gradient or
   // picture is in the way (the probe cannot read one).

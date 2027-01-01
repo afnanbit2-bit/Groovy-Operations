@@ -14,7 +14,7 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const LS = { getItem: () => null, setItem() {}, removeItem() {} };
 // the files whose predicates decide what buildNav() draws
 const PREDICATES = ['shared', 'auth', 'embellishments', 'hrm', 'store-stock-core', 'store', 'store-accounts', 'purchases-core', 'purchases', 'scan-box', 'parcel-stage', 'warehouse-sales', 'marketing', 'theboard', 'ma-core',
-  'master-accounts', 'ph-core', 'po-flow', 'ph-data', 'po-entry', 'qc-shared', 'qc-dept', 'order-lookup', 'pdv2-roles', 'project-denim', 'warehouse-returns', 'product-library', 'por-core', 'wh-core', 'ph-write', 'wh-receive'];
+  'vendor-accounts-core', 'vendor-accounts', 'master-accounts', 'accounts', 'ph-core', 'po-flow', 'ph-data', 'po-entry', 'qc-shared', 'qc-dept', 'order-lookup', 'pdv2-roles', 'project-denim', 'warehouse-returns', 'product-library', 'por-core', 'wh-core', 'ph-write', 'wh-receive'];
 // loaded in index.html's own order
 const FILES = [...read('index.html').matchAll(/src="\/js\/([\w-]+)\.js/g)].map(m => m[1]).filter(f => PREDICATES.indexOf(f) > -1).map(f => 'js/' + f + '.js');
 
@@ -60,14 +60,14 @@ module.exports = async function () {
   }
   s.ok('every role was driven', ['owner', 'manager', 'worker', 'store', 'fulfillment', 'packing', 'designer', 'csr_lead', 'creator_content_ops_lead', 'denim_partner'].every(r => roles.has(r)), [...roles].join());
   s.eq('every file that decides an entry is loaded', PREDICATES.length, FILES.length);
-  s.ok('the owner fixture is the full menu', counts.owner >= 40, 'owner ' + counts.owner);
+  s.ok('the owner fixture is the full menu', counts.owner >= 35, 'owner ' + counts.owner);
   s.eq('every page in use is in a group on purpose', [...seen].filter(i => !L.groupOf(i)).join(), '');
   s.eq('no page is listed in two groups', L.GROUPS.flatMap(g => g.ids).filter((x, i, a) => a.indexOf(x) !== i).join(), '');
   console.log('      pages per role: ' + JSON.stringify(counts));
 
   s.section('2 Option B: the groups and where today\'s loose entries went');
-  s.eq('group order', L.GROUPS.map(g => g.label).join(' | '), 'Work | Production | Embellishments Department | Store | Sales and support | Master Accounts | Human Resources | Admin');
-  const where = { 'tb-dash': 'work', dashboard: 'work', 'my-work': 'work', 'creative-hub': 'work', gatepass: 'production', 'qc-dept': 'production', 'qc-disposition': 'production', bstock: 'production', 'po-create': 'production', 'po-registry': 'production', library: 'production', 'prod-ops': 'production', 'project-denim': 'production', 'fabric-inventory': 'production', fulfillment: 'sales', 'order-lookup': 'sales', 'shopify-intel': 'sales', 'mkt-creators': 'sales', 'mkt-reports': 'sales', 'hrm-link': 'hr', 'bug-tracker': 'admin', activity: 'admin', monitor: 'admin', users: 'admin', 'ma-overview': 'accounts', 'store-log': 'store', 'color-library': 'embellishments' };
+  s.eq('group order', L.GROUPS.map(g => g.label).join(' | '), 'Work | Production | Embellishments Department | Store | Sales and support | Human Resources | Admin');
+  const where = { 'tb-dash': 'work', dashboard: 'work', 'my-work': 'work', 'creative-hub': 'work', gatepass: 'production', 'qc-dept': 'production', 'qc-disposition': 'production', bstock: 'production', 'po-create': 'production', 'po-registry': 'production', library: 'production', 'prod-ops': 'production', 'project-denim': 'production', 'fabric-inventory': 'production', fulfillment: 'sales', 'order-lookup': 'sales', 'shopify-intel': 'sales', 'mkt-creators': 'sales', 'mkt-reports': 'sales', 'hrm-link': 'hr', 'bug-tracker': 'admin', activity: 'admin', monitor: 'admin', users: 'admin', accounts: 'work', 'store-log': 'store', 'color-library': 'embellishments' };
   Object.keys(where).forEach(id => s.eq(id, L.groupOf(id), where[id]));
   const odd = L.groupNav([{ id: 'brand-new', label: 'Brand New', badge: '', on: false }]);
   s.ok('a page nobody listed still shows (first group), never dropped', odd.length === 1 && odd[0].key === 'work' && odd[0].items.length === 1);
@@ -85,7 +85,7 @@ module.exports = async function () {
   s.eq('Milanote under its other id', L.activeId(E(['creative-hub']), 'boards'), 'creative-hub');
   s.eq('a parent the person does not have lights nothing', L.activeId(E(['dashboard']), 'po-detail'), '');
   s.eq('a tab of the courier page', L.activeId([{ id: 'fulfillment', label: 'a', badge: '', on: false }, { id: 'fulfillment-accounts', label: 'b', badge: '', on: true }], 'fulfillment'), 'fulfillment-accounts');
-  s.eq('a page with levels has a path', JSON.stringify(L.crumbs(E(['acct-ledger']), 'acct-vendor', 'Accounts · Vendor')), JSON.stringify([{ id: 'acct-ledger', label: 'L acct-ledger' }, { id: '', label: 'Vendor' }]));
+  s.eq('a page with levels has a path', JSON.stringify(L.crumbs(E(['po-registry']), 'po-detail', 'PO · Details')), JSON.stringify([{ id: 'po-registry', label: 'L po-registry' }, { id: '', label: 'Details' }]));
   s.eq('a page without levels has none', L.crumbs(E(['users']), 'users', 'Users').length, 0);
   s.eq('no path to a page the person cannot open', L.crumbs(E(['users']), 'po-detail', 'PO Detail').length, 0);
   const shared = read('js/shared.js') + read('js/store-accounts.js') + read('js/master-accounts.js') + read('js/marketing.js');

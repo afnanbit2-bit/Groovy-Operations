@@ -66,7 +66,7 @@ module.exports=async function(){
   // Raees writes
   let a=await app('raees');
   for(const c of ["window.acctForm('purchase',{vendorId:'asg'})","window.acctForm('payment',{vendorId:'nisa'})","window.acctVendorWizard('feb')"]){a.run(c);s.ok('Raees is told who does it: '+c,/Only Afnan, Ammar and Mustafa/.test(a.toast()));}
-  for(const o of ["{vendorId:'asg',vendorName:'ASGHAR  Printing'}","{payee:'Febknit'}","{vendorName:'Star Print'}"]){s.eq('a write is refused: '+o,await a.run(`_acctWrite(Object.assign(_acctBase('purchase'),{amount:5,source:'cash',account:'cash'},${o}))`),null);s.ok('… and says who records it',/Afnan, Ammar or Mustafa records/.test(a.toast()));}
+  for(const o of ["{vendorId:'asg',vendorName:'ASGHAR  Printing'}","{payee:'Febknit'}","{vendorName:'Star Print'}"]){s.eq('a write is refused: '+o,await a.run(`_acctWrite(Object.assign(_acctBase('purchase'),{amount:5,source:'cash',account:'cash'},${o}))`),null);s.ok('… and says who records it',/Afnan or Ammar records/.test(a.toast()));}
   s.eq('nothing was written',a.writes(),'[]');
   s.ok('a shop bill is still saved',!!await a.run("_acctWrite(Object.assign(_acctBase('purchase'),{amount:5,source:'credit',vendorId:'thread',vendorName:'Karachi Thread House'}))"));a.writes();
   s.ok('the forms do not list them, and say why',!/ASGHAR/.test(a.run("_acctVendorOptions('')"))&&/Outside work vendors are not listed/.test(a.run('_acctOutFormHint()')));
@@ -103,42 +103,66 @@ module.exports=async function(){
   a.run("allPasses=[];allPOs=[{id:'PO-2',flow:2,code:'X',work:{printing:true},jobs:[{kind:'printing',vendor:'Delta Arts'}]}];_plibD={art:{X:{work:{dye:{vendor:'Rang Mahal'}}}}};1");s.eq('a vendor on a PO, and one on a product',a.run("[_acctOutName('delta arts'),_acctOutName('RANG MAHAL'),_acctOutName('Zee')].join()"),'true,true,false');
   a.run("document.getElementById=()=>null;_acctWizard={id:'moon',editing:true,data:JSON.parse(JSON.stringify(_acctVendor('moon')))};1");a.writes();await a.run('_acctWzSave()');s.eq('saving a profile keeps the mark',JSON.parse(a.writes())[0][2].outside,false);
   s.eq('the three are the managers of the gate pass settings',a.run('ACCT_OUTSIDE_USERS.slice().sort().join()'),a.run('GPC_SETTINGS_USERS.slice().sort().join()'));
-  // Mustafa: bills and payments of vendors marked outside work, nothing else (Afnan, 28 Dec 2026)
-  const MV=[V('asg','Asghar Printing',{outside:true}),V('nisa','Al-Nisa Embroidery',{outside:true}),V('aqib','Aqib Sublimation'),V('thread','Karachi Thread House')];
-  const ME=()=>[E('purchase',{_id:'his',by:'mustafa',byName:'Mustafa',vendorId:'asg',vendorName:'Asghar Printing',source:'credit',amount:700,expense:true,lines:[{desc:'Print',qty:1,rate:700,total:700}]}),E('payment',{_id:'rae',vendorId:'asg',vendorName:'Asghar Printing',account:'cash',amount:50}),E('purchase',{_id:'shop',by:'mustafa',vendorId:'thread',vendorName:'Karachi Thread House',source:'credit',amount:90}),E('float_out',{_id:'fl',person:'Noman',account:'cash',amount:300})];
-  const mus=async()=>{const x=await app('mustafa',{vendors:MV,entries:ME()});x.run("var CAP={};_acctModal=(t,b,f,o)=>{CAP={t,b,f};if(!(o&&o.edit))_acctEditId=null;};1");x.cap=c=>{x.run('CAP={};1');x.run(c);return JSON.parse(x.run('JSON.stringify(CAP)'));};x.vals=o=>x.run(`document.getElementById=i=>(${J(o)})[i]===undefined?null:{value:(${J(o)})[i],focus(){},style:{},classList:{toggle(){}}};1`);return x;};
-  a=await mus();
-  h=a.html('acct-vendor',"_acctVendorId='asg'");s.ok('Mustafa: a marked vendor has Record purchase and Pay, not Edit profile',/Record purchase/.test(h)&&/acctForm\('payment'/.test(h)&&!/Edit profile|Deactivate|Delete vendor/.test(h)&&!/once Afnan or Ammar/.test(h));
-  h=a.html('acct-vendor',"_acctVendorId='aqib'");s.ok('… one without the mark says what is needed',!/acctForm/.test(h)&&/once Afnan or Ammar sets "Outside work" to Yes/.test(h));
-  h=a.html('acct-vendor',"_acctVendorId='thread'");s.ok('… a shop vendor is view only, as before',!/acctForm|once Afnan/.test(h)&&/Statement/.test(h));
-  s.ok('… the vendors page has no New vendor',!/New vendor/.test(a.html('acct-vendors')));
-  h=a.cap('window.acctNewMenu()').b;s.eq('New entry offers a purchase and a payment',[...h.matchAll(/acctForm\('(\w+)'\)/g)].map(x=>x[1]).join(),'purchase,payment');
-  for(const x of ['cash_in','transfer','float_out','float_in','runner_pay','adjust'])s.eq('no form for '+x,a.cap(`window.acctForm('${x}')`).b,undefined);
-  s.eq('no form for a shop vendor or one without the mark',[a.cap("window.acctForm('purchase',{vendorId:'thread'})").b,a.cap("window.acctForm('payment',{vendorId:'aqib'})").b].join(),',');
-  for(const x of ['purchase','payment']){h=a.cap(`window.acctForm('${x}')`).b;s.ok(x+' form: the marked vendors only, and why',/Asghar Printing/.test(h)&&/Al-Nisa/.test(h)&&!/Karachi|Aqib|New vendor|New category/.test(h)&&/Only outside work vendors are listed/.test(h));s.ok(x+' form: the accounts to pay from, as for an owner',/data-v="cash"/.test(h)&&/data-v="ubl"/.test(h));}
-  s.ok('purchase form: no question about a vendor, none can be left out',/display:none"><label>Does it have a vendor/.test(a.cap("window.acctForm('purchase',{category:'Wages'})").b));
-  a.writes();a.toast();a.vals({'f-vendor':'asg','f-amount':'400','f-acc':'cash','f-date':DAY,'f-note':'','f-ref':''});await a.run("window.acctSubmit('payment')");
-  let w=JSON.parse(a.writes());s.eq('his payment is saved, in his name',[w.length,w[0]&&w[0][0],w[0]&&w[0][2].by,w[0]&&w[0][2].vendorId,w[0]&&w[0][2].amount].join(),'1,acct_entries,mustafa,asg,400');
-  a.vals({'f-vendor':'nisa','f-hasv':'yes','f-kind':'expense','f-exp-desc':'Embroidery PO-1','f-exp-amount':'5000','f-source':'credit','f-date':DAY,'f-cat':'Other'});await a.run('window.acctSubmitPurchase()');
-  w=JSON.parse(a.writes());s.eq('his bill is saved',[w.length,w[0]&&w[0][2].type,w[0]&&w[0][2].vendorId,w[0]&&w[0][2].amount,w[0]&&w[0][2].source].join(),'1,purchase,nisa,5000,credit');
-  for(const o of ["'payment'),{vendorId:'thread'}","'payment'),{vendorId:'aqib'}","'purchase'),{payee:'Febknit',account:'cash',source:'cash'}","'cash_in'),{account:'cash'}","'payment'),{vendorId:'asg',by:'raees'}"])s.eq('a write is refused: '+o,await a.run(`_acctWrite(Object.assign(_acctBase(${o},{amount:5}))`),null);
-  s.eq('… and nothing went out',a.writes(),'[]');
-  a.run('document.getElementById=()=>null;1');
-  const foot=i=>a.cap(`window.acctOpenEntry('${i}')`).f;
-  s.ok('his own bill: Edit and Void',/acctEditEntry/.test(foot('his'))&&/acctVoid/.test(foot('his')));for(const i of ['rae','shop','fl'])s.ok(`${i}: neither`,!/acctEditEntry|acctVoid|acctAdmin/.test(foot(i)));
-  s.eq('Edit opens on his own only',[a.run("_acctEditBlock(_acctById('his'))"),a.run("_acctEditBlock(_acctById('rae'))")].join(),',You cannot change entries.');
-  a.vals({'f-edit-reason':'typo'});a.toast();s.eq('his bill cannot be moved to a shop vendor',await a.run("_acctSaveEdit(_acctById('his'),Object.assign({},_acctById('his'),{vendorId:'thread'}))"),null);
-  s.ok('… a changed amount is saved',!!await a.run("_acctSaveEdit(_acctById('his'),Object.assign({},_acctById('his'),{amount:800}))"));w=JSON.parse(a.writes());s.eq('… with the history, for review',[w.length,w[0][2].amount,w[0][2].edits.length,w[0][2].needsReview].join(),'1,800,1,true');
-  a.run("prompt=()=>'twice';1");await a.run("window.acctVoid('rae')");await a.run("window.acctVoid('shop')");s.eq('he voids nobody else\'s, and no shop bill',a.writes(),'[]');await a.run("window.acctVoid('his')");s.eq('he voids his own',JSON.parse(a.writes())[0][2].voidedBy,'mustafa');
-  // the database refuses
-  a=await mus();a.run("var BTN={value:'',style:{},classList:{toggle(){}}},closed=0,NO=async()=>{throw new Error('Missing or insufficient permissions.');};fsAdd=NO;_acctFsMask=NO;window.acctModalClose=()=>{closed++;};1");
-  a.run(`document.getElementById=i=>i==='f-submit'?BTN:({'f-vendor':'asg','f-amount':'400','f-acc':'cash','f-edit-reason':'typo'})[i]?{value:({'f-vendor':'asg','f-amount':'400','f-acc':'cash','f-edit-reason':'typo'})[i],style:{}}:null;1`);
-  const N0=a.run('acctEntries.length');await a.run("window.acctSubmit('payment')");s.ok('refused by the database: a plain message',/Not saved: the database does not let your login do this yet\. Ask Afnan or Ammar\. What you typed is still here\./.test(a.toast()));
-  s.eq('… the form stays open, ready to press again, and nothing is on the page as saved',a.run("[closed,BTN.disabled,BTN.textContent,acctEntries.length].join()"),'0,false,Record,'+N0);
-  await a.run("_acctFinishEdit(_acctById('his'),Object.assign({},_acctById('his'),{amount:800}))");s.ok('… an edit the same, the old amount stays',/Not saved/.test(a.toast())&&a.run("[closed,BTN.textContent,_acctById('his').amount].join()")==='0,Save changes,700');
-  a.run("var asked=[];prompt=(q,d)=>{asked.push(d);return 'entered twice';};1");await a.run("window.acctVoid('his')");await a.run("window.acctVoid('his')");s.eq('… a void offers the reason again',a.run('JSON.stringify(asked)'),J(['','entered twice']));s.ok('… and is not shown as void',/Not saved/.test(a.toast())&&a.run("_acctById('his').status")==='posted');
-  for(const u of ['raees','afnan']){const x=await app(u);x.toast();x.run("fsAdd=async()=>{throw new Error('Missing or insufficient permissions.');};1");await x.run("_acctWrite(Object.assign(_acctBase('purchase'),{amount:5,source:'credit',vendorId:'thread'}))");s.ok(u+': the message is as before',/^Save failed: Missing/.test(x.toast()));}
-  a=await app('arfat');s.ok('Arfat records nothing',!/New entry|acctForm/.test(a.html('acct-vendor',"_acctVendorId='thread'"))&&!await a.run("_acctWrite(Object.assign(_acctBase('payment'),{amount:5,vendorId:'thread'}))")&&!a.run('_acctOutOnly()'));
+  // Mustafa looks, and records nothing in the store's book: his vendors are in Accounts > Vendors (Afnan, 30 Dec 2026)
+  a=await app('mustafa',{vendors:[V('asg','Asghar Printing',{outside:true})],entries:[E('purchase',{_id:'his',by:'mustafa',vendorId:'asg',vendorName:'Asghar Printing',source:'credit',amount:700})]});
+  a.run("var CAP=0;_acctModal=()=>{CAP++;};1");h=a.html('acct-vendor',"_acctVendorId='asg'");s.ok('Mustafa: a marked vendor is view only',/Statement/.test(h)&&!/acctForm|New entry|Edit profile/.test(h));
+  a.run("window.acctNewMenu();window.acctForm('purchase');window.acctForm('payment',{vendorId:'asg'})");s.eq('… no form opens',a.run('CAP'),0);
+  s.eq('… and no write goes out',[await a.run("_acctWrite(Object.assign(_acctBase('payment'),{amount:5,vendorId:'asg'}))"),a.run("_acctEditBlock(_acctById('his'))"),a.writes()].join('|'),'|You cannot change entries.|[]');
+  for(const u of ['raees','afnan']){const x=await app(u);x.toast();x.run("fsAdd=async()=>{throw new Error('Missing or insufficient permissions.');};1");await x.run("_acctWrite(Object.assign(_acctBase('purchase'),{amount:5,source:'credit',vendorId:'thread'}))");s.ok(u+': a refused save says so',/^Save failed: Missing/.test(x.toast()));}
+  a=await app('arfat');s.ok('Arfat records nothing',!/New entry|acctForm/.test(a.html('acct-vendor',"_acctVendorId='thread'"))&&!await a.run("_acctWrite(Object.assign(_acctBase('payment'),{amount:5,vendorId:'thread'}))"));
   a=await app('afnan');s.ok('Afnan still edits the profile and adds a category and vendor',/Edit profile/.test(a.html('acct-vendor',"_acctVendorId='asg'"))&&/New vendor/.test(a.run("_acctVendorOptions('')"))&&/New category/.test(a.run("_acctCatOptions('')")));
+
+  // Vendors whose account moved to Accounts > Vendors leave the store for everyone; the money figures do not move
+  const PREV=(()=>{const d=new Date(D.getFullYear(),D.getMonth()-1,10);return d.getFullYear()+'-'+pad(d.getMonth()+1);})(),OLD=(()=>{const d=new Date(D.getFullYear(),D.getMonth()-2,10);return d.getFullYear()+'-'+pad(d.getMonth()+1);})();
+  const pv=(o,day)=>Object.assign({date:PREV+'-'+(day||'10'),month:PREV},o),MOVED=['asg','nisa','feb','aqib'],mark={day:PREV+'-20',at:5e12,by:'afnan'};
+  const MB=()=>[E('cash_in',pv({account:'cash',amount:90000})),E('cash_in',pv({account:'mcb',amount:60000})),E('float_out',pv({_id:'mf',person:'Noman',account:'cash',amount:5000})),E('purchase',pv({_id:'m1',vendorId:'asg',vendorName:'Asghar Printing',source:'credit',amount:30011})),E('payment',pv({_id:'m2',vendorId:'asg',vendorName:'Asghar Printing',account:'cash',amount:20023},'12')),
+    E('payment',pv({_id:'m3',vendorId:'feb',vendorName:'Febknit',account:'mcb',amount:1047},'13')),E('purchase',pv({_id:'m4',vendorId:'nisa',vendorName:'Al-Nisa',source:'float',floatId:'mf',person:'Noman',amount:2081},'14')),E('payment',pv({_id:'m5',vendorId:'asg',vendorName:'Asghar Printing',account:'cash',amount:777,status:'void'})),
+    E('purchase',pv({vendorId:'thread',vendorName:'Karachi Thread House',source:'credit',amount:4001})),E('purchase',{_id:'m6',vendorId:'aqib',vendorName:'Aqib Sublimation',source:'credit',amount:6143}),E('payment',{_id:'m7',vendorId:'asg',vendorName:'Asghar Printing',account:'cash',amount:509}),E('payment',{vendorId:'thread',vendorName:'Karachi Thread House',account:'cash',amount:1000})];
+  const MC=[{_id:OLD,month:OLD,cashBook:1200,mcbBook:300,books:{cash:1200,mcb:300,groovymcb:0,ubl:0},payables:{asg:7003,feb:1500,thread:40}}],mv=on=>VENDORS.filter(v=>MOVED.concat('thread').includes(v._id)).map(v=>Object.assign({},v,on&&v._id!=='thread'?{moved:mark}:{}));
+  const pair=async(u,o)=>[await app(u,Object.assign({vendors:mv(false),entries:MB(),closes:MC},o)),await app(u,Object.assign({vendors:mv(true),entries:MB(),closes:MC},o))];
+  const money=x=>x.run("JSON.stringify((b=>[ACCT_ACCOUNTS.map(a=>b[a.key]),Object.values(b.floats).map(f=>[f.id,f.out,f.used,f.back]),_acctTotalRunnerOwed()])(_acctBalances()))");
+  for(const u of ['afnan','ammar','mustafa','arfat','raees']){
+    const [b4,af]=await pair(u);
+    s.eq(u+': cash, banks and floats are the same after the move',money(af),money(b4));
+    for(const v of ['cash','mcb']){const q=`(()=>{_acctPeriod={preset:'all'};_acctView='${v}';const x=_acctRows();return JSON.stringify([x.opening,x.closing,x.rows.filter(y=>y.e.vendorId==='thread').map(y=>y.bal)]);})()`;s.eq(`${u}: ${v} book opens and closes the same, thread rows too`,af.run(q),b4.run(q));}
+    s.eq(u+': owed to vendors is the others only',af.run('_acctTotalPayables()'),40+4001-1000);
+    for(const [id,set] of [['acct-ledger',"_acctView='all'"],['acct-ledger',"_acctView='payables'"],['acct-ledger',"_acctView='cash'"],['acct-vendors',''],['acct-category',"_acctCategoryId='Other'"],['acct-runner',"_acctRunnerId='Noman'"],['acct-review','']]){
+      const p=af.html(id,set);s.ok(`${u}: ${id} ${set} names none of the four and none of their money`,!/asghar|nisa|febknit|feb knit|aqib/i.test(p)&&!/30011|20023|1047|2081|6143/.test(num(p)),(p.match(/.{60}(asghar|nisa|febknit|feb knit|aqib).{60}/i)||[''])[0]);
+      s.ok(`${u}: ${id} says so`,p.includes(['raees','arfat'].includes(u)?'Outside work vendors are not included.':'Vendors kept in Accounts &gt; Vendors are not included.'));
+    }
+    // the new-look screens (ui-kit) draw what these models hold: the same marking, whoever has the flag
+    for(const [name,set] of [['Ledger',"_acctView='all'"],['Ledger',"_acctView='payables'"],['Ledger',"_acctView='cash'"],['Vendors',''],['Category',"_acctCategoryId='Other'"],['Runner',"_acctRunnerId='Noman'"],['Review','']]){
+      const m=af.run(`(()=>{document.getElementById=()=>null;${set};_acctPage=0;return JSON.stringify(_acctKit${name}Model());})()`);
+      s.ok(`${u}: new look, ${name} ${set} holds none of the four`,m.length>60&&!/asghar|nisa|febknit|feb knit|aqib|"(asg|feb)"/i.test(m)&&!/30011|20023|1047|2081|6143/.test(m),(m.match(/.{60}(asghar|nisa|febknit|feb knit|aqib|30011|20023|1047|2081|6143).{60}/i)||[''])[0]);
+    }
+    const kit=x=>x.run("(()=>{_acctView='cash';const m=_acctKitLedgerModel();return JSON.stringify([m.tiles.filter(t=>t.key!=='payables').map(t=>[t.key,t.value]),m.opening,m.closing,_acctKitReviewModel().close.cash]);})()");
+    s.eq(u+': new look, the money is the same after the move',kit(af),kit(b4));
+    s.ok(u+': new look on, the vendor page still says where it is',/kept in Accounts > Vendors now/.test(af.run("(()=>{const k=_acctKitOn;_acctKitOn=()=>true;_acctVendorId='asg';const h=_acctVendorPage();_acctKitOn=k;return h;})()")));
+    const p=af.html('acct-vendor',"_acctVendorId='asg'");s.ok(u+': an old link says where it is, no money',/kept in Accounts > Vendors now/.test(p)&&!/Statement|Balance owed|GP-/.test(p));
+    s.ok(u+': not in the pickers',!/asghar|nisa|knit|aqib/i.test(af.run("_acctVendorOptions('')")));
+    await af.run('window.acctExportStatement()');await af.run('window.acctExportPayables()');s.ok(u+': nor in the Excel files',!/asghar|nisa|febknit|aqib/i.test(J(af.xlsx)));
+    af.toast();await af.run("window.acctExportVendor('asg')");s.ok(u+': its file is refused',/kept in Accounts > Vendors/.test(af.toast()));
+  }
+  a=(await pair('afnan'))[1];a.toast();
+  for(const o of ["{vendorId:'asg',vendorName:'x'}","{payee:'aqib  sublimation'}"]){s.eq('Afnan cannot record it in the store any more: '+o,await a.run(`_acctWrite(Object.assign(_acctBase('payment'),{amount:5,account:'cash'},${o}))`),null);s.ok('… and is told where',/Accounts > Vendors now\. Record it there/.test(a.toast()));}
+  s.eq('… nothing went out',a.writes(),'[]');
+  a.run("_acctWizard={step:0,data:{name:'x',terms:{mode:''},meter:{},contact:{}}};document.getElementById=i=>i==='wz-name'?{value:'FEB knit'}:null;1");await a.run('window.acctWzNav(1)');s.ok('… nor make it a second time',/Accounts > Vendors/.test(a.toast())&&a.run('_acctWizard.step')===0);
+  // the month close: the same document, to the last field
+  const now=Date.now;   // the app here shares this clock with every later suite: it is put back
+  const shut=async x=>{try{x.run(`confirm=t=>{ASK=t;return true;};var ASK='';document.getElementById=i=>({'acct-close-counted':{value:'71000'},'acct-close-note':{value:'counted'},'acct-close-bank-mcb':{value:'59000'}})[i]||null;_acctWhCloseBlock=async()=>null;Date.now=()=>1.8e12;1`);x.writes();await x.run(`window.acctCloseMonth('${PREV}')`);const w=JSON.parse(x.writes());return{ask:x.run('ASK'),w,toast:x.toast()};}finally{Date.now=now;}};
+  const canon=v=>J(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(i=>[i,x[i]])):x);   // a map has no order
+  const [b4,af]=await pair('afnan'),q4=await shut(b4),qa=await shut(af),doc4=q4.w.find(x=>x[0]==='acct_closes');
+  s.ok('a month can be closed after the move',!!doc4&&qa.w.length===q4.w.length,qa.toast);s.eq('… with the same question',qa.ask,q4.ask);
+  s.eq('… and the very same close, what the store owed the four included',canon(qa.w.find(x=>x[0]==='acct_closes')),canon(doc4));s.ok('(it does hold them)',doc4&&doc4[2].payables.asg===7003+30011-20023&&doc4[2].payables.feb===1500-1047,J(doc4));
+  s.eq('after the close the balances still agree',money(af),money(b4));s.eq('… and the next month sees what was owed',af.run('af=_acctBalances(null,true).payables,[af.asg,af.aqib].join()'),[7003+30011-20023-509,6143].join());
+  af.html('acct-ledger','');s.eq('… also after another paint',af.run('[_acctBalances(null,true).payables.asg,_acctTotalPayables()].join()'),[7003+30011-20023-509,40+4001-1000].join());
+  // for the new page
+  a=(await pair('ammar'))[0];const list1=JSON.parse(await a.run('acctStoreVendors().then(x=>JSON.stringify(x))'));a=(await pair('ammar'))[1];const list2=JSON.parse(await a.run('acctStoreVendors().then(x=>JSON.stringify(x))'));
+  s.eq('the set-up gets the store balance, before',J(list1.find(v=>v.id==='asg')),J({id:'asg',name:'ASGHAR  Printing',active:true,moved:null,balance:7003+30011-20023-509}));
+  s.eq('… and after',J(list2.map(v=>[v.id,v.balance,!!v.moved]).sort()),J(list1.map(v=>[v.id,v.balance,v.id!=='thread']).sort()));
+  s.ok('… for the two owners only',await (await app('mustafa')).run("acctStoreVendors().then(()=>false,e=>/Only Afnan and Ammar/.test(e.message))"));
+  s.ok('… and never from a part of the books',await (await app('afnan',{fail:'acct_closes'})).run("acctStoreVendors().then(()=>false,e=>/could not be read \\(acct_closes\\)/.test(e.message))"));
+  const sb=JSON.parse(a.run(`JSON.stringify(acctStoreBook(${J(MB().filter(e=>e.vendorId==='asg').concat(E('payment',{vendorId:'asg',account:'cash',amount:9,ts:6e12})))},5e12))`));
+  s.eq('the old rows, read only, oldest first, a void one counts for nothing, one entered later is named',J(sb.rows.map(x=>[x.billed,x.paid,x.balance,x.void,x.late])),J([[30011,0,30011,false,false],[0,0,30011,true,false],[0,20023,9988,false,false],[0,509,9479,false,false],[0,9,9470,false,true]]));
   return s;
 };

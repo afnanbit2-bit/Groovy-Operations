@@ -159,6 +159,8 @@ describe('approve and unapprove', () => {
   it('hands a piece payslip and an overtime period back to the main app instead of guessing', async () => {
     fake = new FakeAdapter({ ...seed(), employees: { e1: emp({ payType: 'piece', payCycle: 'weekly', cutMasterAlias: 'rabia a' }) }, payslips: { s1: slip({ status: 'draft', payType: 'piece', cycle: 'weekly', periodStart: '2026-11-02', periodEnd: '2026-11-08', periodLabel: '2 to 8 Nov 2026' }) } })
     expect(await approveSlip(env(), 's1')).toMatchObject({ code: 'piece-in-main' })
+    fake = new FakeAdapter({ ...seed(), employees: { e1: emp({ payType: 'piecesimple', basicSalary: 0 }) }, payslips: { s1: slip({ status: 'draft', payType: 'piecesimple', basicSalary: 0 }) } })
+    expect(await approveSlip(env(), 's1')).toMatchObject({ code: 'piece-in-main' })
     expect(overtimeCounts({ payType: 'fixed', paygrade: 'P1', k40UserId: '7' }, { periodStart: '2026-11-01', periodEnd: '2026-11-30' }, null)).toBe(false)
   })
   it('unapproves: back to a draft with a note in manualAdjustments, refuses a draft or a paid slip', async () => {

@@ -123,13 +123,14 @@ const signed = (label: Bi, amount: number, note?: string): DocRow => ({ ...row(l
 export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
   const s = inp.slip, e = inp.employee || {}, L = PAYSLIP_LABELS
   const name = e.name || s.employee_name || '-'
-  const piece = s.pay_type === 'piece', outside = !!s.paid_via && /outside|external/i.test(s.paid_via)
+  const piece = s.pay_type === 'piece' || s.pay_type === 'piecesimple', outside = !!s.paid_via && /outside|external/i.test(s.paid_via)
   const period = s.period_label || (s.start_date && s.end_date ? `${s.start_date} to ${s.end_date}` : s.month || s.name)
   const status = String(s.status || 'draft')
 
   const earn: DocRow[] = [row(piece ? L.basicPiece : L.basic, piece ? 0 : n(s.basic_salary))]
   if (n(s.overtime_pay) > 0) earn.push(row(L.overtime, n(s.overtime_pay)))
   if (n(s.piece_pay) > 0) earn.push(row(L.pieceEarnings, n(s.piece_pay)))
+  if (n(s.piece_simple_gross) > 0) earn.push(row(L.pieceEarnings, n(s.piece_simple_gross)))
 
   // Absence and unpaid days are already taken off the gross (js/payroll-core.js:736-740), and totalDeductions never holds them (:850). They are printed as
   // reductions of the EARNINGS, so the earnings rows add up to Gross Pay and the deduction rows add up to Total Deductions. (The legacy print, js/hrm.js 4050-4056,
