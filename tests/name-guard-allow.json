@@ -10,7 +10,7 @@
   },
   "inCode": {
     "firestore.hrm.rules": {"afnan": 8, "ammar": 8, "arfat": 2, "babar": 1, "claude": 1, "denim_accounts": 1, "denim_restock": 1, "mustafa": 4, "takhlique": 1, "umair": 1},
-    "firestore.rules": {"abbas": 1, "afnan": 19, "ammar": 20, "arfat": 1, "babar": 5, "claude": 3, "daniyal": 2, "denim_accounts": 4, "denim_restock": 2, "faizan": 1, "fawad": 1, "haris": 2, "mustafa": 11, "raees": 3, "saim": 1, "sami": 1, "shahmeer": 2, "takhlique": 4, "umair": 6, "uzaib": 3},
+    "firestore.rules": {"abbas": 1, "afnan": 19, "ammar": 20, "arfat": 1, "babar": 5, "claude": 3, "daniyal": 2, "denim_accounts": 4, "denim_restock": 2, "faizan": 1, "fawad": 1, "haris": 2, "mustafa": 11, "raees": 3, "saim": 1, "sami": 1, "shahmeer": 2, "takhlique": 4, "umair": 6, "uzaib": 7},
     "hrm-portal/src/logic/advances.ts": {"afnan": 2, "ammar": 2, "mustafa": 1},
     "hrm-portal/src/logic/corrections.ts": {"afnan": 1, "ammar": 1, "mustafa": 1},
     "hrm-portal/src/logic/exits.ts": {"afnan": 1, "ammar": 1, "mustafa": 1},
