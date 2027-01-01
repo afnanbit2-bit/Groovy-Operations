@@ -598,7 +598,7 @@ module.exports=async function(){
     const fs=require('fs'),path=require('path');
     const read=p=>fs.readFileSync(path.join(harness.ROOT,p),'utf8');
     const rules=read('firestore.rules');
-    s.ok('firestore.rules: an ma_claims block — owners read, create and update through maClaimOk, never delete',/match \/ma_claims\/\{docId\} \{\s*allow read: if isMasterAccounts\(\);\s*allow create, update: if maClaimOk\(docId\);\s*allow delete: if false;/.test(rules));
+    s.ok('firestore.rules: an ma_claims block — owners read, create and update through maClaimOk, never delete',/match \/ma_claims\/\{docId\} \{\s*allow read: if (?:isQaRead\(\) \|\| )?isMasterAccounts\(\);\s*allow create, update: if maClaimOk\(docId\);\s*allow delete: if false;/.test(rules));
     s.ok('…and a collection is created only with its first statement’s claim',/allow create: if maDocCreateOk\('collection'[\s\S]{0,200}&& maClClaimedOk\(docId\);/.test(rules));
     s.ok('the nightly backup exports it',/'ma_claims'/.test(read('netlify/functions/ma-backup.js')));
     s.ok('the page writes it only through _MA_REF (a literal the invariants see)',/ma_claims:id=>doc\(db,'ma_claims',id\)/.test(read('js/master-accounts.js')));

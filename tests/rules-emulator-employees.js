@@ -20,7 +20,7 @@ const path = require('path');
 const REPO = path.join(__dirname, '..');
 const dep = p => require(require.resolve(p, { paths: [process.env.EMU_DEPS, process.cwd()].filter(Boolean) }));
 const { initializeTestEnvironment, assertSucceeds, assertFails } = dep('@firebase/rules-unit-testing');
-const { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc } = dep('firebase/firestore');
+const { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc, writeBatch } = dep('firebase/firestore');
 
 const P = u => ({ uid: 'u-' + u, email: u + '@groovy.op', u });
 const AFNAN = P('afnan'), AMMAR = P('ammar'), MUSTAFA = P('mustafa'), ARFAT = P('arfat'), UMAIR = P('umair');
@@ -113,7 +113,13 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
 
   console.log('employees: QA, fulfilment, signed-out');
   await t('QA reads one record and lists the collection (unchanged)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(QA), 'employees', 'e-other'))); const s = await assertSucceeds(getDocs(collection(as(QA), 'employees'))); if (s.size !== 7) throw new Error('got ' + s.size); });
-  await t('QA still cannot write', async () => { await seedAll(); await assertFails(updateDoc(doc(as(QA), 'employees', 'e-other'), { name: 'x' })); });
+  await t('QA still cannot write: a plain update (no audit row) is refused; a create is refused (the logged detail edit is the one exception, see tests/rules-emulator-qa-employee-edit.js)', async () => { await seedAll(); await assertFails(updateDoc(doc(as(QA), 'employees', 'e-other'), { name: 'x' })); await assertFails(setDoc(doc(as(QA), 'employees', 'e-new'), { name: 'x', username: 'new.one' })); });
+  await t('QA reads a record after its logged detail edit (the audit row and the edit in one batch)', async () => {
+    await seedAll(); const db = as(QA), b = writeBatch(db);
+    b.set(doc(db, 'activity', 'qa-emp-read-0001'), { u: 'claude', action: 'Employee details changed', detail: 'x', ts: 1, date: '2027-01-01' });
+    b.update(doc(db, 'employees', 'e-other'), { designation: 'Lead', qaEditLog: 'qa-emp-read-0001' });
+    await assertSucceeds(b.commit()); await assertSucceeds(getDoc(doc(db, 'employees', 'e-other')));
+  });
   await t('umair (fulfilment) is refused even his own record (unchanged since Phase D)', async () => { await seedAll(); await assertFails(getDoc(doc(as(UMAIR), 'employees', 'e-umair'))); await assertFails(getDocs(collection(as(UMAIR), 'employees'))); });
   await t('NEW a sign-up account does not inherit umair\'s refusal (different email)', async () => { await seedAll(); await assertSucceeds(getDoc(doc(as(P('umair.ahmed'), { empId: 'e-umair' }), 'employees', 'e-umair'))); });
   await t('signed-out reads nothing', async () => { await seedAll(); await assertFails(getDoc(doc(as('anon'), 'employees', 'e-sara'))); await assertFails(getDocs(collection(as('anon'), 'employees'))); });

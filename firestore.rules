@@ -391,7 +391,8 @@ service cloud.firestore {
     // updates or deletes one, so no signed-in user may rewrite or erase the trail (owners use the Console).
     match /activity/{doc} {
       allow read:   if isQaRead() || signedIn();
-      allow create: if signedIn();
+      // The test login may add only rows written under its own login name (the audit row of an employee detail edit, see qaEmpEdit).
+      allow create: if signedIn() || (isQa() && request.resource.data.get('u', '') == userEmail().split('@')[0].lower());
       allow update, delete: if false;
     }
     match /counters/{doc} {
@@ -741,10 +742,27 @@ service cloud.firestore {
       allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
         && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
-      allow update: if isOM()
+      allow update: if (isOM()
         && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))
-        && empSelfOk();
+        && empSelfOk())
+        || qaEmpEdit();
       allow delete: if isOwner();
+      // The test login may update the listed detail fields of an employee record (never create or delete one, never its
+      // own record, never owner-only keys). The write must carry a new qaEditLog id and create the activity row with that
+      // id in the same batch, so every edit leaves a trace.
+      function qaEmpEdit() {
+        let l = request.resource.data.get('qaEditLog', '');
+        return isQa() && !empIsMine(resource.data) && !empIsMine(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+               ['name','designation','department','basicSalary','joinDate','phone','address','notes','k40UserId',
+                'shiftStart','shiftEnd','updatedAt','dateOfBirth','reportsTo','office','paygrade','paygradeBasis',
+                'paygradeFrom','paygradeSetAt','paygradeSetBy','qaEditLog'])
+          && l is string && l.size() >= 10 && l.size() <= 40
+          && l != resource.data.get('qaEditLog', '')
+          && !exists(/databases/$(database)/documents/activity/$(l))
+          && existsAfter(/databases/$(database)/documents/activity/$(l))
+          && getAfter(/databases/$(database)/documents/activity/$(l)).data.u == empMe();
+      }
       // Employees: any signed-in user can read (workers need to see their
       function pieceOwnerKeys() {
         return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',

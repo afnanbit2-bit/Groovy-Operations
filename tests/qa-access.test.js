@@ -148,6 +148,21 @@ module.exports=async function(){
     s.eq('a Cloudinary upload (the Board uses it) passes',await q.run('(async()=>{const r=await fetch("https://api.cloudinary.com/v1_1/x/auto/upload",{method:"POST"});return r.status})()'),200);
     const toasts=q.run('__toasts');
     s.ok('the notice is ONE throttled toast, worded "QA account is read-only"',toasts.length===1&&toasts[0]==='QA account is read-only');
+    // The one narrow exception: the employee detail edit save marks its transaction callback; only inside it (fn.__qaEmpEdit) may an employees update and an activity row pass.
+    const okTx=src=>code('runTransaction(db,Object.assign(async tx=>{'+src+'},{__qaEmpEdit:true}))');
+    q.run('__calls.length=0');
+    s.eq('marked transaction: an employees update and an activity row pass to the rules',await okTx('tx.update(doc(db,"employees","e1"),{basicSalary:1});tx.set(doc(db,"activity","qa-log-0001"),{u:"claude"});'),'allowed');
+    s.ok('and the real transaction saw exactly those two writes',J2(q.run('__calls'))===J2(['t.update:employees/e1','t.set:activity/qa-log-0001']));
+    s.eq('marked transaction: creating an employee (set) is refused',await okTx('tx.set(doc(db,"employees","e9"),{a:1});'),'permission-denied');
+    s.eq('marked transaction: deleting an employee is refused',await okTx('tx.delete(doc(db,"employees","e1"));'),'permission-denied');
+    s.eq('marked transaction: an activity update or delete is refused',await okTx('tx.update(doc(db,"activity","qa-log-0001"),{a:1});'),'permission-denied');
+    s.eq('marked transaction: a payslips or advances write is refused',await okTx('tx.update(doc(db,"payslips","p1"),{status:"paid"});'),'permission-denied');
+    s.eq('marked transaction: a nested employees path is refused',await okTx('tx.update(doc(db,"employees","e1","private","x"),{a:1});'),'permission-denied');
+    s.eq('an UNMARKED transaction on employees stays refused',await code('runTransaction(db,async tx=>{tx.update(doc(db,"employees","e1"),{a:1});})'),'permission-denied');
+    s.eq('a batch on employees stays refused (the exception is the marked transaction only)',await code('(()=>{const b=writeBatch(db);b.update(doc(db,"employees","e1"),{a:1});return b.commit();})()'),'permission-denied');
+    s.eq('a standalone addDoc on activity stays refused in the app',await code('addDoc(collection(db,"activity"),{u:"claude"})'),'permission-denied');
+    const realTx=mk('afnan');
+    s.eq('a real owner is not limited by the marked-transaction check',await realTx.run('(async()=>{try{await runTransaction(db,async tx=>{tx.set(doc(db,"employees","e9"),{})});return "allowed"}catch(e){return e.code}})()'),'allowed');
     const amb=mk('claude');
     amb.run('_gvLastInput=0');
     await amb.run('(async()=>{try{await setDoc(doc(db,"pos","x"),{})}catch(e){}})()');

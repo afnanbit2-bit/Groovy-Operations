@@ -708,7 +708,7 @@ module.exports=async function(){
     s.eq('a create may carry none of what confirm, void and review set',sorted(cm&&list(cm[1])),sorted(forbidden));
     s.ok('…and MA_CONFIRM_KEYS is those four plus the two the map decides',J(core('MA_CONFIRM_KEYS').slice().sort())===J(confirmKeys.concat(['confirmBy','confirmPaper']).sort()));
     s.ok('a transfer and a collection are born with the map\'s answer; anything else with no confirmation at all',/\(dt == 'transfer' \? maTrBornOk\(d\) : \(dt == 'collection' \? maClBornOk\(d\) : !d\.keys\(\)\.hasAny\(\['confirmBy','confirmPaper'\]\)\)\)/.test(rules));
-    s.ok('ma_shares: no client create, update or delete — the ma-share function writes them',/match \/ma_shares\/\{token\} \{\s*allow read: if isMasterAccounts\(\);\s*allow create, update, delete: if false;/.test(rules));
+    s.ok('ma_shares: no client create, update or delete — the ma-share function writes them',/match \/ma_shares\/\{token\} \{\s*allow read: if (?:isQaRead\(\) \|\| )?isMasterAccounts\(\);\s*allow create, update, delete: if false;/.test(rules));
     s.ok('…and the page never writes one, nor a close',!/ma_shares:\s*id=>|doc\(db,\s*'ma_shares'|ma_closes:\s*id=>|doc\(db,\s*'ma_closes'/.test(read('js/master-accounts.js')));
     s.ok('ma_audit: a row is written now — within five minutes of the server\'s clock',/match \/ma_audit\/\{id\}[\s\S]*?math\.abs\(request\.resource\.data\.at - request\.time\.toMillis\(\)\) <= 300000;/.test(rules));
     s.ok('ma_closes: a close is born locked',/match \/ma_closes\/\{q\}[\s\S]*?allow create:[\s\S]*?request\.resource\.data\.locked == true[\s\S]*?allow update: if maReopenOk\(\) \|\| maRelockOk\(q\);/.test(rules));
@@ -725,7 +725,7 @@ module.exports=async function(){
     const der=/function maDisputeOk\(\)[\s\S]*?affectedKeys\(\)\.hasOnly\(\[([^\]]*)\]\)/.exec(rules);
     s.eq('on a derived document an owner moves only the review (maReviewOk) or the dispute: MA_DERIVED_OWNER_FIELDS',sorted((der?list(der[1]):[]).concat(['reviewedAt','reviewedBy'])),sorted(core('MA_DERIVED_OWNER_FIELDS')));
     s.ok('ma_cpr: a derived document takes only review or dispute; a typed one edit, void or review',/match \/ma_cpr\/\{docId\}[\s\S]*?allow update: if resource\.data\.get\('derived', null\) == false[\s\S]*?\|\| maVoidOk\(\) \|\| maReviewOk\(\)\)[\s\S]*?: \(resource\.data\.get\('derived', false\) == true && \(maReviewOk\(\) \|\| maDisputeOk\(\)\)\);\s*allow delete: if false;/.test(rules));
-    s.ok('ma_runs: no client create, update or delete — the ma-rollup function writes it',/match \/ma_runs\/\{id\} \{\s*allow read: if isMasterAccounts\(\);\s*allow create, update, delete: if false;/.test(rules));
+    s.ok('ma_runs: no client create, update or delete — the ma-rollup function writes it',/match \/ma_runs\/\{id\} \{\s*allow read: if (?:isQaRead\(\) \|\| )?isMasterAccounts\(\);\s*allow create, update, delete: if false;/.test(rules));
     s.ok('…and the page never writes a run',!/doc\(db,\s*'ma_runs'/.test(read('js/master-accounts.js')));
     s.ok('TCS lands in the TCS account — the rules\' 1060 is MA_COURIERS.tcs\'s wallet',/\(d\.courier == 'tcs'\) == \(d\.holder == '1060'\)/.test(rules)&&core('MA_COURIERS.tcs.accounts.wallet')==='1060');
   }

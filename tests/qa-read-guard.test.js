@@ -148,6 +148,12 @@ module.exports=async function(){
     s.ok('hrm_notifications: QA writes only rows addressed to itself, and to no role',!!q&&/forUser', ''\) == 'claude'/.test(q[1])&&/forRole', ''\) == ''/.test(q[1]));
     s.ok('… on create',/allow create: if signedIn\(\) \|\| \(isQa\(\) && qaOwnNotice\(request\.resource\.data\)\);/.test(src));
     s.ok('… and on update, before AND after',/allow update: if signedIn\(\) \|\| \(isQa\(\) && qaOwnNotice\(resource\.data\) && qaOwnNotice\(request\.resource\.data\)\);/.test(src));
+    // 1 Jan 2027: the one employee write. Its clause names qaEmpEdit(), not isQa(), so the count above is unchanged by it; pin its shape here.
+    s.ok("employees: update is the existing rule OR qaEmpEdit(), and create / delete do not name QA",/match \/employees\/\{doc\}[\s\S]*?allow update: if \(isOM\(\)[\s\S]*?\|\| qaEmpEdit\(\);\s*allow delete: if isOwner\(\);/.test(src)&&!/allow create: if isOM\(\)[^;]*isQa\(\)/.test(src));
+    const qe=/function qaEmpEdit\(\)\s*\{([\s\S]*?)\n      \}/.exec(src);
+    s.ok('qaEmpEdit(): QA only, not its own record, an allow-list of keys, a NEW log id of 10 to 40 characters with its own activity row written under its own login name',!!qe&&/isQa\(\)/.test(qe[1])&&/!empIsMine\(resource\.data\)/.test(qe[1])&&/hasOnly\(/.test(qe[1])&&/l\.size\(\) >= 10 && l\.size\(\) <= 40/.test(qe[1])&&/l != resource\.data\.get\('qaEditLog', ''\)/.test(qe[1])&&/!exists\(/.test(qe[1])&&/existsAfter\(/.test(qe[1])&&/\.data\.u == empMe\(\)/.test(qe[1]));
+    s.ok('qaEmpEdit(): none of pay type, bank, CNIC, status, username or the owner-only keys is on its list',!!qe&&['payType','payCycle','onPayroll','bankAccount','cnic','status','username','cutMasterAlias','referenceIncome','advanceBalance','loanBalance','exitDate'].every(k=>qe[1].indexOf("'"+k+"'")<0));
+    s.ok('activity: create stays open to signed-in users, plus QA only for a row under its own login name; never update or delete',/match \/activity\/\{doc\}\s*\{[^}]*allow create: if signedIn\(\) \|\| \(isQa\(\) && request\.resource\.data\.get\('u', ''\) == userEmail\(\)\.split\('@'\)\[0\]\.lower\(\)\);\s*allow update, delete: if false;/.test(src));
     s.ok('board_items: QA assigns nobody but itself',/request\.resource\.data\.assigneeUids == \[request\.auth\.uid\]/.test(src));
     s.ok('board_lists: QA admins alone (memberUids == [its uid])',/request\.resource\.data\.get\('memberUids', \[\]\) == \[request\.auth\.uid\]/.test(src));
   }

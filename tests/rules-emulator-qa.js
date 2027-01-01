@@ -44,7 +44,7 @@ const REPO=path.join(__dirname,'..');
 const QAL=require(path.join(REPO,'tools','qa-snapshot-lib.js'));   // OWNER_ONLY_BOOKS: the one definition of ma_*
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,writeBatch}=dep('firebase/firestore');
 
 const NEW_RULES=fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8');
 const OLD_RULES=process.env.OLD_RULES_FILE
@@ -105,8 +105,10 @@ function docPath(l,leafId,parentMode){
 const collPath=l=>docPath(l,'x').split('/').slice(0,-1).join('/');
 
 /* ── the declared WRITE set (deliberately allowed for QA) ──────────────── */
+// 1 Jan 2027: 'activity' joins it, but only for a row written as 'claude' (the audit row of the one employee edit below). employees is NOT in the set: its
+// create and delete stay refused; its update is the logged detail edit, proved below and in tests/rules-emulator-qa-employee-edit.js.
 const EXPECTED_QA_WRITE=[
-  'board_items','board_items/comments','board_items/activity',
+  'activity','board_items','board_items/comments','board_items/activity',
   'board_lists','hrm_notifications','mood_boards','mood_boards/comments',
   'mood_boards/presence','mood_boards/activity','mood_boards/trash','user_profiles'
 ].sort();
@@ -228,6 +230,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     memberUids:[q],assigneeUids:[q],sharedWith:[],visibility:'personal',kind:'shared',
     forUser:QA,qa:true,listId:'qalist',title:'k',date:'2026-10-01',status:'open',
     // a real person's fields, so "real user reachable" shows up if a rule lets it through
+    u:'claude',   // the only row the audit-log create lets QA write (1 Jan 2027)
     __kitchen:1});
   const got=[];
   for(const l of writable){ // (always full: cheap)
@@ -294,6 +297,19 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await assertFails(updateDoc(doc(ctx(envN,QA),'payslips/qa-ps'),{pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
     await assertFails(setDoc(doc(ctx(envN,QA),'payslips/qa-ps2'),{status:'draft',employeeId:'e1',pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
     await assertFails(updateDoc(doc(ctx(envN,QA),'employees/qa-emp'),{cutMasterAlias:'Master B'}));});
+  // 1 Jan 2027: the ONE employee write. A detail edit with its audit row in the same batch passes; the same batch carrying an owner-only key, a create or a delete does not.
+  await check('QA may update an employee detail with a fresh audit row in the same batch (the narrow exception)',async()=>{
+    const db=ctx(envN,QA),b=writeBatch(db);
+    b.set(doc(db,'activity/qa-emp-log-0001'),{u:'claude',action:'Employee details changed',detail:'x',ts:1,date:'2027-01-01'});
+    b.update(doc(db,'employees/qa-emp'),{designation:'Lead',qaEditLog:'qa-emp-log-0001'});
+    await assertSucceeds(b.commit());});
+  await check('… but not with cutMasterAlias in that batch, and not a create or a delete of an employee',async()=>{
+    const db=ctx(envN,QA),b=writeBatch(db);
+    b.set(doc(db,'activity/qa-emp-log-0002'),{u:'claude',action:'x',detail:'x',ts:1,date:'2027-01-01'});
+    b.update(doc(db,'employees/qa-emp'),{cutMasterAlias:'Master B',qaEditLog:'qa-emp-log-0002'});
+    await assertFails(b.commit());
+    await assertFails(setDoc(doc(ctx(envN,QA),'employees/qa-emp-new'),{name:'x',qaEditLog:'qa-emp-log-0003'}));
+    await assertFails(deleteDoc(doc(ctx(envN,QA),'employees/qa-emp')));});
 
   // The e2e harness's containment gate (tests/e2e/board.e2e.js) can no longer
   // use a read (QA reads everything). It updates a document that does NOT

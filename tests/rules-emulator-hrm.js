@@ -152,6 +152,8 @@ function laterExpected(full,w){
     '/hrm_public/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','arfat'],_LT_ALLOK)),
     '/ma_std_base/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
     '/ma_std_costs/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
+    '/bridge_parcels/{doc}':_grp(['afnan','ammar','mustafa','umair','claude'],_NC_RD),   // read: the Bridge users and QA; every write is server-side
+    '/warehouse_receipts/{doc}':_grp(['afnan','ammar','umair','claude'],_NC_RD),          // read: owners, fulfilment and QA; a junk create is refused (whrOk)
     '/order_holds/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','umair'],'ok,ok,ok,ok,no')),
     '/po_qc_entries/{id}':_grp(_SIGNED.concat(['claude']),_NC_RD),
     '/user_accounts/{uid}':{claude:_NC_RD}

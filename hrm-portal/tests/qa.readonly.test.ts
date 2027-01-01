@@ -45,7 +45,7 @@ describe('identity: role qa is an owner-shaped viewer that is flagged read-only'
 })
 
 describe('layer 1: the read-only adapter refuses before the inner adapter is touched', () => {
-  it('reads pass through; set, add, update and transact refuse with a plain message and the inner adapter sees nothing', async () => {
+  it('reads pass through; set, add and update refuse with a plain message and the inner adapter sees nothing', async () => {
     const inner = new FakeAdapter(seed())
     const ro = readOnlyAdapter(inner)
     expect(await ro.get('employees', 'EMP-1')).toMatchObject({ name: 'Sara' })
@@ -55,7 +55,6 @@ describe('layer 1: the read-only adapter refuses before the inner adapter is tou
       () => ro.set('employees', 'EMP-1', { a: 1 }, { merge: true }),
       () => ro.add('employees', { a: 1 }),
       () => ro.update('employees', 'EMP-1', { a: 1 }),
-      () => ro.transact(async (tx) => tx.set('employees', 'x', {})),
     ]
     for (const t of tries) {
       const e = (await t().catch((x) => x)) as Error
@@ -66,11 +65,44 @@ describe('layer 1: the read-only adapter refuses before the inner adapter is tou
     expect(inner.calls.length).toBe(before)
     expect(writesOf(inner)).toEqual([])
   })
-  it('a transaction body never runs', async () => {
+  // The ONE exception (1 Jan 2027): a transaction that updates one employees record (detail keys) and creates the activity row whose id it carries as qaEditLog.
+  const LOG = 'qa-test-log-0001'
+  const okBody = async (tx: import('@/data/types').Tx) => {
+    await tx.get('employees', 'EMP-1')
+    tx.update('employees', 'EMP-1', { designation: 'Lead', basicSalary: 1, updatedAt: 1, qaEditLog: LOG })
+    tx.set('activity', LOG, { u: 'claude', action: 'Employee details changed', detail: 'x' })
+  }
+  it('the logged employee edit passes: one employees update and its activity row reach the inner adapter', async () => {
     const inner = new FakeAdapter(seed())
-    const body = vi.fn(async () => 1)
-    await expect(readOnlyAdapter(inner).transact(body)).rejects.toBeInstanceOf(ReadOnlyError)
-    expect(body).not.toHaveBeenCalled()
+    await readOnlyAdapter(inner).transact(okBody)
+    expect(await inner.get('employees', 'EMP-1')).toMatchObject({ designation: 'Lead', qaEditLog: LOG })
+    expect(await inner.get('activity', LOG)).toMatchObject({ u: 'claude' })
+  })
+  it.each([
+    ['an employees update with no log pointer', async (tx: import('@/data/types').Tx) => tx.update('employees', 'EMP-1', { designation: 'x' })],
+    ['an employees update and no activity row', async (tx: import('@/data/types').Tx) => tx.update('employees', 'EMP-1', { designation: 'x', qaEditLog: LOG })],
+    ['an activity row whose id is not the pointer', async (tx: import('@/data/types').Tx) => { tx.update('employees', 'EMP-1', { designation: 'x', qaEditLog: LOG }); tx.set('activity', 'qa-other-log-01', { u: 'claude' }) }],
+    ['an activity row written as someone else', async (tx: import('@/data/types').Tx) => { tx.update('employees', 'EMP-1', { designation: 'x', qaEditLog: LOG }); tx.set('activity', LOG, { u: 'afnan' }) }],
+    ['a short log id', async (tx: import('@/data/types').Tx) => { tx.update('employees', 'EMP-1', { designation: 'x', qaEditLog: 'abc' }); tx.set('activity', 'abc', { u: 'claude' }) }],
+    ['a set (create) on employees', async (tx: import('@/data/types').Tx) => { tx.set('employees', 'EMP-9', { name: 'x', qaEditLog: LOG }); tx.set('activity', LOG, { u: 'claude' }) }],
+    ['a key the rules keep from it (status)', async (tx: import('@/data/types').Tx) => { tx.update('employees', 'EMP-1', { status: 'inactive', qaEditLog: LOG }); tx.set('activity', LOG, { u: 'claude' }) }],
+    ['an owner-only key (cutMasterAlias)', async (tx: import('@/data/types').Tx) => { tx.update('employees', 'EMP-1', { cutMasterAlias: 'x', qaEditLog: LOG }); tx.set('activity', LOG, { u: 'claude' }) }],
+    ['a second record in the same transaction', async (tx: import('@/data/types').Tx) => { await okBody(tx); tx.update('payslips', 'p1', { status: 'paid' }) }],
+    ['another collection with the employee edit', async (tx: import('@/data/types').Tx) => { tx.update('loans', 'l1', { qaEditLog: LOG }); tx.set('activity', LOG, { u: 'claude' }) }],
+  ])('refused: %s; nothing is written', async (_n, body) => {
+    const inner = new FakeAdapter(seed())
+    const e = (await readOnlyAdapter(inner).transact(body).catch((x) => x)) as Error
+    expect(e).toBeInstanceOf(ReadOnlyError)
+    expect(isDenied(e)).toBe(true)
+    expect(await inner.get('employees', 'EMP-1')).toEqual({ id: 'EMP-1', name: 'Sara', username: 'sara', paygrade: 'P3' })
+    expect(await inner.get('activity', LOG)).toBeNull()
+  })
+  it('set, add and update outside a transaction stay refused for employees and activity', async () => {
+    const inner = new FakeAdapter(seed())
+    const ro = readOnlyAdapter(inner)
+    for (const t of [() => ro.update('employees', 'EMP-1', { designation: 'x', qaEditLog: LOG }), () => ro.set('activity', LOG, { u: 'claude' }, { merge: false }), () => ro.add('activity', { u: 'claude' })])
+      expect(await t().catch((x) => x)).toBeInstanceOf(ReadOnlyError)
+    expect(writesOf(inner)).toEqual([])
   })
   it('covers every method the DataAdapter interface has: a new method must be added to the wrapper', () => {
     const wrapped = Object.keys(Object.getOwnPropertyDescriptors(readOnlyAdapter(new FakeAdapter()))).sort()
@@ -83,7 +115,7 @@ describe('layer 2: ScopedStore refuses every write method for a read-only actor,
   const proto = Object.getOwnPropertyNames(ScopedStore.prototype).filter((n) => n !== 'constructor')
   const WRITES = proto.filter((n) => !READS.includes(n) && !['isStaff', 'refuseIfReadOnly', 'plan', 'planQuery'].includes(n))
   it('the write entry points are exactly the known set (a new method forces a decision here)', () => {
-    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'createOwnDoc', 'createOwnNoticeOnce', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
+    expect(WRITES.sort()).toEqual(['addStaff', 'createDoc', 'createOwnDoc', 'createOwnNoticeOnce', 'qaUpdateEmployee', 'saveOwn', 'setOwnById', 'setStaff', 'transactStaff', 'updateSelf', 'updateStaff'])
   })
   it.each(['saveOwn', 'createDoc', 'createOwnDoc', 'createOwnNoticeOnce', 'setStaff', 'updateStaff', 'addStaff', 'updateSelf', 'setOwnById', 'transactStaff'])('%s refuses before the adapter is called, even with perfectly valid arguments', async (m) => {
     const f = new FakeAdapter(seed())
@@ -236,5 +268,108 @@ describe('the other write paths: password, photo upload, sign-up service', () =>
     expect(spies.approve).not.toHaveBeenCalled()
     expect(spies.reject).not.toHaveBeenCalled()
     expect(spies.regenerate).not.toHaveBeenCalled()
+  })
+})
+
+describe('the one write the test account has: a logged employee edit (1 Jan 2027)', () => {
+  const emp = () => ({ employees: { 'EMP-1': { id: 'EMP-1', name: 'Sara', username: 'sara', designation: 'Tailor', basicSalary: 40000, status: 'active', payType: 'fixed', onPayroll: true, payCycle: 'monthly', bankAccount: '', cnic: '', paygrade: 'P3' } } })
+  const stack = (f: FakeAdapter, a: Actor = qa) => new ScopedStore(readOnlyAdapter(f), a)
+  it('ScopedStore.qaUpdateEmployee writes the record and its activity row together; the record carries the row id', async () => {
+    const f = new FakeAdapter(emp())
+    await stack(f).qaUpdateEmployee('EMP-1', { designation: 'Lead', basicSalary: 42000, updatedAt: 5 }, { user: 'QA', action: 'Employee salary changed', detail: 'x', ts: 5, date: '01/01/2027' })
+    const doc = (await f.get('employees', 'EMP-1')) as Record<string, unknown>
+    expect(doc).toMatchObject({ designation: 'Lead', basicSalary: 42000 })
+    expect(typeof doc.qaEditLog).toBe('string')
+    expect(String(doc.qaEditLog).length).toBeGreaterThanOrEqual(10)
+    expect(String(doc.qaEditLog).length).toBeLessThanOrEqual(40)
+    expect(await f.get('activity', String(doc.qaEditLog))).toMatchObject({ u: 'claude', action: 'Employee salary changed' })
+  })
+  it('each edit gets a new log id', async () => {
+    const f = new FakeAdapter(emp())
+    await stack(f).qaUpdateEmployee('EMP-1', { designation: 'A' }, { a: 1 })
+    const one = ((await f.get('employees', 'EMP-1')) as Record<string, unknown>).qaEditLog
+    await stack(f).qaUpdateEmployee('EMP-1', { designation: 'B' }, { a: 1 })
+    expect(((await f.get('employees', 'EMP-1')) as Record<string, unknown>).qaEditLog).not.toBe(one)
+  })
+  it.each(['status', 'payType', 'onPayroll', 'bankAccount', 'cnic', 'username', 'cutMasterAlias', 'advanceBalance', 'qaEditLog'])('a patch carrying %s is refused and nothing is written', async (k) => {
+    const f = new FakeAdapter(emp())
+    await expect(stack(f).qaUpdateEmployee('EMP-1', { designation: 'Lead', [k]: 'zz' }, { a: 1 })).rejects.toThrow(/not editable/)
+    expect(writesOf(f)).toEqual([])
+  })
+  it('a record that does not exist is not created', async () => {
+    const f = new FakeAdapter(emp())
+    await expect(stack(f).qaUpdateEmployee('EMP-9', { designation: 'Lead' }, { a: 1 })).rejects.toThrow(/no longer exists/)
+    expect(await f.get('employees', 'EMP-9')).toBeNull()
+  })
+  it('anyone else is refused by this method (they use updateStaff)', async () => {
+    const f = new FakeAdapter(emp())
+    await expect(new ScopedStore(f, owner).qaUpdateEmployee('EMP-1', { designation: 'Lead' }, { a: 1 })).rejects.toThrow(/only the test account/)
+    expect(f.calls).toEqual([])
+  })
+  it('updateStaff, setStaff, addStaff and transactStaff on employees stay refused for the test account', async () => {
+    const f = new FakeAdapter(emp())
+    const s = stack(f)
+    await expect(s.updateStaff('Employee Record', 'EMP-1', { designation: 'x' })).rejects.toBeInstanceOf(ReadOnlyError)
+    await expect(s.addStaff('Employee Record', () => ({ name: 'New' }))).rejects.toBeInstanceOf(ReadOnlyError)
+    await expect(s.transactStaff(async (tx) => tx.update('Employee Record', 'EMP-1', { designation: 'x' }))).rejects.toBeInstanceOf(ReadOnlyError)
+    expect(writesOf(f)).toEqual([])
+  })
+  it('the switch for it: every write switch stays off for the test account (the employee edit uses the build switch directly)', () => {
+    expect(featureOn('employeesWrite', { dev: false, env: { VITE_EMPLOYEES_WRITE: 'live' }, readOnly: true })).toBe(false)
+  })
+  describe('the Employees store, driven as the test account', () => {
+    beforeEach(() => setActivePinia(createPinia()))
+    afterEach(() => __setAdapterForTest(null))
+    const formOf = (e: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+      name: String(e.name), username: String(e.username), designation: String(e.designation || ''), department: '', salary: String(e.basicSalary), joinDate: '2024-02-01', k40UserId: '', shiftStart: '', shiftEnd: '',
+      phone: '', cnic: '', bankAccount: '', status: 'active', address: '', notes: '', payCycle: 'monthly', payType: 'fixed', onPayroll: true, cutMasterAlias: '', dateOfBirth: '', ...over,
+    })
+    async function setup(f: FakeAdapter) {
+      __setAdapterForTest(f)
+      __setSessionForTest({ status: 'signedIn', uid: 'qa-uid', username: 'dev-qa', email: 'claude@groovy.op', name: 'QA', role: 'owner', rawRole: 'qa', isQa: true, source: 'dev', dev: true })
+      const { useEmployeesStore } = await import('@/stores/employees')
+      const es = useEmployeesStore()
+      await es.load()
+      return es
+    }
+    it('editing a changed detail saves that field and the audit row only', async () => {
+      const f = new FakeAdapter(emp())
+      const es = await setup(f)
+      const e = es.rows[0] as unknown as Record<string, unknown>
+      const form = formOf(e, { designation: 'Lead', phone: '0300' }) as never
+      let r = await es.save('EMP-1', form)
+      if (r.needsConfirm) r = await es.save('EMP-1', form) // the grade notice: the second press saves
+      expect(r.ok, r.message).toBe(true)
+      const doc = (await f.get('employees', 'EMP-1')) as Record<string, unknown>
+      expect(doc).toMatchObject({ designation: 'Lead', phone: '0300', status: 'active' })
+      expect(Object.keys(doc).filter((k) => !['id', 'name', 'username', 'designation', 'basicSalary', 'status', 'payType', 'onPayroll', 'payCycle', 'bankAccount', 'cnic', 'paygrade', 'paygradeBasis', 'paygradeFrom', 'paygradeSetAt', 'paygradeSetBy', 'phone', 'joinDate', 'updatedAt', 'qaEditLog'].includes(k))).toEqual([])
+      expect(await f.get('activity', String(doc.qaEditLog))).toMatchObject({ u: 'claude', action: 'Employee details changed' })
+    })
+    it('a salary edit is logged as a salary change', async () => {
+      const f = new FakeAdapter(emp())
+      const es = await setup(f)
+      const e = es.rows[0] as unknown as Record<string, unknown>
+      let r = await es.save('EMP-1', formOf(e, { salary: '41000' }) as never)
+      if (r.needsConfirm) r = await es.save('EMP-1', formOf(e, { salary: '41000' }) as never)
+      expect(r.ok, r.message).toBe(true)
+      const doc = (await f.get('employees', 'EMP-1')) as Record<string, unknown>
+      expect(doc.basicSalary).toBe(41000)
+      expect(await f.get('activity', String(doc.qaEditLog))).toMatchObject({ action: 'Employee salary changed' })
+    })
+    it('a change to a field the rules keep from it (status) is refused and nothing is written', async () => {
+      const f = new FakeAdapter(emp())
+      const es = await setup(f)
+      const e = es.rows[0] as unknown as Record<string, unknown>
+      const r = await es.save('EMP-1', formOf(e, { status: 'inactive' }) as never)
+      expect(r.ok).toBe(false)
+      expect(writesOf(f)).toEqual([])
+    })
+    it('adding an employee is refused', async () => {
+      const f = new FakeAdapter(emp())
+      const es = await setup(f)
+      const r = await es.save('', formOf({ name: 'New', username: 'new.person', basicSalary: 1 }) as never)
+      expect(r.ok).toBe(false)
+      expect(writesOf(f)).toEqual([])
+    })
   })
 })

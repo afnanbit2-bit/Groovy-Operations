@@ -7,11 +7,13 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useStore } from '@/data/provider'
+import { featureOn } from '@/config/flags'
 import { isDenied } from '@/data/types'
 import { todayKarachi } from '@/logic/leave'
 import { employeeUsernameError, employeeSalaryError } from '@/logic/employeeIdentity'
 import * as E from '@/logic/employees'
 import { ppolPolicy, ppolGradeFor } from '@/logic/ppol'
+import { QA_EMPLOYEE_EDIT_KEYS } from '@/data/readOnly'
 import { fail, ok, refused, useActor, logActivity } from './p6'
 import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
@@ -44,7 +46,8 @@ export const useEmployeesStore = defineStore('employees', () => {
   const policyRead = ref(false)
   const increments = ref<Record<string, Increment[]>>({})
   const gradeAck = ref('')
-  const writeOn = computed(() => who.on('employeesWrite'))
+  // The read-only test account may edit an existing employee's details (one logged write, data/readOnly.ts): for it the switch is the build's own, not forced off.
+  const writeOn = computed(() => who.on('employeesWrite') || (who.readOnly.value && featureOn('employeesWrite', { dev: who.session.isDev.value })))
   const canEdit = computed(() => who.isStaff.value)
   const isOwner = computed(() => who.isOwner.value)
   /** Ammar, 18 Dec 2026: the Login column is read by the owners and Mustafa (rules: user_accounts read). Arfat never reads it, so it is not shown to him. Only owners switch the fingerprint field. */
@@ -113,6 +116,7 @@ export const useEmployeesStore = defineStore('employees', () => {
   /** hrmSaveEmployee. `id` empty = a new employee. Returns needsConfirm on the first press when the grade will move. */
   async function save(id: string, f: FormInput, hasPayEdit = true): Promise<Done> {
     if (!canEdit.value) return fail('Owners and managers only.')
+    if (who.readOnly.value && !id) return fail('The test login cannot add employees.')
     if (!writeOn.value) return fail('Saving an employee here needs the switch turned on first (VITE_EMPLOYEES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Employees, for now.')
     const data: Record<string, unknown> = { ...toData(f), updatedAt: Date.now() }
     if (!data.name || !data.username) return fail('Name and username are required.')
@@ -175,6 +179,7 @@ export const useEmployeesStore = defineStore('employees', () => {
       }
     }
     try {
+      if (id && who.readOnly.value) return await saveAsTestLogin(id, base, data, now)
       if (id) {
         await withoutDob((d) => store.value.updateStaff('Employee Record', id, d))
         rows.value = rows.value.map((e) => (e._id === id ? { ...e, ...data } : e))
@@ -200,6 +205,32 @@ export const useEmployeesStore = defineStore('employees', () => {
     } catch (e) {
       return refused(e, 'Save failed')
     }
+  }
+  /** The value of one field the way a save compares it (a missing pay cycle, pay type, status or on-payroll flag means its default). */
+  function norm(k: string, rec: Record<string, unknown> | null) {
+    const v = rec?.[k]
+    if (k === 'payCycle') return cycleOf(v as string)
+    if (k === 'payType') return v === 'piece' ? 'piece' : 'fixed'
+    if (k === 'onPayroll') return v !== false
+    if (k === 'status') return String(v || 'active').trim()
+    if (k === 'basicSalary') return Number(v || 0)
+    return typeof v === 'number' ? v : String(v ?? '').trim()
+  }
+  /** The read-only test login's save of an existing record: ONLY the fields that changed, and only ones it may change, plus its audit row, in one transaction (data/readOnly.ts, firestore.rules qaEmpEdit). */
+  async function saveAsTestLogin(id: string, base: Emp | null, data: Record<string, unknown>, now: number): Promise<Done> {
+    const was = base as unknown as Record<string, unknown> | null
+    const changed = Object.keys(data).filter((k) => k !== 'updatedAt' && norm(k, data) !== norm(k, was))
+    const bad = changed.filter((k) => !(QA_EMPLOYEE_EDIT_KEYS as readonly string[]).includes(k))
+    if (bad.length) return fail('Not saved: the test login cannot change ' + bad.join(', ') + '.')
+    if (!changed.length) return ok('Nothing was changed.')
+    const patch: Record<string, unknown> = { updatedAt: now }
+    for (const k of changed) patch[k] = data[k]
+    const detail = changed.filter((k) => k !== 'paygradeSetAt').map((k) => `${k} ${String(norm(k, was))} to ${String(norm(k, data))}`).join('; ')
+    const row = { user: who.name.value, role: who.session.title.value, action: changed.includes('basicSalary') ? 'Employee salary changed' : 'Employee details changed', detail: `${data.name} (${id}): ${detail}`, ts: now, date: new Date().toLocaleDateString('en-GB') }
+    await store.value.qaUpdateEmployee(id, patch, row)
+    rows.value = rows.value.map((e) => (e._id === id ? { ...e, ...patch } : e))
+    gradeAck.value = ''
+    return ok('Employee updated.')
   }
   /** Owners and Mustafa only (the rules): refresh the one person's loan_limits document after their record was saved. Quiet when refused. */
   async function syncOwnLoanLimit(id: string): Promise<void> {
