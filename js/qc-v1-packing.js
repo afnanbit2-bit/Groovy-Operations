@@ -182,9 +182,9 @@ function _qcsPkStn(host,arg){
       _qcsPkSay(msg,r.error);if(r.error)return;
       const total=r.items.reduce(function(a,x){return a+x.qty;},0);
       qcsSave({btn:b,key:key,label:'To book '+_qcsPkPcs(total)+' of '+po.id,
-        run:async function(pin){const x=await _qcsPkCall(function(){return window.bookTransfer(po.fbKey,{pin:pin});},/^(STN-\d+) booked/);return x.ok?{ok:true,id:x.m[1]}:x;},
-        toast:function(x){return x.id+' booked. The note is printing.';},
-        done:function(x){d.n={};d.last=x.id;}});
+        run:async function(pin){const x=await _qcsPkCall(function(){return window.bookTransfer(po.fbKey,{pin:pin});},/^(STN-\d+) booked/);if(!x.ok)return x;d.n={};d.last=x.m[1];return{ok:true,id:x.m[1]};},
+        toast:function(x){return x.id+' booked. The note is printing.';}
+        });   // the boxes are emptied inside run: after it the page is read again, and what is typed meanwhile must stay
     });
     host.appendChild(qcsSaveRow(b,key));
     if(po.flow!==2&&_qcsPinNeeded())host.appendChild(qcsEl('p','qcs-ro','This is an older PO: your PIN is checked, but the note shows the login, not your name.'));
@@ -234,7 +234,7 @@ function _qcsPkBstock(host){
     const items=allBstockItems.filter(function(i){return i.cartonId===c._id;}),tot=items.reduce(function(a,i){return a+(Number(i.qty)||0);},0),out=c.status==='transferred';
     const what=items.slice(0,4).map(function(i){return(i.productCode||i.article||'')+' '+i.size+' '+i.qty;}).join(', ')+(items.length>4?' and '+(items.length-4)+' more':'');
     return{c:qcsEl('b','',c.id),w:what||'Empty',n:tot,s:out?qcsBadge('mute','Transferred'):qcsBadge('warn','Open'),b:qcsEl('div','qcs-row',[
-      qcsBtn('Print PDF',{kind:'outline',big:true,label:'Print the sheet of '+c.id,on:function(e,b){b.disabled=true;Promise.resolve(window.bstockPrintCarton(c._id)).then(function(){b.disabled=false;});}}),
+      qcsBtn('Print PDF',{kind:'outline',big:true,label:'Print the sheet of '+c.id,on:function(e,b){const on=function(){b.disabled=false;};b.disabled=true;Promise.resolve(window.bstockPrintCarton(c._id)).then(on,on);}}),
       !out&&items.length?qcsBtn('Transfer out',{kind:'secondary',big:true,label:'Transfer '+c.id+' out',on:function(){_qcsPkOutDlg(c,items,tot);}}):null])};
   })):qcsEmpty('No cartons yet','Box some B-stock above to start one.')];
   if(cs.length>shown.length)body.push(qcsAct(qcsBtn('Show all '+cs.length+' cartons',{kind:'outline',on:function(){d.all=true;qcsRepaint(true);}})));
@@ -260,10 +260,10 @@ function _qcsPkOlderCard(po){
     qcsSave({btn:b,key:key,label:'To record '+_qcsPkPcs(total)+' of '+po.id,
       run:async function(pin){
         ins.forEach(function(x){x.el.id='pack-in-'+x.z;});   // the writer reads these ids; only this card has them, and only now
-        try{return await _qcsPkCall(function(){return window.packRecord(po.fbKey,{pin:pin});},/^Receipt recorded/);}
+        try{const x=await _qcsPkCall(function(){return window.packRecord(po.fbKey,{pin:pin});},/^Receipt recorded/);if(x.ok)d.n={};return x;}
         finally{ins.forEach(function(x){x.el.removeAttribute('id');});}
       },
-      toast:_qcsPkPcs(total)+' of '+po.id+' recorded.',done:function(){qcsDraftClear(key);}});
+      toast:_qcsPkPcs(total)+' of '+po.id+' recorded.'});
   });
   const got=_qcsPkGroups(po.packingReceipts,'receiptId').slice(0,3);
   return qcsCard({title:[_qcsPkName(po),' ',qcsBadge('warn','Receiving')],desc:'Older PO, made before the new flow.',body:[
@@ -277,7 +277,7 @@ function _qcsPkOlder(host){
   const all=_packOpenPOs(),d=qcsDraft('older-list',{q:'',n:QCS_PK_OLDER_STEP});
   if(!all.length)host.appendChild(qcsEmpty('No older POs left','Every older PO is fully received.'));
   else{
-    const list=qcsEl('div'),paint=function(){
+    const list=qcsEl('div','qcs-wl'),paint=function(){
       const q=d.q.trim().toLowerCase(),hit=q?all.filter(function(p){return[p.id,p.name,p.code].some(function(v){return String(v||'').toLowerCase().indexOf(q)>-1;});}):all;
       list.textContent='';
       hit.slice(0,d.n).forEach(function(p){list.appendChild(_qcsPkOlderCard(p));});
