@@ -179,11 +179,26 @@ function qcv1StampFor(po,u,pin,now){
 // A NEW lot of a flow:2 PO needs its bundle numbers when the switch is on. null = fine or not applicable, else the sentence. bundles = the cleaned list ([{id,size,qty}]).
 // lots = the PO's po_qc_lots rows, tickets = its `bundles` documents (or null when not read): a bundle number already counted on a live lot, a bundle over its ticket,
 // and bundle pieces that do not add up to the lot's sizes are refused (review leads 1 and 2; qcfLotBundlesAgainst, qcfLotBundlesOk in js/qc-flow.js).
-function qcv1LotProblem(po,u,bundles,sizes,lots,tickets){
+// Review 2: finding 3 - a PO that already has live BY-SIZE lots (counted the old way, before the switch) is finished the old way: a bundle lot on it is refused and a by-size lot is
+// accepted (null). Finding 2 - who = the stamp of this save ({role}); bundles without a ticket (nt:1) are for the QC manager's chain only (qcfLotBundlesAgainst).
+function qcv1LotProblem(po,u,bundles,sizes,lots,tickets,who){
   if(!_qcv1Flow2(po)||!qcv1On(u))return null;
+  const old=qcfOldStyleLots(lots);
+  if(old.length)return Array.isArray(bundles)&&bundles.length?'This PO was already counted by size, without bundle numbers (lot '+old[0]+'), the old way. Finish this PO the old way: count the rest by size, with no bundle numbers. To count by bundle instead, a manager must first void the by-size lots.':null;
   const r=qcfLotBundlesOk(po.flow,bundles,sizes);
   if(!r.ok)return r.error;
-  return qcfLotBundlesAgainst(bundles,lots,tickets)||null;
+  const role=who&&typeof who.role==='string'?who.role:'';
+  return qcfLotBundlesAgainst(bundles,lots,tickets,{canNoTicket:QCF_CLOSE_CHAIN.indexOf(role)>-1||qcfCanCloseFull(u)})||null;
+}
+// phQcAddLot, INSIDE the transaction: the lot's cleaned bundles plus, for a bundle the caller marked `noTicket:true` (its ticket was lost), nt:1 and nr (the reason, 120 characters at most).
+// phQcCleanBundles keeps only id, size and qty; the two extra keys live inside the bundle item (no new rule: the rules only ask for a list of at most 60). Switch off / older PO: unchanged.
+function qcv1NoTicketKeep(po,u,raw,clean){
+  if(!_qcv1Flow2(po)||!qcv1On(u)||!Array.isArray(raw)||!Array.isArray(clean)||raw.length!==clean.length)return clean;
+  return clean.map(function(b,i){
+    const x=raw[i];
+    if(!x||typeof x!=='object'||x.noTicket!==true)return b;
+    return Object.assign({},b,{nt:1,nr:typeof x.noTicketReason==='string'?x.noTicketReason.trim().slice(0,120):''});
+  });
 }
 // phQcAddLot, BEFORE the transaction: the PO's bundle tickets, read once, only when the switch is on for this login. null = nothing to read; else {ok, rows} | {ok:false, error}.
 async function qcv1LotTickets(u,poId,read){

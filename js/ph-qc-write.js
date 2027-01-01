@@ -234,6 +234,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const ps=await tx.get(pref);
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
         const po=ps.data()||{};
+        const bnd=typeof qcv1NoTicketKeep==='function'?qcv1NoTicketKeep(po,a.u,inp.bundles,bc.bundles):bc.bundles;   // QC flow v1: a bundle whose ticket was lost keeps nt + nr (else = bc.bundles)
         const r=_phQcwRecon(await tx.get(rref));
         // QC M0: a lot with THIS id already exists (a double press, or a retry of a save that did commit): answer "already saved", write nothing
         const fixedId=phQcLotId(poId,idNow,o.rand);
@@ -260,11 +261,11 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
-        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes,lr.rows,tkt?tkt.rows:null):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
+        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bnd,ls.sizes,lr.rows,tkt?tkt.rows:null,sg):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
-        let lotBundles=bc.bundles;
-        {const bx=typeof qcv1LotBundles==='function'?qcv1LotBundles(po,a.u,bc.bundles,o.checks):null;if(bx){if(bx.error)throw _phRefuse('invalid',bx.error);lotBundles=bx.bundles;}}   // QC flow v1: the eight checks of each bundle, stored inside its item
+        let lotBundles=bnd;
+        {const bx=typeof qcv1LotBundles==='function'?qcv1LotBundles(po,a.u,bnd,o.checks):null;if(bx){if(bx.error)throw _phRefuse('invalid',bx.error);lotBundles=bx.bundles;}}   // QC flow v1: the eight checks of each bundle, stored inside its item
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:lotBundles,idNow:idNow});
         if(lot.error)throw _phRefuse('invalid',lot.error);
         const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:Object.assign({lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r},sg&&sg.employeeId?{employeeId:sg.employeeId}:{})},ctx);

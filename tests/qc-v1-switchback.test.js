@@ -9,7 +9,7 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const domkit=require('./ph-dom');
 const J=JSON.stringify;
 const ROOT=path.join(__dirname,'..');
@@ -31,7 +31,7 @@ module.exports=async function(){
   const FINDINGS=[];
   const note=t=>{FINDINGS.push(t);process.stdout.write('    NOTE finding: '+t+'\n');};
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const mk=(u,l)=>makeDevice(S,u,l||u,{extraFiles:EXTRA,mut:ON});
   const q=mk('qcteam'),a=mk('afnan');
   const HQ=()=>stampFor('haris','qcteam'),RQ=()=>stampFor('rida','qcteam');

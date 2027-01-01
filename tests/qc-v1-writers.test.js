@@ -5,7 +5,7 @@
 'use strict';
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
@@ -26,7 +26,7 @@ function norm(v){
 const snapshot=S=>{const o={};['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications'].forEach(c=>S.colKeys(c).forEach(k=>{o[norm(k)]=norm(S.get(k));}));return o;};
 async function offRun(extra){
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const f=makeDevice(S,'faizan','f',{extraFiles:extra}),m=makeDevice(S,'shahmeer','m',{extraFiles:extra}),a=makeDevice(S,'afnan','a',{extraFiles:extra});
   await f.refresh();
   await f.receive('PO-404',{S:40,M:40,L:40});await f.refresh();
@@ -43,7 +43,7 @@ module.exports=async function(){
   s.ok('the off run made a recon with tolPct 2 and no rework entry',(()=>{const r=Object.keys(withMod).filter(k=>k.startsWith('po_qc_recon'));return r.length===1&&withMod[r[0]].tolPct===2&&!Object.keys(withMod).some(k=>/-W-/.test(k));})());
 
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const mk=(u,l)=>makeDevice(S,u,l||u,{extraFiles:EXTRA,mut:ON});
   const f=mk('faizan'),q=mk('qcteam'),p=mk('packing'),m=mk('shahmeer'),a=mk('afnan');
   const HQ=()=>stampFor('haris','qcteam'),BP=()=>stampFor('basit','packing');
@@ -261,7 +261,7 @@ module.exports=async function(){
   s.section('source breaks: each guard removed fails its named check');
   const brk=async(file,from,to,run)=>{
     CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-    const S2=makeStore();seed(S2);
+    const S2=makeStore();seed(S2);dropTickets(S2);
     const mut=Object.assign({},ON,{[file]:(ON[file]||[]).concat([[from,to]])});
     const d=makeDevice(S2,'qcteam','b',{extraFiles:EXTRA,mut});await d.refresh();
     return run(d,S2);

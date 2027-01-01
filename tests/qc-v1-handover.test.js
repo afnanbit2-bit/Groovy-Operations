@@ -7,7 +7,7 @@
 'use strict';
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
@@ -27,7 +27,7 @@ module.exports=async function(){
   const s=suite('qc-v1-handover');
   const gaps=[];
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const mk=(u,l)=>makeDevice(S,u,l||u,{extraFiles:EXTRA,mut:ON});
   const q=mk('qcteam'),p=mk('packing'),m=mk('shahmeer'),a=mk('afnan');
   const HQ=()=>stampFor('haris','qcteam'),RQ=()=>stampFor('rida','qcteam'),BP=()=>stampFor('basit','packing');

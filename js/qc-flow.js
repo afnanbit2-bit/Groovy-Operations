@@ -409,8 +409,8 @@ function qcfLotBundlesOk(flow,bundles,sizes){
     if(b===null||typeof b!=='object'||Array.isArray(b))return bad('Bundle '+(i+1)+' is not a bundle.');
     const id=typeof b.id==='string'?b.id.trim():(_qcfWhole(b.id)&&b.id>=1?String(b.id):'');
     if(!id)return bad('Bundle '+(i+1)+' needs a bundle number.');
-    if(Object.prototype.hasOwnProperty.call(seen,id))return bad('Bundle number '+id+' is in this lot twice.');
-    seen[id]=true;
+    if(Object.prototype.hasOwnProperty.call(seen,qcfBundleKey(id)))return bad('Bundle number '+id+' is in this lot twice.');
+    seen[qcfBundleKey(id)]=true;
     if(typeof b.size!=='string'||!b.size.trim())return bad('Bundle '+id+' needs a size.');
     if(sz&&!Object.prototype.hasOwnProperty.call(sz,b.size))return bad('Bundle '+id+' is size '+b.size+', which is not in this lot.');
     if(!_qcfWhole(b.qty)||b.qty<1)return bad('Bundle '+id+': the quantity must be a whole number of at least 1.');
@@ -427,8 +427,14 @@ function qcfLotBundlesOk(flow,bundles,sizes){
   }
   return{ok:true,legacy:false,error:''};
 }
-// Review lead 1: the key a bundle number is compared by (text, trimmed, any case): 12, '12' and ' 12 ' are one bundle.
-function qcfBundleKey(id){return(typeof id==='string'?id:typeof id==='number'&&isFinite(id)?String(id):'').trim().toLowerCase();}
+// Review lead 1 + review 2 (finding 2): the key a bundle number is compared by. Case, spaces and '#' do not count, a leading 'B' (the ticket's own bundleId, B521) and leading zeros
+// do not count: 521, '521', ' 521 ', '#521', '0521', 'B521' and 'b0521' are ONE bundle.
+function qcfBundleKey(id){
+  let t=(typeof id==='string'?id:typeof id==='number'&&isFinite(id)?String(id):'').replace(/[\s#]+/g,'').toLowerCase();
+  t=t.replace(/^b(?=\d)/,'');
+  if(/^\d+$/.test(t))t=t.replace(/^0+(?=\d)/,'');
+  return t;
+}
 // The bundle numbers already counted in the LIVE lots of a PO (void lots release theirs: a void + recount is the correction). lots = po_qc_lots rows. -> {key: lotId}
 function qcfBundlesCounted(lots){
   const out={};
@@ -438,25 +444,45 @@ function qcfBundlesCounted(lots){
   });
   return out;
 }
+// Review 2, finding 3: the live lots of a PO that were counted BY SIZE (no bundle numbers: the old way). lots = po_qc_lots rows. -> [lot ids].
+function qcfOldStyleLots(lots){
+  const out=[];
+  (Array.isArray(lots)?lots:[]).forEach(function(l){
+    if(!l||typeof l!=='object'||l.status!=='live')return;
+    if(Array.isArray(l.bundles)&&l.bundles.length)return;
+    out.push(String(l.id||l.fbKey||''));
+  });
+  return out;
+}
 // A NEW lot against what the PO already holds (lots, live only) and, when they were read, its bundle tickets (the `bundles` documents: bundleNumber, size, units).
-// A bundle number already counted on a live lot is refused (two PCs, or the same PC twice, cannot count one bundle twice). With tickets: a bundle typed with more pieces
-// than its ticket, or under another size than its ticket, is refused. A number with no ticket is left alone (the receiving screen only offers ticket numbers).
-// Over-counting the PO (more than was cut) is NOT refused here: that goes to the QC manager's close. -> '' | the sentence.
-function qcfLotBundlesAgainst(bundles,lots,tickets){
-  const list=Array.isArray(bundles)?bundles:[],have=qcfBundlesCounted(lots),tk={};
+// A bundle number already counted on a live lot is refused, whatever its spelling (two PCs, or the same PC twice, cannot count one bundle twice). Review 2, finding 2: when the PO HAS
+// tickets, a number that is on none of them is refused too; the only way through is a bundle whose ticket was lost, counted with `nt:1` (no ticket) and a reason `nr` of at least
+// QCF_REASON_MIN characters, by someone of the QC manager's chain (o.canNoTicket). With a ticket: a bundle typed with more pieces than its ticket, or under another size than its
+// ticket, is refused. Over-counting the PO (more than was cut) is NOT refused here: that goes to the QC manager's close. -> '' | the sentence.
+function qcfLotBundlesAgainst(bundles,lots,tickets,o){
+  const list=Array.isArray(bundles)?bundles:[],have=qcfBundlesCounted(lots),tk={},opt=o!==null&&typeof o==='object'?o:{};
   (Array.isArray(tickets)?tickets:[]).forEach(function(t){
     if(!t||typeof t!=='object')return;
     const n=t.bundleNumber!==undefined&&t.bundleNumber!==null?t.bundleNumber:t.bundleId,k=qcfBundleKey(n);
     if(k&&!Object.prototype.hasOwnProperty.call(tk,k))tk[k]=t;
   });
+  const hasTickets=Object.keys(tk).length>0;
   for(let i=0;i<list.length;i++){
     const b=list[i],k=b&&typeof b==='object'?qcfBundleKey(b.id):'';
     if(!k)continue;
-    if(Object.prototype.hasOwnProperty.call(have,k))return'Bundle '+String(b.id).trim()+' was already counted on this PO (lot '+have[k]+'). Count it once; to correct it, void that lot with a reason and count it again.';
-    if(Object.prototype.hasOwnProperty.call(tk,k)){
+    const nm=String(b.id).trim(),tick=Object.prototype.hasOwnProperty.call(tk,k);
+    if(Object.prototype.hasOwnProperty.call(have,k))return'Bundle '+nm+' was already counted on this PO (lot '+have[k]+'). Count it once; to correct it, void that lot with a reason and count it again.';
+    if(b.nt===1){
+      if(tick)return'Bundle '+nm+' has a ticket on this PO, so count it the normal way (not as a bundle with no ticket).';
+      if(opt.canNoTicket!==true)return'Bundle '+nm+' is not on the bundle tickets of this PO. Only the QC manager can count a bundle whose ticket was lost; ask the QC manager.';
+      if(typeof b.nr!=='string'||b.nr.trim().length<QCF_REASON_MIN)return'Bundle '+nm+' has no ticket: give a reason of at least '+QCF_REASON_MIN+' characters (why the ticket is missing).';
+      continue;
+    }
+    if(hasTickets&&!tick)return'Bundle '+nm+' is not on the bundle tickets of this PO. Check the number. If its ticket was really lost, ask the QC manager to count it as a bundle with no ticket, with a reason.';
+    if(tick){
       const t=tk[k],units=Number(t.units);
-      if(typeof t.size==='string'&&t.size&&t.size!==b.size)return'Bundle '+String(b.id).trim()+' is size '+t.size+' on its ticket, not '+b.size+'.';
-      if(isFinite(units)&&units>=1&&b.qty>units)return'Bundle '+String(b.id).trim()+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs.';
+      if(typeof t.size==='string'&&t.size&&t.size!==b.size)return'Bundle '+nm+' is size '+t.size+' on its ticket, not '+b.size+'.';
+      if(isFinite(units)&&units>=1&&b.qty>units)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs.';
     }
   }
   return'';

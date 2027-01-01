@@ -410,7 +410,7 @@ window.bookTransfer=async function(fbKey){
   const btn=document.getElementById('bc-book-btn');if(btn){btn.disabled=true;btn.textContent='Booking…';}
   const idemKey=_qcIdemOn(po)?'transfer:'+fbKey+':'+JSON.stringify(entries):null;   // QC flow v1: this booking's own id, the same on every retry and on a second press after an error
   try{
-    const idem=idemKey?_qcIdemTake(idemKey):null,opId=idem?'TRF-'+idem.now+'-'+idem.rnd:null;
+    const idem=idemKey?_qcIdemTake(idemKey):null;
     // The STN number is minted INSIDE the transaction that writes the transfer
     // document AND appends it to the PO (createWithNextId, js/shared.js). QC M0:
     // the availability check is made INSIDE it too, on the PO as it is NOW (it
@@ -419,15 +419,16 @@ window.bookTransfer=async function(fbKey){
     // had been lost). A refusal spends no STN number.
     const floor=await _stnFloorNow();
     const poRef=doc(db,'pos',fbKey);
-    const now=_qcNowMs(),ts=new Date(now).toISOString();
+    const now=_qcNowMs(),ts=new Date(idem?idem.now:now).toISOString();   // QC flow v1: the time of the FIRST press is this booking's id (ts is on the document and on every row; no new field)
     const total=entries.reduce((a,e)=>a+e.qty,0);
     let mergedT=null;
+    let dupId='';   // the transfer this very press already saved (the answer was lost): nothing more is booked
     const made=await _qcMint(()=>createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
-      build:(n,transferId)=>Object.assign({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:pw&&pw.byName?pw.byName:session.name,ts,status:'booked'},pw&&pw.employeeId?{emp:pw.employeeId}:{},opId?{opId}:{}),
+      build:(n,transferId)=>Object.assign({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:pw&&pw.byName?pw.byName:session.name,ts,status:'booked'},pw&&pw.employeeId?{emp:pw.employeeId}:{}),
       reads:async tx=>{
         const live=await _qcLivePo(tx,poRef,po.id);
-        if(opId){   // QC flow v1: this very press was already saved (the answer was lost, or Save was pressed again after an error): book nothing, spend no number
-          const hit=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).find(e=>e&&e.opId===opId);
+        if(idem){   // QC flow v1: this very press was already saved (the answer was lost, or Save was pressed again after an error): book nothing, spend no number
+          const hit=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).find(e=>e&&e.ts===ts&&e.size===entries[0].size&&e.qty===entries[0].qty);
           if(hit){const dup=_qcRefusal('Already booked.');dup.qcDup={transferId:hit.transferId};throw dup;}
         }
         const avail=poToBarcodeBySize(live);
@@ -438,11 +439,16 @@ window.bookTransfer=async function(fbKey){
       writes:(tx,m)=>{
         const live=(typeof m.pre.data==='function'?(m.pre.data()||{}):{});
         const stamp=_qcRowStamp(live,now);
-        const newEntries=entries.map(e=>Object.assign({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:pw&&pw.byName?pw.byName:session.name},stamp,pw&&pw.employeeId?{emp:pw.employeeId}:{},opId?{opId}:{}));
+        const newEntries=entries.map(e=>Object.assign({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:pw&&pw.byName?pw.byName:session.name},stamp,pw&&pw.employeeId?{emp:pw.employeeId}:{}));
         mergedT=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).concat(newEntries);
         tx.update(poRef,{stockTransfers:mergedT});
       }
-    }));
+    })).catch(e=>{if(e&&e.qcDup){dupId=e.qcDup.transferId;return null;}throw e;});
+    if(dupId){
+      if(idemKey)_qcIdemDone(idemKey);
+      showToast(`${dupId} was already booked ✓ — nothing more was booked and no new transfer number was used.`);
+      if(typeof loadData==='function'){try{await loadData();}catch(_le){}}
+    }else{
     const transferId=made.id;
     if(idemKey)_qcIdemDone(idemKey);
     if(mergedT)_qcPatchPo(fbKey,{stockTransfers:mergedT});
@@ -452,14 +458,11 @@ window.bookTransfer=async function(fbKey){
     }
     // Umair notification is wired in Phase 7.
     showToast(`${transferId} booked ✓ — ${total} pcs`);
+    }
     {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
   }catch(e){
     if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);   // nothing was saved (a refusal) or it was saved before (qcDup): the next press is a new booking
-    if(e&&e.qcDup){   // QC flow v1: the first press of this booking is already saved
-      showToast(`${e.qcDup.transferId} was already booked ✓ — nothing more was booked and no new transfer number was used.`);
-      if(typeof loadData==='function'){try{await loadData();}catch(_le){}}
-      {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
-    }else{_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}}
+    _qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}
   }
   finally{_qcBusyEnd(bkey);}
 };

@@ -3,14 +3,14 @@
 'use strict';
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]};
 const bundlesOf=sz=>Object.keys(sz).map(k=>({id:'B'+k,size:k,qty:sz[k]}));
 async function run(on,blockerSrc){
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const o={extraFiles:EXTRA};if(on)o.mut=ON;
   const f=makeDevice(S,'afnan','f',o),m=makeDevice(S,'shahmeer','m',o);
   if(blockerSrc)m.app.run(blockerSrc);
