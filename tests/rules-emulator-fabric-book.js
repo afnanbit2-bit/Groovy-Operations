@@ -5,8 +5,8 @@ const fs=require('fs'),path=require('path'),cp=require('child_process');
 const REPO=path.join(__dirname,'..'),L=require('../tools/rules/publish/lib.js'),P=require('../tools/rules/publish/patch.js');
 const git=f=>cp.execFileSync('git',['show','origin/rules-live-log:live/'+f],{cwd:REPO,encoding:'utf8',maxBuffer:1<<26}),read=f=>JSON.parse(fs.readFileSync(path.join(REPO,'rules-candidates',f+'.edits.json'),'utf8'));
 const live=git('LATEST.rules'),readable=git('READABLE-'+L.md5(live)+'.rules'),make=edits=>P.apply(live,{edits,transform:[]},{readable}).text,size=t=>P.compiledSize(t).bytes;
-const cand=make(read('vendor-book').concat(read('fabric-book')));
-console.log(`live ${L.md5(live)}: ${size(live)} B compiled, with the vendor book ${size(make(read('vendor-book')))} B, with the fabric book too ${size(cand)} B, free ${L.SIZE_CAP-size(cand)} B`);
+const first=/match \/vendor_book\//.test(readable)?[]:read('vendor-book'),cand=make(first.concat(read('fabric-book')));   // the vendor rule, until it is live
+console.log(`live ${L.md5(live)}: ${size(live)} B compiled, with the vendor book ${size(make(first))} B, with the fabric book too ${size(cand)} B, free ${L.SIZE_CAP-size(cand)} B`);
 if(process.argv.includes('--size'))return;
 
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));

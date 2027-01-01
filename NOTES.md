@@ -2025,15 +2025,15 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Fabric suppliers and the roll count (branch claude/project-thread-gfiqkz, on top of the vendor accounts branch, 31 Dec 2026, sw v612)
+# Fabric suppliers and the roll count (branch claude/project-thread-gfiqkz, on top of claude/project-thread-u9hj46, 1 Jan 2027, sw v620)
 ### Goal
-- Accounts > Fabric suppliers for Afnan and Ammar, the worth of the fabric, moving and dead fabric, kg or metres in Fabric In, one physical count. Reference: docs/claude/fabric-suppliers.md. Test copy only.
+- Accounts > Fabric suppliers for Afnan and Ammar, the worth of the fabric, moving and dead fabric, kg or metres in Fabric In, one physical count. Reference: docs/claude/fabric-suppliers.md. Afnan approved it live (1 Jan 2027), after the Accounts entry, Vendors and their rule.
 ### Decisions (Afnan)
 - Opening balance; per kg and per metre; only Afnan enters costs, only Afnan and Ammar see them; dead = 60 days without moving; renews every 12 hours, Refresh reloads only its own part; one count of all rolls; Master Accounts and Inventory Intel stay as they are.
 - Ours: Ammar may record a payment; one credit per return and receipt; a void stays void and the next one gets `-2`; what is typed and not saved is kept in sessionStorage under the user's name, never localStorage; a reserved roll keeps its weight in the count.
 ### Files
 - New: js/fabric-suppliers-core.js, js/fabric-suppliers.js, js/fabric-count.js, css/fabric-suppliers.css, rules-candidates/fabric-book.edits.json, tests fabric-suppliers-core, fabric-suppliers-screen, fabric-count, fabric-suppliers-seed.js, rules-emulator-fabric-book.js.
-- Changed: js/vendor-accounts.js (its frame serves a second page), js/vendor-accounts-core.js, js/vendor-accounts-data.js (a book parameter), js/shared.js (the Accounts menu is a list, its height follows), js/fabric.js (unit, Count tab, missing rolls), js/gatepass.js (`oneUnit` in `_fabInvUpsert`), ui-kit FabricInventory.tsx (label wording), netlify/functions/vendor-proof.js, ma-backup.js, three smoke files.
+- Changed: js/vendor-accounts.js (its frame serves a second page), js/vendor-accounts-core.js, js/vendor-accounts-data.js (a book parameter), js/shared.js (page id), js/accounts.js (its part in the bar and its block on Overview), js/fabric.js (unit, Count tab, missing rolls), js/gatepass.js (`oneUnit` in `_fabInvUpsert`), ui-kit FabricInventory.tsx (label wording), netlify/functions/vendor-proof.js, ma-backup.js, three smoke files.
 ### Gotchas
 - `roll.status` has a new value, `missing`: ask for `in_stock`, never "not issued".
 - "Correct fabric" makes new rolls: it hands over `addedAt` and `count`, so what was not counted stays left to count.
@@ -2043,6 +2043,9 @@
 - Rules language: `keys()` is a List, it has no `union`; use `concat`.
 ### Done
 - 31 Dec, v612: vendor branch ec23b485 merged. Its frame (bar, Back of browser and phone, date buttons, cross, full screen) serves this page through `_FSP_PG` / `_VNA_PGS`; each page has its own dates and search; the history state carries the page (`p`). Rule cut from 3,352 to 3,048 B (`fbMay`, `vbVoid`); live text (md5 98f43525) with both books 255,057 of 256,000 B, 943 free: the next rule needs room made first.
+- 1 Jan, v620: PR 319 (bae3edea) and main (aed72d16) merged, fabric taken into the bar of Accounts. No names in code: `_acctIsSuper`, `_stkmFabMine`. `_fabUnitClash` refused every receipt of a fabric that had both units already: fixed, and a missing or unknown unit never refuses. 319 against main conflicted in index.html, sw.js and tests/actas.test.js (`brain.js`).
 - Review of 31 Dec: 12 faults fixed, a test for each (reads all or nothing, device answers refused, receipt weight kept, credit snapshot, old names, one supplier per name, unpaid list adds up, unit and missing rolls). js/pos.js: `_posRunLoads` marks `job.cached`.
 ### Next
-- Afnan tries the test copy (project files, fabric-suppliers/test-copy). Then vendor accounts live, this rule's publish request, merge, Afnan sets up the suppliers, the count.
+- In this order: rule of `vendor_book`, PR 319, rule of `fabric_book`, this branch, then Afnan sets up the suppliers, then the count.
+- `tools/rules/publish/propose.js` does not hand over the readable copy of a shortened live text, so it stops with CONFLICT on any function name. Worked around outside the repo; the tool is worth a fix.
+- The fabric rule leaves 943 B free: room must be made before the next rule.

@@ -9,6 +9,7 @@
 | Overview | `accounts` (All accounts), `ma-overview` (Today) | Afnan, Ammar (`maCanSee`) |
 | Money | `ma-money` with `ma-holder`, `ma-in`, `ma-out` | Afnan, Ammar |
 | Vendors | `vendor-accounts` | Afnan, Ammar, Mustafa (`vnaCanSee`) |
+| Fabric suppliers | `fabric-suppliers` | Afnan, Ammar (`fspCanSee`; the test login without figures) |
 | Store | every `acct-*` page | owners, managers (Mustafa, Arfat: look only), Raees (`_canViewCash`) |
 | Ledger and closing | `ma-ledger`, `ma-parties` with `ma-party`, `ma-close` | Afnan, Ammar |
 
@@ -18,7 +19,7 @@ The test login sees all of it, look only. Umair's "Accounts" in Courier Performa
 - `accounts.js` decides no access. A part asks its module's function; a module that did not load is closed. The page refuses by itself as well.
 - `showPage` calls `acnShow(id)` for every page: it draws the bar or takes it away, marks the menu entry and remembers the last part of this person on this device. "Accounts" opens that one, else the person's first. One part only: a title, no tabs.
 - Page ids are the old ones, so links and notifications keep working.
-- Browser Back: each step between parts is an entry `{acn: page id}`. Vendors keeps its own places in the same entry (`vna`, `up`). `acnShow` makes no entry when the one it stands on names the page already: that is a Back.
+- Browser Back: each step between parts is an entry `{acn: page id}`. Vendors and Fabric suppliers keep their own places in the same entry (`vna`, `p`: the page, `up`). `acnShow` makes no entry when the one it stands on names the page already: that is a Back.
 - Overview works nothing out: every figure comes from its module. A part not read yet says "Reading", one that failed says why with Try again, never 0. It saves nothing: bills that Vendors makes when it opens are told in words. It is behind the lock of Master Accounts (`maGate`).
 - There is no total of all parts: a vendor payment does not name its cash or bank account, and the store drawer is a book of its own.
 
