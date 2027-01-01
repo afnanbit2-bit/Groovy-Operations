@@ -11,9 +11,11 @@ const QCS_PK_LATELY=8,QCS_PK_OLDER_STEP=10,QCS_PK_CARTON_STEP=12;
 const QCS_PK_NO_NAME='Your PIN is checked, but the carton record cannot keep your name yet: it shows the login.';
 
 /* ── calling a classic writer ────────────────────────────────────────── */
-// okRe: the success toast of that writer. agreed: the person said yes in our own dialog, so the writer's poAsk is answered yes.
+// okRe: the success toast of that writer. agreed: the writer's own question the person already said yes to in our dialog; any other question is still asked.
 async function _qcsPkCall(call,okRe,agreed){
-  const real=window.showToast,ask=window.poAsk,errs=[];
+  const real=window.showToast;
+  const ask=window.poAsk;
+  const errs=[];
   let ok=null;
   window.showToast=function(m,e){
     const t=String(m);
@@ -21,9 +23,9 @@ async function _qcsPkCall(call,okRe,agreed){
     const x=okRe.exec(t);
     if(x&&!ok)ok=x;else real(m,e);
   };
-  if(agreed)window.poAsk=function(){return Promise.resolve({ok:true,value:''});};
+  if(agreed)window.poAsk=function(q,o){return agreed.test(String(q))?Promise.resolve({ok:true,value:''}):ask(q,o);};   // that one question only
   try{await call();}
-  finally{window.showToast=real;if(agreed)window.poAsk=ask;}
+  finally{Object.assign(window,{showToast:real,poAsk:ask});}   // both originals go back, whatever happened
   if(ok){errs.forEach(function(t){real(t,true);});return{ok:true,m:ok};}   // saved: anything else that went wrong (the PDF) is still told
   if(typeof qclConflictClear==='function')qclConflictClear();   // the refusal is written beside the button
   return errs.length?{ok:false,code:'refused',error:errs[errs.length-1]}:{ok:false,code:'unclear',error:'The save gave no clear answer. Look at the list before you save again.'};
@@ -216,7 +218,7 @@ function _qcsPkOutDlg(c,items,tot){
     body:[qcsTable([{k:'p',label:'PO'},{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'q',label:'Pieces',num:true}],items.map(function(i){return{p:i.poId||'',a:i.productCode||i.article||'',z:i.size||'',q:i.qty||0};})),qcsSaveRow(b,key),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_PK_NO_NAME):null]});
   b.addEventListener('click',function(){
     qcsSave({btn:b,key:key,label:'To transfer '+c.id+' out',
-      run:async function(){const x=await _qcsPkCall(function(){return window.bstockTransferCarton(c._id);},/^\S+ (transferred ✓|was already transferred out.*)/,true);return x.ok?{ok:true,already:/already/.test(x.m[1])}:x;},
+      run:async function(){const x=await _qcsPkCall(function(){return window.bstockTransferCarton(c._id);},/^\S+ (transferred ✓|was already transferred out.*)/,/^Mark this carton as transferred out\?/);return x.ok?{ok:true,already:/already/.test(x.m[1])}:x;},
       toast:function(x){return x.already?c.id+' was already transferred out.':c.id+' is transferred out.';},done:function(){dlg.close();}});
   });
 }

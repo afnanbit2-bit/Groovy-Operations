@@ -46,7 +46,7 @@ function load(user,o){
   w.bookTransfer=async(k,x)=>{calls.push(['bookTransfer',k,x&&x.pin&&x.pin.stamp,{M:val('bc-in-M'),L:val('bc-in-L')}]);await answer();};
   w.packRecord=async(k,x)=>{calls.push(['packRecord',k,x&&x.pin&&x.pin.stamp,{M:val('pack-in-M'),L:val('pack-in-L')}]);await answer();};
   w.bstockAssign=async(k,z)=>{calls.push(['bstockAssign',k,z,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();};
-  w.bstockTransferCarton=async id=>{const a=await ctx.window.poAsk('sure?');calls.push(['bstockTransferCarton',id,a&&a.ok]);await answer();};
+  w.bstockTransferCarton=async id=>{const a=await ctx.window.poAsk('Mark this carton as transferred out? This closes it.');if(o.askMore)await ctx.window.poAsk('Something else?');calls.push(['bstockTransferCarton',id,a&&a.ok]);await answer();};
   w.bstockPrintCarton=async id=>{prints.push(['carton',id]);};w.printDocument=async d=>{prints.push(d);if(o.printFails)throw new Error('no paper');};
   w.poAsk=()=>{calls.push(['THE WRITER ASKED']);return Promise.resolve({ok:false});};
   const btns=t=>dom.all(dom.body,n=>n.tagName==='BUTTON'&&(n.getAttribute('aria-label')===t||n.textContent===t||n.textContent.indexOf(t+' ')===0));
@@ -68,7 +68,7 @@ module.exports=async function(){
 
   s.section('the file');
   s.ok('no em dash, no person named',!/\u2014/.test(src)&&!/'(qcteam|faizan|shahmeer|mustafa|ammar|afnan|claude|basit)'/i.test(src));
-  s.ok('the writers still say what this file listens for',/`\$\{transferId\} booked ✓/.test(prod)&&/Receipt recorded ✓/.test(prod)&&/→ \$\{/.test(prod)&&/transferred ✓/.test(prod)&&/already transferred out/.test(prod));
+  s.ok('the writers still say what this file listens for',/`\$\{transferId\} booked ✓/.test(prod)&&/Receipt recorded ✓/.test(prod)&&/→ \$\{/.test(prod)&&/transferred ✓/.test(prod)&&/already transferred out/.test(prod)&&/poAsk\('Mark this carton as transferred out\?/.test(prod));
 
   s.section('Packing work');
   {
@@ -134,6 +134,7 @@ module.exports=async function(){
     a.press('Transfer CTN-0001 out');s.eq('asks first',a.calls.length,0);a.press('Transfer out',a.btns('Transfer out').length-1);await a.pin();await a.idle();
     s.eq('one yes is enough: the writer\'s own question is answered',a.calls,[['bstockTransferCarton','C1',true]]);
     s.ok('the question is given back after',a.R('window.poAsk()')&&a.calls.length===2);
+    const q=load('packing',{askMore:true});q.go('pk-bstock');q.press('Transfer CTN-0001 out');q.press('Transfer out',q.btns('Transfer out').length-1);await q.pin();await q.idle();s.eq('any other question still reaches the person',q.calls.map(c=>c[0]),['THE WRITER ASKED','bstockTransferCarton']);
     s.ok('a transferred carton can be printed, not transferred',a.btns('Print the sheet of CTN-0000').length===1&&a.btns('Transfer CTN-0000 out').length===0);
     a.press('Print the sheet of CTN-0001');s.eq('print',a.prints,[['carton','C1']]);
     const b=load('packing',{say:[['CTN-0001 was already transferred out by Basit.']]});b.go('pk-bstock');b.press('Transfer CTN-0001 out');b.press('Transfer out',b.btns('Transfer out').length-1);await b.pin();await b.idle();
