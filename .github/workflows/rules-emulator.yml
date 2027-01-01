@@ -128,7 +128,7 @@ jobs:
             echo "::endgroup::"
           done
           echo "::group::rules-emulator-hrm-db (firestore.hrm.rules)"
-          timeout 1500 node tests/rules-emulator-hrm-db.js; echo "RESULT rules-emulator-hrm-db exit=$?"
+          env -u RULES_FILE -u BASE_RULES timeout 1500 node tests/rules-emulator-hrm-db.js; echo "RESULT rules-emulator-hrm-db exit=$?"
           echo "::endgroup::"
           EOF
           chmod +x /tmp/info.sh
