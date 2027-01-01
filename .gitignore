@@ -49,6 +49,7 @@ graphify-out/
 
 # UI kit build output (ui-kit/ builds into /kit/ at deploy time; source is ui-kit/). Same pattern as /hrm/.
 /kit/
+/ui-kit/dev/.out/
 
 
 # ui-kit dependencies, incl. when node_modules is a symlink (the "node_modules/" line above only matches directories)

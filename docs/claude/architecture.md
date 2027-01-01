@@ -33,6 +33,11 @@
                      loadPrintingData, renderDashboard.
 /js/hrm.js           Afnan's track: HRM seed/load, attendance, employees,
                      payroll, advances, loans, policy, HRM notifications.
+/js/dash-kit.js      Role dashboard mount (flag off, `DASHK_PILOT_USERS` empty): fetches
+                     /.netlify/functions/dash-summary and hands the answer to the kit
+                     screen `Dashboard`; any failure draws the old dashboard. One
+                     `renderPage` hook in js/shared.js (`dashKitShow`). See
+                     docs/claude/dashboard-scope.md.
 /js/store.js         store items/transactions/log/templates, fabric
                      inventory, REST helpers, store notifications.
 /js/store-accounts.js Store Accounts (Sept 2026, replaces js/store-cash.js):
