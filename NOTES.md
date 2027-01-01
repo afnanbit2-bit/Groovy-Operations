@@ -49,6 +49,7 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 31 Dec 2026 branch claude/small-faults-perf (draft PR): PostEx tab read = olkLoadWindow with `_postexFields()` (live 33,166 parcels: ~26 s -> ~5 s; the localStorage copy never fit, now written only up to 5,000 rows); Master Accounts maLoad starts the Store Accounts read beside the ma_* reads and paints without it (`_maMirrorStart`); Gate Pass tab count = `gpnAllCount()` (voided included). Tests: postex-load (new), master-accounts-screens, gp-nav. Gotcha: a new parcel field read by a PostEx screen must go into `_POSTEX_FIELDS` or the screen sees it undefined.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
 - 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
 - 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
@@ -1994,7 +1995,7 @@
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
 
-# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v618)
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v619)
 ### Goal
 - One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
 ### Decisions
@@ -2007,6 +2008,8 @@
 ### Gotchas
 - On a wide screen `.app-body` is a grid while the bar is shown, and the menu is sticky with its own scroll: never `scrollIntoView` in it, that moves the page.
 - `acnShow` runs inside `showPage` for every page: it must not throw.
+- `maLoad` no longer waits for the store book (PR #325), so the Store block of Overview waits for `_maMirrorBusy`; without it Refresh kept the old store figures. tests/accounts.test.js.
+- An invoice number follows the day it is made: one for December made on 1 January is `AP-2701-...`.
 - Until the rule of `vendor_book` is published Vendors and its block on Overview say "The database did not let this login read the vendor accounts"; everything else works (walked).
 ### Next
 - The rule of `vendor_book` first, then main comes in through claude/project-thread-wqzrp7, sw past both sides.
@@ -2017,3 +2020,8 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
+## Returns refresh, automatic catch-up (1 Jan 2027, branch claude/returns-refresh-auto, not pushed)
+- New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
+- No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
+- Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.

@@ -47,5 +47,24 @@ module.exports=async function(){
     a.run("_acn.fail.store='No internet.'");s.ok('a failed read says so, with Try again and no figure',/No internet/.test(block(a,'store'))&&/data-acn-again="store"/.test(block(a,'store'))&&!/Rs/.test(block(a,'store')));
     s.ok('no total of all parts, and one line says why',/no total of all parts/.test(a.run('_ACN_WHY')));
   }
+  s.section('Overview, first open and Refresh: nothing waits for the store book');
+  {
+    const a=mk('afnan'),x=a.app||a,tick=()=>new Promise(r=>setTimeout(r,20));
+    x.run(`currentPage='accounts';_maNeedsRelock=()=>false;_maAuditQuiet=()=>{};var N=0,GO=[],CASH=5000,OPEN=()=>{};
+      fsList=async()=>[];_acctBalances=()=>({cash:CASH_IN,mcb:0});var CASH_IN=0;_acctTotalPayables=()=>0;
+      loadAccountsData=()=>{N++;return new Promise(r=>{OPEN=()=>{CASH_IN=CASH;_acctLoaded=true;r();};});};
+      const NODES={};document.getElementById=id=>/^acn/.test(id)||id==='main-content'?NODES[id]=NODES[id]||{innerHTML:''}:null;const M1=document.getElementById('main-content');
+      _ACN_BLOCKS[1].read=async()=>{};acnRenderPage(M1)`);
+    const html=k=>x.run(`NODES['acn-b-${k}'].innerHTML`);
+    await tick();
+    s.ok('the first open shows Money while the store book is still out',/Cash with Afnan/.test(html('money'))&&/No opening balance/.test(html('money')));
+    s.ok('... and Store says it is reading, with no figure',/Reading/.test(html('store'))&&!/Rs/.test(html('store')));
+    eq('the store book was asked once',x.run('N'),1);
+    x.run('OPEN()');await tick();s.ok('then its figure is there',/5,000/.test(html('store')));eq('still one read',x.run('N'),1);s.ok('the page is still Overview',/<h1>Overview/.test(x.run('M1.innerHTML')));
+    x.run("CASH=7000;_acnRead(_ACN_BLOCKS[0],true);_acnRead(_ACN_BLOCKS[2],false)");await tick();s.ok('Refresh: the old figure says it is read again',/5,000/.test(html('store'))&&/Reading again/.test(html('store')));
+    x.run('OPEN()');await tick();s.ok('... and the new one comes without another click',/7,000/.test(html('store'))&&!/Reading again/.test(html('store')));eq('one more read, not two',x.run('N'),2);
+    x.run("_maNeedsRelock=()=>true;_maLockHTML=()=>'LOCK';CASH=9000;_acnRead(_ACN_BLOCKS[0],true);_acnRead(_ACN_BLOCKS[2],false)");await tick();x.run('OPEN()');await tick();
+    s.ok('the lock came on meanwhile: the lock stays, no new figure',x.run('M1.innerHTML')==='LOCK'&&!/9,000/.test(html('store')));
+  }
   return s;
 };

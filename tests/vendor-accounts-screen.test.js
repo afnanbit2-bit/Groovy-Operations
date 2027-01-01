@@ -223,7 +223,7 @@ module.exports=async function(){
     s.ok('who paid, how much, when; nothing is saved',/Ammar paid Rs 1,000 on PO-1404 printing, \d+ [A-Z]\w+ at \d\d:\d\d\. Yours is not saved/.test(plain(err(a)[1]))&&pays()===1,err(a));
     await a.app.run('_vnaSave()');s.ok('then: is it a second payment?',/is there already, by Ammar, saved .* Is this a second payment\?/.test(plain(dlg(a)))&&/Yes, save it/.test(dlg(a))&&pays()===1);
     a.app.run('_vnaTouched()');s.ok('typing takes the question away',!/second payment/.test(dlg(a)));await a.app.run('_vnaSave()');await a.app.run('_vnaSave()');eq('yes: saved',[pays(),a.app.run('_vna.dlg')],[2,null]);
-    type(a,'pay','',{method:'cash',amount:'5',date:'2025-11-01'});await a.app.run('_vnaSave()');s.ok('a day before the account starts is asked',/The day is before 1 January/.test(plain(dlg(a)).replace('1 Jan,','1 January,'))&&pays()===2,plain(dlg(a)));
+    type(a,'pay','',{method:'cash',amount:'5',date:'2025-11-01'});await a.app.run('_vnaSave()');s.ok('a day before the account starts is asked',/The day is before 1 Jan 2026,/.test(plain(dlg(a)))&&pays()===2,plain(dlg(a)));
   }
 
   s.section('damaged pieces, To pay, dates');
@@ -233,7 +233,7 @@ module.exports=async function(){
     a.app.run(`_vnaDlgOpen=(t,i,e,f)=>{_vna.dlg={type:t,id:i,d:Object.assign(_VNA_NEW[t](i),f),start:'',err:'',field:''};}`);a.app.run(`_VNA_DO.take('${id}')`);eq('it opens filled in',a.app.run('(d=>[d.amount,d.note,d.pieces])(_vna.dlg.d)'),['438','4 damaged, 3 missing','7']);
     await a.app.run('_vnaSave()');s.ok('saved: not offered again',!/take off\?/.test(plain(page(a)))&&Object.values(a.db.vendor_book).some(d=>d.kind==='adjust'&&d.amount===-438&&d.pieces===7));
     s.ok('left to pay in parts: work back, old balance',/Left to pay: Rs 6,937 work is back, Rs 900 old balance\./.test(plain(page(a))),plain(page(a)).slice(0,900));
-    a.app.run("_vna.only='pay'");const h=plain(page(a));s.ok('To pay: only what is left, with the old balance as its own line',/1 PO, Rs 7,837 to pay/.test(h)&&/Old balance Owed on 1 Jan: Rs 900/.test(h)&&!/PO-1408/.test(h),h.slice(0,1500));
+    a.app.run("_vna.only='pay'");const h=plain(page(a));s.ok('To pay: only what is left, with the old balance as its own line',/1 PO, Rs 7,837 to pay/.test(h)&&/Old balance Owed on 1 Jan 2026: Rs 900/.test(h)&&!/PO-1408/.test(h),h.slice(0,1500));
     a.app.run("_vna.range={key:'month',from:'2020-01-01',to:'2020-01-02'}");eq('"This month" is counted when it is looked at, not when it was chosen',a.app.run('_vnaRange()'),a.app.run("vacRange('month',vacToday())"));
     s.ok('"Read" says the day too',/Read \d+ [A-Z]\w+( \d{4})?, \d\d:\d\d/.test(plain(page(a))));
     s.ok('a refused save speaks of the clock',/clock/.test(a.app.run("_vnaWhy({code:'permission-denied'})")));

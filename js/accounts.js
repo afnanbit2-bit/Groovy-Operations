@@ -113,7 +113,7 @@ const _ACN_BLOCKS=[
     }},
   {k:'store',name:'Store',open:'Open Store',say:"The store's own book, kept by Raees.",
     read:async again=>{
-      await _acn.run.money;   // it reads the store too, for its drawer: never twice at once
+      await _acn.run.money;if(_maMirrorBusy)await _maMirrorBusy;   // Master Accounts reads the store beside its own books and does not wait for it: never twice at once, and never the figures of before a Refresh
       if((again||!_acctLoaded)&&!await _maWithin(loadAccountsData(again),12000))throw new Error('The store book did not answer. Check the internet.');
     },
     show(){

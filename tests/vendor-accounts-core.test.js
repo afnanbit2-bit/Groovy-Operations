@@ -39,6 +39,9 @@ module.exports=async function(){
   s.section('the day is Pakistan’s');
   eq('20:00 UTC is already the next day',call('vacToday',Date.UTC(2026,11,31,20)),'2027-01-01');
   eq('last month over a year end',call('vacRange','last','2027-01-05'),{from:'2026-12-01',to:'2026-12-31'});
+  eq('the first day of a year: this month, last month, three months',['month','last','three'].map(k=>call('vacRange',k,'2027-01-01')),[{from:'2027-01-01',to:'2027-01-01'},{from:'2026-12-01',to:'2026-12-31'},{from:'2026-11-01',to:'2027-01-01'}]);
+  eq('... and of March',call('vacRange','last','2027-03-01'),{from:'2027-02-01',to:'2027-02-28'});
+  eq('invoice numbers start again with the month, also over a year end',['2026-12-31','2027-01-01','2027-02-01'].map(d=>call('vinNo',[{kind:'invoice',no:'AP-2612-007'},{kind:'invoice',no:'AP-2702-002'}],'Asghar Printing',d)),['AP-2612-008','AP-2701-001','AP-2702-003']);
   eq('three months',call('vacRange','three','2027-01-05'),{from:'2026-11-01',to:'2027-01-05'});
 
   s.section('lines come from the POs');

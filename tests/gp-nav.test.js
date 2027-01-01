@@ -155,6 +155,23 @@ module.exports=async function(){
     s.ok('Out now is a pane-less tab: Stage 5 builds it fresh each time',true);
   }
 
+  s.section('the "All passes" tab count is the list total (31 Dec 2026: the tab said 575 and the list 578, the gap was the voided passes)');
+  {
+    const a=mk(U('abbas'),BASE());   // 8 passes, GP-105 is voided
+    a.el('gp-tab-content').innerHTML=a.run('renderGPRegistry()');
+    a.run('_gpRegRender();gpnPaintTabs()');
+    const tab=a.el('gpn-count-all').textContent, total=a.run('_gpRegFiltered().length'), line=a.el('gp-reg-count').textContent;
+    s.eq('with no filter the list holds every pass on file, the voided one too (it stays findable, with its Void status)',total,8);
+    s.eq('the tab count equals the number of rows the list lists',tab,String(total));
+    s.eq('and the list says "8 matches of 8", the same number',line,'(8 matches of 8)');
+    s.ok('the voided pass is in that list and says Void',a.run('_gpRegFiltered().some(p=>p.id==="GP-105")')&&a.run('gpnStatus(allPasses.find(p=>p.id==="GP-105")).label')==='Void');
+    s.eq('one shared function gives the number (tab and list), so they cannot drift',a.run('gpnAllCount()'),8);
+    a.run('allPasses.push(Object.assign({},allPasses[0],{id:"GP-900",voided:{at:1,by:"afnan",reason:"x"}}));gpnPaintTabs();_gpRegRender()');
+    s.eq('a newly voided pass moves neither count apart',J([a.el('gpn-count-all').textContent,a.el('gp-reg-count').textContent]),J(['9','(9 matches of 9)']));
+    a.run('_gpRegType="fabric";_gpRegRender()');
+    s.ok('a filter narrows the list, never the tab: "N matches of 9"',/^\(\d+ matches? of 9\)$/.test(a.el('gp-reg-count').textContent)&&a.el('gpn-count-all').textContent==='9');
+  }
+
   s.section('the find box');
   {
     const a=mk(U('uzaib','worker'),BASE());
