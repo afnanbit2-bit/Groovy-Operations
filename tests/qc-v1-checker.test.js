@@ -12,7 +12,7 @@ const tick=n=>new Promise(r=>setTimeout(r,n||0));
 const until=async(f,what)=>{for(let i=0;i<400;i++){if(f())return true;await tick(2);}throw new Error('waited too long for '+what);};
 const b64u=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]};
-const PINS={haris:'4821',rida:'7350',shahmeer:'5566'};
+const PINS={haris:'4821',rida:'7350',shahmeer:'5566',basit:'2683'};
 const open=[];
 
 // one signed-in page. on: the switch.
@@ -21,7 +21,7 @@ async function page(S,user,o){
   const dev=makeDevice(S,user,user+(o.tag||''),{page:'qc-dept',mut:o.on?ON:{},extraFiles:['js/ph-i18n.js','js/qc-shared.js','js/qc-confirms.js','js/qc-flow.js','js/qc-v1-write.js','js/qc-v1-pin.js']});
   const ctx=dev.app.ctx,dom=domkit.install(ctx),posts=[],ss={};
   const mk=ctx.document.createElement;
-  ctx.document.createElement=t=>{const n=mk(t);n.blur=()=>{if(ctx.document.__active===n)ctx.document.__active=null;};n.contains=x=>{for(let p=x;p;p=p.parentNode)if(p===n)return true;return false;};Object.defineProperty(n,'isConnected',{get(){for(let p=n;p;p=p.parentNode)if(p===dom.body)return true;return false;}});return n;};
+  ctx.document.createElement=t=>{const n=mk(t);n.blur=()=>{if(ctx.document.__active===n)ctx.document.__active=null;};n.contains=x=>{for(let p=x;p;p=p.parentNode)if(p===n)return true;return false;};n.insertBefore=(x,r)=>{n.appendChild(x);n.children.splice(n.children.indexOf(x),1);n.children.splice(n.children.indexOf(r),0,x);return x;};Object.defineProperty(n,'isConnected',{get(){for(let p=n;p;p=p.parentNode)if(p===dom.body)return true;return false;}});return n;};
   const ls={};ctx.document.addEventListener=(t,f)=>{(ls[t]=ls[t]||[]).push(f);};ctx.document.removeEventListener=(t,f)=>{ls[t]=(ls[t]||[]).filter(x=>x!==f);};
   Object.assign(ctx,{setTimeout,clearTimeout,setInterval:(f,n)=>{const t=setInterval(f,n);t.unref();return t;},clearInterval,location:{hash:''},history:{replaceState(){}},USER_DEFS:[],
     sessionStorage:{getItem:k=>k in ss?ss[k]:null,setItem(k,v){ss[k]=String(v);},removeItem(k){delete ss[k];}}});
@@ -34,7 +34,7 @@ async function page(S,user,o){
     return ok?{ok:true,status:200,json:async()=>({ok:true,stamp:s,expiresAt:CLOCK.t+300000})}:{ok:false,status:401,json:async()=>({code:'wrong'})};
   };
   ctx.window.showPage=id=>{ctx.currentPage=id;if(id==='qc-dept')ctx.qcdRenderPage(dom.main);};
-  ['js/qc-dept.js','js/qc-live.js','js/qc-v1-ui.js','js/qc-v1-checker.js'].forEach(f=>vm.runInContext(read(f),ctx,{filename:f}));
+  ['js/qc-dept.js','js/qc-live.js','js/qc-v1-ui.js','js/qc-v1-checker.js'].concat(o.files||[]).forEach(f=>vm.runInContext(read(f),ctx,{filename:f}));
   await dev.refresh();
   const R=c=>dev.app.run(c),norm=t=>String(t).replace(/[\u0600-\u06ff][\u0600-\u06ff\s]*/g,'').trim();   // a button is named by its English words
   // only what is really in front of the person: nothing inside a hidden part
@@ -61,7 +61,7 @@ async function page(S,user,o){
   // the exact calls: each writer is wrapped, then run for real
   ['phQcStartReceiving','phQcAddLot','phQcAsk','phQcVoidLot'].forEach(f=>{ctx.__w=(n,a)=>P.calls.push({f:n,a:clone(a)});R(f+'=(function(o){return function(){__w("'+f+'",Array.prototype.slice.call(arguments));return o.apply(this,arguments);};})('+f+');');});
   ['qcRecord','qcResolveRework','qcUndoRework'].forEach(f=>R('window.'+f+'=(function(o){return function(){__w("'+f+'",Array.prototype.slice.call(arguments));return o.apply(this,arguments);};})(window.'+f+');'));
-  if(o.on){ctx.currentPage='qc-dept';ctx.qcdRenderPage(dom.main);await until(()=>R('qcsData().state')==='ok','the department');}
+  if(o.on){ctx.currentPage='qc-dept';ctx.qcdRenderPage(dom.main);await until(()=>R(o.ready||"qcsData().state==='ok'"),'the department');}
   open.push(P);
   return P;
 }
@@ -188,7 +188,7 @@ module.exports=async function(){
 
     // void and recount from zero
     P.press('Void this count and recount');P.press('Void this count');s.ok('a reason is needed',/at least 3 characters/.test(say()));
-    s.ok('says the name is not stored on a void yet',/a void cannot keep your name yet/.test(P.text())&&!/with who/.test(P.text()));P.type(P.inputs().slice(-1)[0],'counted only part');P.press('Void this count');await P.pin('Haris');
+    s.ok('a void keeps the person: nothing else is said',/The history keeps who did it/.test(P.text())&&!/shows the login/.test(P.text()));P.type(P.inputs().slice(-1)[0],'counted only part');P.press('Void this count');await P.pin('Haris');
     const v=P.calls[2];eq('the void',[v.f,v.a[1],v.a[2].pin.employeeId],['phQcVoidLot','counted only part',PEOPLE.haris.employeeId]);
     eq('in the store',S.get('po_qc_lots/'+v.a[0]).status,'void');
     s.ok('the form is back, from zero',P.id('qcsck-n')&&P.id('qcsck-n').value==='',P.text().slice(0,300));
@@ -343,3 +343,4 @@ module.exports=async function(){
   open.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };
+Object.assign(module.exports,{page,PINS,T:{tick,until}});
