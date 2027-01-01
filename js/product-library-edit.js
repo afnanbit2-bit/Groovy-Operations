@@ -455,6 +455,7 @@ async function _plibNextNow(){
 /* ── the bar at the foot of a product ── */
 function _plibBar(){
   const el=document.getElementById('plib-save');if(!el)return;
+  if(_plib.r.tab==='p'&&!plibCanEdit()&&typeof _pltKitWant==='function'&&_pltKitWant()){el.hidden=true;return;}   // the kit sheet has its own Save and Undo
   const bk=_plib.r.tab==='products'&&_plib.bk;document.getElementById('plib-ab').hidden=!!bk;
   if(bk){el.hidden=false;_plibPut('plib-save-t',_plibBulkBar());return;}
   const fill=_plib.r.tab==='fill',isNew=_plib.r.tab==='new',it=!fill&&_plibD&&(_plibD.art||_plibD.shop)&&_plibCur(),edit=plibCanEdit(),d=it&&_plibDrafts()[it.id]||{},f=Object.keys(d);

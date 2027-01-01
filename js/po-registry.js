@@ -76,13 +76,17 @@ function porBuild(now){
 
 /* ── the picture (same order as the QC screens' chain, never a copy) ───────────── */
 function _porImgSafe(u){const s=String(u==null?'':u).trim();return/^https:\/\/[^\s"'<>]+$/.test(s)?s:'';}
-function porImageHTML(po,size){
+function _porImgChain(po,size){
   const P=po||{};
   let chain=[];
   if(typeof phqcImage==='function'){try{chain=(phqcImage(P).chain||[]).map(function(c){return c.src;});}catch(e){chain=[];}}
   else chain=[_porImgSafe(P.imgFront),_porImgSafe(P.imgBack)].filter(Boolean);
   chain=chain.map(_porImgSafe).filter(Boolean);
   if(size==='head')chain=chain.map(u=>/^https:\/\/res\.cloudinary\.com\//.test(u)?u.replace('/f_auto,q_auto,w_400/','/f_auto,q_auto,w_1200/'):u);   // half a screen wide
+  return chain;
+}
+function porImageHTML(po,size){
+  const P=po||{},chain=_porImgChain(P,size);
   const code=String(P.code||'').trim(),name=String(P.name||'').trim(),id=String(P.id||P.fbKey||'');
   const alt=code&&name?code+', '+name:(code||name||id);
   const cls='wb-pic por-img-'+(size==='head'?'head':'tile');
@@ -145,8 +149,9 @@ function _porSay(f){
 }
 // "Next: Printing?" and why. A tick on the PO is a fact, everything else is only worked out.
 function _porNextHTML(f){const n=f.next;return n?'<small class="por-next">Next: <b>'+_porEsc(n.label)+(n.sure||!n.id?'':'?')+'</b> <span>('+_porEsc(n.why)+')</span></small>':'';}
-function _porBadges(f){
-  const b=(cls,t,title)=>'<span class="por-tag '+cls+'"'+(title?' title="'+_porEsc(title)+'"':'')+'>'+_porEsc(t)+'</span>',out=[],due=porDay(f.po.dueDate),late=due&&f.live?porDaysBetween(due,porDay(Date.now())):null;
+// The tags of a PO as data: [class, text, title]. The old row and the new look (js/por-screens.js _prgKit...) both read this.
+function _porBadgeList(f){
+  const b=(cls,t,title)=>[cls,t,title||''],out=[],due=porDay(f.po.dueDate),late=due&&f.live?porDaysBetween(due,porDay(Date.now())):null;
   if(f.priority==='urgent')out.push(b('urg','Urgent'));
   if(f.priority==='high')out.push(b('amb','High'));
   if(f.held)out.push(b('amb','On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:'')));
@@ -157,8 +162,9 @@ function _porBadges(f){
   if(f.flow&&f.flow.overdue)out.push(b('bad','Entry late'));
   if(f.qtyMismatch)out.push(b('amb','Ordered '+f.ordered+', sizes add to '+f.sizesSum));
   if(f.damageFlagged)out.push(b('bad','Damage'));
-  return out.join('');
+  return out;
 }
+function _porBadges(f){return _porBadgeList(f).map(x=>'<span class="por-tag '+x[0]+'"'+(x[2]?' title="'+_porEsc(x[2])+'"':'')+'>'+_porEsc(x[1])+'</span>').join('');}
 function _porStuckTag(f){return f.stuck?'<span class="por-tag '+(f.stuck==='stuck'?'stuck':'amb')+'">'+(f.stuck==='stuck'?'Stuck':'Waiting long')+'</span>':'';}
 
 /* ── the row: one component, for the old POs, the Dashboard and All Active Orders. It only opens the PO. ── */
@@ -188,7 +194,7 @@ function _porOf(po){return porFull(po,_porIdxNow(),Object.assign({now:Date.now()
 function porRowForPO(po){return'<div class="por-solo"><div class="wb">'+porRowHTML(_porOf(po))+'</div></div>';}
 
 /* ── the page ─────────────────────────────────────────────────────────── */
-function _porNotesHTML(){
+function _porNotes(){
   const failed=typeof _posLoadFailed!=='undefined'&&Array.isArray(_posLoadFailed)?_posLoadFailed:[],out=[];
   if(_porFresh.say)out.push(['bad',_porFresh.say]);
   if(failed.indexOf('gatepasses')>=0)out.push(['warn','The gate passes could not be read. An old PO that is being cut now may be missing here. Reload the app to try again.']);
@@ -196,8 +202,9 @@ function _porNotesHTML(){
     const bad=[['marks','the holds and priorities (po_marks)'],['jobs','the planned cut days (po_cut_jobs)']].filter(x=>typeof phGet==='function'&&!phGet(x[0]).ok).map(x=>x[1]);
     if(bad.length)out.push(['warn','Not read: '+bad.join(' and ')+'. They are not shown.']);
   }
-  return out.map(n=>'<p class="wb-note '+n[0]+'">'+_porEsc(n[1])+'</p>').join('');
+  return out;
 }
+function _porNotesHTML(){return _porNotes().map(n=>'<p class="wb-note '+n[0]+'">'+_porEsc(n[1])+'</p>').join('');}
 function _porErrorHTML(){
   return'<div class="por-error" role="alert"><b>The PO list could not be read</b><span>pos: the read failed. Check the firestore.rules block for pos and that the published rules match the repo.</span>'
     +'<button type="button" class="wb-btn" onclick="window.porRetry()">Try again</button></div>';

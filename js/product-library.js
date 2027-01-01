@@ -444,7 +444,8 @@ function _plibPaint(){
   _plibBar();
   if(!D||(!D.art&&!D.shop)){_plibPut('plib-body',_plibRun||!D?gvSkeleton(6):'<p class="plib-empty">No products could be loaded.</p>');return;}
   const M=_plibModel();
-  _plibPut('plib-body',tab==='p'?edit?_plibProduct(M,...a):_plibTrimPage(M,...a):tab==='fill'?_plibFill(M,a[0]):_PLIB_TABS[tab][1](M,...a));
+  _plibPut('plib-body',tab==='p'?edit?_plibProduct(M,...a):D.trims&&_pltKitWant()?_pltKitPlace():_plibTrimPage(M,...a):tab==='fill'?_plibFill(M,a[0]):_PLIB_TABS[tab][1](M,...a));
+  if(typeof _pltKitSync==='function')_pltKitSync();
 }
 const _PLIB_TABS={products:['Products',_plibProducts],new:['New product',(M,t)=>_plibProduct(M,'new',t)],approve:['To approve',(...a)=>_plibApprove(...a)],missing:['Missing details',_plibMissing],web:['Web of products',_plibWeb],trims:['Trims',(...a)=>_plibTrimsTab(...a)],
   seasons:['Seasons',()=>_plibSeasonsTab()],tags:['Tags',(M,k)=>_plibTagsTab(M,k)],time:['Making time',M=>_plibTime(M)],changes:['Changes',M=>_plibChanges(M)]};
