@@ -81,6 +81,7 @@ const qcv1PinAdmin={
     const o=opts||{},u=_qcv1PinStation();
     if(!qcfCanManagePin(u,employeeId))return{ok:false,code:'forbidden',error:'Only the QC manager, or the Operations Manager or an owner, sets a PIN; the QC manager\'s own PIN only the Operations Manager or an owner.'};
     if(!qcfPinFormatOk(pin))return{ok:false,code:'invalid',error:'A PIN is 4 to 6 digits.'};
+    if(qcfPinObvious(pin))return{ok:false,code:'invalid',error:QCF_PIN_OBVIOUS_MESSAGE};
     const r=await _qcv1PinPost('set',{employeeId:employeeId,pin:pin},o);
     return r.ok?{ok:true}:r;
   },

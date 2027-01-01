@@ -92,6 +92,7 @@ async function doSetOrReset(admin, db, c, body, event, nowMs, isReset) {
   if (!person) return ERR(400, 'Choose a person.');
   if (!core.canManagePinOf(c.user, person)) return ERR(403, 'Only the Operations Manager or an owner does that for this person.');
   if (!isReset && !core.formatOk(body.pin)) return ERR(400, 'A PIN is 4 to 6 digits.');
+  if (!isReset && core.obviousPin(body.pin)) return ERR(400, core.OBVIOUS_PIN_MESSAGE);   // finding 8: 0000, 1234, 4321, 1111 ...
   const ref = db.collection(PINS).doc(person);
   const fresh = isReset ? null : await core.newRecord(person, body.pin);
   const found = await db.runTransaction(async tx => {

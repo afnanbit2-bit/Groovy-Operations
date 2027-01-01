@@ -17,7 +17,7 @@ const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/
 async function runPinE2E(h) {
   const { check, step, base, ctx, acc, AUTH, fn, adminList, asUser } = h;
   const rnd = () => String(crypto.randomInt(100000, 999999));
-  const used = new Set(), uniq = () => { let p; do { p = rnd(); } while (used.has(p)); used.add(p); return p; };
+  const used = new Set(), uniq = () => { let p; do { p = rnd(); } while (used.has(p) || core.obviousPin(p)); used.add(p); return p; };
   const PIN = { faizan: uniq(), basit: uniq(), haris: uniq(), rida: uniq(), shahmeer: uniq(), newFaizan: uniq(), wrong: uniq(), wrong2: uniq() };
   const tok = u => acc[u].idToken;
   const call = (u, body) => fn.post(Object.assign({ idToken: tok(u) }, body));
@@ -52,9 +52,9 @@ async function runPinE2E(h) {
   r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.wrong });
   check('wrong PIN: 401 code wrong, and the stored count goes to 1', r.status === 401 && r.body.code === 'wrong' && (await pinsNow())[E.faizan].fails === 1, r.body);
   r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
-  check('the right PIN clears the count', r.status === 200 && (await pinsNow())[E.faizan].fails === 0);
+  check('the right PIN does NOT clear the count of wrong tries (review 3, finding 8)', r.status === 200 && (await pinsNow())[E.faizan].fails === 1);
   const codes = []; for (let i = 0; i < 5; i++) codes.push((await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.wrong })).status);
-  check('five wrong tries: 401 x4 then 423 (locked)', codes.join() === '401,401,401,401,423', codes);
+  check('five more wrong tries: the count was 1 (kept across the right PIN), so 401 x3 then 423 (locked) at the 5th wrong try overall, and 423 after', codes.join() === '401,401,401,423,423', codes);
   r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
   const rec = (await pinsNow())[E.faizan];
   check('locked: the RIGHT PIN is refused (423), no stamp, lockedAt is stored', r.status === 423 && r.body.code === 'locked' && !r.body.stamp && typeof rec.lockedAt === 'number');
@@ -356,7 +356,7 @@ async function runPinE2E(h) {
   };
   walk('qc_pins', pins); walk('qc_pin_log', logs); walk('signup_throttle', thr);
   check('no PIN value in qc_pins (' + Object.keys(pins).length + ' docs), qc_pin_log (' + Object.keys(logs).length + ' docs) or the throttle docs', hits.length === 0, hits);
-  check('qc_pins hold only {employeeId, salt, hash, iter, fails, lockedAt, updatedAt, updatedBy}; the log only {employeeId, at, result, fails, by, ip}', Object.values(pins).every(d => Object.keys(d).every(k => ['employeeId', 'salt', 'hash', 'iter', 'fails', 'lockedAt', 'updatedAt', 'updatedBy'].indexOf(k) > -1)) && Object.values(logs).every(d => Object.keys(d).sort().join() === 'at,by,employeeId,fails,ip,result'));
+  check('qc_pins hold only {employeeId, salt, hash, iter, fails, failAt, lockedAt, updatedAt, updatedBy}; the log only {employeeId, at, result, fails, by, ip}', Object.values(pins).every(d => Object.keys(d).every(k => ['employeeId', 'salt', 'hash', 'iter', 'fails', 'failAt', 'lockedAt', 'updatedAt', 'updatedBy'].indexOf(k) > -1)) && Object.values(logs).every(d => Object.keys(d).sort().join() === 'at,by,employeeId,fails,ip,result'));
   check('the log saw ok, wrong, locked, no_pin, set and reset', ['ok', 'wrong', 'locked', 'no_pin', 'set', 'reset'].every(k => Object.values(logs).some(d => d.result === k)), [...new Set(Object.values(logs).map(d => d.result))]);
   check('stored hashes are salted PBKDF2 (64 hex, 100000 iterations), never the PIN', Object.values(pins).filter(d => d.hash).every(d => /^[0-9a-f]{64}$/.test(d.hash) && d.iter === 100000 && d.salt.length >= 16));
   const srvOut = fn.logs.join('\n');

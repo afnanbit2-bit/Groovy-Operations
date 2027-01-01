@@ -87,6 +87,7 @@ async function body(env, errs) {
   s.ok('no record exists yet', !rec(E.faizan));
   s.eq('a PIN must be 4 to 6 digits (3 digits)', (await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: '123' })).code, 400);
   s.eq('a PIN must be 4 to 6 digits (7 digits)', (await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: '1234567' })).code, 400);
+  for (const p of ['0000', '1234', '4321', '1111', '123456', '7890', '1212']) s.ok('an obvious PIN is refused on set: ' + p, (await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: p })).code === 400 && /too easy to guess/.test((await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: p })).raw));
   s.eq('a PIN must be digits', (await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: '12ab' })).code, 400);
   s.eq('a number is not a PIN string', (await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: 123456 })).code, 400);
   s.eq('the view-only account holds no PIN', (await P('shahmeer', { action: 'set', employeeId: E.claude, pin: PIN })).code, 400);
@@ -113,12 +114,14 @@ async function body(env, errs) {
   s.eq('a wrong PIN is 401', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD })).code, 401);
   s.eq('… and counts one', rec(E.faizan).fails, 1);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN });
-  s.ok('a right PIN resets the count', r.code === 200 && rec(E.faizan).fails === 0);
+  s.ok('a right PIN does NOT clear the count of wrong tries (finding 8: the lock cannot be stretched by sign-ins)', r.code === 200 && rec(E.faizan).fails === 1);
   s.eq('a malformed PIN is a wrong try, not an error', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: 'x' })).code, 401);
-  for (let i = 0; i < 3; i++) await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
-  s.eq('four wrong tries: not locked', rec(E.faizan).lockedAt, null);
+  s.eq('… the malformed try counts too (2 so far)', rec(E.faizan).fails, 2);
+  for (let i = 0; i < 2; i++) await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
+  s.eq('four wrong tries (one of them before a right PIN): not locked', rec(E.faizan).lockedAt, null);
+  s.ok('the right PIN in between still works while the count is 4', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN })).code === 200 && rec(E.faizan).fails === 4);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
-  s.ok('the 5th wrong try locks (423)', r.code === 423 && r.body.code === 'locked' && rec(E.faizan).lockedAt !== null && rec(E.faizan).fails === 5);
+  s.ok('the 5th wrong try (counted across the right PIN) locks (423)', r.code === 423 && r.body.code === 'locked' && rec(E.faizan).lockedAt !== null && rec(E.faizan).fails === 5);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN });
   s.ok('a locked PIN refuses even the right PIN, no stamp', r.code === 423 && !r.body.stamp && rec(E.faizan).fails === 5);
   s.eq('a checker cannot unlock', (await P('haris', { action: 'reset', employeeId: E.faizan })).code, 403);
@@ -263,6 +266,9 @@ async function body(env, errs) {
   s.ok('same employee-id rule on odd inputs', ['constructor', '__proto__', '', null, 'EMP-1', 'zCuTdnXxgp0LfQbWZ2d8', ' zCuTdnXxgp0LfQbWZ2d8'].every(x => core.employeeOk(x) === a.run('qcfEmployeeOk(' + J(x) + ')')));
   s.ok('user-key rules agree on odd inputs', ['Haris@GROOVY.OP', 'haris@x.com', 'constructor', '__proto__', '', null, ' shahmeer '].every(u => core.userKey(u) === a.run('qcfUserKey(' + J(u) + ')')));
   s.eq('iterations match QCF_PIN_ITER', core.ITER, a.run('QCF_PIN_ITER'));
+  s.eq('wrong-try window matches QCF_PIN_WINDOW_MS', core.LOCK_WINDOW_MS, a.run('QCF_PIN_WINDOW_MS'));
+  s.eq('obvious-PIN message matches', core.OBVIOUS_PIN_MESSAGE, a.run('QCF_PIN_OBVIOUS_MESSAGE'));
+  s.ok('same obvious-PIN rule on 0000-9999 and a sample of 5 and 6 digits', (() => { const all = []; for (let i = 0; i < 10000; i++) all.push(String(i).padStart(4, '0')); for (let i = 0; i < 1000000; i += 997) all.push(String(i).padStart(6, '0')); for (let i = 0; i < 100000; i += 101) all.push(String(i).padStart(5, '0')); return all.every(p => core.obviousPin(p) === a.run('qcfPinObvious(' + J(p) + ')')); })());
   s.eq('lock limit matches QCF_POLICY_DEFAULTS.pinLockAfter', core.LOCK_AFTER, a.run('QCF_POLICY_DEFAULTS.pinLockAfter'));
   a.ctx.kdf = core.kdf;
   const SALT = '0123456789abcdef0123456789abcdef';
@@ -270,7 +276,7 @@ async function body(env, errs) {
   s.eq('identical hash for the same PIN and salt', await core.hashPin('4821', SALT), bh);
   s.ok('same PIN format rule', ['1234', '123456', '123', '1234567', 'abcd', '12 4', ''].every(p => core.formatOk(p) === a.run('qcfPinFormatOk(' + J(p) + ')')));
   // the same check sequence through both: right, 4 wrong, locked, right-while-locked
-  const seq = ['4821', '0000', '0000', '0000', '0000', '0000', '4821', 'x'];
+  const seq = ['4821', '0000', '0000', '4821', '0000', '0000', '0000', '4821', 'x'];
   let rb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","' + SALT + '",kdf)))()'));
   let rs = Object.assign({}, rb);
   const outB = [], outS = [];
