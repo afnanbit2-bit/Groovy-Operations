@@ -140,7 +140,7 @@ module.exports=async function(){
     const at=(n,what,sizes,x)=>ev(what,(x&&x.lot)||'sew',sizes,Object.assign({day:'2026-12-'+n},x)),P=(...l)=>live('PO-5',{stitch:l}),when=(po,lot)=>{const x=st(po,lot);return[x.start,x.first,x.last].map(v=>v.slice(8)||'-').join(' ');};
     const time=(po,lot,now)=>{const x=d.call('stcTimes',po,st(po,lot),now||NOW);return[x.days,Math.round(x.pace*10)/10,x.more].join(' ');};
     const A=[at('04','in',{S:60},{id:'i1'}),at('05','in',{M:60},{id:'i2'}),at('06','made',{S:60}),at('06','out',{S:60},{id:'o1'}),at('08','made',{M:60}),at('09','out',{M:60},{id:'o2'})];
-    s.eq('start, first and last batch; 6 days, 20 a day',when(P(...A))+' | '+time(P(...A)),'04 06 09 | 6 20 0');
+    s.eq('start, first and last batch; 6 working days, 20 a day (they stitched on Sunday the 6th)',when(P(...A))+' | '+time(P(...A)),'04 06 09 | 6 20 0');
     s.eq('one batch short: there is a first drop and no last one',when(P(...A.slice(0,5))),'04 06 -');
     s.eq('the last batch taken back: open again',when(P(...A,ev('undo','sew',null,{undo:'o2',why:'x'}))),'04 06 -');
     s.eq('the first batch taken back: the other one is the first',when(P(...A,ev('undo','sew',null,{undo:'o1',why:'x'}))),'04 09 -');
@@ -148,12 +148,12 @@ module.exports=async function(){
     s.eq('pieces received after the last drop: open again, and done again later',J([when(P(...A,at('10','in',{M:2},{extra:true}))),when(P(...A,at('10','in',{M:2},{extra:true}),at('11','made',{M:2}),at('11','out',{M:2})))]),'["04 06 -","04 06 11"]');
     s.eq('a batch written in late counts for its day, not for when it was typed',when(P(at('04','in',{S:10}),at('08','made',{S:10}),at('10','out',{S:5}),at('08','out',{S:5}))),'04 08 10');
     const stop=(a,b)=>[at(a,'stop',null,{why:'power'})].concat(b?at(b,'go'):[]);
-    s.eq('stopped on the 6th, going on on the 9th: the 7th and 8th do not count',time(P(at('04','in',{S:60}),...stop('06','09'),at('10','made',{S:60}),at('10','out',{S:60}))),'5 12 0');
-    s.eq('stopped and going on the same day, or the next: nothing is lost',J(['06','07'].map(x=>time(P(at('04','in',{S:60}),...stop('06',x),at('10','made',{S:60}),at('10','out',{S:60}))))),'["7 8.6 0","7 8.6 0"]');
+    s.eq('stopped on the 6th, going on on the 9th: the 7th and 8th do not count, nor Sunday the 6th',time(P(at('04','in',{S:60}),...stop('06','09'),at('10','made',{S:60}),at('10','out',{S:60}))),'4 15 0');
+    s.eq('stopped and going on the same day, or the next: nothing is lost',J(['06','07'].map(x=>time(P(at('04','in',{S:60}),...stop('06',x),at('10','made',{S:60}),at('10','out',{S:60}))))),'["6 10 0","6 10 0"]');
     s.eq('a day with stitched pieces counts, also when nobody wrote that the work goes on',time(P(at('04','in',{S:60}),...stop('05'),at('07','made',{S:60}),at('08','out',{S:60}))),'4 15 0');
-    s.eq('still stopped today: the days stand still',J([time(P(at('04','in',{S:60}),...stop('06'))),time(P(at('04','in',{S:60})))]),'["3 0 0","11 0 0"]');
+    s.eq('still stopped today: the days stand still',J([time(P(at('04','in',{S:60}),...stop('06'))),time(P(at('04','in',{S:60})))]),'["2 0 0","9 0 0"]');
     const open=(...l)=>P(at('12','in',{S:60,M:60}),...l);
-    s.eq('open, one day with stitched pieces: no pace yet',time(open(at('14','made',{S:15}))),'3 0 0');
+    s.eq('open, one day with stitched pieces: no pace yet; Sunday the 13th is off',time(open(at('14','made',{S:15}))),'2 0 0');
     s.eq('from the second day: day 3, 15 a day, 6 days more',time(open(at('13','made',{S:15}),at('14','made',{S:15}))),'3 15 6');
     s.eq('nothing stitched yet today: today does not slow the pace down',time(open(at('12','made',{S:15}),at('13','made',{S:15}))),'3 15 6');
     s.eq('what was not received yet is still to do too',time(P(at('12','in',{S:60}),at('13','made',{S:15}),at('14','made',{S:15}))),'3 15 6');
@@ -161,6 +161,12 @@ module.exports=async function(){
     const L=live('PO-6',Object.assign({},DYE,{stitch:[at('04','in',{S:60,M:60}),at('05','made',{S:60,M:60}),at('06','out',{S:60,M:60}),at('12','in',{S:60},{lot:'labels'}),at('13','made',{S:60},{lot:'labels'}),at('13','out',{S:20},{lot:'labels'})]}));
     s.eq('labels have their own start and drop',J([when(L,'sew'),when(L,'labels')]),'["04 06 06","12 13 -"]');
     s.eq('no receipt: nothing',time(P()),'0 0 0');
+    const W=P(at('04','in',{S:60}),at('05','made',{S:30}),at('07','made',{S:30}),at('08','out',{S:60})),week=w=>{const x=d.call('stcTimes',W,st(W,'sew'),NOW,w);return[x.days,x.pace].join(' ');};
+    s.eq('Friday to Tuesday: the Sunday between is off',time(W),'4 15 0');
+    s.eq('other work days from the HR settings: Friday off, Sunday on; all seven',J([week([0,1,2,3,4,6]),week([0,1,2,3,4,5,6])]),'["4 15","5 12"]');
+    s.eq('received on a Sunday, stitched on Monday: one day',time(P(at('06','in',{S:60}),at('07','made',{S:60}),at('07','out',{S:60}))),'1 60 0');
+    const hr=(on,w)=>d.call('stcWeek',{shiftTemplatesActive:on,shiftTemplates:{stitching:{workDays:w}}});
+    s.eq('the HR settings count once the shift timings are on there, and only when they make sense',J([hr(true,[0,1,2]),hr(false,[0,1,2]),hr(true,[]),hr(true,[9]),d.call('stcWeek',null)]),J([[0,1,2],[1,2,3,4,5,6],[1,2,3,4,5,6],[1,2,3,4,5,6],[1,2,3,4,5,6]]));
   }
 
   s.section('the days of a list, in Pakistan time');

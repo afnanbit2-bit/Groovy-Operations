@@ -225,7 +225,7 @@ do not call jsPDF directly for new print features.**
 
   | Default `urduLevel` | Types |
   |---|---|
-  | `none` | `gate-pass` (forced, Dec 2026), `po-draft`, `vendor-invoice`, `ma-ledger`, `ma-statement-holder` |
+  | `none` | `gate-pass` (forced, Dec 2026), `po-draft`, `vendor-invoice`, `ma-ledger`, `ma-statement-holder`, `stitch-statement` |
   | `minimal` | `po` (2 Oct 2026), `generic`, `payroll-sheet`, `payslip`, `daily-performance`, `stock-transfer`, `mood-board`, `consumable-log`, `ma-statement-party` |
   | `full` | `embroidery-vendor`, `sublimation-vendor`, `qc-report`, `placement-sheet`, `ma-receipt`, `ma-voucher` |
 

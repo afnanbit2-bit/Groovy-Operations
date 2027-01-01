@@ -231,7 +231,9 @@ module.exports=function(){
   Array.from(used).sort().forEach(c=>{
     // A collection whose rules are only PROPOSED (hrm-portal/rules/<name>.rules.txt, awaiting a Console
     // publish by the owner) is read defensively: permission-denied counts as "no request exists".
-    const proposed=fs.existsSync(path.join(ROOT,'hrm-portal','rules',c+'.rules.txt'));
+    // The same for a drafted patch, rules-candidates/<name>.edits.json: delete it when it is published and firestore.rules has the block.
+    const draft=path.join(ROOT,'rules-candidates',c.replace(/_/g,'-')+'.edits.json');
+    const proposed=fs.existsSync(path.join(ROOT,'hrm-portal','rules',c+'.rules.txt'))||fs.existsSync(draft)&&fs.readFileSync(draft,'utf8').includes('match /'+c+'/');
     s.ok("collection '"+c+"' has a match block"+(proposed?' (or a proposed rules file)':''),
       new RegExp('match /'+c+'/').test(rules)||proposed);
   });
