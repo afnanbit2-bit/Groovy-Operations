@@ -7,7 +7,7 @@
 const RTD_ON=false;   // false: today's Returns screen, unchanged
 const _RTD_COL='return_checks',_RTD_LIST=300,_RTD_BACK=600,_RTD_PAGE=50,_RTD_TWICE_MS=300,_RTD_OLD_MS=5*60000;
 const _RTD_TABS=[['scan','Scan and check','Scan'],['todo','To check','To check'],['back','On the way back','Coming'],['tu','For TU','For TU'],['bad','Damaged','Damaged'],['past','History','History']];
-const _rtdNew=()=>({tab:'scan',box:null,msg:null,ck:new Map(),loaded:{},err:{},busy:{},at:{},full:{},older:[],olderEnd:false,back:null,range:'today',from:'',to:'',q:{},shown:{},ask:null,act:'',why:'',mark:'',saving:false,line:Promise.resolve(),q0:'',last:'',lastAt:-1e9,keyAt:0,card:0,fresh:'',M:null,audio:null,top:0});
+const _rtdNew=()=>({tab:'scan',box:null,msg:null,ck:new Map(),loaded:{},err:{},busy:{},at:{},full:{},older:[],olderEnd:false,back:null,range:'today',from:'',to:'',q:{},shown:{},ask:null,act:'',why:'',mark:'',saving:false,line:Promise.resolve(),q0:'',last:'',lastAt:-1e9,keyAt:0,card:0,fresh:'',M:null,audio:null,top:0,mine:{}});
 let _rtd=_rtdNew();
 
 const rtdOn=()=>RTD_ON===true;
@@ -44,6 +44,8 @@ const _rtdId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,8).
 /* ── reading. A part that fails says so; it is never shown as an empty list ── */
 const _rtdErr=e=>/permission/i.test(String(e&&(e.code||'')+e))?'The database does not allow this list yet (return_checks). Tell Afnan.':_wrtOffline()||/offline|unavailable|timeout/i.test(String(e&&(e.code||'')+e))?'No internet. The list could not be read.':'The list could not be read.';
 async function _rtdGet(q){const s=await _wrtRace(getDocs(q),WRT_READ_MS);if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error('no answer from the server'),{code:'unavailable'});const l=[];s.forEach(d=>l.push({id:d.id,x:d.data()}));return l;}
+const _rtdMine=(cn,c)=>{_rtd.mine[cn]=Date.now();_rtd.ck.set(cn,c);};                 // saved here. A list that was asked for before this moment does not know it yet
+const _rtdNewer=(cn,t0)=>_rtd.mine[cn]>=t0;
 const _rtdHold=l=>{l.forEach(r=>{const c=_rtd.ck.get(r.id);if(!(c&&c.rev>r.x.rev))_rtd.ck.set(r.id,r.x);});return l.length;};   // an answer that was on its way while he saved does not undo his save
 function _rtdPart(k,fn,force){   // one part, once at a time
   if(_rtd.busy[k])return _rtd.busy[k];
@@ -53,15 +55,18 @@ function _rtdPart(k,fn,force){   // one part, once at a time
   _rtdPaint();return R.busy[k];
 }
 async function _rtdChecksOf(receipts){   // the checks of these boxes; what has none is known to have none
-  const cns=receipts.filter(r=>r.status==='received'&&String(r.receivedDay||'')>=RTD_FROM).map(r=>r.trackingNumber);
-  for(const ch of _wrtChunk(cns,30)){const l=await _rtdGet(query(collection(db,_RTD_COL),where('cn','in',ch)));const got=new Set(l.map(r=>r.id));_rtdHold(l);ch.forEach(c=>{if(!got.has(c))_rtd.ck.set(c,null);});}
+  const t0=Date.now(),cns=receipts.filter(r=>r.status==='received'&&String(r.receivedDay||'')>=RTD_FROM).map(r=>r.trackingNumber);
+  for(const ch of _wrtChunk(cns,30)){const l=await _rtdGet(query(collection(db,_RTD_COL),where('cn','in',ch)));const got=new Set(l.map(r=>r.id));_rtdHold(l);ch.forEach(c=>{if(!got.has(c)&&!_rtdNewer(c,t0))_rtd.ck.set(c,null);});}
 }
 async function _rtdDueRead(k,flag){
   const t0=Date.now(),l=await _rtdGet(query(collection(db,_RTD_COL),where(flag,'==',true),limit(_RTD_LIST)));
-  _rtd.ck.forEach(c=>{if(c&&!(c.updatedAt>=t0))c[flag]=false;});_rtd.full[k]=_rtdHold(l)>=_RTD_LIST;      // what is not in the answer is not due any more
+  _rtd.ck.forEach((c,cn)=>{if(c&&!_rtdNewer(cn,t0))c[flag]=false;});_rtd.full[k]=_rtdHold(l)>=_RTD_LIST;      // what is not in the answer is not due any more
 }
 const _RTD_READ={
-  todo:async()=>{await wrtLoadReceived();if(_wrt.rl.state!=='ok')throw new Error(_wrt.rl.err||'receipts');_rtd.older=[];_rtd.olderEnd=!_wrt.rl.limited||_wrt.rl.rows.some(r=>String(r.receivedDay)<RTD_FROM);await _rtdChecksOf(_wrt.rl.rows);},
+  todo:async()=>{
+    const t0=Date.now();await wrtLoadReceived();if(_wrt.rl.state!=='ok')throw new Error(_wrt.rl.err||'receipts');
+    const has=new Set(_wrt.rl.rows.map(r=>r.trackingNumber));_wrt.rl.rows=Object.values(_wrt.cMap).filter(r=>r.status==='received'&&r.receivedAt>=t0&&!has.has(r.trackingNumber)).concat(_wrt.rl.rows);   // a box scanned while the list was read
+    _rtd.older=[];_rtd.olderEnd=!_wrt.rl.limited||_wrt.rl.rows.some(r=>String(r.receivedDay)<RTD_FROM);await _rtdChecksOf(_wrt.rl.rows);},
   tu:()=>_rtdDueRead('tu','tuDue'),
   bad:()=>_rtdDueRead('bad','qcDue'),
   tuPast:async()=>{_rtdHold(await _rtdGet(query(collection(db,_RTD_COL),where('tuAt','>=',Date.now()-2*86400000),limit(_RTD_LIST))));},
@@ -93,23 +98,24 @@ function rtdRefresh(){
 function _rtdBars(){   // names, sizes, barcodes and pictures: the Product Library's own copy on this device. Read at the first need, not when the page opens
   if(typeof plibBars!=='function'||_rtd.barsP)return _rtd.barsP||Promise.resolve();
   _rtd.M=plibBars();
-  return _rtd.barsP=plibBarsLoad().catch(()=>console.warn('[returns] the product names could not be read')).then(()=>{_rtd.M=plibBars()||_rtd.M;_rtdPaint();});
+  return _rtd.barsP=plibBarsLoad().catch(()=>console.warn('[returns] the product names could not be read')).then(()=>{_rtd.M=plibBars()||_rtd.M;if(!_rtd.M)_rtd.barsP=null;_rtdPaint();});   // not read: the next piece asks again
 }
 
 /* ── saves. They never throw: {ok, docs} | {ok, kept} | {ok:false, code, error} ── */
 /* One transaction over the boxes in `cns`. fn(the check as the server has it, cn) -> what js/rtd-core.js answers. One refusal: nothing is written. */
-async function _rtdTx(cns,fn){
+async function _rtdTx(cns,fn,here){   // here: the box must still be received
   if(_wrtOffline())return{ok:false,code:'offline',error:'No internet. Nothing was saved.'};
   let out=[];
   try{
     await _wrtRace(runTransaction(db,async tx=>{
       const snaps=await Promise.all(cns.map(c=>tx.get(doc(db,_RTD_COL,c))));
+      if(here){const r=await Promise.all([WRT_COLLECTION,'project_denim_returns'].map(c=>tx.get(doc(db,c,cns[0]))));if(!r.some(s=>s.exists()&&s.data().status==='received'))throw Object.assign(new Error('Somebody removed this box from Returns. Scan it again, then check it.'),{rtd:'refused'});}
       out=snaps.map((s,i)=>{const cur=s.exists()?s.data():null,r=fn(cur,cns[i]);if(r.error)throw Object.assign(new Error(r.error),{rtd:r.code,cur:cur,cn:cns[i]});return r;});
       out.forEach((r,i)=>{if(!r.same)tx.set(doc(db,_RTD_COL,cns[i]),r.doc);});
     }),WRT_READ_MS);
-    out.forEach((r,i)=>_rtd.ck.set(cns[i],r.doc));return{ok:true,docs:out.map(r=>r.doc),same:out.every(r=>r.same)};
+    out.forEach((r,i)=>_rtdMine(cns[i],r.doc));return{ok:true,docs:out.map(r=>r.doc),same:out.every(r=>r.same)};
   }catch(e){
-    if(e.rtd){if(e.cur)_rtd.ck.set(e.cn,e.cur);return{ok:false,code:e.rtd,error:e.message};}
+    if(e.rtd){if(e.cur)_rtdMine(e.cn,e.cur);return{ok:false,code:e.rtd,error:e.message};}
     const t=String((e.code||'')+' '+(e.message||e));console.warn('[returns] save:',t);
     if(_wrtOffline()||/offline|unavailable|timeout/i.test(t))return{ok:false,code:'offline',error:'No internet. Nothing was saved.'};
     return{ok:false,code:'failed',error:/permission/i.test(t)?'The database does not allow this yet (return_checks). Tell Afnan.':'It did not work. Try again.'};
@@ -117,7 +123,7 @@ async function _rtdTx(cns,fn){
 }
 const _rtdLog=(what,text)=>{try{if(typeof logActivity==='function')logActivity(what,text);}catch(e){}};
 async function _rtdSend(x){   // a check, now or later. The time is when he pressed
-  const now=Date.now(),r=await _rtdTx([x.cn],cur=>rtdSave(cur,x.e,_rtdMe(),now-x.t>40*3600000?now:x.t));
+  const now=Date.now(),r=await _rtdTx([x.cn],cur=>rtdSave(cur,x.e,_rtdMe(),now-x.t>40*3600000?now:x.t),true);
   if(r.ok&&!r.same)_rtdLog('Return checked',x.cn);return r;
 }
 let _rtdSending=null,_rtdTimer=0;
@@ -160,6 +166,7 @@ async function _rtdCode(code){
   if(!open)return _rtdLoud(`${code} was not counted. ${b.state==='loading'?'The box is still being read.':'This box is checked already.'}`);
   if(!rtdCanSave())return _rtdSay('warn','This account can only look.');
   if(_rtd.saving||_rtdWaits(b.cn))return _rtdLoud(`${code} was not counted: the check is being saved.`);
+  if(b.busy)return _rtdLoud(`${code} was not counted: the first order is still being read. Scan it again.`);
   if(!b.d.holds)return _rtdLoud('First say what is in the box, then scan the pieces.');
   const line=b.d.lines.find(l=>l.sku===rtdLabel(code)),p=rtdSku(code);if(!line)await _rtdBars();     // a label of this order says what it is; a barcode, or a piece of another order, needs the product list
   let l=_rtdHits(code);
@@ -255,13 +262,14 @@ async function rtdOpen(cn,keepMsg){
 function _rtdDone(b){if(_rtd.box===b){_rtdPaint();_rtdFocus();}}
 /* What should be in the box. b.d becomes an empty check: nothing is marked good before somebody looked. */
 async function _rtdPieces(b){
-  const rc=b.rc,ref=String(rc.orderRef||''),no=rtdOrderNo(ref),denimLines=new Set();let px={orderRefNumber:ref,orderDetail:''};
+  const rc=b.rc,ref=String(rc.orderRef||''),no=rtdOrderNo(ref),denimLines=new Set();let d=_wrt.dMap[b.cn],px={orderRefNumber:ref,orderDetail:''};
   if(rtdCourier(b.cn)==='PostEx'){const row=(_wrt.aw.rows||[]).find(r=>r.cn===b.cn);if(row)px=row.px;else{const s=await _wrtRace(getDoc(doc(db,'postex_orders',b.cn)),WRT_READ_MS);if(s.exists())px=s.data();}}
   const ol=no?await wrtOrderLines({orderRefNumber:'#'+no}):{ok:true,order:null,lines:[]};if(!ol.ok)throw ol.e;
-  if(rc.denim||_wrt.dMap[b.cn]){let d=_wrt.dMap[b.cn];if(!d){await _wrtReceiptsNow(b.cn);d=_wrt.dMap[b.cn];}b.denimLines=d&&d.status==='received'?(d.lines||[]):[];b.denimLines.forEach(l=>denimLines.add(rtdLabel(l.sku)));}
-  const ctx=_wrt.den.ctx,skip=s=>denimLines.has(s)||!!b.denimLines&&_wrtSkuIsDenim(s,ctx),it=ol.order?wrtItemsOf(ol.lines,px):{items:wrtItemsFromDetail(px.orderDetail),note:''};
+  if(rc.denim||_wrt.dMap[b.cn]){if(!d){await _wrtReceiptsNow(b.cn);d=_wrt.dMap[b.cn];}b.denimLines=d&&d.status==='received'?(d.lines||[]):[];b.denimLines.forEach(l=>denimLines.add(rtdLabel(l.sku)));}
+  const ctx=_wrt.den.ctx,skip=s=>denimLines.has(s)||!!b.denimLines&&_wrtSkuIsDenim(s,ctx),said=wrtItemsFromDetail(px.orderDetail),it=ol.order&&ol.lines.length?wrtItemsOf(ol.lines,px):{items:said,note:''};   // the order is here before its lines now and then: then the courier's text
   const o=ol.order&&typeof olkOrderModel==='function'?olkOrderModel(ol.order.id,ol.order.data):null,isEx=!!(o&&o.isEx)||/^EX/i.test(ref);
-  b.order=o&&o.hasName?o.name:ref||'No order';b.note=it.note;b.ex=isEx?{of:o&&o.exchangeOf||''}:null;b.own=rtdLines(it.items,skip);
+  b.order=o&&o.hasName?o.name:ref||'No order';b.note=it.note;b.ex=isEx?{of:o&&o.exchangeOf||''}:null;b.own=rtdInBox(rtdLines(it.items,skip),said);
+  if(d&&d.status==='void')b.note='The count of the Babar pieces of this box was taken back on the Project Denim page. Count them there again.';
   b.d={holds:isEx?'':'parcel',listed:b.own.length>0,only:!!b.denimLines&&!b.own.length&&it.items.length>0,lines:isEx?[]:b.own,note:''};
 }
 async function _rtdHolds(h){   // an exchange: what is in the box?
@@ -282,7 +290,7 @@ function _rtdLists(back){
 }
 async function _rtdSave(){
   await _rtd.line;                                                                     // pieces scanned before he pressed are counted first
-  const b=_rtd.box;if(!b||!b.d||_rtd.saving||_rtdWaits(b.cn)||!rtdCanSave())return;
+  const b=_rtd.box;if(!b||!b.d||b.busy||_rtd.saving||_rtdWaits(b.cn)||!rtdCanSave())return;
   const todo=_rtd.ask?'First answer the question about the last piece.':rtdTodo(b.d);if(todo){_rtdSay('warn',todo);_rtdPaint();return _rtdSeeOpen();}
   _rtd.saving=true;_rtdPaint();
   const d=b.d,x={cn:b.cn,t:Date.now(),e:{sid:b.sid=b.sid||_rtdId('C'),seen:b.seen,cn:b.cn,courier:rtdCourier(b.cn),order:b.order,exchangeOf:b.ex&&b.ex.of||'',holds:d.holds,listed:d.listed,denim:!!b.denimLines,only:!!d.only,note:d.note||'',lines:d.lines}};
@@ -407,7 +415,7 @@ function _rtdCardNode(){
 /* ── one box ── */
 const _RTD_MARKS=[['good','Good','ok'],['bad','Damaged','warn'],['miss','Missing','']];
 function _rtdPieceRow(b,l,i){
-  const d=b.d,off=_rtd.saving||!rtdCanSave(),left=d.holds==='old'?0:rtdLeft(l),n=l.good+l.bad+l.miss,press=fn=>()=>{_rtd.fresh='';_rtdSay('');_rtdSet(fn(b.d));_rtdPaint();};
+  const d=b.d,off=_rtd.saving||b.busy||!rtdCanSave(),left=d.holds==='old'?0:rtdLeft(l),n=l.good+l.bad+l.miss,press=fn=>()=>{_rtd.fresh='';_rtdSay('');_rtdSet(fn(b.d));_rtdPaint();};
   const old=d.holds==='old',want=l.extra?_rtdTag('bad',d.listed?'Not in this order':'Counted'):_rtdMute(l.want>1?`${l.want} in the order`:old?'In the first order':'1 in the order');
   const main=_rtdEl('div','rtd-marks',_RTD_MARKS.filter(m=>m[0]!=='miss'||!l.extra&&!old).map(m=>{const k=l[m[0]];return _rtdBtn('rtd-mark '+m[0]+(k?' on':''),[_rtdEl('span','',m[1]),l.want>1||l.extra&&n>1?_rtdEl('b','',String(k)):''],press(x=>rtdMark(x,i,m[0])),{'aria-pressed':String(k>0),'aria-label':`${m[1]}, ${l.sku}${k?', '+k:''}`,id:`rtd-m-${m[0]}-${i}`,disabled:off});}));
   const kids=[_rtdPic(l.sku),_rtdEl('div','rtd-what',[_rtdName(l),want]),main,_rtdEl('div','rtd-side',n?_rtdBtn('quiet',l.extra?'Remove':'Clear',press(x=>rtdClear(x,i)),{'aria-label':(l.extra?'Remove ':'Clear ')+l.sku,disabled:off}):_rtdMute(old?'':'Not marked'))];
@@ -436,13 +444,13 @@ function _rtdBoxView(b){
       _rtdBtn('big',[_rtdEl('b','','The old piece'),_rtdMute(`The customer sent back a piece of ${b.ex.of||'the first order'}.`)],()=>_rtdHolds('old'),{disabled:b.busy||!rtdCanSave(),id:'rtd-h-old'})])]));
     return out.concat(_rtdRemoveNode(b));
   }
-  const A=_rtd.ask&&_rtd.ask.cn===b.cn?_rtd.ask:null,total=d.lines.reduce((a,l)=>a+l.want,0),left=d.lines.reduce((a,l)=>a+rtdLeft(l),0),cnt=d.lines.reduce((a,l)=>a+l.good+l.bad+l.miss,0),off=_rtd.saving||!rtdCanSave();
+  const A=_rtd.ask&&_rtd.ask.cn===b.cn?_rtd.ask:null,total=d.lines.reduce((a,l)=>a+l.want,0),left=d.lines.reduce((a,l)=>a+rtdLeft(l),0),more=d.lines.reduce((a,l)=>a+(l.extra?l.good+l.bad:0),0),cnt=d.lines.reduce((a,l)=>a+l.good+l.bad+l.miss,0)-(d.listed?more:0),off=_rtd.saving||b.busy||!rtdCanSave();
   if(b.note)out.push(_rtdNote('warn',b.note));
   if(!d.listed&&!d.only)out.push(_rtdNote('warn','The pieces of this order are not known here. Scan or type the label of each piece in the box.'));
   if(d.only)out.push(_rtdNote('ok','This box held only Babar pieces. Press Save when it is empty.'));
   if(A&&A.more)out.push(_rtdNote('bad',`${A.more.sku} is counted already. Is there really one more in the box?`,[_rtdBtn('key','Yes, one more',()=>{_rtdPieceIn(A.more,true);_rtdPaint();_rtdFocus();}),_rtdBtn('','No, the same piece',()=>{_rtd.ask=null;_rtdPaint();_rtdFocus();})]));
   if(A&&A.l)out.push(_rtdNote('bad',`The barcode ${A.code} is on ${A.l.length} labels. Which one is this piece?`,A.l.map(h=>_rtdBtn('key',h.sku,()=>{_rtdPieceIn(h);_rtdPaint();_rtdFocus();}))));
-  out.push(_rtdEl('section','rtd-group',[_rtdEl('div','rtd-line wide',[_rtdEl('h2','',d.holds==='old'?'Which piece came back?':d.lines.length?`${cnt} of ${Math.max(total,cnt)} marked`:'Pieces'),d.holds==='parcel'&&total>1&&left?_rtdBtn('','All good',()=>{_rtdSay('');_rtdSet(rtdAllGood(b.d));_rtdPaint();},{id:'rtd-all',disabled:off}):'']),d.lines.length?_rtdEl('ul','rtd-pieces',d.lines.map((l,i)=>_rtdPieceRow(b,l,i))):'']));
+  out.push(_rtdEl('section','rtd-group',[_rtdEl('div','rtd-line wide',[_rtdEl('h2','',d.holds==='old'?'Which piece came back?':d.lines.length?`${cnt} of ${Math.max(total,cnt)} marked${d.listed&&more?', '+more+' not in the order':''}`:'Pieces'),d.holds==='parcel'&&total>1&&left?_rtdBtn('','All good',()=>{_rtdSay('');_rtdSet(rtdAllGood(b.d));_rtdPaint();},{id:'rtd-all',disabled:off}):'']),d.lines.length?_rtdEl('ul','rtd-pieces',d.lines.map((l,i)=>_rtdPieceRow(b,l,i))):'']));
   if(d.holds&&b.ex&&rtdCanSave())out.push(_rtdBtn('quiet start',d.holds==='old'?'It is not the old piece: show the new pieces':'It is not the new pieces: show the first order',()=>_rtdHolds(d.holds==='old'?'parcel':'old'),{disabled:off||b.busy}));
   out.push(_rtdBabar(b));
   if(rtdCanSave())out.push(_rtdEl('div','rtd-foot',[_rtdEl('span','rtd-mute',rtdTodo(d)||'Everything is marked.'),_rtdBtn('key go',_rtd.saving?'Saving':'Save the check',_rtdSave,{id:'rtd-save',disabled:off})]));

@@ -17,7 +17,7 @@ const rtdPcs=n=>n+(n===1?' piece':' pieces');
 const rtdKey=s=>String(s==null?'':s).trim().toUpperCase();
 /* A size label: article code, then the size. A cap has no size. Jeans have their waist. {art,size} | null */
 function rtdSku(s){
-  const m=/^([A-Z]{2,4}\d{2,5}(?:-[TB])?)(?:-([A-Z0-9]{1,5}))?$/.exec(rtdKey(s));
+  const m=/^([A-Z]{2,4}\d{2,5}(?:-[TB])?)(?:-([A-Z0-9]{1,5}))?$/.exec(rtdKey(s).replace(/\s*-\s*/g,'-'));   // "GH043 -M" is typed in Shopify now and then
   return m?{art:m[1],size:({XXL:'2XL',XXXL:'3XL'})[m[2]]||m[2]||'One size'}:null;
 }
 /* One spelling of a label: GH043-XXL is GH043-2XL. Anything else stays as it is */
@@ -45,6 +45,11 @@ function rtdLines(items,skip){
     else out.push({sku:key,title:String(i.title||key).slice(0,120),size:String(p?p.size:String(i.variant||'').split(' / ').pop()||'-').slice(0,20),want:n,good:0,bad:0,miss:0,why:'',extra:false});
   });
   return out.slice(0,RTD_MAX_LINES);
+}
+/* The courier's own text says how many of a label went into THIS box ({title,sku,qty}, wrtItemsFromDetail). A split order: 2 ordered, 1 in each box. It only ever makes the number smaller. */
+function rtdInBox(lines,listed){
+  const m={};(listed||[]).forEach(i=>{const k=rtdLabel(i.sku);m[k]=(m[k]||0)+i.qty;});
+  return lines.map(l=>m[l.sku]<l.want?Object.assign({},l,{want:m[l.sku]}):l);
 }
 const rtdN=l=>l.good+l.bad+l.miss;
 const rtdLeft=l=>l.extra?0:Math.max(0,l.want-rtdN(l));
@@ -199,4 +204,4 @@ function rtdBridgeRow(id,x){
   if(!cn||x.mode==='test'||/^TEST-/.test(cn)||x.stage!=='returned'||!/^[A-Z0-9-]{6,40}$/.test(cn))return null;
   return{cn:cn,courier:'Bridge',order:'#'+(x.orderNumber||id),says:String(x.rawStatus||'Returned').slice(0,40),day:rtdDay(x.lastSyncAt)||rtdDay(x.bookedAt),booked:!x.lastSyncAt};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={RTD_FROM,RTD_LATE,RTD_WHY,RTD_FIELDS,rtdDay,rtdDays,rtdSku,rtdLabel,rtdCourier,rtdKind,rtdOrderNo,rtdLines,rtdLeft,rtdMark,rtdClear,rtdAllGood,rtdWhy,rtdPiece,rtdTodo,rtdDue,rtdQcLeft,rtdTuRows,rtdQcRows,rtdSave,rtdUndo,rtdTu,rtdTuBack,rtdQc,rtdQcBack,rtdToCheck,rtdSince,rtdBridgeRow};
+if(typeof module!=='undefined'&&module.exports)module.exports={RTD_FROM,RTD_LATE,RTD_WHY,RTD_FIELDS,rtdDay,rtdDays,rtdSku,rtdLabel,rtdCourier,rtdKind,rtdOrderNo,rtdLines,rtdInBox,rtdLeft,rtdMark,rtdClear,rtdAllGood,rtdWhy,rtdPiece,rtdTodo,rtdDue,rtdQcLeft,rtdTuRows,rtdQcRows,rtdSave,rtdUndo,rtdTu,rtdTuBack,rtdQc,rtdQcBack,rtdToCheck,rtdSince,rtdBridgeRow};

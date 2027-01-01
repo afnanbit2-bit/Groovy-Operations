@@ -57,7 +57,7 @@ async function checks(desk){
     await E.see('GH043-S');await E.see('GH043-S');R('a label can be typed or scanned',/2 of 3 marked/.test(E.t()));
     await E.see('GH043-S');R('one too many is asked, not counted',/Is there really one more/.test(E.t())&&/2 of 3 marked/.test(E.t()));
     await E.tap('rtd-save');R('and Save waits for the answer',/First answer/.test(E.t()));await E.press('No, the same piece');
-    await E.see('8900000000031');R('a piece that is not in the order is shown loudly',/GX009-L is NOT in this order/.test(E.t())&&/Not in this order/.test(E.t()));
+    await E.see('8900000000031');R('a piece that is not in the order is shown loudly',/2 of 3 marked, 1 not in the order/.test(E.t())&&/GX009-L is NOT in this order/.test(E.t())&&/Not in this order/.test(E.t()));
     await E.press('Remove',0);R('and can be removed',!/GX009-L/.test(E.R('JSON.stringify(_rtd.box.d.lines)')));
     await E.see('9999999999999');R('an unknown barcode is not counted, and says so',/is not known/.test(E.t())&&/2 of 3 marked/.test(E.t()));
     await E.tap('rtd-m-bad-0');R('damaged needs a reason',/What is wrong/.test(E.t()));await E.tap('rtd-m-miss-1');await E.tap('rtd-save');R('damaged needs a reason',o['damaged needs a reason']&&!E.chk(TWO));
@@ -131,6 +131,26 @@ async function checks(desk){
     E.a.ctx.navigator.onLine=true;const F=await B({store:E.store,ls:E.ls});await wait(40);R('it goes by itself later, once',!!F.chk(TWO)&&F.chk(TWO).rev===1&&F.R('rtdWaiting().length')===0);
     const H=await B();await H.see(TWO);await H.tap('rtd-all');H.a.ctx.navigator.onLine=false;await H.tap('rtd-save');H.store['return_checks/'+TWO]=Object.assign(JSON.parse(J(F.chk(TWO))),{sid:'z',checkedBy:'afnan',checkedByName:'Afnan'});H.a.ctx.navigator.onLine=true;await H.press('Send now');
     R('somebody checked it meanwhile: said, and his own count is not lost',/Afnan checked this box already/.test(H.t())&&H.R('rtdWaiting().length')===1);
+  });
+  await sec('slow',async()=>{   // an answer of the database that comes late
+    const late=(E,path)=>{const g=E.a.ctx.getDocs,L={};L.p=new Promise(r=>{L.go=r;});E.a.ctx.getDocs=q=>{const s=g(q);return q.path===path?s.then(async v=>{await L.p;return v;}):s;};L.end=()=>{E.a.ctx.getDocs=g;};return L;};
+    let E=await B(),L;await E.see(TWO);await E.tap('rtd-all');E.a.ctx.navigator.onLine=false;await E.tap('rtd-save');E.a.ctx.navigator.onLine=true;await new Promise(r=>setTimeout(r,5));
+    L=late(E,'return_checks');const w=E.R('_rtdLoad("tu",true)');await wait();L.end();await E.R('rtdSendWaiting()');L.go();await w;await E.tab('tu');R('a check that waited and is saved while For TU is read stays on the list',/Add: 3 pieces/.test(E.t()));
+    E=await B();await E.see(TWO);await E.press('Back to the list');L=late(E,'return_checks');const v=E.R('_rtdLoad("todo",true)');await wait();L.end();await E.see(TWO);await E.tap('rtd-all');await E.tap('rtd-save');L.go();await v;await E.tab('tu');
+    R('a check saved while To check is read is still a check',/Add: 3 pieces/.test(E.t())&&E.R('_rtdTodoRows().length')===0);
+    E=await B();L=late(E,'courier_returns');const u=E.R('_rtdLoad("todo",true)');await wait();L.end();await E.see(TWO);L.go();await u;R('a box scanned while the list is read still waits under To check',E.R('_rtdTodoRows().map(r=>r.trackingNumber).join()')===TWO);
+    E=await B();await E.see(EXN);await E.tap('rtd-h-new');E.R('_wrt.ocache={}');L=late(E,'shopify_orders');E.dom.click(E.btn('show the first order'));await wait();await E.see('GH043-M');
+    R('a piece scanned while the first order is read is refused aloud, not counted and lost',/GH043-M was not counted/.test(E.t())&&E.R('_rtd.box.d.lines.every(l=>!l.good)')&&E.dom.find('rtd-save').disabled===true);L.end();L.go();await wait(40);
+    E=await B();E.R('__K=plibBars;__n=0;plibBars=()=>__n>1?__K():null;plibBarsLoad=async()=>{__n++;}');await E.see(C.CN_ORD);await E.see('8900000000017');R('the product list failed once: the next piece asks for it again',/1 of 1 marked/.test(E.t()));
+  });
+  await sec('what is in the box',async()=>{
+    const S=docs();S['postex_orders/'+TWO].orderRefNumber='#7003_1';S['postex_orders/'+TWO].orderDetail='Hoodie (GH043-S), Qty=1';S['postex_orders/'+VOID].orderDetail='Hoodie (GH043-L), Qty=2';delete S['shopify_line_items/7002_1'];
+    let E=await B({store:S});await E.see(TWO);R('two of a size in two boxes: one is asked in this box',/0 of 1 marked/.test(E.t()));
+    await E.see(VOID);R('the order is here before its lines: the pieces come from the courier\'s text',/0 of 2 marked/.test(E.t())&&/GH043-L/.test(E.t()));
+    E=await B();await E.see(C.CN_DEN);await E.press('Receive this box');await E.press('Back to the list');E.store['project_denim_returns/'+C.CN_DEN].status='void';E.R('_wrt.dMap={}');await E.R('rtdOpen("'+C.CN_DEN+'")');await wait();R('the Babar count was taken back elsewhere: said',/was taken back on the Project Denim page/.test(E.t()));
+  });
+  await sec('removed meanwhile',async()=>{
+    const E=await B();await E.see(TWO);await E.tap('rtd-all');E.store['courier_returns/'+TWO].status='void';await E.tap('rtd-save');R('somebody removed the box: its check is not saved, and it says so',!E.chk(TWO)&&/Somebody removed this box/.test(E.t())&&E.R('!!_rtdDraft("'+TWO+'")'));
   });
   await sec('qc',async()=>{
     const E=await B();await E.see(TWO);await E.tap('rtd-m-bad-0');await E.press('Stain');await E.tap('rtd-m-bad-0');await E.tap('rtd-m-good-1');await E.tap('rtd-save');await E.tab('bad');

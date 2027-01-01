@@ -1962,4 +1962,6 @@
 - Decision: a new record `return_checks/{CN}`; `courier_returns` is unchanged. TU sums are always worked out from the lines.
 - Gotcha: rules lists cannot be compared with `a[0:0]` in the emulator; `rtdGrew` uses `concat`.
 - Gotcha: js/rtd-core.js and js/returns-desk.js share one scope: a name used in both stops the second file.
+- Independent test, 1 Jan 2027, fixed: a late list answer hid a check or a box saved meanwhile (`_rtdMine`); a piece scanned while the first order of an exchange was read was lost; a split order asked for both pieces (`rtdInBox`); labels with a space; an order without its lines yet; a check of a box somebody removed is refused (the save reads both receipts); the product list is asked again after a failure; the rules keep the pieces of a check that is taken back.
+- Open: an exchange box (EX...) with Babar pieces gets no Babar receipt (today's engine reads no EX number), so its jeans go to For TU.
 - Next: owner looks at the test copy; then rules, `RTD_FROM`, switch. Details: docs/claude/warehouse-fulfilment.md, "Returns by scan".

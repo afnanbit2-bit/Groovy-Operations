@@ -45,6 +45,19 @@ module.exports=async function(){
   ok('taking back needs a reason',R.rtdUndo(c0,{id:'U',sid:'C1',why:' '},U,NOW).code==='invalid');
   const other=R.rtdSave(null,ev(draft(R.rtdLines(items.slice(0,1)).map(l=>Object.assign(l,{good:2}))),{cn:'20550870009040',sid:'C9'}),U,NOW).doc;
   const rows=R.rtdTuRows([c0,other,u1]);ok('plus and minus of one article-size stay two rows, the boxes are added up',rows.find(x=>x.id==='+GH043-M').n===3&&rows.find(x=>x.id==='+GH043-M').boxes.length===2&&rows.find(x=>x.id==='-GH043-M').n===-1);
+  s.section('labels and boxes');
+  ok('a label typed with a space in it is the same label',R.rtdSku('GH043 -M').size==='M'&&R.rtdLabel(' gh043- xxl ')==='GH043-2XL'&&R.rtdLines([{sku:'GH043-M',qty:1},{sku:'GH043 -M',qty:1}]).length===1);
+  {const l=R.rtdLines([{sku:'GH043-M',qty:2},{sku:'GST073-L',qty:1}]),w=x=>J(R.rtdInBox(l,x).map(y=>y.want));ok('the courier says one of two is in this box: one is expected; it never adds a piece',w([{sku:'GH043-m',qty:1}])==='[1,1]'&&w([{sku:'GH043-M',qty:5}])==='[2,1]'&&w([])==='[2,1]');}
+  {let x=7,id=0,good=true,n=0;const rnd=k=>(x=(x*1103515245+12345)%2147483648)%k,sum=m=>Object.values(m).reduce((p,q)=>p+q,0),A={u:'afnan',name:'Afnan',wh:true,qc:true};   // any order of presses: every piece that came back is in one place
+    for(let k=0;k<300;k++){let c=null;for(let j=0;j<20;j++){const op=rnd(6),due=c?R.rtdDue(c):{},left=c?R.rtdQcLeft(c):{},open=(l,y)=>l.filter(e=>y(e)&&!l.some(z=>z.undo===e.id));let r=null;
+      if(!c||c.status==='undone'&&op<3){let d=draft(R.rtdLines(items));for(let q=0;q<5;q++)d=R.rtdMark(d,rnd(d.lines.length),['good','bad','miss'][rnd(3)]);d=R.rtdAllGood(d);d.lines.forEach((l,i)=>{if(l.bad)d=R.rtdWhy(d,i,'Tear');});r=R.rtdSave(c,ev(d,{sid:'s'+id++,seen:c?c.rev:0}),A,NOW);}
+      else if(op===0)r=R.rtdUndo(c,{id:'u'+id++,sid:c.sid,why:'test'},A,NOW);
+      else if(op===1||op===2){const s1=Object.keys(due)[0];if(s1)r=R.rtdTu(c,{id:'t'+id++,m:op===1?due:{[s1]:due[s1]}},A,NOW);}
+      else if(op===3){const e=open(c.tuLog,y=>!y.undo)[0];if(e)r=R.rtdTuBack(c,{id:'b'+id++,undo:e.id},A,NOW);}
+      else if(op===4){const s1=Object.keys(left)[0];if(s1)r=R.rtdQc(c,{id:'q'+id++,sku:s1,to:rnd(2)?'good':'b'},A,NOW);}
+      else{const e=open(c.qcLog,y=>y.to!=='back')[0];if(e)r=R.rtdQcBack(c,{id:'r'+id++,undo:e.id},A,NOW);}
+      if(r&&r.doc){c=r.doc;n++;const here=c.status==='checked',inTu=c.tuLog.reduce((p,e)=>p+sum(e.m),0),b=here?open(c.qcLog,y=>y.to==='b').length:0,all=here?c.lines.reduce((p,l)=>p+l.good+l.bad,0):0;if(all!==sum(R.rtdDue(c))+inTu+sum(R.rtdQcLeft(c))+b)good=false;}}}
+    ok('pieces add up after any row of presses: due, in TU, at QC or B grade',good&&n>2000);}
   s.section('damaged');
   ok('one row per damaged piece, with why',R.rtdQcRows([c0]).length===1&&R.rtdQcRows([c0])[0].why==='Stain');
   ok('Umair does not decide, QC does',R.rtdQc(c0,{id:'Q1',sku:'GH043-M',to:'good'},U,NOW).code==='forbidden'&&!!R.rtdQc(c0,{id:'Q1',sku:'GH043-M',to:'good'},Q,NOW).doc);

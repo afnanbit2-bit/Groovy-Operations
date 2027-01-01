@@ -1770,7 +1770,8 @@ service cloud.firestore {
         ||
         ( isRtdUser() && resource.data.status == 'checked' && request.resource.data.status == 'undone'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','undone','tuDue','qcDue','rev','updatedAt','updatedBy'])
-          && rtdGrew(request.resource.data.undone, resource.data.undone) )
+          && rtdGrew(request.resource.data.undone, resource.data.undone)
+          && request.resource.data.undone[resource.data.undone.size()].lines == resource.data.lines )
         ||
         ( isRtdUser() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tuLog','tuAt','tuDue','rev','updatedAt','updatedBy'])
           && rtdGrew(request.resource.data.tuLog, resource.data.tuLog) )
