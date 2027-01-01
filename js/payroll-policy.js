@@ -360,10 +360,20 @@ function ppolGradeBasis(emp){
    whole, non-negative grossSalary count; the same slip id counts once. They are ordered newest first (periodEnd, then periodStart,
    then id) and the newest PPOL_SIMPLE_MAX_SLIPS (6) are used. Fewer than PPOL_SIMPLE_MIN_SLIPS (3) -> amount null (the stored
    grade is kept, no policy loan). Each slip's gross is turned into a MONTHLY figure by the pay-cycle convention of _payProrate:
-   monthly x1, fifteen-day (fortnightly, two periods a month) x2, weekly x52/12. The amount is the average of those, rounded ONCE
+   monthly x1, fifteen-day (fortnightly, two periods a month) x2, weekly x52/12. The cycle is the slip's stored `cycle`
+   (the payslip save writes it); when that is missing it is worked out from the slip's own period length (6-8 days weekly, 13-16
+   fortnightly, 27-31 monthly); when that cannot be told the slip is LEFT OUT (never assumed monthly). The amount is the average of those, rounded ONCE
    at the end, half up, on exact whole-number working (thirds of a rupee). Returns {amount,slips,slipIds,min,max}. */
 const PPOL_SIMPLE_MIN_SLIPS=3,PPOL_SIMPLE_MAX_SLIPS=6;
 function _ppolCycleMonthlyThirds(cycle){return cycle==='weekly'?13:cycle==='fortnightly'?6:3;}   // x52/12 = x13/3 ; x2 = x6/3 ; x1 = x3/3
+function _ppolSlipCycle(s){   // the slip's own stored cycle if valid; else worked out from its period dates; else '' (cannot tell). Never a default.
+  if(s.cycle==='weekly'||s.cycle==='fortnightly'||s.cycle==='monthly')return s.cycle;
+  const re=/^\d{4}-\d{2}-\d{2}$/,a=s.periodStart,b=s.periodEnd;
+  if(typeof a!=='string'||typeof b!=='string'||!re.test(a)||!re.test(b))return '';
+  const t=k=>Date.UTC(+k.slice(0,4),+k.slice(5,7)-1,+k.slice(8,10));
+  const days=Math.round((t(b)-t(a))/86400000)+1;
+  return days>=6&&days<=8?'weekly':days>=13&&days<=16?'fortnightly':days>=27&&days<=31?'monthly':'';
+}
 function ppolSimplePieceBasis(paidSlips){
   const seen=new Set(),list=[];
   (Array.isArray(paidSlips)?paidSlips:[]).forEach(s=>{
@@ -371,7 +381,7 @@ function ppolSimplePieceBasis(paidSlips){
     if(typeof s.grossSalary!=='number'||!Number.isSafeInteger(s.grossSalary)||s.grossSalary<0)return;
     const id=typeof s.id==='string'?s.id:(typeof s._id==='string'?s._id:'');
     if(id){if(seen.has(id))return;seen.add(id);}
-    const cy=(s.cycle==='weekly'||s.cycle==='fortnightly')?s.cycle:'monthly';   // a slip from before pay cycles is a whole month
+    const cy=_ppolSlipCycle(s);if(!cy)return;   // cycle unreadable (none stored, dates odd): the slip is left out, it does not count toward the minimum
     list.push({id,end:typeof s.periodEnd==='string'?s.periodEnd:'',start:typeof s.periodStart==='string'?s.periodStart:'',gross:s.grossSalary,cy});
   });
   const cmp=(a,b)=>a<b?-1:a>b?1:0;

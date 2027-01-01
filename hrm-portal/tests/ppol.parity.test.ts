@@ -73,6 +73,12 @@ const SLIPSETS: any[][] = [
   [SLIP('a', '2026-11-08', 8000, { cycle: 'weekly' }), SLIP('b', '2026-11-15', 8000, { cycle: 'weekly' }), SLIP('c', '2026-11-22', 8000, { cycle: 'weekly' })],
   [SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-15', 15000, { cycle: 'fortnightly' }), SLIP('c', '2026-11-08', 6000, { cycle: 'weekly' }), SLIP('d', '2026-11-30', 1, { status: 'draft' })],
   [['s1', '2026-05-31'], ['s2', '2026-06-30'], ['s3', '2026-07-31'], ['s4', '2026-08-31'], ['s5', '2026-09-30'], ['s6', '2026-10-31'], ['s7', '2026-11-30']].map(([id, end], n) => SLIP(id, end, (n + 1) * 1000)),
+  // no stored cycle: derived from the dates (weekly / fortnightly / monthly), or left out when the dates are odd or missing
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-22', 6000, { cycle: undefined, periodStart: '2026-11-16' })],
+  [SLIP('a', '2026-10-15', 15000, { cycle: undefined, periodStart: '2026-10-01' }), SLIP('b', '2026-10-31', 15000, { cycle: undefined, periodStart: '2026-10-16' }), SLIP('c', '2026-11-15', 15000, { cycle: undefined, periodStart: '2026-11-01' })],
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-25', 6000, { cycle: undefined, periodStart: '2026-11-16' })],
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-22', 6000, { cycle: undefined, periodStart: '2026-11-16' }), SLIP('z', '2026-12-04', 999999, { cycle: undefined, periodStart: '2026-11-23' })],
+  [SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-15', 15000, { cycle: undefined, periodStart: '2026-10-01' }), SLIP('c', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('d', '2026-11-30', 7, { cycle: 'Weekly!', periodStart: undefined }), SLIP('e', '2026-11-30', 7, { cycle: undefined, periodStart: 'soon' }), { id: 'f', status: 'paid', payType: 'piecesimple', grossSalary: 5 }],
   [SLIP('a', '2026-09-30', 30000), SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-31', 1.5), SLIP('c', '2026-11-30', -1), SLIP('d', '2026-11-30', '5'), null, 'x', SLIP('e', '2026-08-31', 1)],
 ]
 describe('simple piece pay basis', () => {
@@ -82,6 +88,11 @@ describe('simple piece pay basis', () => {
       for (const e of [...EMPS, { payType: 'piecesimple', _id: 'e3' }, { payType: 'piecesimple', id: 'e3' }]) expect(j(P.ppolWithSimplePiece(e, sl))).toEqual(j(O.ppolWithSimplePiece(e, sl)))
     }
     for (const sl of SLIPSETS) for (const e of EMPS) for (const p of [undefined, POLICIES[7]]) expect(j(P.ppolTargetGrade(e, p, sl))).toEqual(j(O.ppolTargetGrade(e, p, sl)))
+    const w = SLIPSETS.slice(6, 10).map((sl: any) => P.ppolSimplePieceBasis(sl))
+    expect(w[0].amount).toBe(26000) // no cycle, 7-day dates: weekly
+    expect(w[1].amount).toBe(30000) // no cycle, 15/16-day dates: fortnightly x2
+    expect(w[2].amount).toBeNull() // one slip unreadable -> only 2 count
+    expect(j(w[3])).toEqual({ amount: 26000, slips: 3, slipIds: ['c', 'b', 'a'] }) // the unreadable 4th is left out
     expect(P.PPOL_SIMPLE_MIN_SLIPS).toBe(O.PPOL_SIMPLE_MIN_SLIPS)
     expect(P.PPOL_SIMPLE_MAX_SLIPS).toBe(O.PPOL_SIMPLE_MAX_SLIPS)
   })
