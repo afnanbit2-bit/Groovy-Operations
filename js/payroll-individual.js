@@ -275,6 +275,7 @@ const PIND_OT_UNREAD_TEXT='Overtime could not be read for this period (a punch d
 
 // ── approve what you saw ────────────────────────────────────────────────────────────────────────────────────────────────
 const PIND_CHANGED_TEXT='Figures changed since you opened this payslip — review and approve again.';
+const PIND_BASIS_CHANGED_TEXT='Pay details changed since this was prepared. Rebuild it before approving.';
 
 // ── save a draft / save and approve ─────────────────────────────────────────────────────────────────────────────────────
 async function pindSaveSlip(empId,periodStart,input,opts){
@@ -403,6 +404,7 @@ async function _pindSave(empId,periodStart,input,opts){
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
     if(piece){const why=pindPieceTxCheck(piece,pieceCur,eLive);if(why)throw _pindErr('stale',why);}      // Phase E: anything that moved since the read
     if((eLive.payType==='piecesimple')!==isSimple)throw _pindErr('stale','This person\'s pay type changed while you were saving. Reload the page.');
+    if((eLive.payType==='piece')!==isPiece)throw _pindErr('stale','This person\'s pay type changed while you were saving. Reload the page.');
     const now=Date.now();
     const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,advances:advRecs,user,now,rev:liveRev+1,
       existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
@@ -495,6 +497,7 @@ async function _pindApprove(slipId,opts){
     if((live.payType==='piece')!==!!piece)throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
     if((live.payType==='piecesimple')!==(e.payType==='piecesimple'))throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
     if((live.payType==='piece')!==(e.payType==='piece'))throw _pindErr('stale','This person\'s pay type changed after this payslip was made. Save it again (Recalculate) before approving.');
+    if(pcorePayBasisChanged(live,Object.assign({},emp0,e)))throw _pindErr('changed',PIND_BASIS_CHANGED_TEXT);      // approve-time consistency check: pay type, basic or cycle moved since it was prepared
     if(live.payType==='piecesimple'){      // simple piece pay: the stored lines must still add up to the pay they carry
       const sp=pcoreSimplePieceLines(live.pieceSimpleLines);
       if(!sp.ok||sp.gross!==Math.round(Number(live.pieceSimpleGross))||sp.gross!==Math.round(Number(live.grossSalary)))throw _pindErr('changed','The piece lines on this payslip do not add up to its pay — recalculate it before approving.');

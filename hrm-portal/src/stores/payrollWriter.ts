@@ -15,7 +15,7 @@ import { isDenied } from '@/data/types'
 import { pp, pc, pi, pm } from '@/logic/payAny'
 const { _pindNo, _pindErr, _pindFail, _pindDedCtx, PIND_NOT_PAYABLE, pindPurActive, pindPurPlan, pindPurDiffers, pindCarryCandidateIds, pindCarryProblem, setPageLists, PBUY_TX_EXT } = pi
 const { _payAddDays, _payDocPeriod, _paySamePeriod, _payPaidOverlaps, _payOverlap, _payOverlapSlipIds, _payTodayPkt, _payBadDay, _payLeft, _payPlain, _payAllocate, _payLoanTargets, _payAdvanceTargets, _payClearedAt, setLoadedPolicies } = pp
-const { pcorePayable, pcoreValidatePaid } = pc
+const { pcorePayable, pcoreValidatePaid, pcorePayBasisChanged } = pc
 import { pindPieceExt } from '@/logic/pieceExt'
 import { shiftPolicy, otActiveOn, otEligible } from '@/logic/shifts'
 const { pbuyTooMany, PBUY_MAX_ITEMS_PER_SLIP } = pm
@@ -64,6 +64,14 @@ export function payCheckGate(slip: Row | null | undefined, reason?: unknown, can
   if (payNoCheckReason(reason) && canPay) return null
   return { code: 'not-checked', message: 'Not checked. Add a reason to pay it anyway.', short: 'not checked yet' }
 }
+/** js/hrm.js _payZeroReasonGate: a simple piece payslip of PKR 0 is paid only with the reason typed when it was approved (null = fine). */
+export function zeroReasonGate(slip: Row | null | undefined): { code: string; message: string; short: string } | null {
+  if (!slip || slip.payType !== 'piecesimple' || Math.round(Number(slip.grossSalary) || 0) !== 0) return null
+  if (String(slip.zeroPayReason == null ? '' : slip.zeroPayReason).trim().length >= 5) return null
+  return { code: 'zero-pay-reason', message: 'This piece payslip is for PKR 0 and has no reason. Set it back to a draft, type the reason and approve it again. Nothing was paid.', short: 'PKR 0 with no reason' }
+}
+/** Shown when a payslip or a settlement is approved after the person\'s pay type, basic or cycle moved since it was prepared. */
+export const PAY_BASIS_CHANGED_TEXT = 'Pay details changed since this was prepared. Rebuild it before approving.'
 const refusal = (code: string, message: string, extra?: { short?: string }): Refused => _pindNo(code, message, extra) as Refused
 export const SWITCH_OFF_TEXT = 'Payroll changes are switched off in this build (VITE_PAYROLL_WRITE). Nothing was changed. Use GRVY Ops, HRM, Payroll, for now.'
 
@@ -234,6 +242,7 @@ async function markPaidTx(env: PayEnv, slipId: string, opts: { paidOn?: string; 
     if (live.status === 'paid') throw markErr('already-paid', 'Already paid.')
     if (live.status !== 'approved') throw markErr('not-approved', 'This payslip is not approved (any more). Reload the page.')
     { const g = payCheckGate(live, opts.paidWithoutCheckReason, env.canManage); if (g) throw markErr(g.code, g.message, g.short) }
+    { const g = zeroReasonGate(live); if (g) throw markErr(g.code, g.message, g.short) }
     if (live.employeeId !== empId) throw markErr('invalid', 'This payslip belongs to another employee now. Reload the page.')
     if (opts.skipVariable && live.loanVariable) throw markErr('variable', 'loan installment not entered')
     // every read at once (they were four sequential loops of one round trip per document)
@@ -443,6 +452,8 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       // neither kind of piece payslip is approved here (the main app does it): a slip that became one, or a person who is one now, since this page loaded
       // (the person's own type is judged for the simple kind only, as js/payroll-individual.js _pindApprove does: an old-style piece person keeps the behaviour it had)
       if (live.payType === 'piece' || live.payType === 'piecesimple' || e.payType === 'piecesimple') throw _pindErr('stale', 'This payslip changed type while you were approving it. Reload the page.')
+      // approve-time consistency check: the pay type, basic or cycle the draft was prepared from must still be the person's (read in this transaction)
+      if (pcorePayBasisChanged(live, { ...emp0, ...e })) throw _pindErr('changed', PAY_BASIS_CHANGED_TEXT)
       // overtime on the draft must be what the days give now: with overtime not counting for the period, the draft must hold none
       if ((Math.round(Number(live.overtimePay) || 0)) !== 0 || (Math.round(Number(live.overtimeMinutes) || 0)) !== 0)
         throw _pindErr('changed', 'The overtime for this period changed since this payslip was made (a day was approved, reduced or rejected) — recalculate it before approving.')
@@ -714,6 +725,8 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
       const eLive: Row = { ...emp0, ...noId(eRaw), _id: empId }
       const payNow = pcorePayable(eLive)
       if (!payNow.ok) throw _pindErr('not-payable', `${emp0.name || 'This person'} cannot be paid here: ${(PIND_NOT_PAYABLE as Record<string, string>)[payNow.reason] || payNow.reason}.`)
+      // neither kind of piece person is drafted here (the main app does it): a person who became one since this page loaded
+      if (eLive.payType === 'piece' || eLive.payType === 'piecesimple') throw _pindErr('stale', 'This person\'s pay type changed while you were saving. Reload the page.')
       const now = nowOf(env)
       const r = pc.pcoreComputeSlip(eLive, rd.att, pol, period, typed, {
         today, loans, advances: rd.advRecs, user, now, rev: liveRev + 1, existing: live ? { ...live, _id: targetId } : null, slipId: targetId, failedDays: rd.failedDays,
