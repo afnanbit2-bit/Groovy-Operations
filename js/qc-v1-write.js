@@ -26,7 +26,17 @@
      bells    qcv1BellRows: one bell per recipient by ROLE (qcfBellRecipients: QC manager, Operations Manager, owners), all in the close transaction.
    KNOWN GAP: a stamp is signed on the server; nothing in the browser can check the signature. qcv1Who checks its shape, its person, its login and its 5-minute
    window only, so a hand-made stamp passes here: the person is RECORDED, NOT PROVEN by the rules in v1. The server-verified proof (a stamp document the rules
-   read, or a function that writes the entry) is a later step. */
+   read, or a function that writes the entry) is a later step.
+
+   CLOSE BLOCKER HOOK (inert; nothing is registered in this file). Other QC checks that must stop a close (e.g. the garment-dye check "uncounted after the
+   dye", qcfUndone / qcfUncounted on Afnan's branch, to be landed under a NEW prefix) register ONE function and need no edit of the close chain:
+     qcv1RegisterCloseBlocker(fn)        fn(po, recon, ctx) -> null | '' (no objection) | string (the refusal shown to the person; the close is refused, code 'refused')
+                                         po = the PO doc, recon = the phQcReconcile result `rc`, ctx = {u: the closing login, opts: the caller's opts, lostWhy}.
+                                         A function that throws is a refusal too (its message), never a silent pass. Registering the same function twice keeps one.
+     Called by qcv1CloseDecide, BEFORE qcfCloseAuthority decides, for a flow:2 PO, and only on the v1 close path, i.e. with the switch ON (qcv1CloseOn). With the
+     switch OFF the chain never reaches qcv1CloseDecide, so no blocker is ever called. The registry starts empty: no blocker, no change in behaviour.
+     Example (dye): qcv1RegisterCloseBlocker(function(po,rc){return dyeUncounted(po)>0?'Garments sent to the dye are not counted back yet.':null;});
+     Stage note: qcv1BellRows(...,ctx,stage) appends " Stage: <stage>" to the bell message when `stage` is a non-empty string (the caller passes po.qcStage); blank when absent. */
 
 const QCV1_ALL=false;
 const QCV1_USERS=Object.freeze([]);
@@ -51,8 +61,22 @@ function qcv1TolFor(po,u){return _qcv1Flow2(po)&&qcv1On(u)?{tolPct:0,tolBasis:'t
 function qcv1CloseOn(po,recon,u){
   return _qcv1Flow2(po)&&!!recon&&recon.tolBasis==='total'&&recon.tolPct===0&&qcv1On(u);
 }
+const _qcv1CloseBlockers=[];
+function qcv1RegisterCloseBlocker(fn){if(typeof fn==='function'&&_qcv1CloseBlockers.indexOf(fn)<0)_qcv1CloseBlockers.push(fn);return _qcv1CloseBlockers.length;}
+// -> null | refusal text. Flow 2 only; an empty registry answers null.
+function _qcv1CloseBlocked(po,rc,u,o,lostWhy){
+  if(!_qcv1Flow2(po))return null;
+  for(let i=0;i<_qcv1CloseBlockers.length;i++){
+    let m;
+    try{m=_qcv1CloseBlockers[i](po,rc,{u:u,opts:o||{},lostWhy:lostWhy});}catch(e){m='A check that must pass before closing failed to run: '+(e&&e.message||e);}
+    if(typeof m==='string'&&m.trim())return m;
+  }
+  return null;
+}
 // -> {action:'close'|'close_short', kind} | {error, code}. rc = the phQcReconcile result, o = the caller's opts (reason, cause).
 function qcv1CloseDecide(po,rc,u,o,lostWhy){
+  const blocked=_qcv1CloseBlocked(po,rc,u,o,lostWhy);
+  if(blocked)return{error:blocked,code:'refused'};
   const t=rc&&rc.verdict&&rc.verdict.total;
   if(!t)return{error:'The numbers of this PO could not be read, so it cannot be closed.',code:'refused'};
   const reason=(typeof o.reason==='string'?o.reason.trim():'')||(rc.lossClose?String(lostWhy||''):'');
@@ -69,10 +93,10 @@ function _qcv1Fit(text,max){
 }
 // The bell rows of a v1 close: the QC manager, the Operations Manager and the owners except the login that closed. id qcclose-PO-nnn-<user>-<13 digit ms>, source 'qc',
 // link qc-dept:<PO>, readBy empty (exactly qcBellOk in the drafted rules). -> [{id,data}]
-function qcv1BellRows(poId,snap,action,cause,reason,ctx){
+function qcv1BellRows(poId,snap,action,cause,reason,ctx,stage){
   const now=_phNowOf(ctx),t=snap.total,kind=t.recv===t.cut?'exact':(t.recv<t.cut?'short by '+(t.cut-t.recv):'over by '+(t.recv-t.cut));
   const title=_qcv1Fit(poId+': closed at QC ('+kind+')',120);
-  const message=_qcv1Fit((ctx.name||ctx.u)+' closed '+poId+' at QC with '+t.recv+' of '+t.cut+' received ('+kind+')'+(action==='close_short'?', '+cause+'. Reason: '+reason:'.'),300);
+  const message=_qcv1Fit((ctx.name||ctx.u)+' closed '+poId+' at QC with '+t.recv+' of '+t.cut+' received ('+kind+')'+(action==='close_short'?', '+cause+'. Reason: '+reason:'.')+(typeof stage==='string'&&stage.trim()?' Stage: '+stage.trim():''),300);
   return _qcv1BellUsers().filter(function(u){return u!==ctx.u;}).map(function(u){
     const id='qcclose-'+poId+'-'+u+'-'+now;
     return{id:id,data:{id:id,type:'po_qc_close',source:'qc',title:title,message:message,forUser:u,forRole:'',relatedTo:poId,createdAt:now,readBy:[],

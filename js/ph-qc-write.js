@@ -479,7 +479,7 @@ async function phQcClose(poId,opts){
           data:Object.assign({state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
             classicWritten:classic.written,classicWhy:_phStr(classic.why,120)},closeWho?{employeeId:closeWho.employeeId,person:closeWho.byName}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
-        const bells=v1?qcv1BellRows(poId,snap,action,cause,reason,ctx):action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
+        const bells=v1?qcv1BellRows(poId,snap,action,cause,reason,ctx,po.qcStage):action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
           :without?phQcBellRows('close',poId,'Closed without '+without+': '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
         tx.update(rref,patch);
         tx.update(pref,pp);
