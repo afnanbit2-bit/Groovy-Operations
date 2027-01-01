@@ -296,7 +296,8 @@ function qcsSheet(po,kind,x,o){
    else. The box is ours, the question to the function is js/qc-v1-pin.js. The PIN goes from the field to the function and is kept nowhere. Only the stamp is held, in memory, until it runs out (5 minutes). */
 const qcsV1=()=>typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u)===true;
 let _qcsHeld=null;   // {u, name, pin:{employeeId, stamp}, until}
-const qcsPinHeld=()=>_qcsHeld&&typeof session!=='undefined'&&session&&_qcsHeld.u===session.u&&_qcsHeld.until>Date.now()?_qcsHeld:null;
+const _qcsPinNow=u=>typeof qcv1Now==='function'&&qcv1Now(u)||Date.now();   // the stamp runs out by the server's clock, not by this device's
+const qcsPinHeld=()=>_qcsHeld&&typeof session!=='undefined'&&session&&_qcsHeld.u===session.u&&_qcsHeld.until>_qcsPinNow(session.u)?_qcsHeld:null;
 function qcsPinForget(){_qcsHeld=null;}
 // -> undefined (this save needs none) | {employeeId, stamp} | null (the person gave none)
 async function qcsPin(){
@@ -309,7 +310,7 @@ async function _qcsWho(o){
   if(o&&o.who!==undefined)return o.who;
   if(!qcsV1())return null;
   const pin=o&&o.pin?o.pin:await qcsPin();if(pin===null)return{error:_QCS_NOPIN};
-  const w=qcv1Who(session.u,pin,Date.now());if(w.error)qcsPinForget();return w;
+  const w=qcv1Who(session.u,pin,_qcsPinNow(session.u));if(w.error)qcsPinForget();return w;
 }
 const _QCS_NOPIN='No PIN was entered.';
 function _qcsPinBox(u){
@@ -332,7 +333,7 @@ function _qcsPinBox(u){
       if(!/^\d{4,6}$/.test(typed)){say.textContent='A PIN is 4 to 6 digits.';pin.focus();return;}
       busy=true;ok.disabled=true;say.textContent='';const r=await _qcsPinAsk(id,typed);busy=false;ok.disabled=false;if(over)return;
       if(!r.ok){say.textContent=r.error;pin.focus();return;}
-      const p=r.pin;_qcsHeld={u,name:qcfPerson(id).name,pin:p,until:Math.min(Number(r.expiresAt)||0,Date.now()+300000)-15000};end(p);
+      const p=r.pin;_qcsHeld={u,name:qcfPerson(id).name,pin:p,until:Math.min(Number(r.expiresAt)||0,_qcsPinNow(u)+300000)-15000};end(p);
     };
     const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();end(null);}else if(e.key==='Enter'&&e.target===pin){e.preventDefault();go();}};
     ok.addEventListener('click',go);no.addEventListener('click',()=>end(null));document.addEventListener('keydown',key,true);

@@ -27,6 +27,7 @@ const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]
   'js/qc-dept.js':[['shahmeer:QCD_FULL,','shahmeer:QCD_FULL,qcteam:QCD_FULL,packing:QCD_FULL,']]};
 const WHO={qcteam:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],packing:['EMP-PLACEHOLDER-faizan','Faizan','packing']};
 function stamp(u,o){const w=WHO[u],t=CLOCK.t;return{employeeId:w[0],stamp:Buffer.from(J(Object.assign({employeeId:w[0],name:w[1],role:w[2],station:u,iat:t,exp:t+864e5},o||{}))).toString('base64url')+'.sig'};}
+const words=m=>Object.fromEntries(Object.entries(m).map(([k,v])=>[k,v==='other'?{type:'other',text:'Not named'}:v]));   // 'other' needs the words of the person who sorts
 async function person(S,u,o){
   o=o||{};const mut=Object.assign({},o.v1?ON:{});Object.entries(o.mut||{}).forEach(([f,l])=>{mut[f]=(mut[f]||[]).concat(l);});
   const d=makeDevice(S,u,u,{page:'qc-dept',extraFiles:GP.concat(QC,o.files||[],['js/qc-flow.js','js/qc-v1-write.js','js/qc-v1-pin.js']),mut}),c=d.app.ctx;
@@ -43,7 +44,7 @@ async function person(S,u,o){
   if(o.v1&&WHO[u]){
     d.pin=()=>stamp(u);d.hold=()=>d.app.run('_qcsHeld='+J({u,name:WHO[u][1],pin:stamp(u),until:CLOCK.t+864e5}));d.hold();
     const dispose=d.dispose,lot=d.lot,transfer=d.transfer;d.transfer=(po,z,q)=>transfer(po,z,Object.assign({pin:d.pin()},q||{}));
-    d.dispose=(po,z,b,q)=>dispose(po,z,b,Object.assign({pin:d.pin(),fault:JSON.parse(d.app.run('JSON.stringify(qcbSortTypes('+J(po)+','+J(z)+'))'))},q||{}));   // the fault types our sort screen sends
+    d.dispose=(po,z,b,q)=>dispose(po,z,b,Object.assign({pin:d.pin(),fault:words(JSON.parse(d.app.run('JSON.stringify(qcbSortTypes('+J(po)+','+J(z)+'))')))},q||{}));   // the fault types our sort screen sends
     d.lot=(z,ids,q)=>lot(z,ids,Object.assign({pin:d.pin()},q||{}));
   }
   await d.sync();return d;

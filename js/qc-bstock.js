@@ -135,6 +135,12 @@ const QCB_V1_TYPE=Object.freeze({hole:'fabric',stain:'fabric','oil mark':'fabric
 const QCB_V1_WORDS=Object.freeze({other:'Other',stitching:'Stitching',fabric:'Fabric',shape:'Shape',shade:'Shade',print:'Print or embroidery',size_article:'Size or article',measured_pieces:'Measurements',count:'Count'});
 // The type of a list of faults: the fault on the most pieces that has one; '' = none of them has.
 function qcbV1Type(faults){return _qcbList(faults).filter(x=>QCB_V1_TYPE[qcbFaultKey(x.f)]).sort((a,b)=>_qcbNum(b.n)-_qcbNum(a.n)).map(x=>QCB_V1_TYPE[qcbFaultKey(x.f)])[0]||'';}
+/* The fault as QC flow v1 wants it: the type of our label, else the chosen one. 'Other' goes with what it was: our own labels, as many as fit (all of them stay on the row). Without a label it
+   stays a bare 'other', and his rules ask for the words. */
+function qcbV1Fault(faults,chosen){
+  const t=qcbV1Type(faults)||chosen||'other';if(t!=='other')return t;
+  const text=_qcbList(faults).map(x=>String(x.f).trim()).reduce((a,f)=>{const n=a?a+', '+f:f;return n.length>QCF_FAULT_TEXT_MAX?a:n;},'');return text?{type:'other',text}:'other';
+}
 // The id of the second entry of one save: always the same for the same first id, so a second press finds both.
 function _qcbV1Second(opId){const A='0123456789abcdefghijklmnopqrstuvwxyz';return String(opId).replace(/[A-Za-z0-9]$/,c=>A[(A.indexOf(c.toLowerCase())+1)%36]);}
 // With QC flow v1 on, what came back from a repair is for the QC side, not for the Packing Team: neither its login nor a packer's PIN (js/qc-flow.js qcfCanReworkOutcome). '' = may.
@@ -143,12 +149,12 @@ function qcbFixNo(u,role){return qcsV1()&&!qcfCanReworkOutcome(u,role)?'What cam
 function qcbV1Parts(po,u,o,entryId){
   if(typeof qcv1On!=='function'||!po||po.flow!==2||!qcv1On(u)||!qcwLogs(po,u))return null;
   if(qcbFixNo(u))return{error:qcbFixNo(u)};
-  const who=qcv1Who(u,o.pin,Date.now()),no=who.error||qcbFixNo(u,who.role);if(no)return{error:no};
+  const who=qcv1Who(u,o.pin,qcv1Now(u)),no=who.error||qcbFixNo(u,who.role);if(no)return{error:no};
   const fixed=_qcbWhole(o.fixed),failed=_qcbWhole(o.failed),list=[];
   for(const[outcome,qty]of[['fixed',fixed],['failed',failed]]){
     if(!qty)continue;
     const opId=list.length?_qcbV1Second(entryId):entryId,bad=outcome==='failed';
-    const v1=qcv1Rework(po,u,{fixed:bad?0:qty,failed:bad?qty:0,fault:bad?qcbV1Type(o.faults)||o.type||'other':undefined,pin:o.pin,note:bad?qcbFaultsText(o.faults):'',opId});
+    const v1=qcv1Rework(po,u,{fixed:bad?0:qty,failed:bad?qty:0,fault:bad?qcbV1Fault(o.faults,o.type):undefined,pin:o.pin,note:bad?qcbFaultsText(o.faults):'',opId});
     if(!v1||v1.error)return{error:v1&&v1.error||'This save could not be prepared. Reload the page.'};
     list.push({outcome,qty,opId,v1});
   }
@@ -508,7 +514,7 @@ function qcbSortTake(fbKey,size,entries){
 }
 function qcbSortDone(fbKey,size){const D=_qcbDr();delete D.sort[fbKey+'|'+size];QC_BUCKETS.forEach(b=>{const k='s|'+fbKey+'|'+size+'|'+b.key;delete D.f[k];delete D.ty[k];});_qcbKeep();}
 // QC flow v1 asks one fault type for each group that did not pass: that of our labels, else the chosen one.
-function qcbSortTypes(fbKey,size){const o={};QC_BUCKETS.forEach(b=>{const k='s|'+fbKey+'|'+size+'|'+b.key;if(b.key!=='passed')o[b.key]=qcbV1Type(_qcbFaultsOf(k))||_qcbDr().ty[k]||'other';});return o;}
+function qcbSortTypes(fbKey,size){const o={};QC_BUCKETS.forEach(b=>{const k='s|'+fbKey+'|'+size+'|'+b.key;if(b.key!=='passed')o[b.key]=qcbV1Fault(_qcbFaultsOf(k),_qcbDr().ty[k]);});return o;}
 window.qcbWithPin=async(fn,fbKey)=>{const pin=await qcsPin();if(pin!==null)return window[fn](fbKey,pin?{pin}:{});};
 // For bstockAssign: the faults of the pieces that go into the carton -> {faults} or {error}
 function qcbBoxTake(po,size,qty){
@@ -561,7 +567,7 @@ function _qcbEditorIn(key){
 function _qcbTypeHTML(key,fs){
   const t=qcbV1Type(fs);if(t)return'<p class="qcb-dim">Counts as: '+QCB_V1_WORDS[t]+'</p>';
   const v=_qcbDr().ty[key]||'other',all=[v].concat(QCF_FAULT_TYPES.filter(x=>x!==v)),id='qcb-ty-'+_qcbId(key);
-  return'<label class="qcb-num qcb-sel" for="'+id+'"><span>What kind of fault is it?</span><select id="'+id+'" data-qcb="ftype" data-k="'+_qcbE(key)+'">'+all.map(x=>'<option value="'+x+'">'+_qcbE(QCB_V1_WORDS[x]||x)+'</option>').join('')+'</select></label>';
+  return'<label class="qcb-num qcb-sel" for="'+id+'"><span>What kind of fault is it?</span><select id="'+id+'" data-qcb="ftype" data-k="'+_qcbE(key)+'">'+all.map(x=>'<option value="'+x+'">'+_qcbE(QCB_V1_WORDS[x]||x)+'</option>').join('')+'</select></label>'+(fs.length?'':'<p class="qcb-dim">If it is Other, add the fault in words above.</p>');
 }
 // An open carton for the pieces. The chosen one is always the FIRST option: js/qc-dept.js holds back live updates while a select stands on a later one.
 function _qcbCartonPick(v){

@@ -15,7 +15,8 @@ const QCV1_PIN_FN='/.netlify/functions/qc-pin';
 const QCV1_PIN_MARGIN_MS=30000;
 const _qcv1PinCache={};   // "employeeId|station" -> {employeeId, stamp, exp}; the stamp is a signed token, not the PIN
 
-function _qcv1PinNow(o){return typeof o.now==='number'&&isFinite(o.now)?o.now:Date.now();}
+// Review lead 4: a stamp's iat / exp are the SERVER's clock, so the cache is judged on the server-synced time when the switch is on (js/qc-v1-write.js qcv1Now), not on a PC clock that may be minutes out.
+function _qcv1PinNow(o){if(typeof o.now==='number'&&isFinite(o.now))return o.now;const w=typeof qcv1Now==='function'?qcv1Now(_qcv1PinStation()):null;return w===null||w===undefined?Date.now():w;}
 function _qcv1PinStation(){try{return typeof session!=='undefined'&&session&&session.u?String(session.u):'';}catch(e){return'';}}
 function qcv1PinNeeded(u){
   const w=u===undefined?_qcv1PinStation():u;
@@ -51,8 +52,10 @@ async function _qcv1PinPost(action,fields,o){
 
 async function qcv1GetPin(opts){
   const o=opts!==null&&typeof opts==='object'?opts:{},fail=function(code,error){return{ok:false,code:code,error:error};};
-  const station=_qcv1PinStation(),now=_qcv1PinNow(o);
+  const station=_qcv1PinStation();
   if(!station)return fail('signin','Sign in first.');
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(station):null;if(cr)await cr;}
+  let now=_qcv1PinNow(o);
   if(typeof o.askPin!=='function')return fail('invalid','The PIN keypad is not connected.');
   if(typeof o.employeeId==='string'&&o.employeeId){
     const hit=_qcv1PinCache[o.employeeId+'|'+station];
@@ -61,6 +64,7 @@ async function qcv1GetPin(opts){
   let ans=null;
   try{ans=await o.askPin({employeeId:typeof o.employeeId==='string'?o.employeeId:'',station:station,reason:o.reason||''});}catch(e){return fail('cancelled','The PIN was not entered.');}
   if(!ans||typeof ans!=='object')return fail('cancelled','The PIN was not entered.');
+  now=_qcv1PinNow(o);   // the keypad may have been open for minutes: the cache and the fallback expiry use the time NOW
   const emp=typeof ans.employeeId==='string'?ans.employeeId:(typeof o.employeeId==='string'?o.employeeId:'');
   let pin=typeof ans.pin==='string'?ans.pin:'';
   ans.pin='';

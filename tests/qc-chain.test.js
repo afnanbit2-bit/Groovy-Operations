@@ -44,7 +44,7 @@ async function chain(s,name,po){
   let e=0;const st=async(what,lot,sizes,x)=>{if(what==='out'){const m=await st('made',lot,sizes,x);if(!m.ok)return m;await sync();}const l=live().stitch||[],last=l[l.length-1];return P.waqas.go('stcSave('+J(PO)+','+J(Object.assign({id:'ST'+(++e),what,lot,at:CLOCK.t,by:'waqas',byName:'Waqas',day:new Date(CLOCK.t).toISOString().slice(0,10)},sizes?{sizes}:{},x))+','+J(last?last.id:null)+')');};
   const refuse=async(what,r,why)=>{const no=await r;s.ok(name+': refused, '+what,!no.ok&&why.test(no.msg||no.error||''),J(no).slice(0,300));};
   const makePass=(who,kind,q)=>who.go('vgpMake('+J(PO)+',vgpJobs(allPOs.find(p=>p.id==='+J(PO)+')).find(j=>j.kind==='+J(kind)+'),'+J(q)+')');
-  const back=(d,o)=>{if(V1)o=Object.assign({pin:d.pin()},o);return d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(o)+')',o);};
+  const back=(d,o)=>{if(V1)o=Object.assign({pin:d.pin()},o.failed?{type:'fabric'}:{},o);return d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(o)+')',o);};
   return{S,P,step,st,refuse,makePass,back,live,log,passes,sync,where,last:()=>'ST'+e};
 }
 

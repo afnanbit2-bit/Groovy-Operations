@@ -9,7 +9,7 @@ const PLAIN={work:{},jobs:[],cutQty:{S:60,M:40},sizes:{S:60,M:40},qty:100,stitch
 module.exports=async function(){
   const s=suite('qc-with-v1');
   const live=S=>S.get('pos/'+PO),ents=(S,t)=>S.colKeys('po_qc_entries').map(k=>Object.assign({id:k.split('/')[1]},S.get(k))).filter(e=>!t||e.type===t);
-  const fixOf=(d,o)=>d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(Object.assign({pin:d.pin&&d.pin()},o))+')',o);
+  const fixOf=(d,o)=>d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(Object.assign({pin:d.pin&&d.pin()},o.failed&&!o.faults?{type:'fabric'}:{},o))+')',o);
   const open=d=>JSON.parse(d.app.run('JSON.stringify(qcsRepairs(allPOs.find(p=>p.id==='+J(PO)+')).map(g=>[g.more,g.second]))'));
   const repairs=async(po,bucket)=>{   // 60 S counted, 10 of them out for repair
     const S=world(Object.assign({},PLAIN,po)),q=await person(S,'qcteam',{v1:true});await q.lot({S:60,M:40});await q.sync();await q.dispose(PO,'S',{[bucket||'rafu']:10});await q.sync();
@@ -50,8 +50,11 @@ module.exports=async function(){
     s.eq('labels without a fault type of their own: they are asked',J(map.filter(x=>!x[1]).map(x=>x[0])),J(['Zip or button','Label']));
     s.ok('every other label has one of the nine',map.every(x=>!x[1]||types.includes(x[1])));
     s.eq('every type has words',J(JSON.parse(q.app.run('JSON.stringify(Object.keys(QCB_V1_WORDS))')).sort()),J(types.slice().sort()));
-    const{S:S2,q:q2,g:g2}=await repairs();await fixOf(q2,{size:'S',src:g2,round:1,failed:1,faults:[{f:'Label',n:1}],type:'count'});await q2.sync();await fixOf(q2,{size:'S',src:g2,round:1,failed:1});
+    const{S:S2,q:q2,g:g2}=await repairs();await fixOf(q2,{size:'S',src:g2,round:1,failed:1,faults:[{f:'Label',n:1}],type:'count'});await q2.sync();await fixOf(q2,{size:'S',src:g2,round:1,failed:1,faults:[{f:'Zip or button',n:1}]});await q2.sync();
     s.eq('no type of its own: the choice, else other',J(ents(S2,'rework').map(e=>e.fault).sort()),J(['count','other']));
+    s.ok('other goes with our words, on the entry and on the row',/other: Zip or button/.test(ents(S2,'rework').find(e=>e.fault==='other').note)&&live(S2).qcDispositions.some(x=>x.fault==='other'&&x.faultText==='Zip or button'),J(ents(S2,'rework')));
+    const bare=await fixOf(q2,{size:'S',src:g2,round:1,failed:1,type:'other'});s.ok('other without a word is refused, nothing is saved',!bare.ok&&/write what the fault was/.test(bare.msg)&&ents(S2,'rework').length===2,bare.msg);
+    s.eq('too many words: whole labels, as many as fit',J(JSON.parse(q2.app.run('JSON.stringify(qcbV1Fault([{f:"a".repeat(30),n:1},{f:"b".repeat(25),n:1},{f:"c".repeat(9),n:1}]))'))),J({type:'other',text:'a'.repeat(30)+', '+'b'.repeat(25)}));
   }
 
   s.section('taking a repair back');
@@ -170,8 +173,11 @@ module.exports=async function(){
     const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),old=stamp('qcteam',{exp:CLOCK.t-1000});
     let r=await q.lot({S:5},null,{pin:old});s.ok('a stamp that ran out is refused',!r.ok&&r.code==='pin'&&!S.colKeys('po_qc_lots').length,J(r));
     r=await q.lot({S:5},null,{pin:stamp('qcteam',{station:'packing'})});s.ok('so is one of another login',!r.ok&&r.code==='pin',J(r));
-    const h=await person(S,'haris',{v1:true});domkit.install(h.app.ctx);
-    s.ok('a personal QC login has nobody in the list of QC flow v1: it is told so and cannot save',await h.go('qcsPin()')===null&&/Nobody on the QC list/.test(h.toast()),h.toast());
+    const h=await person(S,'haris',{v1:true}),hd=domkit.install(h.app.ctx);
+    let own='?';h.go('qcsPin()').then(x=>{own=x;});await sleep();
+    s.eq('on his own login Haris is the only name that is offered',J(JSON.parse(h.app.run("JSON.stringify([...document.getElementById('qcs-pin-who').childNodes].map(o=>o.textContent))"))),'["Haris"]');
+    h.app.run("_qcsHeld=null");hd.click(hd.all(hd.body,n=>n.tagName==='BUTTON'&&n.textContent==='Cancel')[0]);await sleep();s.ok('closing it gives no stamp',own===null,J(own));
+    h.app.run('qcfEmployeeIds=()=>[]');s.ok('a login with nobody on the list is told so and cannot save',await h.go('qcsPin()')===null&&/Nobody on the QC list/.test(h.toast()),h.toast());
   }
 
   s.section('the sort and the transfer');
@@ -180,7 +186,8 @@ module.exports=async function(){
     let r=await q.dispose(PO,'S',{rafu:2},{fault:undefined});s.ok('a group that did not pass needs a fault type',!r.ok&&!R().length,r.msg);
     q.app.run('_qcbDr().sort['+J(K)+']={rafu:"2",washing:"1",passed:"5"};_qcbDr().f['+J('s|'+K+'|rafu')+']=[{f:"Open seam",n:2}]');
     const ed=b=>q.app.run('_qcbEditorIn('+J('s|'+K+'|')+'+'+J(b)+')');
-    s.ok('the screen says the type our label has, and asks where there is none',/Counts as: Stitching/.test(ed('rafu'))&&/What kind of fault is it/.test(ed('washing')));
+    s.ok('the screen says the type our label has, and asks where there is none',/Counts as: Stitching/.test(ed('rafu'))&&/What kind of fault is it/.test(ed('washing'))&&/If it is Other, add the fault in words/.test(ed('washing')));
+    r=await q.dispose(PO,'S',{rafu:2,washing:1,passed:5},{fault:JSON.parse(q.app.run('JSON.stringify(qcbSortTypes('+J(PO)+',"S"))'))});s.ok('Other with no word: refused, nothing is saved',!r.ok&&/write what the fault was/.test(r.msg)&&!R().length,r.msg);
     q.app.run('_qcbDr().ty['+J('s|'+K+'|washing')+']="fabric"');r=await q.dispose(PO,'S',{rafu:2,washing:1,passed:5});await q.sync();
     s.eq('each row has its type beside our own words',J(R().map(x=>[x.kind,x.qty,x.fault||'',(x.faults||[]).map(f=>f.f+f.n).join()]).sort()),J([['passed',5,'',''],['rafu',2,'stitching','Open seam2'],['washing',1,'fabric','']]));
     s.eq('and the entry too',ents(S,'disp')[0].fault,'mixed');s.eq('the draft is gone',q.app.run('JSON.stringify(_qcbDr().ty)'),'{}');

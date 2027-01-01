@@ -213,9 +213,11 @@ Goal: the QC Department can do everything Production Ops > Afloat POs does, so `
 
 - 1 Jan 2027: our `js/qc-flow.js` (`qcf*`) was renamed `js/qc-steps.js` (`qcs*`), because Ammar's QC flow v1 owns the name `js/qc-flow.js` and the prefix `qcf`. His goes live first; garment dye, stitching batches and the old stock check go on top.
 
-## Urgent units tab (1 Jan 2027, branch claude/project-thread-infgl6, cache v628; NOT merged)
+## Urgent units tab (1 Jan 2027, branch claude/project-thread-infgl6, cache v629; NOT merged)
 - `js/qc-urgent.js` (prefix `qcu`): a tab between Live POs and Garment dye, for everybody of the department and the test login. It only shows; lines are added and closed in Stitching's tab. The lines, who may change them and the sharing between lines are Stitching's (`js/urgent-core.js`, `js/urgent-save.js`, manual in their headers); the same list is not kept twice.
 - QC's counts go in through `o.counts`. Passed: disposition rows `passed` and `rework_to_barcode`, less what was taken back; for a garment dye PO at most what was counted again after the dye, by size. Repairs, B-stock and pieces at the dyer are not passed. Sent: `stockTransfers`. Only rows written after the line count. Passed is never less than sent.
 - POs not read: "?" and "Not known", never 0. Old-style POs are left out, as in Stitching.
 - It needs the database rule of `rules-candidates/urgent-units.edits.json`. Until it is live the tab says that the list cannot be read and the other tabs work.
 - Not followed live: read when the department opens, and with Refresh. Tests: `tests/qc-urgent.test.js`.
+- Sharing (Stitching's rule): earliest date first, then the oldest; a line leaves what another line names while there is other stock; a line that arrived keeps its pieces (`urgLoad` reads those along, QC does nothing for it). Each count is shared out by itself, so a PO that one line names can give its sent pieces to an earlier line when there are no others.
+- QC flow v1 merged up to 1e6f4f00: fault type `other` needs words. `qcbV1Fault` (js/qc-bstock.js) sends our own labels with it; with no label the save is refused with his sentence. The held PIN stamp runs out by the server clock (`_qcsPinNow`, js/qc-steps.js).

@@ -61,12 +61,18 @@ module.exports=async function(){
   s.section('two lines never share a piece');
   {
     const P=po('PO-1',{qcDispositions:[row('passed','S',50,5)],stockTransfers:[sent('S',30,2)]}),A=line('a','TST1',40,{at:T-90*H}),B=line('b','TST1',40,{at:T-80*H,due:'2026-12-20'});
-    s.eq('one article: the oldest line first, the earliest date on top',show(plan([A,B],[P])),'b 10 0, a 40 30');
+    s.eq('one article: the earliest date is filled first, then the oldest line',show(plan([A,B],[P])),'b 40 30, a 10 0');
+    s.eq('no dates: the oldest line first',show(plan([line('a','TST1',40,{at:T-90*H}),line('c','TST1',40,{at:T-70*H})],[P])),'a 40 30, c 10 0');
+    const two=[P,po('PO-2',{qcDispositions:[row('passed','S',40,4)],stockTransfers:[sent('S',40,3)]})];
+    s.eq('a PO that another line names is left for that line',J(plan([line('a','TST1',40,{due:'2026-12-20'}),line('b','TST1',30,{poId:'PO-1'})],two).map(r=>[r.line.id,r.n.passed,r.n.sent])),'[["a",40,40],["b",30,30]]');
+    const came=Object.assign({},A,{id:'z',open:false,done:{at:T-H,by:'umair',byName:'Umair'}});
+    s.eq('a line that arrived keeps its pieces: the next one gets the rest, and it is not in the list',show(plan([came,line('n','TST1',40,{at:T-80*H})],[P])),'n 10 0');
+    s.eq('what came after it arrived is free',show(plan([Object.assign({},came,{done:{at:T-6*H,by:'umair'}}),line('n','TST1',40,{at:T-80*H})],[P])),'n 40 30');
     s.eq('one PO on both lines',show(plan([line('a','TST1',40,{at:T-90*H,poId:'PO-1'}),line('b','TST1',40,{at:T-80*H,poId:'PO-1'})],[P])),'a 40 30, b 10 0');
     let seed=7;const rnd=k=>(seed=(seed*16807)%2147483647)%k;let bad='';
     for(let i=0;i<400&&!bad;i++){
       const pos=[1,2,3].map(k=>{const pass=[0,1,2].map(()=>row('passed','SM'[rnd(2)],1+rnd(20),1+rnd(90)));return po('PO-'+k,{qcDispositions:pass,stockTransfers:pass.filter(()=>rnd(2)).map(x=>sent(x.size,1+rnd(x.qty),Math.max(0,(T-Date.parse(x.ts))/H-rnd(20))))});});
-      const ls=[0,1,2,3].map(k=>{const z=rnd(3)?undefined:{S:1+rnd(15),M:1+rnd(15)};return line('l'+k,'TST1',z?z.S+z.M:1+rnd(40),Object.assign({at:T-rnd(95)*H},z?{sizes:z}:{},rnd(3)?{}:{poId:'PO-'+(1+rnd(3))}));});
+      const ls=[0,1,2,3].map(k=>{const z=rnd(3)?undefined:{S:1+rnd(15),M:1+rnd(15)};return line('l'+k,'TST1',z?z.S+z.M:1+rnd(40),Object.assign({at:T-rnd(95)*H},z?{sizes:z}:{},rnd(3)?{}:{poId:'PO-'+(1+rnd(3))},rnd(2)?{due:'2026-12-1'+rnd(9)}:{},k===3?{open:false,done:{at:T-rnd(20)*H,by:'umair'}}:{}));});
       const r=plan(ls,pos),sum=k=>r.reduce((t,x)=>t+x.n[k],0),has=k=>pos.reduce((t,p)=>t+p[k].reduce((a,x)=>a+x.qty,0),0);
       if(sum('passed')>has('qcDispositions')||sum('sent')>has('stockTransfers')||r.some(x=>x.n.sent>x.n.passed||x.n.passed>x.line.units))bad=J([i,ls,r.map(x=>x.n)]).slice(0,600);
     }
@@ -80,7 +86,7 @@ module.exports=async function(){
 
   const stock=()=>{
     const S=world(),put=l=>S.put('urgent_units/'+l.id,(({id,...x})=>x)(l));S.put('pos/PO-1',po('PO-1',{qcDispositions:[row('passed','S',12,5),row('rafu','M',3,5)],stockTransfers:[sent('S',5,2)],packingReceipts:[{receiptId:'R',size:'S',qty:20,ts:iso(T-9*H)}]}));
-    put(line('a','TST1',40,{note:'<b>shop</b>',due:'2026-12-01',poId:'PO-1',sizes:{S:30,M:10}}));put(line('b','ZZZ9',7));put(line('c','TST1',5,{open:false,done:{at:T,by:'umair',byName:'Umair'}}));return S;
+    put(line('a','TST1',40,{note:'<b>shop</b>',due:'2026-12-01',poId:'PO-1',sizes:{S:30,M:10}}));put(line('b','ZZZ9',7));put(line('c','TST1',5,{open:false,back:{at:T,by:'umair',byName:'Umair',why:'x'}}));return S;
   };
   s.section('the tab, for QC and the test login');
   for(const u of['haris','faizan','shahmeer','claude']){
@@ -105,13 +111,19 @@ module.exports=async function(){
     const css=read('css/main.css'),b=css.slice(css.indexOf('/* qc-urgent START'),css.indexOf('/* qc-urgent END'));s.ok('its colours are the Studio variables',b.length>500&&!/#[0-9a-f]{3,8}\b/i.test(b.replace(/#main-content/g,'')));
   }
 
+  {
+    const S=stock();S.put('urgent_units/d',{code:'TST1',name:'Tee',units:8,note:'',at:T-60*H,by:'umair',byName:'Umair',open:false,done:{at:T-H,by:'umair',byName:'Umair'}});const p=await page(S,'haris');await p.tab();
+    s.eq('a line that arrived is read along: its 8 pieces are not given to the next line',J(p.nums()[0]),'["40","4","0"]');
+  }
+
   s.section('the list cannot be read');
   for(const [why,msg,says]of[['the rule is not live','Missing or insufficient permissions.',/the database does not allow it yet\. The other tabs work as usual/],['no internet','Failed to get document because the client is offline.',/Check the internet and try again\. The other tabs work as usual/]]){
     const S=stock(),p=await page(S,'haris');p.run("globalThis.__bad=true;globalThis.__gd=getDocs;getDocs=async q=>{if(__bad&&q.path==='urgent_units')throw Object.assign(new Error("+J(msg)+"),{code:'x'});return __gd(q);};");
     await p.tab('live');s.ok(why+': Live POs opens, the tab shows no number',/PO-1/.test(p.txt())&&p.all(k=>k.getAttribute&&k.getAttribute('data-qcd-tab')==='urgent')[0].textContent==='Urgent units',p.txt().slice(0,400));
     await p.tab();s.ok(why+': the tab says so',says.test(p.txt())&&!p.rows().length&&!/Nothing is urgent/.test(p.txt()),p.txt().slice(0,500));
     for(const t of SEVEN.filter(t=>!['urgent'].includes(t))){p.run('qcdSetTab('+J(t)+')');await sleep(10);s.ok(why+': '+t+' still opens',p.run('_qcd.tab')===t&&(h=>h.childNodes.length>0||String(h.innerHTML).length>50)(p.d.app.ctx.document.getElementById('qcd-host')),p.d.app.ctx.document.getElementById('qcd-host').innerHTML);}
-    p.run('__bad=false;qcdSetTab("urgent")');await sleep();s.eq(why+': "Try again" reads it',J([p.buttons(),(p.dom.click(p.all(k=>k.getAttribute&&k.getAttribute('data-qdy')==='urgent-refresh')[0]),await sleep(),p.rows().length)]),'[["Try again"],2]');
+    p.run('qcdSetTab("urgent")');await sleep();s.eq(why+': there is a button to try again',J(p.buttons()),'["Try again"]');p.run('__bad=false');p.dom.click(p.all(k=>k.getAttribute&&k.getAttribute('data-qdy')==='urgent-refresh')[0]);await sleep();s.eq(why+': it reads',p.rows().length,2);
+    p.run('__bad=true;_urg.lines=null;_urg.at=0;qcdSetTab("live");qcdSetTab("urgent")');await sleep();const none=p.rows().length;p.run('__bad=false;qcdSetTab("live");qcdSetTab("urgent")');await sleep();s.eq(why+': opening the tab again reads too, with nothing pressed',J([none,p.rows().length]),'[0,2]');
     p.run('__bad=true');p.dom.click(p.all(k=>k.getAttribute&&k.getAttribute('data-qdy')==='urgent-refresh')[0]);await sleep();s.ok(why+', later: the older list stays and says it may be old',/This list may be old/.test(p.txt())&&p.rows().length===2);
   }
   {

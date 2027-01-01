@@ -27,7 +27,7 @@ function makeStore(){
   S.colKeys=function(col){return[...docs.keys()].filter(k=>k.startsWith(col+'/')&&k.slice(col.length+1).indexOf('/')===-1).sort();};
   S.query=function(q){
     let keys=S.colKeys(q.path);
-    (q.wheres||[]).forEach(([f,op,v])=>{keys=keys.filter(k=>{const x=(docs.get(k)||{})[f];return op==='=='?x===v:op==='in'?v.indexOf(x)>-1:op==='>='?x>=v:op==='>'?x>v:false;});});
+    (q.wheres||[]).forEach(([f,op,v])=>{keys=keys.filter(k=>{const x=String(f).split('.').reduce((o,p)=>o==null?undefined:o[p],docs.get(k));return op==='=='?x===v:op==='in'?v.indexOf(x)>-1:op==='>='?x>=v:op==='>'?x>v:false;});});
     if(q.lim)keys=keys.slice(0,q.lim);
     return keys;
   };

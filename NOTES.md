@@ -50,6 +50,7 @@
 
 ## Done
 - 1 Jan 2027, v628 (branch claude/project-thread-infgl6, not live): Stitching's urgent units merged; QC has one look-only tab for them, `js/qc-urgent.js` (docs/claude/qc-department.md). Its database rule is a draft, not published. Test `qc-urgent`.
+- 1 Jan 2027, v629 (same branch): Stitching 8ad01c07 and QC flow v1 1e6f4f00 merged. Fault type `other` of QC flow v1 now needs words: our labels go with it (`qcbV1Fault`).
 - 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.
 - 31 Dec 2026 branch claude/small-faults-perf (draft PR): PostEx tab read = olkLoadWindow with `_postexFields()` (live 33,166 parcels: ~26 s -> ~5 s; the localStorage copy never fit, now written only up to 5,000 rows); Master Accounts maLoad starts the Store Accounts read beside the ma_* reads and paints without it (`_maMirrorStart`); Gate Pass tab count = `gpnAllCount()` (voided included). Tests: postex-load (new), master-accounts-screens, gp-nav. Gotcha: a new parcel field read by a PostEx screen must go into `_POSTEX_FIELDS` or the screen sees it undefined.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
@@ -2116,6 +2117,27 @@
 - Gotcha: browser writers (qcv1Who) cannot check the stamp signature (known gap); only core.verifyStamp does and no endpoint calls it.
 - sw.js v624.
 
+## QC fault "Other" with text (2 Jan 2027, branch claude/project-thread-ivken1, switch qcFlowV1 still OFF, no UI)
+- Ammar (mock comment): fault "other" asks what it was. Canonical shape: plain string (8 check ids) or `{type:'other',text}`; text required, trimmed, 3-60 chars, longer REFUSED (never cut); text on any other type ignored.
+- js/qc-flow.js: qcfFaultNormalize(f)->{ok,type,text,message,value}, qcfFaultLabel(f) ('other: text'), qcfFaultNote, qcfFaultComposeNote; used by qcfReworkEntry, qcfBundleCheckEncode/Decode.
+- Storage (v2 rules: `fault` string 1-40, `note` string <=200, `bundles` list of any shape; verified in qc-v2.readable.diff): rework + sort entries `fault`='other', text in `note` as "other: <text>" (rework: then " · own note", tag last); bundle item f:'other' + ft:text; rows on the PO fault + faultText. No new rule, 0 B.
+- js/qc-v1-write.js: qcv1SortFault takes one fault (string/object) or a map per bucket; summary capped 160 chars else refused; returns `texts` only when an other exists. qcv1Rework, qcv1RowExtra updated. js/production.js row adds faultText (1 line, only when fv.texts).
+- No B-stock item or claim-record fault writer exists in code (grep): nothing to change there; later claim record can call qcfFaultNormalize.
+- Tests: tests/qc-v1-fault-other.test.js (40). sw.js v625 (main v621).
+
+## QC v1 outside-review leads 1-4 (2 Jan 2027, branch claude/project-thread-ivken1, switch still OFF; all fixes behind qcv1On, flow 2)
+- Proof: tests/qc-v1-review-leads.test.js (54 checks; 33 of them FAIL on 4b90256d, run in a worktree). All four leads real.
+- L1 duplicate bundle: qcfBundleKey/qcfBundlesCounted/qcfLotBundlesAgainst (js/qc-flow.js) + qcv1LotProblem(...,lots,tickets) (js/qc-v1-write.js); phQcAddLot passes lr.rows (the lots read that the recon's lotCount + rev already bind: two PCs at once => one stale => merge retry => refused). No index doc, no rules bytes. Correction = phQcVoidLot then recount (void lots release their numbers). Over-cut stays reachable on purpose (manager close decides); only DUPLICATE refused.
+- L2 quantities: qcfLotBundlesOk now needs per-size bundle sums == lot size totals; tickets (`bundles` docs, read once before the tx by qcv1LotTickets via _phQcwBundlesFresh, only with the switch on) cap qty and fix size. A bundle number with no ticket is NOT refused (screen only offers ticket numbers; kept lenient).
+- L3 lockout: roster transition rows QCF_TRANSITION_PERSONAL (js/qc-flow.js) / TRANSITION_PERSONAL (netlify/lib/qc-pin-core.js): haris may stamp under login haris, faizan under faizan (own person only, no new right). Remove = set both to {}. Station logins still need OWNER-STEPS B lists. name-guard allow +1 haris/faizan in both files.
+- L4 clock: qcv1ClockReady/qcv1Now (js/qc-v1-write.js) use js/hrm.js hrmServerNow/hrmEnsureServerClock; phQcAddLot treats opts.now as the lot ID ms only (ph-write.js phQcBuildLot x.idNow), `at`/day/stamp window = server-synced time of the attempt; other QC writers (ph-qc-write.js _phQcwNowOf, production.js _qcNowMs, qcv1Who callers, js/qc-v1-pin.js cache) same. Stamp window is judged on the server-synced clock; if the sync fails the PC clock is used (and the rules refuse `at` >5 min off anyway). Screen call site js/qc-dept.js:988-989 needs NO change.
+- Gotchas: rework by faizan's own login is refused by design (his roster role is packing). Lots read cap 400 bundle tickets per PO (>400 = lot refused while the switch is on).
+- e2e: tests/e2e-qc/run.js + pin-e2e.js 7h: haris and faizan sign in through the login form (served copy with QCV1_USERS), real stamp, lot saved through the candidate rules. sw.js v626.
+
+## QC v1: clock check + station logins e2e (1 Jan 2027, head after this commit)
+- Clock source (verified): js/hrm.js:95 `fetch('/version.json',{method:'HEAD',cache:'no-store'})`, `Date` header (hrm.js:97-98, offset less half the RTT); qcv1Now/qcv1ClockReady (js/qc-v1-write.js:65-75) read hrmServerNow. sw.js:445 bypasses /version.json; netlify.toml:168 no-cache.
+- curl HEAD (verified, 15:22 UTC): groovyoperations.netlify.app and ops.groovypakistan.com /version.json: `date` == local clock to the second, `age: 0`, no-store. Reliable; NO code change. Residual: a failed sync is silent (offset 0 = PC clock).
+- e2e step 7i (tests/e2e-qc/pin-e2e.js, run.js `serve(...,rewrites)` + server3): qcteam + packing typed into the real login form. Served files today: form REFUSES both (no USER_DEFS row, no user_accounts doc) = OWNER-STEPS B needed. With test-only served rows + _PH_QC_USERS + switch: lot, stamped sort (qcteam), STN (packing) accepted; packing close-short refused by writer AND by rules (guard forced open), owner control accepted. 136 emulator checks.
 # Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2, urgent units, accounts and the review fixes on 1 Jan 2027, merged with main, sw v623; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
