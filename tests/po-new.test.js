@@ -421,3 +421,4 @@ module.exports=async function(){
    ok(!/blur\(/.test(css),'no blur');}
   return s;
 };
+module.exports._boot=boot;module.exports._ART=ART;   // for tests/kit-new-po.test.js
