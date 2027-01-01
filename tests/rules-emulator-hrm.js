@@ -163,6 +163,24 @@ function laterExpected(full,w){
     '/warehouse_receipts/{doc}':{'afnan,ammar,umair,claude':'ok,ok,no,no,no'}    // warehouse receipts
   };
   if(_NEWCOLL[full]){for(const k of Object.keys(_NEWCOLL[full]))if(k.split(',').indexOf(u)>-1)return{old:_LT_NONE,new:_NEWCOLL[full][k]};}
+  // Collections that exist ONLY in firestore.hrm.rules (the named database `hrm`; none is in firestore.rules), default deny in the old rulesets. Used only when RULES_FILE is that file
+  // (tests/rules-emulator-hrm-db.js). Exact per persona, same cell order; a persona not listed keeps old = new.
+  if(/firestore\.hrm\.rules$/.test(process.env.RULES_FILE||'')){
+    const _HRMONLY={
+      '/announcements/{id}':{'afnan,ammar,mustafa,arfat,umair,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // announcements
+      '/announcement_reads/{rid}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // announcement reads
+      '/kiosk_requests/{id}':{'afnan,ammar,claude':'ok,ok,no,no,no'},   // kiosk requests
+      '/job_openings/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // job openings
+      '/job_applicants/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // job applicants
+      '/interviews/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // interviews
+      '/onboarding_tasks/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // onboarding tasks
+      '/shift_requests/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // shift requests
+      '/purchase_prices/{variantId}':{'afnan,ammar':'ok,ok,ok,ok,ok','mustafa,arfat,umair,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // purchase price mirror
+      '/loan_requests/{id}':{'afnan,ammar,mustafa':'ok,ok,no,no,ok','arfat,claude':'ok,ok,no,no,no'},   // loan requests
+      '/loan_limits/{id}':{'afnan,ammar':'ok,ok,no,no,ok','mustafa,arfat,claude':'ok,ok,no,no,no'}    // loan limits
+    };
+    if(_HRMONLY[full]){for(const k of Object.keys(_HRMONLY[full]))if(k.split(',').indexOf(u)>-1)return{old:_LT_NONE,new:_HRMONLY[full][k]};}
+  }
   return null;
 }
 const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];
@@ -218,7 +236,11 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   const PROJ=process.env.EMU_PROJECT||'demo-hrm';   // a revert check may run several copies against ONE emulator, each in its own project (own data, own rules)
   const env=await initializeTestEnvironment({projectId:PROJ,firestore:Object.assign({rules:RULES},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
-  const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);});
+  // tests/rules-emulator-hrm-db.js points this suite at firestore.hrm.rules (the NAMED database `hrm`). That database holds the HRM collections only (js/hrm-db.js HRMDB_COLLECTIONS):
+  // `hrm_notifications` stays in the default database, and the product prices the purchase rule reads are its own mirror `purchase_prices` (same fields as `shopify_products`).
+  const HRMDB=/firestore\.hrm\.rules$/.test(process.env.RULES_FILE||'');
+  const seed=(p,data)=>env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),...p.split('/')),data);
+    if(HRMDB&&/^shopify_products\//.test(p))await setDoc(doc(c.firestore(),'purchase_prices',p.split('/')[1]),data);});
   const read=async p=>{let out=null;await env.withSecurityRulesDisabled(async c=>{const s=await getDoc(doc(c.firestore(),...p.split('/')));out=s.exists()?s.data():null;});return out;};
   const reset=()=>env.clearFirestore();
   const ID='e1';
@@ -999,7 +1021,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     async function replay(pre,changes,w){
       await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // the bell row (hrm_notifications) is written to the default database, never to `hrm`: it is left out when the rules under test are the hrm database's
+      changes.filter(c=>!(HRMDB&&/^hrm_notifications\//.test(c.path))).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();
     }
     const okAs=(label,pre,changes,allowed,denied)=>t(label,async()=>{
@@ -1374,9 +1397,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     const hp=hostOpt();
     const body={fields:{sku:{stringValue:'GD016-30'},product_id:{integerValue:'9001'},product_title:{stringValue:'Denim | Black'},color:{stringValue:'Black'},size:{stringValue:'30'},
       price:{doubleValue:2990.0},inventory_item_id:{stringValue:'5001'},status:{stringValue:'active'}}};
-    const rr=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{method:'PATCH',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:JSON.stringify(body)});
+    const rr=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/'+(HRMDB?'purchase_prices':'shopify_products')+'/2002',{method:'PATCH',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:JSON.stringify(body)});
     if(!rr.ok)throw new Error('could not seed the double price: '+rr.status);
-    const stored=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{headers:{authorization:'Bearer owner'}}).then(x=>x.json());
+    const stored=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/'+(HRMDB?'purchase_prices':'shopify_products')+'/2002',{headers:{authorization:'Bearer owner'}}).then(x=>x.json());
     if(stored.fields.price.doubleValue===undefined)throw new Error('the emulator stored it as an integer, the test proves nothing: '+JSON.stringify(stored.fields.price));
     await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{variantId:'2002'})));});
 
@@ -1590,8 +1613,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await seed('shopify_inventory_snapshots/2026-12-08',{items:{'5001':{available:7}},snapshot_at:Date.now()});await dSeedP(PA,UMAIR);
     const {where}=dep('firebase/firestore');const db=as(UMAIR);
     await assertSucceeds(getDocs(collection(db,'staff_directory')));await assertSucceeds(getDoc(doc(db,'staff_directory','e1')));
-    await assertSucceeds(getDocs(query(collection(db,'shopify_products'),where('status','==','active'))));await assertSucceeds(getDoc(doc(db,'shopify_products','1001')));
-    await assertSucceeds(getDoc(doc(db,'shopify_inventory_snapshots','2026-12-08')));await assertSucceeds(getDoc(doc(db,'hrm_discounts','current')));
+    const PC=HRMDB?'purchase_prices':'shopify_products';   // in database `hrm` the prices are read from the mirror; the stock snapshots are not an HRM collection
+    await assertSucceeds(getDocs(query(collection(db,PC),where('status','==','active'))));await assertSucceeds(getDoc(doc(db,PC,'1001')));
+    if(!HRMDB)await assertSucceeds(getDoc(doc(db,'shopify_inventory_snapshots','2026-12-08')));await assertSucceeds(getDoc(doc(db,'hrm_discounts','current')));
     await assertSucceeds(getDocs(collection(db,'employee_purchases')));});
   await t('D: Umair can NOT read employees or payslips any more (get or list), nor loans, advances, policies, payroll runs or increment logs',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));await seed('loans/l1',{employeeId:'e1'});await seed('advance_requests/a1',{employeeId:'e1'});await seed('hrm_policies/main',{x:1});
@@ -1600,7 +1624,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertFails(getDoc(doc(db,c,i)));await assertFails(getDocs(collection(db,c)));}});
   await t('D: Umair\'s other reads are unchanged: pos, gate passes, fulfilment reports, warehouse sales, notifications, profiles (all still readable)',async()=>{await dWorld();
     for(const [c,i] of [['pos','PO-001'],['gatepasses','g1'],['fulfillment_reports','2026-12-01'],['wh_sales','SO0001'],['hrm_notifications','n1'],['user_profiles','u1'],['store_items','s1']]){
-      await seed(c+'/'+i,{x:1,forUser:'umair'});await assertSucceeds(getDoc(doc(as(UMAIR),c,i)));}});
+      await seed(c+'/'+i,{x:1,forUser:'umair'});   // database `hrm` holds none of these (default-deny there): the same read is REFUSED, so nothing outside the HRM set leaks through it
+      if(HRMDB)await assertFails(getDoc(doc(as(UMAIR),c,i)));else await assertSucceeds(getDoc(doc(as(UMAIR),c,i)));}});
   await t('D: employees and payslips are readable by owners, Mustafa, Arfat and QA (all), a worker (only his own record and slip), and nobody else (17 Dec 2026 narrowing; not a signed-out caller)',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));
     for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA]){
@@ -1725,7 +1750,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     async function rp(pre,changes,w){
       await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // the bell row (hrm_notifications) is written to the default database, never to `hrm`: it is left out when the rules under test are the hrm database's
+      changes.filter(c=>!(HRMDB&&/^hrm_notifications\//.test(c.path))).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}
     const ALL=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
     const only=(allowed)=>ALL.filter(w=>!allowed.includes(w));
@@ -2183,7 +2209,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     async function rpE(pre,changes,w){
       await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // the bell row (hrm_notifications) is written to the default database, never to `hrm`: it is left out when the rules under test are the hrm database's
+      changes.filter(c=>!(HRMDB&&/^hrm_notifications\//.test(c.path))).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}
     const lblE=(l,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(l+': '+String(e&&e.message||e).split('\n')[0]);});
     const sameE=(pre,ch,allowed,tag)=>(async()=>{for(const w of allowed)await lblE(tag+' as '+enm(w),assertSucceeds(rpE(pre,ch,w)));for(const w of E_ALL.filter(x=>!allowed.includes(x)))await lblE(tag+' denied '+enm(w),assertFails(rpE(pre,ch,w)));})();
