@@ -105,17 +105,22 @@ module.exports=async function(){
     const ON0={'js/qc-v1-write.js':ON['js/qc-v1-write.js']};   // the switch only: _PH_QC_USERS / QCD_USERS / USER_DEFS exactly as committed
     const fs=require('fs'),path=require('path'),vm=require('vm'),harness=require('./harness');
     const ROOT=path.join(__dirname,'..');
-    const gates={};
-    for(const u of ['haris','faizan','shahmeer','qcteam','packing']){
-      const a=harness.loadApp({files:[],session:{u:u,name:u,role:'worker'},globals:{currentPage:'qc-dept',allPOs:[],localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
-      ['js/auth.js','js/ph-core.js','js/ph-data.js','js/qc-flow.js','js/qc-v1-write.js','js/qc-dept.js','js/production.js'].forEach(f=>{
-        let src=fs.readFileSync(path.join(ROOT,f),'utf8');((ON0[f])||[]).forEach(([x,y])=>{src=src.split(x).join(y);});vm.runInContext(src,a.ctx,{filename:f});});
-      a.run('session='+J({u:u,name:u,role:'worker'}));
-      gates[u]=a.run('JSON.stringify({qc:phCanQc('+J(u)+'),ops:phCanQcOps('+J(u)+'),recv:qcdCan("receive"),disp:qcdCan("disposition-record"),rec:_qcCanRecord(),on:qcv1On('+J(u)+'),def:USER_DEFS.some(function(d){return d.u==='+J(u)+';})})');
-      gates[u]=JSON.parse(gates[u]);
-    }
+    const gatesOf=(mutation)=>{
+      const g={};
+      for(const u of ['haris','faizan','shahmeer','qcteam','packing']){
+        const a=harness.loadApp({files:[],session:{u:u,name:u,role:'worker'},globals:{currentPage:'qc-dept',allPOs:[],localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+        ['js/auth.js','js/ph-core.js','js/ph-data.js','js/qc-flow.js','js/qc-v1-write.js','js/qc-dept.js','js/production.js'].forEach(f=>{
+          let src=fs.readFileSync(path.join(ROOT,f),'utf8');((mutation[f])||[]).forEach(([x,y])=>{src=src.split(x).join(y);});vm.runInContext(src,a.ctx,{filename:f});});
+        a.run('session='+J({u:u,name:u,role:'worker'}));
+        g[u]=JSON.parse(a.run('JSON.stringify({qc:phCanQc('+J(u)+'),ops:phCanQcOps('+J(u)+'),recv:qcdCan("receive"),disp:qcdCan("disposition-record"),rec:_qcCanRecord(),on:qcv1On('+J(u)+'),off:authStationOff('+J(u)+'),def:USER_DEFS.some(function(d){return d.u==='+J(u)+';})})'));
+      }
+      return g;
+    };
+    const gates=gatesOf(ON0),gatesOff=gatesOf({});
     s.ok('haris, faizan, shahmeer pass every old gate and the switch is on for them',['haris','faizan','shahmeer'].every(u=>gates[u].qc&&gates[u].ops&&gates[u].recv&&gates[u].disp&&gates[u].rec&&gates[u].on),J(gates));
-    s.ok('the two station logins are in NO old list today (phCanQc, qcdCan, USER_DEFS): their floor saves are refused until OWNER-STEPS B is done',['qcteam','packing'].every(u=>!gates[u].qc&&!gates[u].recv&&!gates[u].def),J(gates));
+    s.ok('the two station logins have a USER_DEFS row, and with the switch ON pass every old gate (phCanQc, qcdCan, _qcCanRecord) and are not off',['qcteam','packing'].every(u=>gates[u].def&&gates[u].qc&&gates[u].ops&&gates[u].recv&&gates[u].disp&&gates[u].rec&&gates[u].on&&!gates[u].off),J(gates));
+    s.ok('with the switch OFF the two station logins pass NO old gate (phCanQc, qcdCan, _qcCanRecord) and are off (refused sign-in): today\'s app gives them nothing',['qcteam','packing'].every(u=>gatesOff[u].def&&!gatesOff[u].qc&&!gatesOff[u].ops&&!gatesOff[u].recv&&!gatesOff[u].disp&&!gatesOff[u].on&&gatesOff[u].off),J(gatesOff));
+    s.ok('with the switch OFF haris, faizan and shahmeer keep exactly their old rights and are never off',['haris','faizan','shahmeer'].every(u=>gatesOff[u].qc&&gatesOff[u].recv&&!gatesOff[u].on&&!gatesOff[u].off),J(gatesOff));
     const S=fresh();
     const mk=u=>makeDevice(S,u,u,{extraFiles:EXTRA,mut:ON0});
     const devs={haris:mk('haris'),faizan:mk('faizan'),shahmeer:mk('shahmeer'),qcteam:mk('qcteam')};
@@ -138,8 +143,13 @@ module.exports=async function(){
     s.ok('Faizan\'s stamp on login haris is refused',!r.ok,r.msg);
     r=await devs.faizan.receive('PO-404',{S:20},{bundles:[{id:'502',size:'S',qty:20}],pin:own('haris','faizan')});
     s.ok('Haris\'s stamp on login faizan is refused',!r.ok,r.msg);
-    r=await devs.qcteam.receive('PO-404',{S:20},{bundles:[{id:'502',size:'S',qty:20}],pin:own('haris','qcteam')});
-    s.ok('the QC Team login is still refused by the old lists (not in _PH_QC_USERS): needs OWNER-STEPS B before it can act',!r.ok,r.msg);
+    r=await devs.qcteam.receive('PO-404',{S:20},{bundles:[{id:'502',size:'S',qty:20}],pin:own('faizan','qcteam')});
+    s.ok('switch ON: the QC Team login refuses a packer\'s stamp (Faizan is on the packing roster, not the QC Team one)',!r.ok,r.msg);
+    r=await devs.qcteam.receive('PO-404',{S:20},{bundles:[{id:'507',size:'S',qty:20}],pin:own('rida','qcteam')});
+    s.ok('switch ON: the QC Team login saves a lot with the stamp of Rida (QC checker on its roster)',r.ok,r.msg);
+    const Soff=fresh(),dOff=makeDevice(Soff,'qcteam','qcteam',{extraFiles:EXTRA,mut:{}});await dOff.refresh();
+    r=await dOff.receive('PO-404',{S:20},{bundles:[{id:'508',size:'S',qty:20}],pin:own('rida','qcteam')});
+    s.ok('switch OFF: the QC Team login is refused by the old lists (not the QC floor) even with Rida\'s stamp: nothing is written',!r.ok&&Object.keys(Soff.colKeys?Soff.colKeys('po_qc_lots'):[]).length===0,r.msg);
     // the roster mirror: browser and server say the same about the transition rows
     const core=require('../netlify/lib/qc-pin-core');
     const a=devs.haris.app;

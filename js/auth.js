@@ -22,6 +22,10 @@ const USER_DEFS=[
   {u:'zohaib', email:'zohaib@groovy.op', name:'Zohaib', role:'worker', title:'Bundling Incharge',  canPO:false,canFabric:false, stages:['bundling']},
   {u:'uzaib',  email:'uzaib@groovy.op',  name:'Kashif', role:'viewer', title:'Cutting & Fabric',   canPO:false,canFabric:true,  stages:['cutting']},
   {u:'faizan', email:'faizan@groovy.op', name:'Faizan', role:'packing',title:'QC Ops · Packing', canPO:false,canFabric:false, stages:[]},
+  // The two shared QC-flow department logins (1 Jan 2027). Inert until an owner creates the Firebase Auth users (docs/claude/qc-department.md); every QC save on them
+  // needs a per-person PIN stamp (js/qc-flow.js qcfStampRequired). Their QC rights come from js/ph-data.js / js/qc-dept.js / js/embellishments.js ONLY while the switch is on (js/qc-v1-write.js qcv1On).
+  {u:'qcteam', email:'qcteam@groovy.op', name:'QC Team',      role:'worker',  title:'QC Team login',      canPO:false,canFabric:false, stages:['qc']},
+  {u:'packing',email:'packing@groovy.op',name:'Packing Team', role:'packing', title:'Packing Team login', canPO:false,canFabric:false, stages:[]},
   {u:'umair',  email:'umair@groovy.op',  name:'Umair',  role:'fulfillment', title:'Fulfilment',    canPO:false,canFabric:false, stages:[]},
   // Marketing module (Sept 2026). Keep isContentOpsLead() in
   // firestore.rules in step with this email.
@@ -205,7 +209,12 @@ function canApprovePaidPR(){ return !!(session && session.canApprovePaidPR===tru
 function canEditScoring(){ return !!(session && session.canEditScoring===true); }
 // Packing/dispatch role (Faizan) — receives finished pieces, runs QC handoff
 // reconciliation, and books stock transfers. Username/role gated.
-function isPacking(){ return !!(session && session.role==='packing'); }
+function isPacking(){ return !!(session && session.role==='packing' && !authStationOff(session.u)); }
+// The two shared QC-flow station logins (qcteam, packing; 1 Jan 2027) are usable ONLY while the QC flow switch is on for them (js/qc-v1-write.js qcv1On: QCV1_ALL or QCV1_USERS, read at call time,
+// typeof-guarded: a build without that file, or with the switch off, answers "off"). Off = the login is refused at all three sign-in sites and the old role rights (isPacking) are withheld, so adding
+// their USER_DEFS rows and creating their Firebase accounts before the switch gives them nothing. Everyone else is never a station: false.
+const AUTH_QC_STATIONS=Object.freeze(['qcteam','packing']);
+function authStationOff(u){return AUTH_QC_STATIONS.indexOf(String(u||''))>-1&&!(typeof qcv1On==='function'&&qcv1On(String(u))===true);}
 window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
@@ -221,6 +230,7 @@ window.doLogin=async function(){
   // The Denim externals sign in with their full email (their username is only a key); an exact, lowercased match on a USER_DEFS email maps to that username.
   let def=USER_DEFS.find(x=>x.u===u)||USER_DEFS.find(x=>String(x.email||'').toLowerCase()===u);
   if(def)u=def.u;
+  if(def&&authStationOff(def.u)){uEl.classList.add('l-error');_loginShake();showToast('This login is not switched on yet. Ask Afnan or Ammar.',true);return;}
   // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
   // goes on to Firebase; the account is resolved after sign-in (below).
   if(!def&&!_gvSignupUsernameOk(u)){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
@@ -925,7 +935,7 @@ function _authRestoreDecision(user,tabU,keepFlag,rememberedU,defs){
   const email=String(user&&user.email||'').toLowerCase();
   const def=(email&&list.find(x=>String(x.email||'').toLowerCase()===email))
     ||(tabU&&list.find(x=>x.u===tabU))||null;
-  if(!def)return{def:null,allow:false,cold:false};
+  if(!def||authStationOff(def.u))return{def:null,allow:false,cold:false};
   if(tabU&&tabU===def.u)return{def,allow:true,cold:false};
   // A session from before this shipped carries no flag: it was kept only
   // if the old build had remembered this username.
@@ -1661,7 +1671,7 @@ window.loginWithFingerprint=async function(pick,opts){
     const c=await signInWithCustomToken(auth,res.token);
     const email=String((c.user&&c.user.email)||res.email||'').toLowerCase();
     const def=USER_DEFS.find(x=>String(x.email||'').toLowerCase()===email);
-    if(!def){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
+    if(!def||authStationOff(def.u)){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
     session=_gvSessionFrom(def,c.user.uid);
     _authStore('groovy-keep-signed-in','1');_authStore('groovy_remembered_user',def.u);
     window._loginRememberAccount(def.u,def.name);

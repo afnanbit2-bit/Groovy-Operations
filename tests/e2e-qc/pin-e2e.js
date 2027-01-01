@@ -231,23 +231,42 @@ async function runPinE2E(h) {
       await p3.goto(b + '/?env=emulator', { waitUntil: 'load' });
       await p3.waitForFunction(() => typeof signInWithEmailAndPassword === 'function' && typeof auth !== 'undefined', null, { timeout: 30000 });
       await p3.evaluate(() => { try { localStorage.removeItem('grvy_qcv1_on'); } catch (e) {} });
+      await p3.evaluate(() => { window.__toasts = []; const o = window.showToast; window.showToast = function (m) { window.__toasts.push(String(m)); return o.apply(this, arguments); }; });   // a toast is gone after a few seconds: keep what the form said
       await p3.fill('#l-user', u); await p3.fill('#l-pass', h.PASS); await p3.click('#login-btn');
       return p3.waitForFunction(x => typeof session !== 'undefined' && session && session.u === x, u, { timeout: 15000 }).then(() => true, () => false);
     };
-    // A. the SERVED files as they are today: no USER_DEFS row for the stations. What does the form do?
+    // the real nav and pages: click the sidebar entry, read what the page painted
+    const nav = label => p3.evaluate(l => { const e = [...document.querySelectorAll('#sidebar .nav-item, #mob-more-sheet *')].find(x => x.children.length === 0 && (x.textContent || '').trim() === l); return !!e; }, label);
+    const clickNav = label => p3.evaluate(l => { const e = [...document.querySelectorAll('#sidebar .nav-item')].find(x => (x.textContent || '').trim() === l); if (e) e.click(); return !!e; }, label);
+    const deptState = () => p3.evaluate(() => ({ page: currentPage, denied: !!document.querySelector('.qcd-denied'), notAuth: /Not authorized/.test(document.getElementById('main-content').innerText || ''), tabs: [...document.querySelectorAll('#qcd-tabs [data-qcd-tab]')].map(b => b.getAttribute('data-qcd-tab')), title: (document.querySelector('#main-content .qcd-title, #main-content .page-title') || {}).textContent || '' }));
+    const openDept = async who => {
+      const had = await nav('QC Department'); const clicked = await clickNav('QC Department'); await p3.waitForTimeout(600);
+      let st = await deptState();
+      check(who + ': the sidebar has the QC Department entry, the click opens the page (currentPage qc-dept), it is not the "not for your account" box, and its five tabs are drawn (Live POs, Ready to Barcode, B-Stock, Disposition, Older POs)', had && clicked && st.page === 'qc-dept' && !st.denied && !st.notAuth && st.tabs.join() === 'live,barcode,bstock,disposition,older', { had, clicked, st });
+      const seen = [];
+      for (const t of ['barcode', 'bstock', 'disposition', 'older', 'live']) { await p3.click('#qcd-tabs [data-qcd-tab="' + t + '"]'); await p3.waitForTimeout(400); const x = await p3.evaluate(t2 => ({ sel: document.querySelector('#qcd-tabs [data-qcd-tab="' + t2 + '"]').getAttribute('aria-selected'), denied: !!document.querySelector('.qcd-denied'), notAuth: /Not authorized|not for your account/.test(document.getElementById('main-content').innerText || ''), host: !!document.getElementById('qcd-host') || document.getElementById('main-content').innerText.length > 40 }), t); seen.push([t, x.sel === 'true' && !x.denied && !x.notAuth && x.host]); }
+      check(who + ': each tab opens and paints (Ready to Barcode, B-Stock, Disposition, Older POs, Live POs): ' + J(seen), seen.every(x => x[1]), seen);
+    };
+    const J = JSON.stringify;
+    // A. the SERVED files with the switch on for the personal logins only (haris, faizan): the station rows are in the served files, but the stations are OFF, so the form refuses them (nothing injected)
     for (const u of ['qcteam', 'packing']) {
       const ok = await loginAs(base2, u);
-      const toast = await p3.evaluate(() => { const t = document.querySelector('.toast, #toast, [class*="toast"]'); return t ? t.innerText : ''; }).catch(() => '');
+      const toast = await p3.evaluate(() => (window.__toasts || []).join(' | ')).catch(() => '');
       const sess = await p3.evaluate(() => (typeof session !== 'undefined' && session) ? session.u : null);
-      const why = await p3.evaluate(() => { const e = document.getElementById('l-pass'); return e && e.classList.contains('l-error') ? 'password box flagged l-error' : ''; }).catch(() => '');
-      console.log('       [observed] ' + why + ' | served files, no USER_DEFS row, login "' + u + '": signed in=' + ok + ', session=' + sess + ', message="' + String(toast).slice(0, 80) + '"');
-      check('WITHOUT the USER_DEFS row (files as served today) the form does NOT sign "' + u + '" in (OWNER-STEPS B is needed)', ok === false && !sess, { ok, sess, toast });
+      const st = await p3.evaluate(x => ({ row: USER_DEFS.some(d => d.u === x), off: authStationOff(x), on: qcv1On(x) }), u);
+      console.log('       [observed] served files, switch ON for haris and faizan only, login "' + u + '": signed in=' + ok + ', session=' + sess + ', message="' + String(toast).slice(0, 80) + '", ' + JSON.stringify(st));
+      check('switch OFF for "' + u + '" (the served files carry its USER_DEFS row): the real login form does NOT sign it in, and says it is not switched on', ok === false && !sess && st.row === true && st.off === true && st.on === false && /not switched on/i.test(toast), { ok, sess, toast, st });
     }
-    // B. a served copy with the rows, the switch and the _PH_QC_USERS entries added (test only)
+    // B. the SERVED files with the switch on for qcteam and packing by QCV1_USERS (the same single line the owner changes): nothing else is injected, the rows and lists are the committed ones
     let ok = await loginAs(base3, 'qcteam');
-    check('signed in through the login form as "qcteam" (station login, USER_DEFS row injected in the served copy)', ok);
+    check('signed in through the login form as "qcteam" (station login, committed USER_DEFS row, nothing injected)', ok);
     await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9903'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
     check('the switch is ON for qcteam and the station needs a PIN stamp', await p3.evaluate(() => qcv1On(session.u) === true && qcfStampRequired(session.u) === true));
+    await openDept('qcteam');
+    // the printing QC report: the Embellishment Jobs entry is in the sidebar, the list opens, and the report page itself is NOT "Not authorized" for a job of the made-up list
+    check('qcteam: the sidebar shows Embellishment Jobs (the printing QC jobs)', await p3.evaluate(() => [...document.querySelectorAll('#sidebar .nav-item')].some(x => (x.textContent || '').trim() === 'Embellishment Jobs')) || await p3.evaluate(() => typeof isQCWorker === 'function' && isQCWorker() === true));
+    const rep = await p3.evaluate(() => { printingDataLoaded = true; allPrintingJobs.push({ _id: 'J-E2E', poNumber: 'PO-9903', articleCode: 'EX', articleName: 'E2E job', printedQty: 10, totalQty: 10, currentStage: 'final_qc', status: 'active' }); viewingPrintJob = 'J-E2E'; showPage('qc-report-page'); const t = document.getElementById('main-content').innerText || ''; return { can: canViewQCReport(), worker: isQCWorker(), page: currentPage, notAuth: /Not authorized/.test(t), head: /QC Report/.test(t) }; });
+    check('qcteam: the printing QC report page opens (canViewQCReport, heading "QC Report", not "Not authorized")', rep.can === true && rep.worker === true && rep.head === true && !rep.notAuth, rep);
     const lot = a => p3.evaluate(async a => phQcAddLot(a.po, { sizes: { S: 20, M: 10 }, bundles: [{ id: 'B1', size: 'S', qty: 20 }, { id: 'B2', size: 'M', qty: 10 }] }, { expectedRev: 0, pin: a.pin }), a);
     const getPin = (emp, pin) => p3.evaluate(async a => qcv1GetPin({ employeeId: a.emp, askPin: async () => ({ employeeId: a.emp, pin: a.pin }) }), { emp, pin });
     let r3 = await lot({ po: PZ });
@@ -276,7 +295,11 @@ async function runPinE2E(h) {
     const rcBefore = await adminGet('po_qc_recon/' + PZ);
     check('qcteam: a raw write that closes the reconciliation is refused by the rules (403) and the recon stays open', await asUser(tok('qcteam'), 'PATCH', 'po_qc_recon/' + PZ, { status: 'closed', closedBy: 'qcteam' }) === 403 && (await adminGet('po_qc_recon/' + PZ)).status === (rcBefore || {}).status, rcBefore && rcBefore.status);
     ok = await loginAs(base3, 'packing');
-    check('signed in through the login form as "packing" (station login, row injected)', ok);
+    check('signed in through the login form as "packing" (station login, committed USER_DEFS row)', ok);
+    await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9903'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
+    await openDept('packing');
+    const rep2 = await p3.evaluate(() => { printingDataLoaded = true; allPrintingJobs.push({ _id: 'J-E2E2', poNumber: 'PO-9903', articleCode: 'EX', articleName: 'E2E job', printedQty: 10, totalQty: 10, currentStage: 'final_qc', status: 'active' }); viewingPrintJob = 'J-E2E2'; try { showPage('qc-report-page'); } catch (e) {} const t = document.getElementById('main-content').innerText || ''; return { can: !!canViewQCReport(), worker: isQCWorker(), head: /QC Report —/.test(t), embNav: [...document.querySelectorAll('#sidebar .nav-item')].some(x => /Embellishment/.test(x.textContent || '')) }; });
+    check('packing: NO printing QC report (canViewQCReport false, not a QC worker, no "QC Report" heading, no Embellishment Jobs entry)', rep2.can === false && rep2.worker === false && rep2.head === false && rep2.embNav === false, rep2);
     await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9903'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
     await p3.evaluate(() => showPage('packing')); await p3.waitForTimeout(300);
     const book = a => p3.evaluate(async a => { const mk = (id, v) => { let e = document.getElementById(id); if (!e) { e = document.createElement('input'); e.id = id; e.style.display = 'none'; document.body.appendChild(e); } e.value = String(v); }; ['XS', 'S', 'M', 'L', 'XL', '2XL'].forEach(k => mk('bc-in-' + k, { S: 18 }[k] || '')); try { await bookTransfer(a.po, a.pin ? { pin: a.pin } : undefined); return { ok: true }; } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, a);

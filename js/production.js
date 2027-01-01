@@ -551,7 +551,8 @@ function _qcQaRefused(){if(!_qcQaView())return false;showToast('View only — th
 // The screens draw their buttons with (isPacking || owner/manager); this is that test plus Haris, so no screen a person can use today loses a writer.
 // Everyone else (Sami csr_lead, other workers, viewers, store, fulfilment, designers, partners, signed-out) is refused with nothing written.
 function _qcStockWriter(){
-  const r=typeof session!=='undefined'&&session?session.role:'';
+  // a station login whose QC flow switch is off (js/auth.js authStationOff) has no role here: the same test as isPacking()
+  const r=typeof session!=='undefined'&&session?(session.role==='packing'&&typeof isPacking==='function'&&isPacking()!==true?'':session.role):'';
   if(r==='owner'||r==='manager'||r==='packing')return true;
   return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
 }

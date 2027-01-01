@@ -7,7 +7,9 @@
 const LEGACY_LOGIN_USERNAMES = [
   'afnan', 'ammar', 'mustafa', 'arfat', 'raees', 'haris', 'abbas', 'waqas',
   'asghar', 'zohaib', 'uzaib', 'faizan', 'umair', 'daniyal', 'sami', 'saim',
-  'babar', 'takhlique', 'denim_accounts', 'denim_restock', 'claude'
+  'babar', 'takhlique', 'denim_accounts', 'denim_restock', 'claude',
+  // the two shared QC-flow station logins (1 Jan 2027; js/auth.js USER_DEFS)
+  'qcteam', 'packing'
 ];
 const LEGACY_SET = new Set(LEGACY_LOGIN_USERNAMES);
 function isLegacyLoginUsername(u) { return LEGACY_SET.has(String(u == null ? '' : u).trim().toLowerCase()); }

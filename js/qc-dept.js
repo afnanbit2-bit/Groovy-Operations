@@ -16,6 +16,7 @@ const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
 const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
+const QCD_STATION_USERS=Object.freeze({qcteam:QCD_FULL,packing:QCD_FULL});   // read by qcdAccess ONLY when qcv1On(u): QCD_USERS above is unchanged
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -38,7 +39,9 @@ function _qcdWho(u){
 // {tabs, receive, dispRecord} for a username, or null (own-property lookup: a name like "constructor" is nobody).
 function qcdAccess(u){
   const w=_qcdWho(u);
-  return w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:null;
+  if(w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w))return QCD_USERS[w];
+  // the two shared station logins (1 Jan 2027): the SAME full shape as the floor, but only while the QC flow switch is ON for them (js/qc-v1-write.js qcv1On, typeof-guarded); switch off = nobody, as before
+  return w&&Object.prototype.hasOwnProperty.call(QCD_STATION_USERS,w)&&typeof qcv1On==='function'&&qcv1On(w)===true?QCD_STATION_USERS[w]:null;
 }
 function qcdCanSee(u){return qcdAccess(u)!==null;}
 // 'tab:<id>' | 'receive' | 'disposition-record'

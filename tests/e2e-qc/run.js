@@ -3,7 +3,7 @@
    REFUSES TO START (exit 1) unless tests/e2e-qc/guard.js is satisfied; aborts every request that leaves this machine and FAILS if one goes to a Firebase / Google API host.
    The app is pointed at the emulators by js/env.js itself (?env=emulator on 127.0.0.1): no served file is edited. Made-up accounts and POs only (PO-99xx, EX- names).
    Screens of the new flow do not exist yet (mock not approved): where a step has no screen it drives the real window function (phQcAddLot, qcResolveRework, qcUndoRework,
-   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". Step 7i covers the STATION logins (qcteam, packing) through the typed login form: with a test-only served copy that adds their USER_DEFS rows, _PH_QC_USERS entries and the switch (nothing on disk changes; the run also shows that WITHOUT the rows the form refuses them).
+   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". Step 7i covers the STATION logins (qcteam, packing) through the typed login form: with the COMMITTED rows and lists and a served copy that only sets QCV1_USERS for them (the switch); the run also shows the form refuses them while the switch is off, and that each station's real pages open (the QC Department and its five tabs; the printing QC report for qcteam only).
    NOT covered: the real rules publish, a phone, real Firebase. */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
@@ -98,9 +98,8 @@ function serve(usersOn, rewrites) {   // rewrites: { '/js/x.js': [[from, to], ..
   const base = 'http://127.0.0.1:' + server.address().port;
   const server2 = serve(['haris', 'faizan']); await new Promise(r => server2.listen(0, '127.0.0.1', r));   // step 7h: the personal logins haris and faizan, switch on for them
   const base2 = 'http://127.0.0.1:' + server2.address().port;
-  // step 7i: the two STATION logins. Their USER_DEFS rows, _PH_QC_USERS entries and the switch do not exist in the served files until OWNER-STEPS B: this served copy adds them (test only, emulator only).
-  const STATION_ROWS = "  {u:'qcteam', email:'qcteam@groovy.op', name:'QC Team',      role:'worker',  title:'QC Team login',      canPO:false,canFabric:false, stages:['qc']},\n  {u:'packing',email:'packing@groovy.op',name:'Packing Team', role:'packing', title:'Packing Team login', canPO:false,canFabric:false, stages:[]},\n";
-  const server3 = serve(['qcteam', 'packing'], { '/js/auth.js': [['const USER_DEFS=[\n', 'const USER_DEFS=[\n' + STATION_ROWS]], '/js/ph-data.js': [["['faizan','haris','shahmeer']", "['faizan','haris','shahmeer','qcteam','packing']"]] });
+  // step 7i: the two STATION logins. Their USER_DEFS rows and list entries are committed (js/auth.js, js/ph-data.js, js/qc-dept.js, js/embellishments.js) and gated by the switch: this served copy only sets QCV1_USERS for them (the one line the owner changes); nothing else is injected.
+  const server3 = serve(['qcteam', 'packing']);
   await new Promise(r => server3.listen(0, '127.0.0.1', r));
   const base3 = 'http://127.0.0.1:' + server3.address().port;
   const browser = await chromium.launch({ args: ['--no-proxy-server'] });

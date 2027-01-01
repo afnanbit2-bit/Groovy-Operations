@@ -23,7 +23,8 @@ function isObserver(){          return session&&(session.role==='owner'||session
 function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
 function isStitchWorker(){      return _pu()&&session.u==='waqas'; }
-function isQCWorker(){          return _pu()&&['haris','shahmeer'].includes(session.u); }
+// The QC Team station login (1 Jan 2027; mirror: the rules' QC-report list) counts as a QC worker ONLY while the QC flow switch is on for it (qcv1On, typeof-guarded); off = exactly haris and shahmeer as before.
+function isQCWorker(){          return _pu()&&(['haris','shahmeer'].includes(session.u)||(session.u==='qcteam'&&typeof qcv1On==='function'&&qcv1On('qcteam')===true)); }
 function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'); }
 function canViewQCReport(){     return session&&(isObserver()||isQCWorker()||session.u==='haris'); }
 

@@ -15,23 +15,35 @@ module.exports=async function(){
     return a;
   };
   const a=load();
+  // The two station logins (qcteam, packing; 1 Jan 2027) are in the old lists ONLY while the QC flow switch is on (qcv1On): the comparison for them runs with js/qc-v1-write.js loaded and QCV1_ALL=true; with the switch off they get nothing.
+  const STATIONS=['qcteam','packing'];
+  const loadOn=()=>{const b=load();let src=read('js/qc-v1-write.js').replace('const QCV1_ALL=false;','const QCV1_ALL=true;');vm.runInContext(src,b.ctx,{filename:'js/qc-v1-write.js'});return b;};
+  const aOn=loadOn();
   const defs=JSON.parse(a.run('JSON.stringify(USER_DEFS.map(d=>({u:d.u,role:d.role})))')).concat([{u:'shahmeer',role:'worker'}]);
   // today's printing QC report lists, taken from embellishments.js itself
   const emb=read('js/embellishments.js');
   const grab=n=>{const m=emb.match(new RegExp('function '+n+'\\(\\)[^\\n]*'));if(!m)throw new Error('missing '+n);return m[0];};
-  const embOf=(u,role)=>{
-    const ctx=vm.createContext({session:{u:u,role:role}});
+  const embOf=(u,role,on)=>{
+    const ctx=vm.createContext({session:{u:u,role:role},qcv1On:on?()=>true:undefined});
     vm.runInContext(['_pu','isObserver','isQCWorker','canViewQCReport'].map(grab).join('\n'),ctx);
     return vm.runInContext('({w:isQCWorker(),v:!!canViewQCReport()})',ctx);
   };
   s.section('every account: new map == old lists');
   let same=true,why='';
   for(const d of defs){
-    const o=JSON.parse(a.run('JSON.stringify({see:qcdCanSee("'+d.u+'"),recv:qcdCan("receive","'+d.u+'"),disp:qcdCan("disposition-record","'+d.u+'"),floor:phCanQc("'+d.u+'"),ops:phCanQcOps("'+d.u+'"),manage:phCanManage("'+d.u+'")})'));
-    const n=JSON.parse(a.run('JSON.stringify({see:qcfCanSee("'+d.u+'"),recv:qcfCanRecord("'+d.u+'"),disp:qcfCanRecord("'+d.u+'"),floor:qcfIsQcFloor("'+d.u+'"),ops:qcfIsQcOps("'+d.u+'"),manage:qcfIsManage("'+d.u+'")})'));
+    const st=STATIONS.indexOf(d.u)>-1;
+    if(st){   // switch OFF: no old list gives a station anything
+      const off=JSON.parse(a.run('JSON.stringify({see:qcdCanSee("'+d.u+'"),recv:qcdCan("receive","'+d.u+'"),disp:qcdCan("disposition-record","'+d.u+'"),floor:phCanQc("'+d.u+'"),ops:phCanQcOps("'+d.u+'"),manage:phCanManage("'+d.u+'")})'));
+      s.ok(d.u+': switch OFF: no department page, no receive, no disposition, not the QC floor, not ops, not a manager',Object.values(off).every(v=>v===false),JSON.stringify(off));
+      const eo=embOf(d.u,d.role,false);
+      s.ok(d.u+': switch OFF: not a printing QC worker and cannot view the QC report',eo.w===false&&eo.v===false);
+    }
+    const ax=st?aOn:a;
+    const o=JSON.parse(ax.run('JSON.stringify({see:qcdCanSee("'+d.u+'"),recv:qcdCan("receive","'+d.u+'"),disp:qcdCan("disposition-record","'+d.u+'"),floor:phCanQc("'+d.u+'"),ops:phCanQcOps("'+d.u+'"),manage:phCanManage("'+d.u+'")})'));
+    const n=JSON.parse(ax.run('JSON.stringify({see:qcfCanSee("'+d.u+'"),recv:qcfCanRecord("'+d.u+'"),disp:qcfCanRecord("'+d.u+'"),floor:qcfIsQcFloor("'+d.u+'"),ops:qcfIsQcOps("'+d.u+'"),manage:qcfIsManage("'+d.u+'")})'));
     // phCanManage / phCanQcOps are true for the QA account through qaCanLook only when a QA session exists; no session here
-    const e=embOf(d.u,d.role);
-    const pr=a.run('qcfPrintingQcReport("'+d.u+'")');
+    const e=embOf(d.u,d.role,st);
+    const pr=ax.run('qcfPrintingQcReport("'+d.u+'")');
     if(JSON.stringify(o)!==JSON.stringify(n)){same=false;why+=d.u+' floor-list '+JSON.stringify(o)+' vs '+JSON.stringify(n)+'; ';}
     if(e.w!==pr){same=false;why+=d.u+' printing QC worker '+e.w+' vs '+pr+'; ';}
     s.ok(d.u+': floor/ops/manage/receive identical to the old lists',JSON.stringify(o)===JSON.stringify(n),JSON.stringify(n));

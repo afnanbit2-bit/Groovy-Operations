@@ -90,7 +90,9 @@ module.exports=async function(){
   {
     const src=read('js/production.js');
     s.ok('the carton-out and box buttons are still gated by isPacking() or owner/manager',/const canTransfer=!_qcQaView\(\)&&\(isPacking\(\)\|\|\['owner','manager'\]\.includes\(session\.role\)\)/.test(src)&&/const canAssign=!_qcQaView\(\)&&\(isPacking\(\)\|\|\['owner','manager'\]\.includes\(session\.role\)\)/.test(src));
-    const ui=defs.filter(d=>d.role==='owner'||d.role==='manager'||d.role==='packing').map(d=>d.u).sort();
+    // the two station logins (qcteam, packing; 1 Jan 2027) are role packing in USER_DEFS but are refused sign-in and every packing right while their QC flow switch is off (js/auth.js authStationOff): isPacking() is false for them here, so no button is drawn
+    const ui=defs.filter(d=>d.role==='owner'||d.role==='manager'||(d.role==='packing'&&probe.run('authStationOff('+J(d.u)+')')!==true)).map(d=>d.u).sort();
+    s.ok('both station logins are OFF here (no QC flow switch loaded): authStationOff is true for qcteam and packing, false for faizan',probe.run('authStationOff("qcteam")&&authStationOff("packing")&&!authStationOff("faizan")&&!authStationOff("afnan")')===true);
     s.ok('everyone the screens draw those buttons for is in the allowed six ('+ui.join(',')+')',ui.every(u=>ALLOWED.indexOf(u)>-1));
     s.eq('the only allowed person the buttons do not cover is Haris (a QC Department recorder)',J(ALLOWED.filter(u=>ui.indexOf(u)<0)),J(['haris']));
   }

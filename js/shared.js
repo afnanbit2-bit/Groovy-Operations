@@ -1164,6 +1164,9 @@ function buildNav(){
     const sb=document.getElementById('sidebar');
     // Phase 4: with the QC Department, Packing / B-Stock are its tabs and no longer separate entries (the pages stay as aliases).
     const qcdHas=typeof qcdCanSee==='function'&&qcdCanSee()===true;
+    // The Packing Team station login (js/auth.js authStationOff) is refused at sign-in while its QC flow switch is off; a session that is still built for it (a test) gets no pages.
+    const stOff=typeof authStationOff==='function'&&authStationOff(session.u)===true;
+    if(stOff){if(sb)sb.innerHTML='<div class="nav-item on">no pages</div>'+(_canSeeGatePass()?_gpNavItemHTML():'');_hrmNavAppend();_renderMobNav({isOwner:false,isWorker:false,isViewer:false,isStore:false,om:false,canPO:false});return;}
     if(sb)sb.innerHTML=(qcdHas?`<div class="nav-item on" id="nav-qc-dept" onclick="window.showPage('qc-dept')">QC Department</div>`
       :`<div class="nav-item on" id="nav-packing" onclick="window.showPage('packing')">Packing</div>
       <div class="nav-item" id="nav-bstock" onclick="window.showPage('bstock')">B-Stock</div>`)
@@ -1223,7 +1226,7 @@ function buildNav(){
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
   if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
-  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u)||(typeof isQCWorker==='function'&&isQCWorker()===true))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
   if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
@@ -1404,6 +1407,8 @@ function _renderMobNav(ctx){
     // Packing (Faizan): Packing + B-stock (Ready-to-Barcode arrives later).
     const gpb=_canSeeGatePass();
     const qcd=typeof qcdCanSee==='function'&&qcdCanSee()===true;   // QC Department (phase 2)
+    const stOff=typeof authStationOff==='function'&&authStationOff(session.u)===true;   // the station login with its switch off: no pages (js/auth.js)
+    if(stOff){mob.className='cols-'+(gpb?1:0);mob.style.gridTemplateColumns='';mob.innerHTML=(gpb?_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"):'');_hrmMobAppend(mob);_updateMobNavActive(currentPage);return;}
     const nb=qcd?1+(gpb?1:0):2+(gpb?1:0);   // Phase 4: the department replaces Packing / B-Stock
     mob.className=nb>=5?'':'cols-'+nb;
     mob.style.gridTemplateColumns='';
@@ -1599,7 +1604,7 @@ window.openMoreSheet=function(){
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
   if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
-  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u)||(typeof isQCWorker==='function'&&isQCWorker()===true))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
   if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)

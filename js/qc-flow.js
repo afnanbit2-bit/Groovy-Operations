@@ -31,7 +31,7 @@ const QCF_PEOPLE=Object.freeze({
   claude:  Object.freeze({roles:Object.freeze(['viewer']),      printingQc:false}),
   // The two shared department logins (decision 1 Jan 2027). Inert until an owner creates the Firebase Auth users (docs: qc-rules/GO-LIVE-ACCOUNTS.md).
   // A station is not a person: every save on it carries a per-person PIN stamp (qcfStampRequired).
-  qcteam:  Object.freeze({roles:Object.freeze(['qc_station']),      printingQc:false}),
+  qcteam:  Object.freeze({roles:Object.freeze(['qc_station']),      printingQc:true}),   // the QC Team station is on the printing QC report list (js/embellishments.js isQCWorker, switch-gated); packing is not
   packing: Object.freeze({roles:Object.freeze(['packing_station']), printingQc:false})
 });
 const QCF_STATION_LABELS=Object.freeze({qcteam:'QC Team',packing:'Packing Team'});
@@ -506,7 +506,7 @@ function qcfDueStatus(firstLotDay,today,policy){
    (GO-LIVE-ACCOUNTS.md). The roles and stations are read from the owner's notes (roles-not-names-plan) and are UNVERIFIED for Fawad.
    netlify/lib/qc-pin-core.js holds the same block (a drift test compares them). ================================================================ */
 /* transition: personal logins (review lead 3, 1 Jan 2027). With the switch on, Haris's and Faizan's OWN logins (haris, faizan) need a PIN stamp like every save, and the
-   QC Team / Packing Team logins are not in the old QC lists until OWNER-STEPS B is done. So, for the transition only, the person whose own login it is may also stamp
+   QC Team / Packing Team logins are usable only once the station logins are wanted (their rows and lists are in the branch, and switch-gated: js/qc-v1-write.js). So, for the transition only, the person whose own login it is may also stamp
    under it: QCF_TRANSITION_PERSONAL = {employee id: that person's own login}. It opens NO new right (both logins already act as QC checkers today; only the person
    who owns the login can stamp there). TO REMOVE once everybody works on the station logins: set it to {} (here AND in netlify/lib/qc-pin-core.js; a test holds them equal). */
 const QCF_TRANSITION_PERSONAL=Object.freeze({'EMP-PLACEHOLDER-haris':'haris','EMP-PLACEHOLDER-faizan':'faizan'});
