@@ -144,7 +144,8 @@ function _qcv1Note(note,tag){
 function qcv1RowExtra(v1){
   const x={};
   if(v1&&v1.employeeId)x.emp=v1.employeeId;
-  if(v1&&v1.fault)x.fault=v1.fault;
+  const fn=v1&&v1.fault?qcfFaultNormalize(v1.fault):null;
+  if(fn&&fn.ok){x.fault=fn.type;if(fn.text)x.faultText=fn.text;}
   return x;
 }
 // The one check every writer calls when the switch may be on: null = nothing to do (switch off or an older PO), else {employeeId, byName, tag} or {error}.
@@ -229,12 +230,13 @@ function qcv1Rework(po,u,o){
   if(!_qcv1Flow2(po)||!qcv1On(u)||typeof qcwLogs!=='function'||!qcwLogs(po,u))return null;
   if(o.fixed>0&&o.failed>0)return{error:'Save the fixed pieces and the failed pieces one after the other: each is its own entry.'};
   const outcome=o.failed>0?'failed':'fixed';
-  if(outcome==='failed'&&QCF_FAULT_TYPES.indexOf(o.fault)<0)return{error:'A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.'};
+  const fn=outcome==='failed'?qcfFaultNormalize(o.fault):null;
+  if(fn&&!fn.ok)return{error:'A piece that failed rework needs a fault type. '+fn.message+' Nothing was saved.'};
   if(o.opId&&!/^RWR-\d{13}-[A-Za-z0-9]{4}$/.test(String(o.opId)))return{error:'The entry id must look like RWR-<13 digits>-<4 letters or digits>.'};
   if(!qcfCanReworkOutcome(u))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
   const pin=qcv1Who(u,o.pin,Date.now());if(pin.error)return{error:pin.error};
   if(!qcfCanReworkOutcome(u,pin.role))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
-  return{outcome:outcome,fault:outcome==='failed'?o.fault:'',employeeId:pin.employeeId,byName:pin.byName,note:_qcv1Note(o.note,pin.tag)};
+  return{outcome:outcome,fault:outcome==='failed'?fn.value:'',employeeId:pin.employeeId,byName:pin.byName,note:_qcv1Note(qcfFaultComposeNote(outcome==='failed'?fn.value:undefined,o.note),pin.tag)};
 }
 // RWR-<ms>-<rand> -> PO-nnn-W-<ms>-<rand>, the id the rules want (the same ms and rand keep the entry and the PO rows findable from each other)
 function qcv1WorkId(poId,dispId){const m=/^RWR-(\d{13})-([A-Za-z0-9]{4})$/.exec(String(dispId));return m?poId+'-W-'+m[1]+'-'+m[2]:'';}
@@ -345,15 +347,21 @@ function qcv1LotBundles(po,u,bundles,checks,tolInches){
 // The rows kept on the PO carry `fault` per row; the entry document carries `fault` (the one type, or 'mixed') and the list in its note. No new rule: fault and note are allowed keys.
 function qcv1SortFault(po,u,entries,fault){
   if(!_qcv1Flow2(po)||!qcv1On(u))return null;
-  const faults={},kinds=[];
+  const faults={},texts={},kinds=[];
+  // one fault for every bucket: a type string, or {type:'other',text}; a map {bucket: fault} gives one per bucket (a map has no `type` key: no bucket is called that)
+  const perBucket=fault!==null&&typeof fault==='object'&&!Array.isArray(fault)&&!Object.prototype.hasOwnProperty.call(fault,'type');
   for(let i=0;i<entries.length;i++){
     const k=entries[i].kind;if(k==='passed')continue;
-    const t=fault!==null&&typeof fault==='object'?fault[k]:fault;
-    if(QCF_FAULT_TYPES.indexOf(t)<0)return{error:'Pieces that are not plain QC Passed need a fault type ('+k+'): '+QCF_FAULT_TYPES.join(', ')+'. Nothing was saved.'};
-    faults[k]=t;kinds.push(k);
+    const n=qcfFaultNormalize(perBucket?fault[k]:fault);
+    if(!n.ok)return{error:'Pieces that are not plain QC Passed need a fault type ('+k+'). '+n.message+' Nothing was saved.'};
+    faults[k]=n.type;if(n.text)texts[k]=n.text;kinds.push(k);
   }
   const types=kinds.map(function(k){return faults[k];}).filter(function(t,i,a){return a.indexOf(t)===i;});
-  return{faults:faults,summary:kinds.map(function(k){return k+':'+faults[k];}).join(' '),single:types.length===1?types[0]:(types.length>1?'mixed':'')};
+  const summary=kinds.map(function(k){return k+':'+faults[k]+(texts[k]?' "'+texts[k]+'"':'');}).join(' ');
+  if(summary.length>160)return{error:'The fault texts are too long to keep together ('+summary.length+' of 160 characters). Shorten them or save the buckets one after the other. Nothing was saved.'};
+  const out={faults:faults,summary:summary,single:types.length===1?types[0]:(types.length>1?'mixed':'')};
+  if(kinds.some(function(k){return texts[k];}))out.texts=texts;
+  return out;
 }
 
 /* ── the packing side: the stamp on the STN booking and the Older POs receipt ────────────────────────────── */

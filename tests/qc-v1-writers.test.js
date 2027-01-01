@@ -141,7 +141,7 @@ module.exports=async function(){
   s.ok('a rework with no PIN stamp is refused, nothing written',!r.ok&&/PIN/.test(r.msg)&&S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k)).length===0,r.msg);
   r=await RW(q,{size:'S',failed:1,pin:HQ()});
   s.ok('failed without a fault type is refused',!r.ok&&/fault type/.test(r.msg),r.msg);
-  r=await RW(q,{size:'S',fixed:1,failed:1,fault:'other',pin:HQ()});
+  r=await RW(q,{size:'S',fixed:1,failed:1,fault:{type:'other',text:'odd smell'},pin:HQ()});
   s.ok('fixed and failed in one save is refused (one entry per save)',!r.ok,r.msg);
   r=await RW(q,{size:'S',fixed:2,pin:stampFor('haris','qcteam',CLOCK.t-1)});
   s.ok('an expired stamp is refused',!r.ok&&/PIN/.test(r.msg),r.msg);
@@ -154,7 +154,7 @@ module.exports=async function(){
   s.ok('entry: type rework, outcome fixed, size, total, by the login, byName the person, employee tag, no fault',e1.type==='rework'&&e1.outcome==='fixed'&&e1.size==='S'&&e1.total===2&&e1.by==='qcteam'&&e1.byName==='Haris (QC Team)'&&e1.status==='live'&&e1.flow===2&&!('fault' in e1)&&/\[emp EMP-PLACEHOLDER-haris\]/.test(e1.note),J(e1));
   s.ok('entry id is PO-nnn-W-<13>-<4>',/^po_qc_entries\/PO-401-W-\d{13}-[A-Za-z0-9]{4}$/.test(wk[0]));
   s.ok('only keys the drafted rules allow',Object.keys(e1).every(k=>'poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets,outcome,fault,note,undoes,reason,bundles'.split(',').indexOf(k)>-1));
-  r=await RW(q,{size:'S',failed:1,fault:'other',note:'seam open',pin:stampFor('rida','qcteam')});
+  r=await RW(q,{size:'S',failed:1,fault:{type:'other',text:'seam open'},pin:stampFor('rida','qcteam')});
   s.ok('failed with a fault goes to B-stock',r.ok,r.msg);
   const fk=S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k)).map(k=>S.get(k)).filter(e=>e.outcome==='failed')[0];
   s.ok('CLAIMS GROUNDWORK: the failed entry keeps PO, article, code, size, count, fault, who (name + employee id), when',fk.poId==='PO-401'&&fk.article&&fk.code&&fk.size==='S'&&fk.total===1&&fk.fault==='other'&&fk.byName==='Rida (QC Team)'&&/\[emp EMP-PLACEHOLDER-rida\]/.test(fk.note)&&/seam open/.test(fk.note)&&typeof fk.at==='number'&&fk.day,J(fk));

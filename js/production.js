@@ -688,7 +688,7 @@ window.qcRecord=async function(fbKey,opts){
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},fv&&fv.faults[e.kind]?{fault:fv.faults[e.kind]}:{}));
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},fv&&fv.faults[e.kind]?{fault:fv.faults[e.kind]}:{},fv&&fv.texts&&fv.texts[e.kind]?{faultText:fv.texts[e.kind]}:{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
       const patch={qcDispositions:merged};
       if(eref){

@@ -201,7 +201,7 @@ function qcfBundleValidate(result,tolInches){
 // ── 4b. Bundle check results, stored compactly (QC flow v1) ─────────────────────────────────────────────────
 // The eight answers of ONE bundle live inside the bundle's own item in the lot's `bundles` list (the lot document and the receive entry both accept a list of at most 60 items
 // with any shape inside, so no new rule is needed): k = one character per check in QCF_CHECK_IDS order ('1' passed, '0' failed), m = the measurements [[chart,measured],...],
-// n = the notes of the failed checks {<check id>:text}, f = the fault type (a bundle that failed or is in doubt), d = 1 when the checker is in doubt.
+// n = the notes of the failed checks {<check id>:text}, f = the fault type (a bundle that failed or is in doubt), ft = what the fault was (only when f is 'other'), d = 1 when the checker is in doubt.
 // input {bundle, checks (as qcfBundleValidate), fault, doubt}. -> {ok, errors, value:{k,m,n?,f?,d?}, passed} ; value is merged into the bundle's {id,size,qty} item.
 const QCF_CHECK_MEASURES_MAX=20;
 function qcfBundleCheckEncode(input,tolInches){
@@ -211,14 +211,15 @@ function qcfBundleCheckEncode(input,tolInches){
   const errors=[],cs=a.checks,ms=cs.measured_pieces.measures;
   if(ms.length>QCF_CHECK_MEASURES_MAX)errors.push('At most '+QCF_CHECK_MEASURES_MAX+' measured pieces per bundle.');
   const doubt=a.doubt===true,passed=v.passed&&!doubt;
-  if(!passed&&QCF_FAULT_TYPES.indexOf(a.fault)<0)errors.push('A bundle that failed a check or is in doubt needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
+  const fn=passed?null:qcfFaultNormalize(a.fault);
+  if(!passed&&!fn.ok)errors.push('A bundle that failed a check or is in doubt needs a fault type. '+fn.message);
   if(passed&&a.fault!==undefined&&a.fault!==null&&a.fault!=='')errors.push('A bundle that passed has no fault type.');
   if(errors.length)return{ok:false,errors:errors,value:null,passed:false};
   const val={k:QCF_CHECK_IDS.map(function(id){return cs[id].ok===true?'1':'0';}).join(''),m:ms.reduce(function(a,x){a.push(x.spec,x.actual);return a;},[])};   // FLAT [spec1,actual1,spec2,actual2,...]: Firestore refuses arrays inside arrays (found by the emulator run, 1 Jan 2027)
   const n={};
   v.failed.forEach(function(id){n[id]=String(cs[id].note).trim().slice(0,200);});
   if(v.failed.length)val.n=n;
-  if(!passed)val.f=a.fault;
+  if(!passed){val.f=fn.type;if(fn.text)val.ft=fn.text;}
   if(doubt)val.d=1;
   return{ok:true,errors:[],value:val,passed:passed};
 }
@@ -235,7 +236,8 @@ function qcfBundleCheckDecode(item,tolInches){
     if(id==='measured_pieces')c.measures=x.m.filter(function(v,j){return j%2===0;}).map(function(v,j){return{spec:v,actual:x.m[2*j+1]};});
     checks[id]=c;
   });
-  const doubt=x.d===1,fault=typeof x.f==='string'?x.f:'';
+  const doubt=x.d===1;let fault=typeof x.f==='string'?x.f:'';
+  if(fault==='other'&&typeof x.ft==='string'&&x.ft)fault={type:'other',text:x.ft};
   const r={bundle:x.id!==undefined?x.id:undefined,checks:checks},v=qcfBundleValidate(Object.assign({},r,{bundle:r.bundle===undefined?'?':r.bundle}),tolInches);
   return{ok:v.ok,errors:v.errors,bundle:r.bundle,checks:checks,fault:fault,doubt:doubt,passed:v.passed&&!doubt};
 }
@@ -263,6 +265,35 @@ function qcfMissingBundleDecision(o){
 // eight checks, or 'other' (PROPOSAL: no fault list exists in the app today). A log is the list of entry documents, each with its document id
 // added as `id` by the reader; an entry document itself carries no `id` field (the rules' key list does not allow it).
 const QCF_FAULT_TYPES=Object.freeze(QCF_CHECK_IDS.concat(['other']));
+// A fault is a plain type string, or {type:'other', text:'...'} (Ammar, mock comment: "Other" asks what it actually was). CANONICAL shape: a plain string for the eight checks
+// (text given with them is ignored), {type:'other',text} for other. 'other' REQUIRES a text: trimmed, 3 to 60 characters; a longer one is refused, never cut.
+// Where it is stored (the v2 rules: `fault` is a string of 1 to 40 characters, `note` a string of at most 200): the TYPE in `fault`, the text in `note` as "other: <text>";
+// inside a bundle item (a list of any shape) as f:'other' + ft:<text>; on the rows kept on the PO as fault + faultText.
+const QCF_FAULT_TEXT_MIN=3,QCF_FAULT_TEXT_MAX=60;
+// -> {ok, type, text ('' unless other), message ('' when ok), value (the canonical shape)}
+function qcfFaultNormalize(fault){
+  const no=function(m){return{ok:false,type:'',text:'',message:m,value:null};};
+  const isObj=fault!==null&&typeof fault==='object'&&!Array.isArray(fault);
+  const type=isObj?fault.type:fault;
+  if(typeof type!=='string'||QCF_FAULT_TYPES.indexOf(type)<0)return no('Choose a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
+  if(type!=='other')return{ok:true,type:type,text:'',message:'',value:type};
+  const t=isObj&&typeof fault.text==='string'?fault.text.trim():'';
+  if(t.length<QCF_FAULT_TEXT_MIN)return no('For fault type other, write what the fault was (at least '+QCF_FAULT_TEXT_MIN+' characters).');
+  if(t.length>QCF_FAULT_TEXT_MAX)return no('What the fault was is too long ('+t.length+' characters; '+QCF_FAULT_TEXT_MAX+' at most). Shorten it.');
+  return{ok:true,type:'other',text:t,message:'',value:{type:'other',text:t}};
+}
+// A short label for a screen: 'fabric', or 'other: <text>'. '' when the fault is not valid.
+function qcfFaultLabel(fault){
+  const n=qcfFaultNormalize(fault);
+  return n.ok?(n.type==='other'?'other: '+n.text:n.type):'';
+}
+// The text that goes to the `note` of an entry: 'other: <text>', or '' for any other type.
+function qcfFaultNote(fault){const n=qcfFaultNormalize(fault);return n.ok&&n.type==='other'?'other: '+n.text:'';}
+// The fault's note in front of the person's own note (the prefix is written once), inside the rules' 200 characters.
+function qcfFaultComposeNote(fault,note){
+  const f=qcfFaultNote(fault),n=typeof note==='string'?note.trim():'';
+  return(f&&n.indexOf(f)!==0?f+(n?' \u00b7 '+n:''):n).slice(0,200);
+}
 const QCF_REWORK_ID_RE=/^(PO-\d{3,})-W-(\d{13})-([A-Za-z0-9]{4})$/;
 const QCF_UNDO_TOTAL_MAX=100000;
 function _qcfStamp(v){return typeof v==='number'&&isFinite(v)&&v>0&&Math.floor(v)===v;}
@@ -306,10 +337,11 @@ function qcfReworkEntry(o){
   if(!id)return bad('An entry id could not be made (needs the PO, the time and four letters or digits).');
   const e=sr.stamp;e.size=a.size.trim();e.outcome=a.outcome;
   if(a.outcome==='failed'){
-    if(QCF_FAULT_TYPES.indexOf(a.fault)<0)return bad('A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
-    e.fault=a.fault;
+    const fn=qcfFaultNormalize(a.fault);
+    if(!fn.ok)return bad('A piece that failed rework needs a fault type. '+fn.message);
+    e.fault=fn.type;
   }
-  const note=typeof a.note==='string'?a.note.trim().slice(0,200):'';
+  const note=qcfFaultComposeNote(a.outcome==='failed'?a.fault:undefined,typeof a.note==='string'?a.note:'');
   if(note)e.note=note;
   return{ok:true,id:id,entry:e,destination:a.outcome==='failed'?'bstock':'barcode'};
 }

@@ -58,7 +58,7 @@ module.exports=async function(){
   s.ok('fixed with fault fails',rulesCheck(Object.assign({},good,{fault:'fabric'}),gid,null,T).length>0);
   s.section('produced entries pass');
   const mk=o=>J('qcfReworkEntry('+JSON.stringify(Object.assign({poId:'PO-321',size:'L',total:5,outcome:'fixed',rand:'Zz09',by:'faizan',byName:'Faizan',byUid:'uid-f',at:T,dev:'pc qc-dept',po:{code:'X1',name:'Tee',cutMaster:'M-1',qcStartedAt:T-1000}},o))+')');
-  const cases=[{},{outcome:'failed',fault:'stitching'},{outcome:'failed',fault:'other',note:'needle broke'},{total:100000},{by:'shahmeer'},{po:{}}];
+  const cases=[{},{outcome:'failed',fault:'stitching'},{outcome:'failed',fault:{type:'other',text:'needle broke'},note:'checked twice'},{total:100000},{by:'shahmeer'},{po:{}}];
   const logs=[];
   cases.forEach((c,i)=>{const r=mk(c);s.ok('case '+i+' builds',r.ok);if(!r.ok)return;s.eq('case '+i+' passes the rules check',rulesCheck(r.entry,r.id,null,T).join('; '),'');logs.push(Object.assign({id:r.id},r.entry));});
   const orig=logs[1];

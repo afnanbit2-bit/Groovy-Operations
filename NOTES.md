@@ -2050,3 +2050,11 @@
 - Harness: tests/e2e-qc/fn-server.js (real qc-pin.js default export, child process, firebase-admin on emulators, throwaway RSA SA + stamp secret, socket guard), tests/e2e-qc/pin-e2e.js (run.js step 7, 101 checks total). firebase-admin is found via NODE_PATH (launch.js adds $FBADMIN_NODE_MODULES, default /tmp/fbadmin/node_modules).
 - Gotcha: browser writers (qcv1Who) cannot check the stamp signature (known gap); only core.verifyStamp does and no endpoint calls it.
 - sw.js v624.
+
+## QC fault "Other" with text (2 Jan 2027, branch claude/project-thread-ivken1, switch qcFlowV1 still OFF, no UI)
+- Ammar (mock comment): fault "other" asks what it was. Canonical shape: plain string (8 check ids) or `{type:'other',text}`; text required, trimmed, 3-60 chars, longer REFUSED (never cut); text on any other type ignored.
+- js/qc-flow.js: qcfFaultNormalize(f)->{ok,type,text,message,value}, qcfFaultLabel(f) ('other: text'), qcfFaultNote, qcfFaultComposeNote; used by qcfReworkEntry, qcfBundleCheckEncode/Decode.
+- Storage (v2 rules: `fault` string 1-40, `note` string <=200, `bundles` list of any shape; verified in qc-v2.readable.diff): rework + sort entries `fault`='other', text in `note` as "other: <text>" (rework: then " · own note", tag last); bundle item f:'other' + ft:text; rows on the PO fault + faultText. No new rule, 0 B.
+- js/qc-v1-write.js: qcv1SortFault takes one fault (string/object) or a map per bucket; summary capped 160 chars else refused; returns `texts` only when an other exists. qcv1Rework, qcv1RowExtra updated. js/production.js row adds faultText (1 line, only when fv.texts).
+- No B-stock item or claim-record fault writer exists in code (grep): nothing to change there; later claim record can call qcfFaultNormalize.
+- Tests: tests/qc-v1-fault-other.test.js (40). sw.js v625 (main v621).
