@@ -157,7 +157,7 @@ module.exports=async function(){
     const out=JSON.parse(await arun(`
       let A=await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","${SALT}",kdf),B=await qcfPinSet("zCuTdnXxgp0LfQbWZ2d8","7350","${SALT}",kdf);
       const res=[];
-      for(let i=0;i<5;i++){const c=await qcfPinCheck(A,"0000",kdf,100+i);A=c.record;res.push(c.result+c.record.fails);}
+      for(let i=0;i<6;i++){const c=await qcfPinCheck(A,"0000",kdf,100+i);A=c.record;res.push(c.result+c.record.fails);}
       const a6=await qcfPinCheck(A,"4821",kdf,200);
       const b1=await qcfPinCheck(B,"7350",kdf,201);
       const reset=qcfPinReset(A,"shahmeer",300);
@@ -166,8 +166,8 @@ module.exports=async function(){
       const again=await qcfPinCheck(re,"9911",kdf,302);
       const chkReset=qcfPinReset(A,"haris",300);
       return JSON.stringify({res,aLocked:A.lockedAt,a6:a6.result,a6ok:a6.ok,bRes:b1.result,bOk:b1.ok,bFails:B.fails,bLocked:B.lockedAt,resetOk:reset.ok,afterReset:afterReset.result,again:again.result,chkReset:chkReset.ok});`));
-    s.eq('5 wrong tries: wrong1..4 then locked5',out.res.join(),'wrong1,wrong2,wrong3,wrong4,locked5');
-    s.eq('A locked at the 5th try time',out.aLocked,104);
+    s.eq('6 wrong tries inside 15 minutes: wrong1..5 then locked6',out.res.join(),'wrong1,wrong2,wrong3,wrong4,wrong5,locked6');
+    s.eq('A locked at the 6th try time',out.aLocked,105);
     s.ok('A refused even with the right PIN',out.a6==='locked'&&out.a6ok===false);
     s.ok('B unaffected: right PIN ok, no fails, not locked',out.bRes==='ok'&&out.bOk===true&&out.bFails===0&&out.bLocked===null);
     s.ok('a checker cannot reset A',out.chkReset===false);
