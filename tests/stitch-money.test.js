@@ -10,7 +10,8 @@ const undo=(e,day)=>({id:'m'+(++seq),what:'undo',lot:e.lot,undo:e.id,why:'x',day
 const ops=(a,b,c,d,l)=>({overlock:a,singer:b,kansai:c,flatlock:d,labels:l});
 const ver=(day,codes,o,h)=>({ops:o,codes,at:at(day,h),by:'afnan',byName:'Afnan'});
 const group=(id,locked,x)=>Object.assign({id,t:'group',name:id,draft:null,locked,rev:1},x);
-const codes=of=>({id:'codes',t:'codes',of,rev:1});
+// of: {CODE: group, or [[day, group, hour], ...]}; open: the id of the opening balance
+const codes=(of,open)=>({id:'codes',t:'codes',of:Object.fromEntries(Object.entries(of).map(([c,l])=>[c,(Array.isArray(l)?l:[['2026-01-01',l]]).map(x=>({g:x[1],at:at(x[0],x[2])}))])),open:open||'',rev:1});
 const pay=(day,paisa,x)=>Object.assign({id:'p'+(++seq),t:'pay',day,paisa,how:'cash',note:'',at:at(day),by:'mustafa',byName:'Mustafa'},x);
 const adj=(day,paisa,x)=>Object.assign({id:'a'+(++seq),t:'adj',day,paisa,note:'x',at:at(day),by:'afnan',byName:'Afnan'},x);
 const po=(id,stitch,x)=>live(id,Object.assign({code:'GP001',stitch},x));
@@ -20,10 +21,12 @@ module.exports=async function(){
   const d=await kit([]);
   d.a.run(`function __rate(pos,rows){return stmLines(pos,stmBook(rows)).map(l=>l.v&&stmSum(l.v.ops,l.lot));}
     function __led(pos,rows,span){const b=stmBook(rows),L=stmLedger(stmLines(pos,b),b,span);return Object.assign({},L,{rows:L.rows.map(r=>[r.day,r.k==='work'?r.po.id+' '+r.lot+' '+r.n+(r.bad?' ('+r.bad+')':''):r.k,r.paisa,r.bal]),late:L.late.map(r=>[r.k==='work'?r.po.id+' '+r.n:r.k,r.week,r.paisa])});}
-    function __weeks(pos,rows,now){const b=stmBook(rows);return stmWeeks(stmLines(pos,b),b,now).map(w=>[w.from,w.to,w.earned,w.paid,w.corr,w.bal,w.none]);}
+    function __weeks(pos,rows,now){const b=stmBook(rows);return stmWeeks(stmLines(pos,b),b,now).map(w=>[w.from,w.to,w.earned,w.paid,w.corr+w.open,w.bal,w.none]);}
     function __by(pos,rows,span){const b=stmBook(rows);return stmByPo(stmLines(pos,b),span||null).map(r=>({po:r.po.id,lot:r.lot,n:r.n,bad:r.bad,ops:r.ops,paisa:r.paisa,per:r.per}));}
-    function __states(rows){const b=stmBook(rows);return b.groups.map(g=>[g.id,g.state,g.codes.join(),Object.keys(b.of).filter(c=>b.of[c]===g.id).map(c=>stmStateOf(b,c)).join()]);}
+    function __states(rows){const b=stmBook(rows);return b.groups.map(g=>[g.id,g.state,g.codes.join(),g.codes.map(c=>stmStateOf(b,c)).join()]);}
+    function __state(c,rows){return stmStateOf(stmBook(rows),c);}
     function __why(r,rows,now){return stmEntryWhy(r,stmBook(rows),now);}
+    function __before(rows){return stmBook(rows).before;}
     function __suggest(arts,rows){return stmSuggest(arts,stmBook(rows));}`);
   const rate=(pos,rows)=>J(d.call('__rate',pos,rows)),led=(pos,rows,a,b)=>d.call('__led',pos,rows,[a,b]),R=ops(1000,500,300,0,200);
 
@@ -51,17 +54,26 @@ module.exports=async function(){
     s.eq('a code in small letters',one('2026-12-05',[v1],{code:' gp001 '}),'[1800]');
     s.eq('a draft does not count',rate([po('PO-1',[ev('in','2026-12-05',10),ev('made','2026-12-20',10)])],[A,group('g1',[],{draft:{ops:R,by:'waqas',at:1}})]),'[null]');
     const late=ev('in','2026-12-05',10,{at:at('2026-12-12')});
-    s.eq('a receipt typed in a week late counts by its day',rate([po('PO-1',[late,ev('made','2026-12-20',10)])],[A,group('g1',[v1,v2])]),'[1800]');
+    s.eq('a receipt typed in late: the moment it was written counts, not the day it is for',rate([po('PO-1',[late,ev('made','2026-12-20',10)])],[A,group('g1',[v1,v2])]),'[2800]');
+    const base=[ev('in','2026-12-15',10),ev('made','2026-12-20',10)],old=ev('in','2026-12-05',1,{at:at('2026-12-21')});
+    s.eq('one more receipt for an earlier day, typed in later, changes no rate',rate([po('PO-1',base.concat(old))],[A,group('g1',[v1,v2])]),'[2800]');
     const first=ev('in','2026-12-05',10);
     s.eq('several receipts: the first one decides',rate([po('PO-1',[first,ev('in','2026-12-15',10),ev('made','2026-12-20',10)])],[A,group('g1',[v1,v2])]),'[1800]');
-    s.eq('the receipt was taken back and the PO received again: the new receipt decides',rate([po('PO-1',[first,undo(first,'2026-12-11'),ev('in','2026-12-15',10),ev('made','2026-12-20',10)])],[A,group('g1',[v1,v2])]),'[2800]');
+    s.eq('the first receipt is taken back after pieces were stitched: the rate stays',rate([po('PO-1',[first,ev('in','2026-12-15',10),ev('made','2026-12-16',10),undo(first,'2026-12-17')])],[A,group('g1',[v1,v2])]),'[1800]');
+    s.eq('taken back before anything was stitched, and received again: the new receipt decides',rate([po('PO-1',[first,undo(first,'2026-12-11'),ev('in','2026-12-15',10),ev('made','2026-12-20',10)])],[A,group('g1',[v1,v2])]),'[2800]');
   }
   {
-    const old=ver('2026-12-01',['GP001','GP002'],R),own=ver('2026-12-10',['GP001'],ops(5000,0,0,0,0)),A=codes({GP001:'g2',GP002:'g1'});
+    const old=ver('2026-12-01',['GP001','GP002'],R),own=ver('2026-12-10',['GP001'],ops(5000,0,0,0,0)),A=codes({GP001:[['2026-01-01','g1'],['2026-12-10','g2',11]],GP002:'g1'});
     const mk=(rec,x)=>po('PO-1',[ev('in',rec,10),ev('made','2026-12-20',10)],x);
     s.eq('the article got its own rate: a PO from before keeps the group\'s, a new one gets its own',rate([mk('2026-12-05'),mk('2026-12-15')],[A,group('g1',[old]),group('g2',[own])]),'[1800,5000]');
     s.eq('its old group locks again without it: still its own',rate([mk('2026-12-15'),mk('2026-12-15',{code:'GP002'})],[A,group('g1',[old,ver('2026-12-12',['GP002'],ops(1,0,0,0,0))]),group('g2',[own])]),'[5000,1]');
-    s.eq('moved, and the new group is not locked yet: the old rate counts until then',rate([mk('2026-12-15')],[A,group('g1',[old]),group('g2',[],{draft:{ops:R,by:'x',at:1}})]),'[1800]');
+    const g2=group('g2',[],{draft:{ops:R,by:'x',at:1}}),both=[mk('2026-12-05'),mk('2026-12-15')];
+    s.eq('moved to a group that is not locked: a PO from before keeps the old rate, a new one has none yet, and the screen says the same',J([rate(both,[A,group('g1',[old]),g2]),d.call('__state','GP001',[A,group('g1',[old]),g2])]),J(['[1800,null]','wait']));
+    s.eq('once that group is locked, its rate fills it in',rate(both,[A,group('g1',[old]),group('g2',[own])].map(x=>x.id==='g2'?group('g2',[Object.assign({},own,{at:at('2026-12-18')})]):x)),'[1800,5000]');
+    const out=codes({GP001:[['2026-01-01','g1'],['2026-12-10','']],GP002:'g1'});
+    s.eq('taken out of its group: an old PO keeps its rate, a new one has none, and the screen says so',J([rate(both,[out,group('g1',[old])]),d.call('__state','GP001',[out,group('g1',[old])])]),J(['[1800,null]','none']));
+    const again=codes({GP001:[['2026-01-01','g1'],['2026-12-10',''],['2026-12-13','g1']],GP002:'g1'}),two=[old,ver('2026-12-11',['GP002'],ops(7,0,0,0,0))];
+    s.eq('back in a group that was locked without it meanwhile: it waits for the next lock',J([rate([mk('2026-12-15')],[again,group('g1',two)]),d.call('__state','GP001',[again,group('g1',two)])]),J(['[null]','wait']));
   }
 
   s.section('labels have their own rate and their own first receipt');
@@ -91,6 +103,8 @@ module.exports=async function(){
     const A=codes({GP001:'g1'}),G=group('g1',[ver('2026-11-01',['GP001'],ops(100,0,0,0,0))]),I=ev('in','2026-12-01',100);
     const pos=[po('PO-1',[I,ev('made','2026-12-13',3,{at:Date.parse('2026-12-13T18:59:00Z')}),ev('made','2026-12-14',4,{at:Date.parse('2026-12-13T19:01:00Z')})])];   // Sunday 23:59 and Monday 00:01 there, both Sunday in UTC
     s.eq('Sunday night belongs to the old week, one minute after midnight to the new one',J(d.call('__weeks',pos,[A,G],at('2026-12-16'))),J([['2026-12-14','2026-12-20',400,0,0,700,0],['2026-12-07','2026-12-13',300,0,0,300,0]]));
+    s.eq('the opening balance is in the balance of its week, and is not called a correction',J((d.a.ctx.__r=[{id:'adj-o',t:'adj',open:true,day:'2026-12-21',paisa:50000,at:at('2026-12-21')},{id:'codes',t:'codes',of:{},rev:1,open:'adj-o'}],d.a.run("(()=>{const b=stmBook(__r),w=stmWeeks(stmLines([],b),b,"+at('2026-12-22')+").pop();return [w.open,w.corr,w.bal]})()"))),J([50000,0,50000]));
+    s.eq('an entry of a day ahead (the clock of a device) does not become this week',J((d.a.ctx.__w=[[po('PO-1',[I,ev('made','2026-12-24',5)])],[A,G]],d.a.run("(()=>{const b=stmBook(__w[1]);return JSON.stringify(stmWeeks(stmLines(__w[0],b),b,"+at('2026-12-16')+").map(w=>[w.from,w.now]))})()"))),J(J([['2026-12-21',false],['2026-12-14',true]])));
     s.eq('this week is there without work',d.call('__weeks',[],[],Date.parse('2026-12-20T19:30:00Z'))[0][0],'2026-12-21');
     s.eq('two weeks of one PO are two lines in a longer range',J(led(pos,[A,G],'2026-12-07','2026-12-20').rows.map(r=>r[1])),J(['PO-1 sew 3','PO-1 sew 4']));
     s.eq('the year goes over in the middle of a week',J(d.call('__weeks',[po('PO-1',[I,ev('made','2026-12-31',1),ev('made','2027-01-03',1)])],[A,G],at('2027-01-03'))),J([['2026-12-28','2027-01-03',200,0,0,200,0]]));
@@ -100,15 +114,16 @@ module.exports=async function(){
   {
     const A=codes({GP001:'g1'}),G=group('g1',[ver('2026-11-01',['GP001'],ops(100,0,0,0,0))]),I=ev('in','2026-12-01',100);
     const pos=[po('PO-1',[I,ev('made','2026-12-02',10),ev('made','2026-12-08',20),ev('made','2026-12-15',30)])];
-    const back=pay('2026-12-09',9999,{back:{at:at('2026-12-10'),by:'mustafa',byName:'Mustafa',why:'twice'}}),B=[A,G,adj('2026-12-07',50000,{open:true}),pay('2026-12-09',20000),pay('2026-12-11',30000),back,adj('2026-12-10',-700),adj('2026-12-16',1500),pay('2026-12-17',60000)];
+    const back=pay('2026-12-09',9999,{back:{at:at('2026-12-10'),by:'mustafa',byName:'Mustafa',why:'twice'}}),B=[codes({GP001:'g1'},'open'),G,adj('2026-12-07',50000,{id:'open',open:true}),pay('2026-12-03',777),pay('2026-12-09',20000),pay('2026-12-11',30000),back,adj('2026-12-10',-700),adj('2026-12-16',1500),pay('2026-12-17',60000)];
     const r=led(pos,B,'2026-12-07','2026-12-13');
     s.eq('the line of each day, in order, with the balance after it',J(r.rows),J([['2026-12-08','PO-1 sew 20',2000,52000],['2026-12-09','pay',-20000,32000],['2026-12-10','adj',-700,31300],['2026-12-11','pay',-30000,1300]]));
     s.eq('opening, earned, paid, corrected, closing',J([r.opening,r.earned,r.paid,r.corr,r.closing]),J([50000,2000,50000,-700,1300]));
     s.eq('work from before the opening balance is in it, not counted again',J(led(pos,B,'2026-11-30','2026-12-06').rows),'[]');
     const n=led(pos,B,'2026-12-14','2026-12-20');s.eq('paid ahead is a minus',J([n.opening,n.closing]),J([1300,-54200]));
     s.eq('without an opening balance all work counts',led(pos,[A,G],'2026-12-07','2026-12-13').opening,1000);
-    s.eq('two opening balances by accident: only the newest counts, and both are in the book',led(pos,B.concat(adj('2026-12-07',1,{open:true,at:at('2026-12-08')})),'2026-12-07','2026-12-13').opening,1);
-    const gone=B.map(x=>x.open?Object.assign({},x,{back:{at:at('2026-12-12'),by:'afnan',byName:'Afnan',why:'x'}}):x);s.eq('the opening balance was taken back: everything counts again',led(pos,gone,'2026-12-07','2026-12-13').opening,1000);
+    s.eq('only the opening balance that the book names counts',led(pos,B.concat(adj('2026-12-07',1,{open:true,at:at('2026-12-08')})),'2026-12-07','2026-12-13').opening,50000);
+    s.eq('a payment from before the start is named as not counted',J(d.call('__before',B).map(x=>x.paisa)),'[777]');
+    const gone=B.map(x=>x.t==='adj'&&x.open?Object.assign({},x,{back:{at:at('2026-12-12'),by:'afnan',byName:'Afnan',why:'x'}}):x);s.eq('the opening balance was taken back: everything counts again',led(pos,gone,'2026-12-07','2026-12-13').opening,1000-777);
   }
 
   s.section('what comes in later for a closed week');
@@ -130,7 +145,7 @@ module.exports=async function(){
       for(let k=0;k<8;k++){const e=ev('made',day(a+1+rnd(20)),1+rnd(60),{lot:k%3?'sew':'labels',bad:rnd(3)?{}:{S:rnd(4)}});l.push(e);if(!rnd(7))l.push(undo(e,day(a+21)));}
       return po('PO-'+(1000+i),l,{code:cs[rnd(12)]});
     });
-    const book=[codes(of),...groups,...Array.from({length:30},()=>pay(day(rnd(92)),1+rnd(900000),rnd(5)?{}:{back:{at:at(day(95)),by:'x',byName:'x',why:'x'}})),...Array.from({length:10},()=>adj(day(rnd(92)),1+rnd(9000)-4500)),adj(day(20),123456,{open:true})];
+    const book=[codes(of,'open'),...groups,...Array.from({length:30},()=>pay(day(rnd(92)),1+rnd(900000),rnd(5)?{}:{back:{at:at(day(95)),by:'x',byName:'x',why:'x'}})),...Array.from({length:10},()=>adj(day(rnd(92)),1+rnd(9000)-4500)),adj(day(20),123456,{id:'open',open:true})];
     const t0=Date.now(),weeks=d.call('__weeks',pos,book,at(day(98)));
     let bal=0,ok=true,why='';
     weeks.slice().reverse().forEach(w=>{
@@ -150,9 +165,9 @@ module.exports=async function(){
   {
     const full=R,rows=[codes({A1:'g1',A2:'g1',B1:'g2',C1:'g3',D1:'g4'}),group('g1',[ver('2026-12-01',['A1'],full)]),group('g2',[],{draft:{ops:{overlock:5},by:'w',at:1}}),group('g3',[ver('2026-12-01',['C1'],full)],{draft:{ops:ops(9,0,0,0,0),by:'w',at:1}}),group('g4',[ver('2026-12-01',['D1','A2'],full)])];
     s.eq('states: an article joined after the lock waits, the others stay locked; a rate is missing; changed rates wait; one that left changes nothing',J(d.call('__states',rows)),J([['g1','wait','A1,A2','locked,wait'],['g2','none','B1','none'],['g3','wait','C1','wait'],['g4','locked','D1','locked']]));
-    s.eq('full: every operation has a rate or "Not used", and one has a rate',J([full,ops(0,0,0,0,0),{overlock:5},Object.assign({Buttons:0},full)].map(o=>d.call('stmFull',o))),'[true,false,false,true]');
-    const q=d.call('stmReadOps',{overlock:'12.50',singer:0,kansai:'',flatlock:'x',Buttons:'0',labels:'10001'});
-    s.eq('the boxes: a rate, not used, empty, wrong, a typed 0 and too much',J(q),J({ops:{overlock:1250,singer:0},bad:['flatlock','Buttons','labels']}));
+    s.eq('full: every operation has a rate or "Not used", and one has a rate',J([full,ops(0,0,0,0,0),{overlock:5},Object.assign({Buttons:0},full),Object.assign({Zip:null},full)].map(o=>d.call('stmFull',o))),'[true,false,false,true,false]');
+    const q=d.call('stmReadOps',{overlock:'12.50',singer:0,kansai:'',flatlock:'x',Buttons:'0',labels:'10001',Zip:' '});
+    s.eq('the boxes: a rate, not used, empty, wrong, a typed 0 and too much',J(q),J({ops:{overlock:1250,singer:0,Zip:null},bad:['flatlock','Buttons','labels'],empty:['kansai','Zip']}));
     s.eq('an operation by name',J(['Button hole','flat lock','OVERLOCK','  ','Buttons','__x__'].map(n=>d.call('stmOpWhy',n,['Buttons']))),J(['','sta.no_op_twice','sta.no_op_twice','sta.no_op_name','sta.no_op_twice','sta.no_op_twice']));
     const arts=[{code:'A1',group:'Tops',kind:'T-shirts'},{code:'E1',group:'Tops',kind:'T-shirts'},{code:'E2',group:'Tops',kind:'T-shirts'},{code:'E3',group:'Tops',kind:'Hoodies'},{code:'E4'}];
     s.eq('suggested by category and sub-category, the largest first, those without one last',J(d.call('__suggest',arts,rows)),J([{name:'Tops, T-shirts',codes:['E1','E2']},{name:'Tops, Hoodies',codes:['E3']},{name:'',codes:['E4']}]));
@@ -160,7 +175,7 @@ module.exports=async function(){
 
   s.section('is a payment or a correction right');
   {
-    const now=at('2026-12-16'),B=[adj('2026-12-07',100,{open:true})],why=(r,b)=>(d.call('__why',Object.assign({t:'pay',day:'2026-12-16',paisa:100,how:'cash',note:''},r),b||[],now)||{}).key||'';
+    const now=at('2026-12-16'),B=[codes({},'open'),adj('2026-12-07',100,{id:'open',open:true})],why=(r,b)=>(d.call('__why',Object.assign({t:'pay',day:'2026-12-16',paisa:100,how:'cash',note:''},r),b||[],now)||{}).key||'';
     s.eq('right ones',J([why({}),why({how:'bank'}),why({t:'adj',paisa:-5,note:'x'}),why({t:'adj',paisa:0,open:true})]),J(['','','','']));
     s.eq('wrong ones',J([why({paisa:null}),why({paisa:0}),why({paisa:-5}),why({paisa:1.5}),why({paisa:2e10}),why({day:'2026-12-17'}),why({day:''}),why({how:'card'}),why({t:'adj'}),why({day:'2026-12-06'},B),why({t:'adj',open:true},B)]),
       J(['sta.no_amount','sta.no_amount','sta.no_amount','sta.no_amount','sta.no_amount','sta.no_day','sta.no_day','sta.no_how','sta.no_note','sta.no_before_open','sta.no_open_twice']));

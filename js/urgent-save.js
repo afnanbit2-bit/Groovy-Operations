@@ -2,7 +2,7 @@
    it needs no list of POs and no file of Stitching. Nothing here throws. An answer that is a refusal is {ok:false, code, error (English), key, p (js/ph-i18n.js)}.
 
    READING (nothing is followed live: read when the screen opens, and when somebody presses Refresh)
-     await urgLoad(force)       the open lines, at most URG_MAX, the oldest first. Not again within 5 minutes unless force. -> urgState()
+     await urgLoad(force)       the open lines, at most URG_MAX, the oldest first, and for urgPlan those that arrived since the oldest of them was written. Not again within 5 minutes of a good read unless force. -> urgState()
      urgState()                 {lines: [...] or null (never read), err: '' or why the last read failed, more: there are open lines that did not fit, busy}. After a failed read the lines are the older ones.
      await urgLoadClosed()      {ok, lines}: those that arrived or were taken back, written in the last URG_DAYS days, the newest first.
      await urgPics(codes)       the pictures of articles you have none for, one read for each code, once. urgPic(code): its address, or ''.
@@ -15,6 +15,7 @@
      await plibArticlesLoad(), then urgFind(plibArticles().list, typed): the product list. It is kept on the device and only what changed since is read; every product once in 12 hours.
      await urgAdd()             saves the form: all its lines or none. {ok, n, was}: was: lines that an earlier try had saved with other numbers (they stay as they are: say so). Then the form is empty.
                                 No internet: {ok:false, code:'offline'}, nothing is saved, the form stays. It is NOT sent later by itself.
+                                The internet broke on the way: code 'unsure', it may be saved. The form and its ids stay, so saving again compares and never doubles.
    ENDING
      await urgClose(line, 'done')         the units arrived.
      await urgClose(line, 'back', why)    taken back, with a reason. */
@@ -34,8 +35,9 @@ function urgLoad(force){
   if(!force&&Date.now()-_urg.at<URG_FRESH_MS)return Promise.resolve(urgState());
   return _urg.busy=(async()=>{
     const r=await gvdRead('urgent_units',{where:[['open','==',true]],limit:URG_MAX+1});    // the id begins with the time, so these are the oldest
-    _urg.at=Date.now();_urg.err=r.ok?'':r.err;
-    if(r.ok){_urg.lines=r.rows.slice(0,URG_MAX);_urg.more=r.rows.length>URG_MAX;}
+    const c=r.ok&&r.rows.length?await gvdRead('urgent_units',{where:[['done.at','>',Math.min(...r.rows.map(l=>l.at))]],orderBy:['done.at','desc'],limit:URG_MAX}):{ok:true,rows:[]};
+    _urg.err=!r.ok?r.err:c.ok?'':c.err;_urg.at=_urg.err?0:Date.now();
+    if(r.ok){_urg.lines=r.rows.slice(0,URG_MAX);_urg.more=r.rows.length>URG_MAX;if(c.ok)_urgCame=c.rows;}
     _urg.busy=null;return urgState();
   })();
 }
@@ -68,10 +70,15 @@ async function _urgTx(fn){
   catch(e){
     const r=_phFromError(e);if(r.key)return r;
     if(r.code==='permission')return _urgNo('permission','urg.no_rule');
-    return r.code==='offline'||_phOffline()||/network|failed to fetch/i.test(r.detail||'')?_urgNo('offline','urg.no_net'):_urgNo('failed','urg.failed',{why:r.detail||r.error});
+    _urg.at=0;                                                                        // it may be saved: the next load looks
+    return r.code==='offline'||_phOffline()||/network|failed to fetch/i.test(r.detail||'')?_urgNo('unsure','sta.unsure'):_urgNo('failed','urg.failed',{why:r.detail||r.error});
   }
 }
-const _urgPut=(id,data)=>{if(_urg.lines)_urg.lines=_urg.lines.filter(l=>l.id!==id).concat(data.open?Object.assign({id},data):[]);};
+const _urgPut=(id,data)=>{
+  const l=Object.assign({id},data),put=list=>list.filter(x=>x.id!==id).concat(l);
+  if(_urg.lines)_urg.lines=data.open?put(_urg.lines):_urg.lines.filter(x=>x.id!==id);
+  if(data.done)_urgCame=put(_urgCame);
+};
 async function urgAdd(){
   const d=urgDraft(),m=urgMake(d,_phActor(),Date.now());if(m.key)return _urgNo('invalid',m.key,m.p);
   const same=(a,b)=>['code','units','poId','due','note'].every(k=>(a[k]||'')===(b[k]||''))&&Object.keys(Object.assign({},a.sizes,b.sizes)).every(z=>(a.sizes||{})[z]===(b.sizes||{})[z]);

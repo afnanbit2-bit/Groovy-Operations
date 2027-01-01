@@ -42,10 +42,11 @@ module.exports=async function(){
     s.eq('a PO with none of the sizes cannot fill it',plan([line('a','GHD012',5,{sizes:{XL:5}})],[P])[0].pos.length,0);
   }
 
-  s.section('two lines of one article share the pieces, the oldest first');
+  s.section('two lines of one article share the pieces, the earliest due first, then the oldest');
   {
     const A=line('a','GHD012',40,{at:NOW-90*H}),B=line('b','GHD012',40,{at:NOW-80*H,due:'2026-12-20'}),P=live('PO-1',{stitch:[at('out',{S:50},10)]});
-    s.eq('the earliest due is shown first, the oldest is filled first',show(plan([A,B],[P])),'b 10 10 30 PO-1, a 40 40 0 PO-1');
+    s.eq('the earliest due is shown first and filled first',show(plan([A,B],[P])),'b 40 40 0 PO-1, a 10 10 30 PO-1');
+    s.eq('without a day: the oldest first',show(plan([A,Object.assign({},B,{due:undefined})],[P])),'a 40 40 0 PO-1, b 10 10 30 PO-1');
     s.eq('pieces from between the two go to the older one only',show(plan([A,B],[live('PO-1',{stitch:[at('out',{S:50},85)]})])),'b 0 0 40 PO-1, a 40 40 0 PO-1');
     const sum=plan([A,B,line('c','GHD012',9,{at:NOW-70*H,sizes:{S:9}})],[P]).reduce((t,r)=>t+r.n.out,0);s.eq('never more together than were handed over',sum,50);
     s.eq('another article takes nothing',show(plan([A,line('z','GST073',5)],[P])),'z 0 0 5 , a 40 40 0 PO-1');
@@ -58,6 +59,24 @@ module.exports=async function(){
     s.eq('every open one of the article; a closed one only when it gave pieces',show(plan([L],[P,Q,X,C,G])),'a 4 4 6 PO-1+PO-2+PO-5');
     s.eq('the one on the line alone',show(plan([line('a','GHD012',10,{poId:'PO-2'})],[P,Q,G])),'a 0 0 10 PO-2');
     s.eq('the mark for each PO: what is left, of open POs',J(d0.call('urgByPo',plan([L,line('b','GHD012',5,{at:NOW-DAY})],[P,G]))),'{"PO-1":11}');
+    s.eq('one line for any of three POs is one number, not three; a line of one PO apart',J(d0.call('urgMarks',plan([line('a','GHD012',40),line('b','GHD012',5,{poId:'PO-1'})],[P,Q,live('PO-6')]))),J({'PO-1':[{n:40,of:3},{n:5,of:1}],'PO-2':[{n:40,of:3}],'PO-6':[{n:40,of:3}]}));
+  }
+
+  s.section('a line that arrived keeps its pieces');
+  {
+    const A=line('a','GHD012',40,{at:NOW-90*H}),B=line('b','GHD012',40,{at:NOW-80*H}),P=live('PO-1',{stitch:[at('out',{S:40},70)]}),came=x=>Object.assign({},A,{open:false},x);
+    s.eq('both open: the older one has them',show(plan([A,B],[P])),'a 40 40 0 PO-1, b 0 0 40 PO-1');
+    s.eq('it arrived: they do not count again for the other one, and it is not shown',show(plan([came({done:{at:NOW-60*H}}),B],[P])),'b 0 0 40 PO-1');
+    s.eq('taken back: they are free',show(plan([came({back:{at:NOW-60*H}}),B],[P])),'b 40 40 0 PO-1');
+    s.eq('pieces from after it arrived are not its own',show(plan([came({done:{at:NOW-75*H}}),B],[P])),'b 40 40 0 PO-1');
+  }
+
+  s.section('a line for any size or any PO leaves what another line names');
+  {
+    const A=line('a','GHD012',10,{at:NOW-90*H}),P=live('PO-1',{stitch:[at('out',{S:10,M:10},5)]});
+    s.eq('a size',show(plan([A,line('b','GHD012',10,{sizes:{S:10}})],[P])),'b 10 10 0 PO-1, a 10 10 0 PO-1');
+    s.eq('a PO',show(plan([A,line('b','GHD012',10,{poId:'PO-1'})],[live('PO-1',{stitch:[at('out',{S:10},5)]}),live('PO-2',{stitch:[at('out',{S:10},5)]})])),'b 10 10 0 PO-1, a 10 10 0 PO-1+PO-2');
+    s.eq('nothing else is there: the first one still gets it',show(plan([A,line('b','GHD012',10,{at:NOW-80*H,sizes:{S:10}})],[live('PO-1',{stitch:[at('out',{S:10},5)]})])),'a 10 10 0 PO-1, b 0 0 10 PO-1');
   }
 
   s.section('a garment dye PO passes stitching twice');
@@ -115,8 +134,13 @@ module.exports=async function(){
     const r=await d.later('urgAdd');s.eq('it says it is not saved and keeps what was typed',J([r.ok,r.code,d.all().length,d.call('urgDraft').rows[0].units]),'[false,"offline",0,"40"]');
     s.ok('also over a reload',/"units":"40"/.test(d.store['groovy-urg-draft:umair']));
     d.a.ctx.session=WHO.afnan;s.eq('for this login only',d.call('urgDraft').rows.length,0);d.a.ctx.session=WHO.umair;
-    d.a.run('navigator.onLine=true');d.f.st.offline=true;s.eq('the browser did not know it was offline',J([(await d.later('urgAdd')).code,d.call('urgDraft').rows.length]),'["offline",1]');
+    d.a.run('navigator.onLine=true');d.f.st.offline=true;s.eq('the browser did not know it was offline: nobody knows if it is saved',J((r=>[r.code,r.key,d.call('urgDraft').rows.length])(await d.later('urgAdd'))),'["unsure","sta.unsure",1]');
     d.f.st.offline=false;s.eq('back on',(await d.later('urgAdd')).ok,true);
+    const lose=()=>d.a.run("(()=>{const t=runTransaction;runTransaction=async(...a)=>{runTransaction=t;await t(...a);throw Object.assign(new Error('The service is currently unavailable.'),{code:'unavailable'});};})()");
+    d.fill([['GX7',5]]);lose();const u=await d.later('urgAdd'),n=d.all().length,keep=d.call('urgDraft').rows;keep[0].units='8';d.call('urgDraftSet',{rows:keep,due:'',note:''});const w=await d.later('urgAdd');
+    s.eq('saved, but the answer was lost; pressed again with another number: compared, one line, and it says what is saved',J([u.key,w.ok,w.was.map(x=>x.units),d.all().length-n,d.all().filter(x=>x.code==='GX7').map(x=>x.units)]),'["sta.unsure",true,[5],0,[5]]');
+    await d.later('urgLoad');const l=d.call('urgState').lines.find(x=>x.code==='GX7');lose();const c=await d.later('urgClose',l,'done');s.eq('the same for Arrived: not sure, and pressed again it is fine',J([c.key,(await d.later('urgClose',l,'done')).ok]),'["sta.unsure",true]');
+    lose();d.fill([['GX8',2]]);await d.later('urgAdd');await d.later('urgLoad');s.eq('after that an ordinary load looks again at once',d.call('urgState').lines.map(x=>x.code).includes('GX8'),true);
   }
 
   s.section('who');
@@ -131,16 +155,20 @@ module.exports=async function(){
   s.section('reading and ending');
   {
     const d=await page();['a','b','c'].forEach((k,i)=>{const l=line(k,'A'+i,5,{open:k!=='c',done:k==='c'?{at:NOW,by:'umair',byName:'Umair'}:undefined,at:NOW-i*DAY});delete l.id;d.f.put('urgent_units/'+k,l);});
-    const S=await d.later('urgLoad');s.eq('one read: the open lines only',J([S.lines.map(l=>l.id),S.err,d.f.st.reads]),'[["a","b"],"",["getDocs urgent_units where"]]');
-    await d.later('urgLoad');s.eq('not read again at once, only when asked',J([d.f.st.reads.length,(await d.later('urgLoad',true),d.f.st.reads.length)]),'[1,2]');
+    const S=await d.later('urgLoad');s.eq('the open lines only',J([S.lines.map(l=>l.id),S.err,d.f.st.reads]),'[["a","b"],"",["getDocs urgent_units where","getDocs urgent_units where"]]');
+    s.eq('and those that arrived since the oldest of them was written, unseen',J(d.a.run('_urgCame.map(l=>l.id)')),'["c"]');
+    await d.later('urgLoad');s.eq('not read again at once, only when asked',J([d.f.st.reads.length,(await d.later('urgLoad',true),d.f.st.reads.length)]),'[2,4]');
+    const none=await page();await none.later('urgLoad');s.eq('no open line: one read',none.f.st.reads.length,1);
     s.eq('the closed ones on request',J((await d.later('urgLoadClosed')).lines.map(l=>l.id)),'["c"]');
     const r=await d.later('urgClose',S.lines[0],'done'),a=d.f.store.get('urgent_units/a');
     s.eq('arrived: two fields, nothing else, and it leaves the list',J([r.ok,d.f.st.commitsFull.pop().map(w=>[w.op,Object.keys(w.data)]),a.open,a.done.by,a.units,d.call('urgState').lines.map(l=>l.id)]),'[true,[["update",["open","done"]]],false,"umair",5,["b"]]');
+    s.eq('it keeps its pieces from now on',d.a.run('_urgCame.map(l=>l.id).join()'),'c,a');
     s.eq('pressed twice: fine',(await d.later('urgClose',S.lines[0],'done')).ok,true);
     d.a.ctx.session=WHO.mustafa;const no=await d.later('urgClose',S.lines[0],'back','late');s.eq('somebody else closed it: refused with the name, nothing is written over',J([no.key,no.p.who,d.f.store.get('urgent_units/a').back]),J(['urg.closed','Umair',undefined]));
     s.eq('back wants a reason, and keeps it',J([(await d.later('urgClose',S.lines[1],'back',' ')).key,(await d.later('urgClose',S.lines[1],'back','not needed')).ok,d.f.store.get('urgent_units/b').back.why,d.all().length]),'["urg.no_why",true,"not needed",3]');
     const many=await page();for(let i=0;i<205;i++)many.f.put('urgent_units/'+String(1000+i),line('x','A1',1));const M=await many.later('urgLoad');s.eq('a bound, and it says so',J([M.lines.length,M.more]),'[200,true]');
     many.f.st.offline=true;const O=await many.later('urgLoad',true);s.ok('a read that fails keeps the older lines and says why',O.lines.length===200&&!!O.err);
+    many.f.st.offline=false;s.eq('the next ordinary load tries again at once',(await many.later('urgLoad')).err,'');const k=many.f.st.reads.length;await many.later('urgLoad');s.eq('and a good read is good for 5 minutes',many.f.st.reads.length,k);
     const P=await page();P.f.put('shopify_articles/A1',{image_url:'https://cdn.shopify.com/a.jpg'});await P.later('urgPics',['A1','A2']);await P.later('urgPics',['A1','A2']);s.eq('pictures: one read for each article, once',J([P.call('urgPic','A1'),P.call('urgPic','A2'),P.f.st.reads.length]),'["https://cdn.shopify.com/a.jpg","",2]');
   }
 
@@ -160,13 +188,13 @@ module.exports=async function(){
     const L=[line('a','GHD012',40,{note:'Dolmen shop',due:'2026-12-13'}),line('b','GST073',5),line('c','GST099',7)];
     const d=await screen([live('PO-130'),live('PO-131',{code:'GST073',jobs:PR.jobs}),live('PO-120',{stitch:[ev('in','sew',{S:60,M:60}),ev('made','sew',{S:12})]})],L,{u:'mustafa'});
     s.eq('first tab, with the count of open lines',d.dom.byClass(d.host(),'phs-tog')[0].textContent,'Urgent units3');
-    s.ok('To sew: the PO carries the units and stands on top, a started one below it',/^Here now \(2\)PO-130Urgent units: 40.*PO-120Urgent units: 40|^Here now \(2\)PO-120Urgent units: 40.*PO-130Urgent units: 40/.test(d.txt()),d.txt());
+    s.ok('To sew: the POs carry the units, said as one number for both',/^Here now \(2\)PO-1[23]040 urgent units, any of 2 POs.*PO-1[23]040 urgent units, any of 2 POs/.test(d.txt())&&!/Urgent units: 40/.test(d.txt()),d.txt());
     await d.press(/^Urgent units/);const row=id=>d.dom.all(d.host(),n=>n.tagName==='LI'&&n.textContent.includes(id)).map(n=>n.textContent)[0]||'';
     s.ok('a line: asked, stitched, handed over, left, due, who, note, its POs and where they are',/40Asked12Stitched0Handed to QC40Left/.test(row('GHD012'))&&/Late, needed by 13 Dec/.test(row('GHD012'))&&/Dolmen shopUmair, 4 Dec/.test(row('GHD012'))&&/PO-130At Stitching/.test(row('GHD012')),row('GHD012'));
     s.ok('a PO that is not at stitching: it says so, and where it is',/No PO of this article at stitching/.test(row('GST073'))&&/PO-131After the cut/.test(row('GST073')),row('GST073'));
     s.ok('no PO at all',/No open PO of this article/.test(row('GST099')));
     d.type('phs-scan','ghd012');await tick();s.ok('the search works here too',/GHD012/.test(d.txt())&&!/GST099/.test(d.txt()));d.type('phs-scan','');
-    await d.press('PO-130');s.eq('one press opens the PO',d.a.run('_phs.open'),'PO-130');s.ok('the open PO says it too',/Urgent units: 40/.test(d.txt()));
+    await d.press('PO-130');s.eq('one press opens the PO',d.a.run('_phs.open'),'PO-130');s.ok('the open PO says it too',/40 urgent units, any of 2 POs/.test(d.txt()));
   }
   {
     const d=await screen([live('PO-132',PR)],[line('a','GHD012',5,{sizes:{L:3,S:2}})],{u:'mustafa',passes:[pass('G1','PO-132','Printing'),{id:'F1',gpType:'fabric',poId:'PO-132',ts:NOW},pass('G2','PO-999','Embroidery')]});await d.press(/^Urgent units/);s.ok('at a vendor: its own passes only, and no fabric pass',/PO-132At Printing/.test(d.txt()),d.txt());s.ok('sizes in their order',/S 2, L 3/.test(d.txt()));
@@ -187,6 +215,7 @@ module.exports=async function(){
     await d.press('Take back');d.type('phs-u-why','wrong');await d.press('Take back');s.eq('taken back with the reason',J(d.f.keys('urgent_units/').map(k=>(d.f.store.get(k).back||{}).why)),J([undefined,'wrong']));
     await d.press('Show closed lines');s.ok('both can be looked up',/Arrived or taken back \(2\)/.test(d.txt())&&/Taken back 14 Dec, Umair: wrong/.test(d.txt()),d.txt());
     d.a.run('navigator.onLine=false');await d.press('Add urgent units');d.type('phs-u-find','ghd012');await d.press(/GHD012Black/);d.type('phs-u-n-'+d.call('urgDraft').rows[0].id,'3');await d.press(/^Save 1/);
+    d.a.run('navigator.onLine=true');d.f.st.offline=true;await d.press(/^Save 1/);s.ok('the internet broke while saving: not sure, look first, and the number stays',/It is not sure if it was saved\. Press Refresh and look first/.test(d.said())&&d.call('urgDraft').rows.length===1,d.said());d.f.st.offline=false;d.a.run('navigator.onLine=false');await d.press(/^Save 1/);
     s.ok('no internet: not saved, the number is still in its box',/It is not saved/.test(d.said())&&d.dom.find('phs-u-n-'+d.call('urgDraft').rows[0].id).value==='3');
   }
 

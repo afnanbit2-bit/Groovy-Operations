@@ -106,7 +106,7 @@ async function _phuSave(){
   _phu.saving=true;_phs.msg=null;_phsPaint();
   const r=await urgAdd();_phu.saving=false;
   if(r.ok){_phu.add=false;_phs.msg=r.was.length?{kind:'warn',text:_phuD('was_saved',{what:r.was.map(l=>l.code+' '+l.units).join(', ')})}:{kind:'ok',text:_phuD(r.n===1?'saved_one':'saved',{n:r.n})};}
-  else{_phs.msg={kind:'bad',text:phI18nD(r.key,r.p)};if(r.code==='failed')urgLoad(true).then(_phsPaint);}           // it may have been stored: the list shows it
+  else{_phs.msg={kind:'bad',text:phI18nD(r.key,r.p)};if(r.code==='failed'||r.code==='unsure')urgLoad(true).then(_phsPaint);}           // it may have been stored: the list shows it
   _phsPaint();
 }
 function _phuAdd(){

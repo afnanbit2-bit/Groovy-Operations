@@ -1,5 +1,5 @@
-/* accounts.js: the one menu entry "Accounts". Prefix acn. It holds the pages of four modules under one bar of parts and adds one page of its own, Overview ("accounts").
-   Who sees a part is asked of the module itself (maCanSee, vnaCanSee, _canViewCash), never decided here; a module that did not load is closed.
+/* accounts.js: the one menu entry "Accounts". Prefix acn. It holds the pages of five modules under one bar of parts and adds one page of its own, Overview ("accounts").
+   Who sees a part is asked of the module itself (maCanSee, vnaCanSee, staInAccounts, _canViewCash), never decided here; a module that did not load is closed.
    The bar is #acn-bar, beside #main-content, because every module writes #main-content whole. showPage (js/shared.js) calls acnShow for every page: it draws the bar, or takes it away.
    Overview keeps no figure and works none out: it asks the modules. It is behind the lock of Master Accounts (maGate). Never one total of all parts: see _ACN_WHY.
    Browser Back: an entry of the history says its page, {acn: page id}. Vendors adds its own places to it ({vna,up}, js/vendor-accounts.js), and an entry with those alone is of Vendors. */
@@ -10,6 +10,7 @@ const ACN_PARTS=[
   {k:'over',name:'Overview',can:_acnMa,tabs:[['accounts','All accounts'],['ma-overview','Today']]},
   {k:'money',name:'Money',can:_acnMa,tabs:[['ma-money','Cash and bank',['ma-holder']],['ma-in','Money in'],['ma-out','Money out']]},
   {k:'vendors',name:'Vendors',can:()=>typeof vnaCanSee==='function'&&vnaCanSee(),tabs:[['vendor-accounts','Vendors']]},
+  {k:'stitch',name:'Stitching',can:()=>typeof staInAccounts==='function'&&staInAccounts(),tabs:[['stitch-accounts','Stitching']]},
   {k:'store',name:'Store',can:()=>typeof _canViewCash==='function'&&_canViewCash(),tabs:[['acct-ledger','Store',['acct-vendors','acct-vendor','acct-category','acct-runner','acct-consumables','acct-review']]]},
   {k:'ledger',name:'Ledger and closing',can:_acnMa,tabs:[['ma-ledger','Ledger'],['ma-parties','Other parties',['ma-party']],['ma-close','Close and audit']]}
 ];
@@ -110,6 +111,12 @@ const _ACN_BLOCKS=[
       const lines=vadLines(),acc=vendor=>vacAccount({lines,book:vadData.book,vendor,range:{from:'',to:''}}),a=acc(''),need=vacVendors(vadData.book).reduce((n,v)=>n+acc(v.no).needPrice,0);
       const D=_vadDue(),due=D.length,ask=need-D.filter(w=>!vadData.book.some(b=>b.no===w.id)).length;   // D: the bills that Vendors saves by itself when it opens. Overview writes nothing, it says so
       return{rows:[[a.balance<0?'Paid ahead, today':'Left to pay, today',Math.abs(a.balance)]],notes:[due?`Not in this figure yet: ${due} ${due===1?'bill':'bills'} that the app makes or corrects when you open Vendors.`:'',ask>0?`${ask} ${ask===1?'PO waits':'POs wait'} for a price.`:'']};
+    }},
+  {k:'stitch',name:'Stitching',open:'Open Stitching',say:'What the stitching floor earned and what it was paid.',
+    read:async again=>{await stbRead(again);},
+    show(){
+      const w=staNow();if(!w&&stbWhy()==='no')throw new Error('The stitching accounts could not be read.');
+      return w&&{rows:[[w.bal<0?'Paid ahead, today':'Left to pay, today',Math.abs(w.bal)/100],['Earned this week',w.earned/100],['Paid this week',w.paid/100]],notes:[w.none?`${w.none} ${w.none===1?'piece':'pieces'} of this week ${w.none===1?'has':'have'} no rate yet.`:'']};
     }},
   {k:'store',name:'Store',open:'Open Store',say:"The store's own book, kept by Raees.",
     read:async again=>{

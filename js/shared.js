@@ -1464,7 +1464,7 @@ function _updateMobNavActive(pageId){
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
     'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
-    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more','vendor-accounts':'more','accounts':'more',
+    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more','vendor-accounts':'more','stitch-accounts':'more','accounts':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
     // The Board: on the owner/manager phone nav it lives behind More; the
     // designer has direct buttons, which _updateMobNavActive matches first.
@@ -1787,6 +1787,7 @@ function renderPage(id){
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
   else if(id==='accounts'){if(typeof acnRenderPage==='function')acnRenderPage(m);else m.textContent='';}   // Accounts > Overview (js/accounts.js)
   else if(id==='vendor-accounts'){if(typeof vnaRenderPage==='function')vnaRenderPage(m);else m.textContent='';}   // Accounts > Vendors (js/vendor-accounts.js)
+  else if(id==='stitch-accounts'){if(typeof phsRender==='function')phsRender(m,true);else m.textContent='';}   // Accounts > Stitching (js/stitch-accounts.js)
   else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
@@ -1903,6 +1904,7 @@ const BUG_PAGE_NAMES={
   'order-lookup':'Order Lookup',
   'accounts':'Accounts, Overview',
   'vendor-accounts':'Accounts, Vendors',
+  'stitch-accounts':'Accounts, Stitching',
   'dashboard':'Dashboard',
   'po-create':'New PO',
   'po-registry':'PO Registry',
