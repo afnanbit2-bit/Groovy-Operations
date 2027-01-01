@@ -4,9 +4,9 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const {suite,ROOT}=require('./harness');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),J=JSON.stringify;
-const WH=read('js/wh-core.js').replace(/const WHI_FROM='[^']+'/,"const WHI_FROM='2026-12-30'"),POR=read('js/por-core.js');   // the release day may change, the tests keep theirs
+const WH=read('js/wh-core.js').replace(/const WHI_FROM='[^']+'/,"const WHI_FROM='2026-12-30'"),POR=read('js/por-core.js'),URG=read('js/urgent-core.js');   // the release day may change, the tests keep theirs
 function core(o){
-  const ctx=vm.createContext({console});vm.runInContext(POR,ctx);if(!(o&&o.without))vm.runInContext(o&&o.src||WH,ctx);
+  const ctx=vm.createContext({console});vm.runInContext(POR,ctx);vm.runInContext(URG,ctx);if(!(o&&o.without))vm.runInContext(o&&o.src||WH,ctx);
   return(name,...a)=>{ctx.__a=a;return JSON.parse(vm.runInContext('JSON.stringify('+name+'(...__a)??null)',ctx));};
 }
 const at=(day,h)=>Date.parse(day+'T'+(h||'11')+':00:00+05:00'),iso=(d,h)=>new Date(at(d,h)).toISOString(),NOW=at('2027-01-09','14');
@@ -28,7 +28,23 @@ function run(o){
   const count=(typed,scan,first,again)=>({typed:typed||{},scan:scan||{},first:first||null,again:again||[]});
   const known=['S','M','2XL'],bars=(()=>{const x={};['8961','8962','8963','GT1-S','GT1-XXL','gt1-m','GT1-XL','GT1-30','GT1-ZZ','GT2-S','99','GT1-'].forEach(k=>{
     x[k]=c('((k,known)=>whiPiece(whiBars({variants:{S:[{barcode:"8961"},{barcode:"8963"}],XXL:{barcode:" 8962 ",also:[{barcode:"8964"}]}}},{bars:{M:"8963"}},known),"GT1",known,k))',k,known).join('/');});return x;})();
+  /* urgent units: the lines of js/urgent-core.js against what was received. STN-1 is received 4 Jan 12:00, STN-2 5 Jan 12:00 */
+  const line=(id,units,o)=>Object.assign({id:id,code:'GT1',name:'Tee',units:units,at:at('2027-01-03'),by:'umair',byName:'Umair',open:true},o),both=po({stockTransfers:two.stockTransfers,whIn:[r1,r2]});
+  const urg=(l,p,since)=>c('whiUrgent',l,p,since||0).map(x=>[x.line.id,x.got,x.left,x.enough?'enough':'',x.sure?'':'older'].join(':')).join(' '),open2=po({stockTransfers:two.stockTransfers,whIn:[r1]});
+  const mark=(l,p)=>{const plan=c('whiUrgent',l,[p],0);return S(p).open.map(b=>b.stn+' '+c('whiUrgMark',plan,p,b)).join();},other=po({id:'PO-902',fbKey:'PO-902',stockTransfers:stn(3,'2027-01-02',{S:6}),whIn:[cntd('w3',3,{S:6},{S:6},'2027-01-04')]});
   return{
+    /* urgent units */
+    'urgent: what was received after the line was written counts, by article code':[urg([line('a',50)],[both]),'a:40:10::'],
+    'urgent: a receipt from before the line does not count':[urg([line('a',50,{at:at('2027-01-04','13')})],[both]),'a:10:40::'],
+    'urgent: a receipt that was taken back does not count':[urg([line('a',50)],[po({stockTransfers:two.stockTransfers,whIn:[r1,r2,{id:'u',what:'undo',undo:'w1',at:at('2027-01-05'),by:'umair'}]})]),'a:10:40::'],
+    'urgent: two lines of one article, no piece fills both, the older line first':[urg([line('b',30,{at:at('2027-01-03','12')}),line('a',25)],[both]),'a:25:0:enough: b:15:15::'],
+    'urgent: by size, only these sizes':[urg([line('a',12,{sizes:{S:4,M:8}}),line('b',9,{sizes:{L:9}})],[both]),'a:12:0:enough: b:5:4::'],
+    'urgent: a line with a PO counts only that PO':[urg([line('a',20,{poId:'PO-902'})],[both,other]),'a:6:14::'],
+    'urgent: a line that names a PO is not left short by an older line that takes any':[urg([line('a',40),line('b',6,{poId:'PO-902',at:at('2027-01-03','12')})],[other,both]),'a:40:0:enough: b:6:0:enough:'],
+    'urgent: no POs read: not known, never 0':[urg([line('a',20)],null),'a:::' +':older'],
+    'urgent: a line from before the days this page knows: what is seen may not be all':[urg([line('a',50),line('b',5)],[both],at('2027-01-03','12')),'a:40:10::older b:0:5::older'],
+    'urgent: another article, a cancelled PO: nothing':[urg([line('a',5,{code:'GT2'}),line('b',5)],[po({poStatus:'cancelled',currentStage:'cancelled',stockTransfers:two.stockTransfers,whIn:[r1]})]),'a:0:5:: b:0:5::'],
+    'urgent: a waiting batch is marked with what it could still fill':[[mark([line('a',45)],open2),mark([line('a',30)],open2),mark([line('a',20,{sizes:{S:20}})],open2),mark([line('a',40,{sizes:{M:25,L:15}})],open2),mark([line('a',45,{poId:'PO-902'})],open2),mark([line('a',45),line('b',7)],open2)].join(' | '),'STN-2 15 | STN-2 0 | STN-2 0 | STN-2 20 | STN-2 0 | STN-2 22'],
     /* batches */
     'two papers = two batches, the oldest first, both to receive':[S(two).batches.map(b=>[b.stn,b.n,b.day,b.before,!!b.got].join()).join(' | '),'STN-1,30,2027-01-02,false,false | STN-2,10,2027-01-03,false,false'],
     'one is received: the other still waits':[(()=>{const s=S(po({stockTransfers:two.stockTransfers,whIn:[r1]}));return[s.open.map(b=>b.stn).join(),s.sent,s.received,s.short,s.over,s.finished].join('/');})(),'STN-2/40/30/0/0/false'],
@@ -121,6 +137,10 @@ module.exports=async function(){
   s.section('each rule undone once: a named check fails');
   [
     ['an STN from before the release day is never waited for',"||b.day<WHI_FROM",""],
+    ['urgent: a receipt that was taken back does not count',"e.what==='in'&&!undone.has(e.id)).flatMap","e.what==='in').flatMap"],
+    ['urgent: a line that names a PO is not left short by an older line that takes any',".sort((a,b)=>own.has(a.id)-own.has(b.id))",""],
+    ['urgent: no POs read: not known, never 0',"got=pos?r.n.wh:null","got=r.n.wh||0"],
+    ['urgent: a waiting batch is marked with what it could still fill',"b.sent[z]>0?","true?"],
     ['short and too many are kept apart, never set off against each other',"if(n<0)S.short-=n;else S.over+=n;","S.short-=n;"],
     ['QC still has pieces: not finished, though every paper is in',"S.closedByQc&&!(v2&&Q.open)&&",""],
     ['taken back: it waits again, the entry stays in the list',"&&!undone.has(e.id)",""],

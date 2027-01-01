@@ -1,11 +1,11 @@
-/* js/wh-receive.js: "From QC", the screen and the saves of the warehouse receiving. Prefix whi, like the rules it draws (js/wh-core.js). Loaded after js/scan-box.js, js/ph-write.js and js/ph-ui.js.
+/* js/wh-receive.js: "From QC", the screen and the saves of the warehouse receiving. Prefix whi, like the rules it draws (js/wh-core.js). Loaded after js/scan-box.js, js/ph-write.js and js/ph-ui.js. The tab Urgent units is js/wh-urgent.js.
    One screen, two doors: a section of Umair's page (js/fulfillment.js, whiSectionHTML) and the tab Warehouse of Production Ops. whiRender(host, door) draws it into the element it is given.
    Umair's page holds no POs, so it reads the stock transfers of the last 90 days and then only their POs. Production Ops uses the POs in memory. Refresh reads this part only.
    A save is one transaction on one PO and adds one entry to po.whIn; nothing else on the PO is touched, no stock figure either. Umair may not write a history row, so the list is the log.
    No internet: the entry waits on this device (localStorage, one list for each user) and goes through the same transaction later. Its id is made before the first try, so two sends save once.
    docs/claude/warehouse-receiving.md */
 const _WHI_DAYS=90,_WHI_TWICE_MS=300,_WHI_OLD_MS=10*60000;   // the same code within 0.3 s is one piece. Opened again after 10 minutes, Umair's page reads again
-const _WHI_TABS=[['todo','To receive'],['got','Received'],['diff','Differences'],['tu','For TU']];
+const _WHI_TABS=[['todo','To receive'],['urg','Urgent units'],['got','Received'],['diff','Differences'],['tu','For TU']];
 const _whi={host:null,door:'',view:'todo',open:null,stn:'',q:'',msg:null,busy:false,saving:false,err:'',pos:new Map(),bars:{},ask:[],lastCode:'',lastAt:-1e9,keyAt:0,readAt:0,line:Promise.resolve(),more:false,range:'today',from:'',to:'',undo:'',why:''};
 
 /* The job comes from the role and from the check that guards Production Ops, so a new name needs no change here. The test login passes that check to look, never to save. */
@@ -84,11 +84,12 @@ function _whiHold(po){
   if(i>=0)allPOs[i]=po;else if(_whi.door==='ops')allPOs.unshift(po);
 }
 /* One PO by its number, as the server has it now. Its document can have another name than its number, so the number is asked too. */
-async function _whiRead(id){
+async function _whiGet(id){
   let po=await _ponLive(id);
   if(!po){const s=await getDocs(query(collection(db,'pos'),where('id','==',id)));if(s.metadata&&s.metadata.fromCache)throw new Error('no answer from the server');if(s.docs.length)po=Object.assign({},s.docs[0].data(),{fbKey:s.docs[0].id});}
-  if(po)_whiHold(po);return po;
+  return po;
 }
+async function _whiRead(id){const po=await _whiGet(id);_whiHold(po);return po;}
 async function whiRefresh(){
   if(_whi.busy)return;_whi.busy=true;_whi.err='';_whi.bars={};_whiPaint();
   try{
@@ -129,6 +130,7 @@ function whiTake(raw,at){
   return _whi.line;
 }
 async function _whiCode(code){
+  if(whuTakes())return whuScan(code);                                                  // the form of urgent units is open: the scan adds that article there
   const now=_whiNow(),stn=/^STN[-_ ]?0*(\d+)$/i.exec(code),id=phPoKey(code);
   if(stn)return _whiFind(_stnIdFor(parseInt(stn[1],10)),true);
   if(now&&!/^PO[-_ ]?\d+$/i.test(code))return _whiPieceScan(now,code);                  // plain digits are a barcode while a batch is open, and an article may begin with PO
@@ -226,9 +228,10 @@ async function _whiAgain(x){
 const _whiNum=n=>Number(n||0).toLocaleString('en-US'),_whiPcs=n=>_whiNum(n)+(n===1?' piece':' pieces'),_whiTime=ms=>_porMsTime(porMs(ms));
 const _whiUrgent=po=>po.priority==='urgent'||typeof phMarkOf==='function'&&((phMarkOf(po.id)||{}).marks||{}).priority==='urgent';
 const _whiAll=()=>_whiPos().filter(p=>p&&Array.isArray(p.stockTransfers)&&porStageOf(p)!=='cancelled').map(po=>({po:po,S:whiState(po)})).filter(x=>x.S.any);
-function _whiTodo(q){   // urgent first, then the oldest
+function _whiTodo(q){   // urgent first, then the oldest. n: urgent units (js/wh-urgent.js) that this batch could fill
   const w=String(q||'').toLowerCase().split(/\s+/).filter(Boolean);
-  return _whiAll().flatMap(x=>x.S.open.map(b=>({po:x.po,b:b,u:_whiUrgent(x.po)}))).filter(r=>{const t=[r.po.id,r.po.code,r.po.name,r.po.colour,r.b.stn].join(' ').toLowerCase();return w.every(k=>t.includes(k));}).sort((a,b)=>b.u-a.u||a.b.ms-b.b.ms);
+  const plan=whuPlan();
+  return _whiAll().flatMap(x=>x.S.open.map(b=>{const n=whiUrgMark(plan,x.po,b);return{po:x.po,b:b,n:n,u:_whiUrgent(x.po)||n>0};})).filter(r=>{const t=[r.po.id,r.po.code,r.po.name,r.po.colour,r.b.stn].join(' ').toLowerCase();return w.every(k=>t.includes(k));}).sort((a,b)=>b.u-a.u||a.b.ms-b.b.ms);
 }
 const _whiGot=()=>_whiAll().flatMap(x=>x.S.batches.filter(b=>b.got&&!b.before).map(b=>({po:x.po,b:b,at:porMs(b.got.at)}))).sort((a,b)=>b.at-a.at);
 const _whiDue=()=>_whiAll().filter(x=>Object.keys(x.S.tu.due).length||x.S.tu.kind==='unknown'&&x.S.received);
@@ -252,7 +255,7 @@ function _whiTodoView(){
   const l=_whiTodo(_whi.q),t=porDay(Date.now());if(!l.length)return[_whiEmpty(_whi.q?'No batch fits that.':'Nothing to receive. When QC has sent a batch, press Refresh or scan its paper.')];
   return[_whiList(`Waiting (${l.length})`,l.map(r=>{
     const w=_whiWaitIn(r.b.stn),n=whiTotal(_whiCount(r.po.fbKey,r.b.stn)),d=porDaysBetween(r.b.ms,t);
-    return _whiEl('li','whi-row'+(r.u?' urgent':''),[_whiPic(r.po),_whiEl('span','whi-id',[_whiNo(r.po,r.b.stn),_whiEl('span','whi-tags',[r.u?_whiTag('bad','Urgent'):'',w?_whiTag('warn','Not saved yet, waits for the internet'):n?_whiTag('warn',n+' counted, not saved'):''])]),_whiName(r.po),
+    return _whiEl('li','whi-row'+(r.u?' urgent':''),[_whiPic(r.po),_whiEl('span','whi-id',[_whiNo(r.po,r.b.stn),_whiEl('span','whi-tags',[_whiUrgent(r.po)?_whiTag('bad','Urgent'):'',r.n?whuTag(r.n):'',w?_whiTag('warn','Not saved yet, waits for the internet'):n?_whiTag('warn',n+' counted, not saved'):''])]),_whiName(r.po),
       _whiEl('span','whi-nums',[_whiCell(r.b.stn,'Paper'),_whiCell(_whiNum(r.b.n),'Pieces'),_whiCell(d>0?d:'Today',d>0?d===1?'day waiting':'days waiting':'came')]),_whiBtn(w?'':'key',w?'Open':whiCanSave()?n?'Go on':'Count':'Open',()=>_whiGo(r.po.fbKey,r.b.stn))]);
   }))];
 }
@@ -326,7 +329,8 @@ function _whiSums(po,b){   // while he types only the sum changes, so the cursor
 }
 function _whiPoView(po){
   const S=whiState(po),b=S.open.find(x=>x.stn===_whi.stn)||null,w=b&&_whiWaitIn(b.stn),out=[],t=whiTable(po,S),waits=whiWaits(S);
-  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):'',S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','On Shopify early, for overselling'):''])]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
+  const need=b?whiUrgMark(whuPlan(),po,b):0;
+  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):'',need?whuTag(need):'',S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','On Shopify early, for overselling'):''])]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
   if(S.open.length>1)out.push(_whiEl('section','whi-panel',[_whiEl('h2','',b?`${S.open.length} batches wait. You count ${b.stn}`:`${S.open.length} batches wait. Which paper is with these pieces?`),_whiEl('div','whi-bar',S.open.map(x=>_whiBtn('whi-tog',`${x.stn}, ${_whiPcs(x.n)}, ${_porMsDay(x.ms)}`,()=>{if(_whi.ask.length)return;Object.assign(_whi,{stn:x.stn,more:false,msg:null});_whiPaint();_whiFocus();},{'aria-pressed':String(x===b)})))]));
   if(w)out.push(_whiEl('p','whi-note warn',`${b.stn}: ${_whiPcs(whiSum(w.e.sizes))} counted. ${w.bad?'Not saved.':'Not saved yet, it waits for the internet.'}`));
   else if(b&&whiCanSave())out.push(_whiCountPanel(po,b));
@@ -371,21 +375,22 @@ function _whiPaint(){
   if(wait||ops&&!allPOs.length&&(_posLoadFailed||[]).indexOf('pos')>=0){put('whi-tabs',[]);put('whi-body',po?_whiPoView(po):wait&&!_whi.err?[_whiEl('p','whi-mute','Reading the batches')]:wait?[]:[_whiEl('p','whi-note bad','The POs could not be read. Press Refresh.')]);return;}
   if(po)put('whi-tabs',[]);
   else{
-    const n={todo:_whiTodo('').length,diff:_whiGot().filter(r=>Object.keys(r.b.diff).length).length,got:_whiGot().filter(r=>porDay(r.at)===porDay(Date.now())).length,tu:_whiDue().filter(x=>x.S.tu.kind!=='unknown').length};
+    const n={todo:_whiTodo('').length,urg:whuCount(),diff:_whiGot().filter(r=>Object.keys(r.b.diff).length).length,got:_whiGot().filter(r=>porDay(r.at)===porDay(Date.now())).length,tu:_whiDue().filter(x=>x.S.tu.kind!=='unknown').length};
     put('whi-tabs',_WHI_TABS.map(t=>_whiBtn('whi-tog',[t[1],_whiEl('span','whi-count',n[t[0]])],()=>{Object.assign(_whi,{view:t[0],msg:null,q:''});_whiPaint();},{'aria-pressed':String(_whi.view===t[0]),id:'whi-t-'+t[0]})));
   }
-  put('whi-body',po?_whiPoView(po):{todo:_whiTodoView,got:_whiGotView,diff:_whiDiffView,tu:_whiTuView}[_whi.view]());
+  put('whi-body',po?_whiPoView(po):{todo:_whiTodoView,urg:whuView,got:_whiGotView,diff:_whiDiffView,tu:_whiTuView}[_whi.view]());
   const b=id&&id!=='whi-scan'&&document.getElementById(id);if(b&&b!==document.activeElement&&b.focus)b.focus({preventScroll:true});
 }
 function whiRender(host,door){
   _whi.host=host;if(_whi.door!==door)Object.assign(_whi,{door:door,open:null,msg:null});
   if(!whiCanSee()){phClear(host).appendChild(_whiEl('div','empty','This part is for the warehouse.'));return;}
   const i=_whiInput('whi-scan','',{enterkeyhint:'go',placeholder:'Scan PO, STN or piece','aria-label':'Scan the PO, the STN paper or a piece'});
-  i.value=_whi.q;i.oninput=()=>{_whiScan.input(i);if(!_whi.open){_whi.view='todo';_whiPaint();}};
+  i.value=_whi.q;i.oninput=()=>{_whiScan.input(i);if(!_whi.open&&!whuTakes()){_whi.view='todo';_whiPaint();}};
   i.onkeydown=ev=>{_whi.keyAt=ev.timeStamp||performance.now();_whiScan.key(ev,i);};i.onblur=()=>_whiScan.cancel();
-  phClear(host).appendChild(_whiEl('div','whi grvy-studio whi-'+door,[_whiEl('div','whi-top',[i,_whiBtn('','Refresh',whiRefresh,{id:'whi-refresh'}),_whiEl('div','whi-said',[],{id:'whi-said',role:'status'})]),_whiEl('div','whi-tabs',[],{id:'whi-tabs',role:'group','aria-label':'Which list'}),_whiEl('div','whi-body',[],{id:'whi-body'})]));
+  phClear(host).appendChild(_whiEl('div','whi grvy-studio whi-'+door,[_whiEl('div','whi-top',[i,_whiBtn('','Refresh',()=>{whuLoad(true);return whiRefresh();},{id:'whi-refresh'}),_whiEl('div','whi-said',[],{id:'whi-said',role:'status'})]),_whiEl('div','whi-tabs',[],{id:'whi-tabs',role:'group','aria-label':'Which list'}),_whiEl('div','whi-body',[],{id:'whi-body'})]));
   _whiPaint();if(!_whiTyping())_whiFocus();
   if(door==='page'&&Date.now()-_whi.readAt>_WHI_OLD_MS&&!_whi.busy)whiRefresh();
+  whuLoad();
   if(whiWaiting().some(x=>!x.bad))whiSend();
 }
 function whiSectionHTML(){setTimeout(()=>{const h=document.getElementById('whi-host');if(h)whiRender(h,'page');},0);return'<div id="whi-host"></div>';}

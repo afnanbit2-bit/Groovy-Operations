@@ -1280,8 +1280,8 @@ async function _wrtFragment(o){
 }
 
 // From QC (Dec 2026, js/wh-receive.js): the REAL screen over the in-memory Firestore of its own test, as Umair. The four lists, a count, the recount, one PO.
-async function _whiFragment(go,need){
-  const d=await require('./wh-receive.test.js').boot({u:'umair'}),domkit=require('./ph-dom');await go(d);
+async function _whiFragment(go,need,o){
+  const d=await require('./wh-receive.test.js').boot(Object.assign({u:'umair'},o)),domkit=require('./ph-dom');await go(d);
   const all=[];(function w(n){if(n.nodeType!==1)return;all.push(n);n.children.forEach(w);})(d.host);
   all.forEach(n=>{if(n.tagName==='INPUT'){if(n.value)n.setAttribute('value',n.value);}if(n.disabled)n.setAttribute('disabled','');});
   const html=domkit.toHtml(d.host);need.forEach(x=>{if(html.indexOf(x)<0)throw new Error('the From QC fragment does not contain "'+x+'", so it would measure the wrong page');});
@@ -1563,6 +1563,10 @@ const FRAGMENTS={
   'from QC — two batches, a count that is not as sent':()=>_whiFragment(async d=>{await d.scan('STN-103');d.type('M','8');await d.press('Save');},['Count M once more','whi-twice','Why is it different?','Pieces by size']),
   'from QC — a wrong piece, one barcode on two sizes':()=>_whiFragment(async d=>{await d.scan('STN-101');await d.scan('89009');await d.scan('GT9-S');},['is on 2 sizes','is not a piece of GT1']),
   'from QC — received, take back':()=>_whiFragment(async d=>{await d.tell('PO-501',{what:'in',stn:'STN-101',sent:{S:5,M:10},sizes:{S:5,M:9},first:{S:5,M:8},why:'One is dirty',scanned:3,typed:11});await d.scan('PO-501');await d.press('Take back');},['What was written','Take it back','is finished']),
+  ...Object.fromEntries([['urgent units: late, partly received, for one PO, nothing at hand, one being ended, one closed',async d=>{await d.tell('PO-501',{what:'in',stn:'STN-101',sent:{S:5,M:10},sizes:{S:5,M:10},scanned:0,typed:15});await d.press('Urgent units');await d.press('Show closed lines');await d.press('Arrived',1);},['Received since asked','Late, needed by','Nothing of it waits here','This cannot be undone','Arrived or taken back (1)']],
+    ['urgent units: taking back, the mark on a batch',async d=>{const k=[...d.el('whi-body').children];await d.press('Urgent units');await d.press('Take back');k.forEach(x=>d.el('whi-body').appendChild(x));},['Why is it taken back?','Urgent units: 60']],
+    ['urgent units: the form',async d=>{await d.press('Urgent units');await d.press('Add urgent units');const f=d.run('[["GT1","Averyveryverylongunbrokenproductname Hoodie | Heather Grey"],["GT2","Tee"]].forEach(x=>{const q=urgDraft(),r=urgRow({code:x[0],name:x[1]});if(x[0]==="GT2")r.sizes={S:"10",M:"x"};else r.units="40";q.rows.push(r);urgDraftSet(q)});_whiPaint()');},['whu-rows','Save 2 articles','Needed by']]]
+    .map(([n,go,need])=>['from QC — '+n,()=>_whiFragment(go,need,{lines:[{units:40,note:'For the shop in Dolmen, the customer waits since Monday',due:'2026-12-01',sizes:{S:10,M:30}},{units:20},{units:5,poId:'PO-502',code:'GT2'},{units:7,code:'GST0999',name:'Averyveryverylongunbrokenproductname Hoodie | Heather Grey'},{units:9,open:false,back:{at:Date.now(),by:'umair',byName:'Umair',why:'typed twice'}}].map((l,i)=>Object.assign({id:'u'+i,code:'GT1',name:'Tee',note:'',at:Date.now()-5*864e5+i,by:'umair',byName:'Umair',open:true},l))})])),
   'from QC — received list, differences, for TU':()=>_whiFragment(async d=>{await d.tell('PO-501',{what:'in',stn:'STN-101',sent:{S:5,M:10},sizes:{S:5,M:9},first:{S:5,M:8},scanned:3,typed:11});d.run('_whi.view="got";_whiPaint()');const b=d.el('whi-body'),k=b.children.slice();for(const v of['diff','tu']){d.run('_whi.view="'+v+'";_whiPaint()');k.push(...b.children.slice());}k.forEach(x=>b.appendChild(x));},['1 batch, 14 pieces','Second count','Add in TU']),
   'warehouse returns — awaiting list, scan box and tiles':()=>_wrtFragment({}),
   'warehouse returns — an ordinary parcel ready on the fast path':()=>_wrtFragment({ready:true}),

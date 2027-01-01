@@ -1,0 +1,7 @@
+[
+ {
+  "label": "urgent units",
+  "old_text": "match /warehouse_receipts/{doc} {",
+  "new_text": "match /urgent_units/{id} {\nallow read: if qin();\nallow create: if isWhReturns() && rqOnly(sp('code,name,units,sizes,poId,due,note,at,by,byName,open')) && rqd().open && phBy(rqd().by) && nearMs(rqd().at, 86400000) && intB(rqd().units, 1, 1000000);\nallow update: if isWhReturns() && rsd().open && !rqd().open\n&& (dko(['open', 'done']) ? phBy(rqd().done.by) : dko(['open', 'back']) && phBy(rqd().back.by) && strB(rqd().back.why, 1, 200) && (isProdOpsManager() || phBy(rsd().by)));\n}\nmatch /warehouse_receipts/{doc} {"
+ }
+]

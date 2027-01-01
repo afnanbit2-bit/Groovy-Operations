@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-31
+updated: 2027-01-01
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -20,6 +20,8 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 - **Vendor accounts (Built on a branch, not live, 30 Dec).** Accounts, Vendors, for Afnan, Ammar and Mustafa: POs come in by themselves, prices are remembered per product, payments with proof (cash needs none), adjustments on a bill, Excel, a ledger and a set-up step for the owners. Store > Accounts leaves out the vendors that are set up. It stands alone: it posts nothing to Master Accounts. The database rule for it is a draft and goes out first. After a test of 20 scenarios (31 Dec, Built on the branch): one list of what to check, gate pass counts on the line, what is left to pay for work that is back and not back, and a second payment is asked before it is saved. A bill carries the PO's date (Decided, Afnan, 31 Dec). Also Built on the branch: an invoice per vendor for a range of dates with print, a PO on a paid invoice is locked for everyone but Afnan and Ammar (Decided, Afnan, 31 Dec), one line of decisions instead of a list, one-tap dates, full screen.
 - **One Accounts entry in the menu (Built on a branch, not live, 31 Dec).** The layout and the name are Decided (Afnan, 31 Dec); going live is not decided yet and Ammar sees it first. Master Accounts, Vendors and Store > Accounts open under one entry with a bar of parts: Overview, Money, Vendors, Store, Ledger and closing. Nobody's access changes, page ids stay the same, records are not touched. Overview shows each part's own figures without one total.
+- **Warehouse receiving, "From QC" (Built on a branch, a test copy, not live, 1 Jan).** The warehouse counts in what QC sends. Going live is not decided yet.
+- **Urgent units at the warehouse (Built on the same branch, a test copy, not live, 1 Jan).** A tab in From QC on the files shared with Stitching. Its database rule is a draft and goes out first.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).

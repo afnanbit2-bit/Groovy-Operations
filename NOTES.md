@@ -1926,7 +1926,12 @@
 - New menu: `fulfillment-fromqc` is in `GROUPS` of ui-kit/src/logic/shell.js.
 - Gotcha: main had removed `insertBefore` (tests/ph-dom.js) and `>=` (tests/po-entry-fs.js) with the older-POs panel; our tests need both, put back.
 - Gotcha: Receive stock's owner comparison reads the same `stock_transfers`, not `po.whIn`: pieces received in From QC would show there as short if it is switched on.
-- Next: Afnan's yes, one screen for pieces with an STN (Afnan and Ammar), set `WHI_FROM`, merge.
+- 1 Jan 2027: merged main v621, sw v622. Sub-tab "Urgent units": js/wh-urgent.js (screen), `whiUrgCounts`, `whiUrgent`, `whiUrgFill`, `whiUrgMark` in js/wh-core.js, `whu.*` words.
+- From origin/claude/project-thread-9qlmsg f3f4cf46, unchanged: js/urgent-core.js, js/urgent-save.js, tests/rules-emulator-urgent.js, tests/po-entry-ui-kit.js, tests/invariants.test.js, rules-candidates/urgent-units.edits.json, the `urg.*` words. Its tests/urgent-units.test.js needs the stitching files, so it stays there.
+- Emulator 1 Jan, live 6c7a330b with the urgent_units edits: js/wh-receive.js 34 of 34, the shared saves 17 of 17; live without the edits 34 of 34. Compiled 252,009 B, with the edits 252,793 B (cap 256,000).
+- Gotcha: `variants[size]` in `shopify_articles` is one object with `also`, not a list; `plibBars` skips a list. Product Library codes need three digits to be on its barcode table.
+- Gotcha: `gvdRead` keeps only the message of an error, so "the rule is not live" is read from the words "permission" or "insufficient".
+- Next: Afnan's yes, one screen for pieces with an STN (Afnan and Ammar), publish the urgent_units rule (before the code), set `WHI_FROM`, merge.
 
 # The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v601)
 - Afnan, 30 Dec: "remove update older pos tab now as its done" (the list read 0 ready, 27 done or left as they are).

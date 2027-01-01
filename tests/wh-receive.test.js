@@ -4,7 +4,7 @@
 const fs=require('fs'),path=require('path');
 const {loadApp,suite,ROOT}=require('./harness'),{makeFs,clone}=require('./po-entry-fs'),domkit=require('./ph-dom');
 const J=JSON.stringify,read=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),tick=n=>new Promise(r=>setTimeout(r,n||0));
-const FILES=['js/shared.js','js/auth.js','js/ph-core.js','js/ph-data.js','js/por-core.js','js/wh-core.js','js/po-registry.js','js/production.js','js/po-flow.js','js/ph-write.js','js/po-new.js','js/product-library.js','js/scan-box.js','js/ph-i18n.js','js/ph-ui.js','js/wh-receive.js'];
+const FILES=['js/shared.js','js/auth.js','js/ph-core.js','js/ph-data.js','js/por-core.js','js/wh-core.js','js/gvd-core.js','js/gvd-io.js','js/po-registry.js','js/production.js','js/po-flow.js','js/ph-write.js','js/po-new.js','js/product-library.js','js/product-library-edit.js','js/scan-box.js','js/ph-i18n.js','js/ph-ui.js','js/urgent-core.js','js/urgent-save.js','js/wh-receive.js','js/wh-urgent.js'];
 const HOUR=3600000,NOW=Date.now(),iso=h=>new Date(NOW-h*HOUR).toISOString();   // hours ago
 const stn=(n,h,m)=>Object.keys(m).map(z=>({id:'STN-'+n+'-'+z,transferId:'STN-'+n,size:z,qty:m[z],ts:iso(h),by:'Faizan'}));
 const po=(id,o)=>Object.assign({id:id,name:'Tee <img src=x onerror=alert(1)> '+id,code:'GT1',flow:2,ts:NOW-900*HOUR,qty:15,sizes:{S:5,M:10},poStatus:'complete',currentStage:'completed',qcReconClosedAt:NOW-20*HOUR,entryStartedAt:NOW-800*HOUR,cutAt:iso(700),cutQty:{S:5,M:10},stages:{cutting:{done:true}},
@@ -19,6 +19,8 @@ DOCS['stock_transfers/STN-50']={id:'STN-50',poId:'PO-400',ts:iso(24*95)};DOCS['p
 async function boot(o){
   const opt=o||{},f=opt.fs||makeFs(),kept=opt.kept||new Map(),nav=opt.nav||{onLine:true},u=opt.u||'umair';
   if(!opt.fs)Object.keys(DOCS).forEach(k=>f.put(k,DOCS[k]));
+  (opt.lines||[]).forEach(l=>{const x=Object.assign({},l);delete x.id;f.put('urgent_units/'+l.id,x);});
+  if(opt.refuse){const g=f.api.getDocs;f.api.getDocs=c=>c.__coll==='urgent_units'?Promise.reject(Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'})):g(c);}
   const a=loadApp({files:[],currentPage:'fulfillment',globals:Object.assign({},f.api,{logActivity:async()=>{},localStorage:{getItem:k=>kept.has(k)?kept.get(k):null,setItem:(k,v)=>{if(opt.full)throw new Error('full');kept.set(k,v);},removeItem:k=>kept.delete(k)},navigator:nav,console:{log(){},warn(){},error(){}}})});
   a.run('location={hash:"",search:""};history={state:null,n:0,pushState(s){this.state=s;this.n++;},back(){this.b=(this.b||0)+1;},replaceState(){}};getComputedStyle=()=>({overflowY:""});matchMedia=()=>({matches:false,addEventListener(){}});');
   const dom=domkit.install(a.ctx);a.ctx.document.scrollingElement={scrollTop:0};a.ctx.document.querySelectorAll=()=>[];
@@ -27,7 +29,7 @@ async function boot(o){
   const who=x=>a.run('session='+J({u:x,name:x[0].toUpperCase()+x.slice(1),role:{umair:'fulfillment',claude:'qa',mustafa:'manager',afnan:'owner'}[x]||'packing',qa:x==='claude'}));who(u);
   a.ctx.__pos=Object.keys(DOCS).filter(k=>/^pos/.test(k)).map(k=>Object.assign({fbKey:k.slice(4)},clone(f.store.get(k))));a.run('allPOs='+(opt.door==='ops'?'__pos':'[]')+';_posLoadAt='+(opt.door==='ops'?1:null)+';_posLoadFailed=null;');
   const host=mk('div');host.id='host';dom.main.appendChild(host);a.ctx.__host=host;a.run('whiRender(__host,'+J(opt.door||'page')+')');await tick(15);
-  const d={a,f,kept,nav,who,host,run:c=>a.run(c),text:()=>host.textContent,el:id=>dom.find(id),btn:t=>dom.all(host,n=>n.tagName==='BUTTON'&&n.textContent.indexOf(t)>=0),doc:k=>clone(f.store.get('pos/'+k)),
+  a.ctx.__dom=dom;const d={a,f,kept,nav,who,host,run:c=>a.run(c),text:()=>host.textContent,el:id=>dom.find(id),btn:t=>dom.all(host,n=>n.tagName==='BUTTON'&&n.textContent.indexOf(t)>=0),doc:k=>clone(f.store.get('pos/'+k)),
     press:async(t,i)=>{const b=d.btn(t)[i||0];if(!b)throw new Error('no button '+t);dom.click(b);await tick(15);},scan:async(c,at)=>{a.ctx.__c=c;const p=a.run('whiTake(__c,'+(at===undefined?1e6+(boot.n=(boot.n||0)+1)*1000:at)+')');await p;await tick(5);},
     type:(z,v)=>{const i=d.el('whi-n-'+z);i.value=v;i.oninput();},val:z=>(d.el('whi-n-'+z)||{}).value,html:()=>domkit.toHtml(host),tell:(fb,e)=>a.run('_whiTell(_whiPo('+J(fb)+'),'+J(e)+')'),wait:()=>JSON.parse(a.run('JSON.stringify(whiWaiting())'))};
   return d;
@@ -35,8 +37,8 @@ async function boot(o){
 const IN=(n,m,x)=>Object.assign({what:'in',stn:'STN-'+n,sent:m,sizes:m,scanned:0,typed:1},x);
 
 const mine=d=>[...d.kept.keys()].filter(k=>/^groovy-whi-/.test(k));
-async function checks(src){
-  const out={},R=(k,v)=>{out[k]=v===true;};
+async function checks(src,part){
+  const out={},R=(k,v)=>{out[k]=v===true;};if(part==='urgent'){await urgent(src,R);return out;}
   {const d=await boot({src}),t=d.text();
     R('Umair: reads the papers of 90 days, then only their POs',/Waiting \(4\)/.test(t)&&!d.f.st.reads.some(r=>/PO-400/.test(r))&&d.f.st.reads.filter(r=>r==='getDocs stock_transfers where').length===1&&!d.f.st.reads.includes('getDocs pos'));
     R('Urgent first, then the oldest',J((t.match(/STN-\d+/g)||[]).slice(0,4))===J(['STN-104','STN-101','STN-102','STN-103']));
@@ -91,7 +93,7 @@ async function checks(src){
     R('take back asks why',/Write why/.test(d.text())&&d.doc('PO-501').whIn.length===1);
     const i=d.el('whi-why');i.value='wrong bag';i.oninput();await d.press('Take it back');const l=d.doc('PO-501').whIn;
     R('taken back: a second entry, the first is not touched, it waits again',l.length===2&&l[0].id==='one'&&l[1].what==='undo'&&l[1].undo==='one'&&l[1].why==='wrong bag'&&/Count STN-101/.test((await d.scan('PO-501'),d.text())));}
-  {const d=await boot({src,u:'mustafa',door:'ops'});R('Production Ops uses the POs in memory, it reads nothing by itself',/Waiting \(4\)/.test(d.text())&&d.f.st.reads.length===0);
+  {const d=await boot({src,u:'mustafa',door:'ops'});R('Production Ops uses the POs in memory, it reads only the urgent units',/Waiting \(4\)/.test(d.text())&&J(d.f.st.reads)===J(['getDocs urgent_units where']));
     await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');await d.press('Done in TU');
     R('Done in TU: an entry with these pieces, and it leaves the list',(e=>e.what==='tu'&&J(e.sizes)===J({S:5,M:10}))(d.doc('PO-501').whIn[1])&&/Nothing to correct in TU/.test(d.text()));}
   {const d=await boot({src});await d.tell('PO-501',IN(101,{S:5,M:10}));d.run('_whi.view="tu";_whiPaint()');const r=await d.tell('PO-501',{what:'tu',sizes:{S:5,M:10}});
@@ -124,7 +126,56 @@ async function checks(src){
   {const d=await boot({src,u:'faizan'});R('anybody else: no entry, nothing is read',/for the warehouse/.test(d.text())&&d.f.st.reads.length===0);}
   {const d=await boot({src});d.f.st.offline=true;await d.scan('STN-999');R('a paper that is not in the list and no internet: said, not "not on file"',/No internet, and STN-999/.test(d.text()));d.f.st.offline=false;await d.scan('STN-999');R('a paper nobody knows: loud',/STN-999 is not on file/.test(d.text()));
     await d.scan('GT1-S');R('a piece with no batch open: first the PO',/First scan the PO/.test(d.text()));}
+  if(!part)await urgent(src,R);
   return out;
+}
+/* the tab "Urgent units" (js/wh-urgent.js) on the same screen */
+const ART={'articles/GT1':{code:'GT1',name:'Tee one',sizes:['S','M'],bars:{M:'77002'},active:true},'articles/GT2':{code:'GT2',name:'Hoodie two',sizes:['S','XXL'],active:true},'articles/GHD012':{code:'GHD012',name:'Zipper three',sizes:['S'],active:true},'articles/GX9':{code:'GX9',name:'Old one',active:false}};
+const line=(id,code,units,o)=>Object.assign({id:id,code:code,name:code+' name',units:units,note:'',at:NOW-30*HOUR,by:'umair',byName:'Umair',open:true},o);
+async function urgent(src,R){
+  const start=async o=>{const f=makeFs();Object.keys(DOCS).forEach(k=>f.put(k,DOCS[k]));Object.keys(ART).forEach(k=>f.put(k,Object.assign({},DOCS[k],ART[k])));const d=await boot(Object.assign({src,fs:f},o));
+      d.tab=()=>d.press('Urgent units');d.li=t=>d.a.ctx.__dom.all(d.host,n=>n.tagName==='LI'&&n.textContent.includes(t)).map(n=>n.textContent)[0]||'';
+      d.lines=()=>f.keys('urgent_units/').map(k=>clone(f.store.get(k)));d.set=(id,v)=>{const i=d.el(id);i.value=v;i.oninput();};d.rows=()=>JSON.parse(d.run('JSON.stringify(urgDraft().rows)'));d.urgReads=()=>f.st.reads.filter(x=>/urgent_units/.test(x)).length;return d;};
+  const undo=(id,of)=>({id:id,what:'undo',undo:of,why:'x'});
+  {const d=await start({lines:[line('a','GT1',20),line('b','GT1',12,{at:NOW-29*HOUR}),line('c','GT2',7,{sizes:{S:3,M:4},poId:'PO-502',due:'2020-01-01',note:'Dolmen shop'}),line('z','GT9',5),line('old','GT1',9,{open:false,done:{at:NOW,by:'umair',byName:'Umair'}})]}),t=d.text();
+    R('urgent: the tab has the count of open lines',d.el('whi-t-urg').textContent==='Urgent units4');
+    R('urgent: a batch that can fill a line is marked and stands on top with the urgent ones',J((t.match(/STN-\d+/g)||[]).slice(0,4))===J(['STN-101','STN-102','STN-103','STN-104'])&&/Urgent units: 32/.test(d.li('STN-101'))&&/UrgentUrgent units: 32/.test(d.li('STN-104'))&&/Urgent units: 3/.test(d.li('STN-102'))&&/Urgent units: 4/.test(d.li('STN-103')));
+    await d.tab();R('urgent: a line says asked, received, left, who, when, due, note, its PO',/20Asked0Received since asked20Left/.test(d.li('STN-104'))&&/GT2 name/.test(d.li('Dolmen'))&&/S 3, M 4/.test(d.li('Dolmen'))&&/Late, needed by/.test(d.li('Dolmen'))&&/Dolmen shopUmair, .*Only from PO-502/.test(d.li('Dolmen'))&&/STN-102 waits: 5 pieces/.test(d.li('Dolmen')));
+    R('urgent: nothing at hand is said',/Nothing of it waits here/.test(d.li('GT9')));
+    await d.tell('PO-501',IN(101,{S:5,M:10},{id:'one'}));d.run('_whiPaint()');const one=[/15Received since asked5Left/.test(d.li('20Asked')),/0Received since asked12Left/.test(d.li('12Asked'))];
+    await d.tell('PO-503',IN(104,{S:5,M:10},{id:'two'}));d.run('_whiPaint()');
+    R('urgent: two lines of one article share what is received, the older one first',one.every(Boolean)&&/Enough received/.test(d.li('20Asked'))&&/20Received/.test(d.li('20Asked'))&&/10Received since asked2Left/.test(d.li('12Asked')));
+    await d.tell('PO-501',undo('u1','one'));d.run('_whiPaint()');R('urgent: a receipt taken back does not count any more',/15Received since asked5Left/.test(d.li('20Asked'))&&/0Received since asked12Left/.test(d.li('12Asked')));
+    await d.tell('k-502',IN(102,{S:5}));d.run('_whiPaint()');R('urgent: a line with a PO counts that PO, by size',/3Received since asked4Left/.test(d.li('Dolmen'))&&/STN-103/.test(d.li('Dolmen')));}
+  {const d=await start({lines:[line('a','GT1',20)]});await d.tab();await d.press('Arrived');R('urgent: Arrived asks first, with the article and the units, and says it stays',/Did 20 units of GT1 name \(GT1\) arrive\? This cannot be undone/.test(d.text())&&d.lines()[0].open&&d.f.st.tx===0);
+    await d.press('Cancel');const shut=!/This cannot be undone/.test(d.text());await d.press('Arrived');await d.press('Yes, 20 units arrived');const l=d.lines()[0];R('urgent: arrived is saved and the line leaves the list',shut&&!l.open&&l.done.by==='umair'&&/GT1 name: arrived/.test(d.text())&&/No urgent units are asked for/.test(d.text())&&d.el('whi-t-urg').textContent==='Urgent units0');
+    await d.press('Show closed lines');R('urgent: closed lines can be looked up',/Arrived .*, Umair/.test(d.text()));}
+  {const d=await start({lines:[line('a','GT1',20),line('m','GT2',5,{by:'mustafa',byName:'Mustafa'})]});await d.tab();R('urgent: Umair takes back his own line, not the line of another',d.btn('Take back').length===1&&d.btn('Arrived').length===2);
+    await d.press('Take back');await d.press('Take back');const none=d.lines().every(l=>l.open)&&/Write the reason first/.test(d.text());d.set('whu-why','typed twice');await d.press('Take back');R('urgent: taking back wants a reason, and keeps it',none&&d.lines().some(l=>!l.open&&l.back.why==='typed twice'));}
+  {const d=await start();await d.tab();const before=d.f.st.reads.length;await d.press('Add urgent units');const cost=d.f.st.reads.slice(before);
+    R('urgent: the form reads the product records only, once',J(cost)===J(['getDocs articles']));
+    await d.scan('GT1-M');await d.scan('77002');R('urgent: a piece scanned into the form adds its article, once',J(d.rows().map(r=>r.code))===J(['GT1'])&&/GT1 is in the form already/.test(d.text())&&d.run('_whi.view')==='urg'&&d.run('_whi.open')===null);
+    d.f.put('shopify_articles/GHD012',{variants:{S:{barcode:'555123'}}});await d.scan('555123');R('urgent: a barcode that only Shopify has: the Shopify copy is read for it',J(d.rows().map(r=>r.code))===J(['GT1','GHD012']));
+    await d.scan('PO-502');R('urgent: a PO scanned into the form adds its article, for that PO',J(d.rows().map(r=>[r.code,r.poId]))===J([['GT1',''],['GHD012',''],['GT2','PO-502']])&&!/Count STN/.test(d.text()));
+    await d.scan('999888777');const no=/999888777 is not known\. It was not added/.test(d.text());await d.scan('STN-101');R('urgent: an unknown code is refused loud, a paper asks to close the form',no&&/STN-101 is a paper to receive/.test(d.text())&&d.rows().length===3);
+    await d.scan('hoodie');R('urgent: words typed in the scan box search the articles',d.el('whu-find').value==='hoodie'&&d.btn('GT2').length>0);
+    const r=d.rows();d.set('whu-n-'+r[0].id,'40');d.set('whu-n-'+r[1].id,'5');await d.press('By size',2);d.set('whu-n-'+r[2].id,'3');d.set('whu-n-'+r[2].id+'-2XL','4');d.set('whu-note','for the shop');const due=d.el('whu-due');due.value='2099-01-01';due.onchange();
+    const e2=await start({fs:d.f,kept:d.kept});await e2.tab();R('urgent: what is typed stays on the device until it is saved, and says so',/3 typed, not saved yet/.test(e2.text()));
+    await d.press('Save 3 articles, 52 units');const L=d.lines();
+    R('urgent: several lines at once, in one save, one record each',L.length===3&&d.f.st.commits.length===1&&J(L.map(l=>[l.code,l.units,l.sizes||0,l.poId||'',l.due,l.note,l.by]))===J([['GT1',40,0,'','2099-01-01','for the shop','umair'],['GHD012',5,0,'','2099-01-01','for the shop','umair'],['GT2',7,{S:3,'2XL':4},'PO-502','2099-01-01','for the shop','umair']])&&/Saved: 3 articles/.test(d.text())&&d.rows().length===0);
+    await d.scan('STN-101');R('urgent: with the form closed a scan counts as before',/Count STN-101/.test(d.text()));}
+  {const d=await start();await d.tab();await d.press('Add urgent units');await d.scan('GT1');const id=d.rows()[0].id;d.set('whu-n-'+id,'4');d.set('whu-po-'+id,'502');await d.press('Save 1');const other=/PO-502 is for GT2, not for GT1/.test(d.text());d.set('whu-po-'+id,'PO-999');await d.press('Save 1');
+    R('urgent: a typed PO is looked up: one of another article or not on file is refused',other&&/PO-999 is not on file/.test(d.text())&&d.lines().length===0);
+    d.set('whu-po-'+id,'');d.nav.onLine=false;await d.press('Save 1');R('urgent: no internet: not saved, said, the number stays',/It is not saved/.test(d.text())&&d.lines().length===0&&d.el('whu-n-'+id).value==='4');
+    d.nav.onLine=true;await d.press('Save 1');R('urgent: back: saved once',d.lines().length===1);}
+  {const d=await start({refuse:true}),list=d.text();R('urgent: the read is refused: To receive is as before, no error on it',/Waiting \(4\)/.test(list)&&!/could not|switched on|not allowed/i.test(list)&&d.el('whi-t-urg').textContent==='Urgent units?');
+    await d.tab();R('urgent: the read is refused: one calm line on its own tab, no Add',/not switched on yet\. Everything else on this page works/.test(d.text())&&!d.btn('Add urgent units').length&&!/No urgent units/.test(d.text())&&d.run('String(_whi.msg)')==='null');
+    await d.scan('STN-101');d.type('S','5');d.type('M','10');await d.press('Save');R('urgent: the read is refused: receiving still saves',d.doc('PO-501').whIn.length===1);}
+  {const d=await start({lines:[line('a','GT1',20)]});d.f.st.offline=true;await d.press('Refresh');await d.tab();R('urgent: no internet: the older list stays and says it may be old',/This list may be old/.test(d.text())&&/20Asked/.test(d.text()));}
+  {const d=await start({u:'claude',door:'ops',lines:[line('a','GT1',20)]});await d.tab();const r=await d.run('urgClose(urgState().lines[0],"done")');R('urgent: the test login sees it and saves nothing',/20Asked/.test(d.text())&&!d.btn('Arrived').length&&!d.btn('Take back').length&&!d.btn('Add urgent').length&&r.code==='forbidden'&&d.f.st.tx===0);}
+  {const d=await start({u:'mustafa',door:'ops',lines:[line('a','GT1',20)]});await d.tab();R('urgent: Production Ops shows the same list, and the three may end any line',/20Asked0Received/.test(d.text())&&d.btn('Arrived').length===1&&d.btn('Take back').length===1);}
+  {const x='<img src=x onerror=alert(1)>',d=await start({lines:[line('a',x,5,{name:x,note:x,byName:x})]});await d.tab();R('urgent: stored text is text',d.html().indexOf('<img src=x')<0&&d.text().includes(x));}
+  {const d=await start({lines:[line('a','GT1',20,{at:NOW-100*24*HOUR})]});await d.tab();R('urgent: a line from before the 90 days that were read: not known, never 0',/Not knownReceived since asked-Left/.test(d.text()));}
 }
 module.exports=async function(){
   const s=suite('wh-receive');
@@ -133,8 +184,11 @@ module.exports=async function(){
   s.section('wiring');
   {
     const IX=read('index.html'),SW=read('sw.js'),T=read('js/wh-receive.js');
-    ['js/wh-core.js','js/wh-receive.js','css/wh-receive.css','css/grvy-studio.css'].forEach(f=>s.ok(f+' loaded once, precached once',IX.split('/'+f+'?v=').length===2&&SW.split("'/"+f+"'").length===2));
+    ['js/wh-core.js','js/urgent-core.js','js/urgent-save.js','js/wh-receive.js','js/wh-urgent.js','css/wh-receive.css','css/grvy-studio.css'].forEach(f=>s.ok(f+' loaded once, precached once',IX.split('/'+f+'?v=').length===2&&SW.split("'/"+f+"'").length===2));
     s.ok('the rules come after por-core, the screen after what it uses',['ph-ui','ph-write','scan-box','wh-core'].every(f=>IX.indexOf('/js/'+f+'.js')<IX.indexOf('/js/wh-receive.js'))&&IX.indexOf('/js/por-core.js')<IX.indexOf('/js/wh-core.js'));
+    const U=read('js/wh-urgent.js');s.ok('the urgent tab writes through js/urgent-save.js only, loaded after it',!/runTransaction|tx\.|updateDoc|setDoc|addDoc|deleteDoc|innerHTML/.test(U)&&IX.indexOf('/js/urgent-core.js')<IX.indexOf('/js/urgent-save.js')&&IX.indexOf('/js/urgent-save.js')<IX.indexOf('/js/wh-receive.js')&&IX.indexOf('/js/wh-receive.js')<IX.indexOf('/js/wh-urgent.js'));
+    const I=read('js/ph-i18n.js'),K=[...I.matchAll(/A\('((?:urg|whu)\.[a-z_]+)','(?:[^'\\]|\\.)*','([^']*)'/g)],has=new Set(K.map(m=>m[1])),used=[...U.matchAll(/'((?:urg|whu)\.[a-z_]+)'/g)].map(m=>m[1]);
+    s.eq('every word of the urgent tab is in js/ph-i18n.js',used.filter(k=>!has.has(k)).join(),'');s.eq('and no whu word is unused',K.map(m=>m[1]).filter(k=>/^whu/.test(k)&&!used.includes(k)).join(),'');s.ok('each has its Urdu',K.filter(m=>/^whu/.test(m[1])).every(m=>/[\u0600-\u06FF]/.test(m[2])));
     s.ok('one write in the file, only whIn',(T.match(/tx\.(update|set|delete)\(/g)||[]).length===1&&/tx\.update\(ref,\{whIn:r\.list\}\)/.test(T)&&!/updateDoc|setDoc|addDoc|deleteDoc|innerHTML/.test(T));
     s.ok('the catcher leaves the scan box alone',/phk\|poe\|whi/.test(read('js/scan-box.js')));
     s.ok('the paper carries the barcode of the PO',/type:'stock-transfer',data:\{[^}]*barcode:_bscBars\(po\.id\)/.test(read('js/production.js')));
@@ -143,6 +197,7 @@ module.exports=async function(){
   }
   s.section('each guard undone once: a named check fails');
   for(const b of [
+    ['urgent: with the form closed a scan counts as before',"if(whuTakes())return whuScan(code);","if(_whi.view!=='x')return whuScan(code);"],
     ['the same code within 0.3 s counts once',"if(code===_whi.lastCode&&Math.abs(at-_whi.lastAt)<_WHI_TWICE_MS)return _whi.line;",""],
     ['a piece of another article: refused, nothing counted',"if(!l.length)return B.missing","if(!l.length)return _whiOne(po,now.b,'S')||B.missing"],
     ['one barcode on two sizes: asked, and Save waits',"if(_whi.ask.length)_whiSay","if(false)_whiSay"],
@@ -158,7 +213,7 @@ module.exports=async function(){
   ]){
     const T=read('js/wh-receive.js');
     if(T.indexOf(b[1])<0){s.ok('"'+b[0]+'": the source line is there',false);continue;}
-    let r;try{r=await checks({'js/wh-receive.js':T.split(b[1]).join(b[2])});}catch(e){r={};}
+    let r;try{r=await checks({'js/wh-receive.js':T.split(b[1]).join(b[2])},/^urgent/.test(b[0])?'urgent':'rest');}catch(e){r={};}
     s.ok('undone, "'+b[0]+'" fails',r[b[0]]!==true);
   }
   return s;
