@@ -1942,20 +1942,21 @@ function _psPieceNum(v) { v = Math.round(Number(v)); return isFinite(v) ? v : 0;
 function _psPieceRows(doc, P, w) {
   var rows = [];
   var lines = Array.isArray(P.lines) ? P.lines : [];
-  lines.slice(0, 4).forEach(function (l) {
+  var cap = P.simple === true ? 8 : 4;     // simple piece pay (variant lines) shows 8 lines, the cutting masters' 4
+  lines.slice(0, cap).forEach(function (l) {
     l = l && typeof l === 'object' ? l : {};
     var p = _psPieceNum(l.ratePaisa);
     var rate = Math.floor(p / 100) + '.' + ('0' + (p % 100)).slice(-2);
     var lbl = (_psLatin(l.articleCode, 20) || 'All articles') + '  ' + _psPieceNum(l.qty) + ' x ' + rate + '/' + (l.unit === 'dozen' ? 'doz' : 'pc');
     rows.push([_psClipLine(doc, lbl, w), _psPieceNum(l.amount)]);
   });
-  var rest = lines.slice(4), restAmt = _psPieceNum(P.moreAmount);
+  var rest = lines.slice(cap), restAmt = _psPieceNum(P.moreAmount);
   rest.forEach(function (l) { restAmt += _psPieceNum(l && l.amount); });
   var restN = rest.length + Math.max(0, _psPieceNum(P.more));
   if (restN > 0) rows.push(['+ ' + restN + ' more line' + (restN === 1 ? '' : 's'), restAmt]);
   var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
   if (a && _psPieceNum(a.amount) !== 0) rows.push([_psClipLine(doc, 'Adjustment: ' + (_psLatin(a.reason, 80) || 'owner'), w), _psPieceNum(a.amount)]);
-  return rows.length ? rows : [['No gate passes this week', 0]];
+  return rows.length ? rows : [[P.simple === true ? 'No pieces entered' : 'No gate passes this week', 0]];
 }
 function _psPieceSummary(P) {
   var rows = [['Piece earnings', _psPieceNum(P.gross)]];
@@ -1977,7 +1978,7 @@ function _psPieceTimeBlock(doc, data, y, L, W) {
   doc.roundedRect(L, y, W, 44, 4, 4, 'S');
   _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.body, PRINT_COLORS.text);
   doc.text(_psClipLine(doc, 'Paid by piece - not paid for time', W - 20), L + 10, y + 16);
-  var bits = [_psPieceNum(P.passCount) + ' gate pass' + (_psPieceNum(P.passCount) === 1 ? '' : 'es') + ' paid; pieces are the quantity typed on the fabric issue'];
+  var bits = P.simple === true ? ['Pieces cut x price each, typed on the payslip'] : [_psPieceNum(P.passCount) + ' gate pass' + (_psPieceNum(P.passCount) === 1 ? '' : 'es') + ' paid; pieces are the quantity typed on the fabric issue'];
   if (_psPieceNum(P.unrated) > 0) bits.push(_psPieceNum(P.unrated) + ' pass' + (_psPieceNum(P.unrated) === 1 ? '' : 'es') + ' not paid (no rate in force)');
   if (Array.isArray(P.flags) && P.flags.indexOf('piece-empty') >= 0) bits = ['No gate passes were found for this week'];
   _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 8, PRINT_COLORS.greyAccent);

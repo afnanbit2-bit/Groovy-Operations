@@ -70,6 +70,10 @@ describe('save a draft', () => {
     fake = new FakeAdapter(seed({ employees: { e1: emp({ payType: 'piece', payCycle: 'weekly', cutMasterAlias: 'X Y' }) } }))
     expect(await saveDraft(env(), 'e1', '2026-11-02')).toMatchObject({ code: 'piece-in-main' })
     expect(writes()).toEqual([])
+    // simple piece pay (pieces x price) is typed and saved in the main app only: the portal hands it back and writes nothing
+    fake = new FakeAdapter(seed({ employees: { e1: emp({ payType: 'piecesimple', basicSalary: 0 }) } }))
+    expect(await saveDraft(env(), 'e1', NOV)).toMatchObject({ code: 'piece-in-main' })
+    expect(writes()).toEqual([])
   })
   it('refuses with ot-in-main when overtime counts for the period (a draft would leave the overtime out), and writes nothing', async () => {
     fake = new FakeAdapter(seed({ hrm_policies: { main: { ...POL, overtimeActive: true, overtimeFrom: '2026-11-01' } } }))

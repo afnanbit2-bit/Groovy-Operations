@@ -5060,6 +5060,34 @@ const FRAGMENTS={
     _pcNeed(d,[/ps-piece-empty/,/No gate passes were found for this week/,/Paid by piece/],'piece payslip with no passes');
     return{html:'<i data-hrm-fields="1" hidden></i>'+a+b+c+d};
   },
+  // Simple piece pay (payType 'piecesimple'): the payslip screen. One person with two variants typed (a long hostile variant name among them), the PREVIEW with the boxes,
+  // the "Add another variant" and remove buttons and the amounts, then the same slip SAVED, APPROVED (read-only rows) and one with no lines yet. Made by the REAL writers.
+  'simple piece pay - the payslip (preview with empty row, draft with variants, approved read-only)':async()=>{
+    const NAME='Employee J <b>Simple</b> Piece With A Very Long Display Name That Has To Wrap Inside The Payslip Header';
+    const E=(n,x)=>Object.assign({name:n,username:'user-'+n.slice(-2).toLowerCase(),designation:'Cutter',department:'Cutting',paygrade:'P2',basicSalary:0,status:'active',k40UserId:'',payCycle:'monthly',
+      advanceBalance:3000,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,payType:'piecesimple',joinDate:'2025-01-01'},x||{});
+    const seed={'employees/E10':E(NAME),'employees/E11':E('Employee K Approved'),'employees/E12':E('Employee L Empty',{payCycle:'weekly'})};
+    const x=await _pcApp({page:'hrm-payroll',files:_PC_FILES,seed});
+    x.F.hrmPolicies.payrollStartDate='2026-11-01';
+    ['E10','E11','E12'].forEach(id=>x.F.allEmployees.push(Object.assign({_id:id,id},seed['employees/'+id])));
+    const reload=()=>{x.F.allPayslips.length=0;x.db.ids('payslips').forEach(id=>x.F.allPayslips.push(Object.assign({_id:id},x.db.get('payslips/'+id))));};
+    const a=await _pbSlip(x,'','E12','2026-11-02');                                            // the PREVIEW: one empty row, the reason in words
+    _pcNeed(a,[/pslip-sp-box/,/pslip-sp-add/,/Add another variant/,/pslip-sp-x/,/Paid by piece/,/Add at least one variant/],'simple piece payslip preview');
+    const L=[{variant:'Hoodie <i>XL</i> very long variant name that must wrap',qty:'1200',price:'10.50'},{variant:'Tee',qty:'200',price:'5'},{variant:'',qty:'0',price:'9'}];
+    const r1=await x.F.pindSaveSlip('E10','2026-11-01',{pieceSimpleLines:L},{});
+    if(!r1||!r1.ok)throw new Error('the simple piece draft was not saved: '+JSON.stringify(r1&&(r1.message||r1.code)));
+    reload();
+    const b=await _pbSlip(x,'monthly_2026-11_E10','E10','2026-11-01');                       // the saved draft, boxes filled
+    _pcNeed(b,[/pslip-sp-variant-0/,/pslip-sp-variant-1/,/pslip-sp-qty-1/,/PKR 12,600/,/Piece pay \(gross\)/],'simple piece payslip draft');
+    if(/<b>Simple<\/b>|<i>XL<\/i>/.test(a+b))throw new Error('a name from data reached the simple piece payslip as markup');
+    const r2=await x.F.pindSaveSlip('E11','2026-11-01',{pieceSimpleLines:[{variant:'Hoodie',qty:'100',price:'10'},{variant:'Tee',qty:'200',price:'5'}]},{approve:true});
+    if(!r2||!r2.ok)throw new Error('the simple piece slip was not approved: '+JSON.stringify(r2&&(r2.message||r2.code)));
+    reload();
+    const c=await _pbSlip(x,r2.id,'E11','2026-11-01');                                          // approved: read-only rows
+    _pcNeed(c,[/ps-sp-line-0/,/ps-sp-line-1/,/ps-sp-gross/,/PKR 2,000/],'simple piece payslip approved');
+    if(/pslip-sp-add/.test(c))throw new Error('an approved simple piece payslip still has the Add another variant button');
+    return{html:'<i data-hrm-fields="1" hidden></i>'+a+b+c};
+  },
   // Payroll Phase D: Employee Purchases, the Record form as UMAIR sees it (the fulfilment page's Purchases section). State A: an article picked, an employee picked,
   // the quote ("List price / Staff discount / Employee pays", never the grade), hits with every stock warning (7 in stock, out of stock, oversold, unknown) and a long
   // title. State B: a stale snapshot, no article picked, employee suggestions with a long name and department, and a refusal shown. State C: the read errors
