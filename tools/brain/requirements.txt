@@ -1,0 +1,3 @@
+# The versions the Operating Brain was built and checked with (31 Dec 2026). Pin, so a new release cannot silently change the picture.
+graphifyy==0.9.133
+numpy==2.5.5
