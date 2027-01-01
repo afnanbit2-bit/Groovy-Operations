@@ -32,6 +32,9 @@ module.exports=async function(){
 
   s.section('decide(): what the tick does');
   s.eq('complete does nothing',J(D({doc:{status:'complete',resume_url:null,days:365}})),J({action:'skip',why:'complete'}));
+  s.eq('complete_short does nothing, with its own reason',J(D({doc:{status:'complete_short',resume_url:null,days:365}})),J({action:'skip',why:'complete_short'}));
+  s.eq('complete_short does nothing even if it carries a stale resume_url and is out of window',D({doc:{status:'complete_short',resume_url:'https://x',window_start:'2026-01-01T00:00:00Z',days:365},nowMs:OUT_WIN}).why,'complete_short');
+  s.eq('kill switch still wins over complete_short',D({doc:{status:'complete_short'},env:{ORDER_REFRESH_AUTO:'off'}}).why,'kill_switch');
   s.eq('complete does nothing even inside the window',D({doc:{status:'complete'},nowMs:IN_WIN}).action,'skip');
   s.eq('absent inside the window starts 365 days',J(D({exists:false,doc:null})),J({action:'start',days:365}));
   s.eq('absent outside the window does nothing',J(D({exists:false,doc:null,nowMs:OUT_WIN})),J({action:'skip',why:'outside_window'}));
@@ -95,6 +98,15 @@ module.exports=async function(){
     s.eq('complete: lib not called',calls.length,0);
     s.eq('complete: recorded as skipped:complete',docs.order_refresh_auto.last_action,'skipped:complete');
     s.eq('…and returned',r.why,'complete');
+  }
+  {
+    const docs={order_refresh_now:{status:'complete_short',resume_url:null,days:365,short_reason:'window_cut_short'}};
+    const {deps,calls}=mk(docs);
+    const r=await run(deps);
+    s.eq('complete_short: lib not called (no loop)',calls.length,0);
+    s.eq('complete_short: recorded as skipped:complete_short',docs.order_refresh_auto.last_action,'skipped:complete_short');
+    s.eq('…and returned',r.why,'complete_short');
+    s.eq('the doc is left as it was',J(docs.order_refresh_now),J({status:'complete_short',resume_url:null,days:365,short_reason:'window_cut_short'}));
   }
   {
     const {deps,calls}=mk({},{nowMs:()=>OUT_WIN});

@@ -14,6 +14,7 @@
 - Over-receiving allowed for flow:2 (warning, not block).
 - D1-D19 defaults approved by owner.
 - D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
+- Refresh honesty: manual run is `complete_short` when oldest created_at seen is >14 days newer than the oldest stored created_at inside the window (one limit-1 query); scheduled runs unchanged; auto tick skips `complete_short`.
 
 ## Files touched
 - js/qc-live.js (M1 live sync; verified exists; M3 adds qclWantEntries/qclStopEntries/qclEntriesOf).
@@ -21,6 +22,7 @@
 - CLAUDE.md (Session memory rules section added, 921961b).
 - NOTES.md (this file).
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
+- netlify/lib/shopify-order-refresh.js (checkScopes, oldestStoredInWindow, complete_short), netlify/functions/shopify-order-refresh-auto-background.js (skip complete_short), tests/order-refresh-honest.test.js (new), tests/order-refresh.test.js + order-refresh-auto.test.js, docs/RETURNS_REFRESH_RUNBOOK.md, docs/claude/support-lookup.md.
 
 ## Gotchas
 - main firestore.rules is NOT the live ruleset (live = compacted text, md5 49f2f7da..., on branch ccr-04503767-u2ty4l). Live-only blocks (a republish of main's file would DROP them): shift_requests, announcements, announcement_reads, job_openings, job_applicants, interviews, onboarding_tasks, kiosk_requests. Main-only (unpublished): hrm_policy_public, leave_adjustments (leave rules v2). Also main's empReadOwn/psReadOwn add !isFulfil() (live lacks it). Never publish main's file as is.
@@ -47,6 +49,7 @@
 - M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
 - M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
+- 365-day refresh said `complete` after seeing only ~60 days of orders (token probably lacks read_all_orders, hypothesis). Check `has_read_all_orders` on shopify_sync_meta/order_refresh_now. A finished doc is restartable by the button (resume needs status partial + same days).
 
 ## Done
 - 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.

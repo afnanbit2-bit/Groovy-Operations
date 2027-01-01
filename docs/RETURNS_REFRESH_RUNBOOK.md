@@ -118,3 +118,11 @@ Section 9 forbids a loop run by a person's script. The one sanctioned loop is th
 - **Watching it.** `order_refresh_auto`: `last_tick_at`, `last_action` (`started`, `continued`, `skipped:<why>`), `attempts_today`, `consecutive_errors`, `status`, `last_error`.
 - **Limits.** If the doc already says `complete` from a shorter press (for example 60 days), the job does nothing; press the button with 365. The button stays as the fallback.
 - Tests: `tests/order-refresh-auto.test.js`.
+
+## Honest completion: `complete_short` and `has_read_all_orders` (Jan 2027)
+
+- On 1 Jan 2027 a 365-day run wrote `complete` after seeing only 11,103 orders back to about 2 Nov 2026, while the app holds orders since 26 Mar 2026. [hypothesis, unverified] The token lacks `read_all_orders`, so Shopify shows only about 60 days.
+- A manual run now compares the oldest `created_at` Shopify returned with the oldest `created_at` the app already holds inside the same window (one ordered limit-1 query). If Shopify's is more than `REACH_TOLERANCE_DAYS` (14) newer, the doc gets `status: "complete_short"` with `reached_back_to`, `requested_from`, `days`, `short_reason: "window_cut_short"` (and no `last_success_at`). A shop with no older orders, or a failed query, stays `complete`. Scheduled runs are unchanged.
+- Every run first reads `GET /admin/oauth/access_scopes.json` (read-only, never fails the run) and stores `scopes_checked_at`, `scopes`, or `scopes_error`, and `has_read_all_orders` (`true` / `false` / `null` = could not read).
+- The auto tick does nothing on `complete_short` (`order_refresh_auto.last_action` = `skipped:complete_short`).
+- Fix: an owner adds `read_all_orders` to the Shopify app (it may need Shopify's approval), releases and accepts it on the store, then presses "Run returns refresh" once with 365 days. A finished doc is never resumed: the press starts a fresh window and overwrites the status.
