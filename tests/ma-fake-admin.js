@@ -114,6 +114,7 @@ function makeAdmin(state){
       async get(){readFail();return snap(c,id);},
       async set(d,o){writeFail();state.sets=(state.sets||[]);state.sets.push({path:key(c,id),data:clone(d),merge:!!(o&&o.merge)});ops.set(c,id,d,o);},
       async create(d){writeFail();ops.create(c,id,d);},
+      async delete(){writeFail();if(state.docs[key(c,id)]!==undefined){delete state.docs[key(c,id)];bump(key(c,id));}},
       async update(d){writeFail();state.updates=(state.updates||[]);state.updates.push({path:key(c,id),data:clone(d)});ops.update(c,id,d);}
     };
   }
