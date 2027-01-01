@@ -11,7 +11,8 @@
 #            They run and are printed, but never fail the job (continue-on-error), and none is skipped silently.
 # tests/run.js ("node only") stays in tests.yml, unchanged.
 #
-# Run it on any branch without a PR: Actions > rules-emulator > Run workflow > pick the branch.
+# Run it on any branch without a PR: Actions > rules-emulator > Run workflow, put the branch name in `ref`
+# (the workflow file comes from the branch you start it from; the rules and tests from `ref`).
 name: rules-emulator
 
 on:
@@ -36,6 +37,11 @@ on:
       - 'firebase.json'
       - '.github/workflows/rules-emulator.yml'
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA to test (its firestore*.rules and tests). Empty = the branch the workflow was started from.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -54,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref || github.sha }}
           # rules-emulator-unauth.js and the differential step read origin/main's rules.
           fetch-depth: 0
 
@@ -108,6 +115,7 @@ jobs:
       # Suites that judge a candidate PATCH (they need RULES_FILE = patched text and BASE_RULES = live text) or that
       # carry a stale splice marker. Run against the repo's file so a failure shows what main does; never gating.
       - name: Informational suites (patch-candidate or stale on main)
+        if: always()
         continue-on-error: true
         run: |
           cat > /tmp/info.sh <<'EOF'
