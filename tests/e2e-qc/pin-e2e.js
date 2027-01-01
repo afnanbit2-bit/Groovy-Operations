@@ -54,12 +54,12 @@ async function runPinE2E(h) {
   r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
   check('the right PIN does NOT clear the count of wrong tries (review 3, finding 8)', r.status === 200 && (await pinsNow())[E.faizan].fails === 1);
   const codes = []; for (let i = 0; i < 5; i++) codes.push((await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.wrong })).status);
-  check('five more wrong tries: the count was 1 (kept across the right PIN), so 401 x3 then 423 (locked) at the 5th wrong try overall, and 423 after', codes.join() === '401,401,401,423,423', codes);
+  check('five more wrong tries: the count was 1 (kept across the right PIN), so 401 x4 then 423 (locked for 15 minutes) at the 6th wrong try overall', codes.join() === '401,401,401,401,423', codes);
   r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
   const rec = (await pinsNow())[E.faizan];
   check('locked: the RIGHT PIN is refused (423), no stamp, lockedAt is stored', r.status === 423 && r.body.code === 'locked' && !r.body.stamp && typeof rec.lockedAt === 'number');
   check('a checker cannot unlock (403); the Packing station cannot (403)', (await call('haris', { action: 'reset', employeeId: E.faizan })).status === 403 && (await call('packing', { action: 'reset', employeeId: E.faizan })).status === 403);
-  check('the QC manager resets: lock and count cleared, PIN blanked', (await call('shahmeer', { action: 'reset', employeeId: E.faizan })).status === 200 && await (async () => { const d = (await pinsNow())[E.faizan]; return d.lockedAt === null && d.fails === 0 && d.hash === ''; })());
+  check('the QC manager resets: lock and count cleared, PIN blanked', (await call('shahmeer', { action: 'reset', employeeId: E.faizan })).status === 200 && await (async () => { const d = (await pinsNow())[E.faizan]; return d.lockedAt === null && d.lockUntil === null && d.fails === 0 && d.tries.length === 0 && d.hash === ''; })());
   check('after the reset there is no PIN (409 no_pin), then the manager sets a new one and it works', (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan })).status === 409 && (await call('shahmeer', { action: 'set', employeeId: E.faizan, pin: PIN.newFaizan })).status === 200 && (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan })).status === 200 && (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan })).status === 401);
 
   step('7c. wrong role, acting token, stamps (DIRECT)');
@@ -356,7 +356,7 @@ async function runPinE2E(h) {
   };
   walk('qc_pins', pins); walk('qc_pin_log', logs); walk('signup_throttle', thr);
   check('no PIN value in qc_pins (' + Object.keys(pins).length + ' docs), qc_pin_log (' + Object.keys(logs).length + ' docs) or the throttle docs', hits.length === 0, hits);
-  check('qc_pins hold only {employeeId, salt, hash, iter, fails, failAt, lockedAt, updatedAt, updatedBy}; the log only {employeeId, at, result, fails, by, ip}', Object.values(pins).every(d => Object.keys(d).every(k => ['employeeId', 'salt', 'hash', 'iter', 'fails', 'failAt', 'lockedAt', 'updatedAt', 'updatedBy'].indexOf(k) > -1)) && Object.values(logs).every(d => Object.keys(d).sort().join() === 'at,by,employeeId,fails,ip,result'));
+  check('qc_pins hold only {employeeId, salt, hash, iter, fails, failAt, lockedAt, lockUntil, tries, updatedAt, updatedBy}; the log only {employeeId, at, result, fails, by, ip}', Object.values(pins).every(d => Object.keys(d).every(k => ['employeeId', 'salt', 'hash', 'iter', 'fails', 'failAt', 'lockedAt', 'lockUntil', 'tries', 'updatedAt', 'updatedBy'].indexOf(k) > -1)) && Object.values(logs).every(d => Object.keys(d).sort().join() === 'at,by,employeeId,fails,ip,result'));
   check('the log saw ok, wrong, locked, no_pin, set and reset', ['ok', 'wrong', 'locked', 'no_pin', 'set', 'reset'].every(k => Object.values(logs).some(d => d.result === k)), [...new Set(Object.values(logs).map(d => d.result))]);
   check('stored hashes are salted PBKDF2 (64 hex, 100000 iterations), never the PIN', Object.values(pins).filter(d => d.hash).every(d => /^[0-9a-f]{64}$/.test(d.hash) && d.iter === 100000 && d.salt.length >= 16));
   const srvOut = fn.logs.join('\n');

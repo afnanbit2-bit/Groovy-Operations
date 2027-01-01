@@ -90,10 +90,10 @@ module.exports=async function(){
   s.eq('nothing missing',MB([1,2],[2,1,3]).length,0);
   s.ok('junk gives []',MB(null,null).length===0);
   s.section('8. policy defaults');
-  s.eq('defaults object',JSON.stringify(J('QCF_POLICY_DEFAULTS')),JSON.stringify({tolInch:1,bundleChecks:['count','size_article','shade','stitching','fabric','shape','measured_pieces','print'],stuckDays:7,delayTargetDays:3,unboxedFlagDays:3,photoKeepDays:90,pinLockAfter:5}));
+  s.eq('defaults object',JSON.stringify(J('QCF_POLICY_DEFAULTS')),JSON.stringify({tolInch:1,bundleChecks:['count','size_article','shade','stitching','fabric','shape','measured_pieces','print'],stuckDays:7,delayTargetDays:3,unboxedFlagDays:3,photoKeepDays:90,pinLockAfter:6}));
   s.eq('stuckDays = PH_DEFAULT_SETTINGS.stuckDays',a.run('QCF_POLICY_DEFAULTS.stuckDays'),a.run('PH_DEFAULT_SETTINGS.stuckDays'));
   s.eq('delayTargetDays = PH_DEFAULT_SETTINGS.delayTargetDays',a.run('QCF_POLICY_DEFAULTS.delayTargetDays'),a.run('PH_DEFAULT_SETTINGS.delayTargetDays'));
-  s.ok('empty policy is valid and takes defaults',(r=>r.ok&&r.value.pinLockAfter===5)(J('qcfPolicyValidate({})')));
+  s.ok('empty policy is valid and takes defaults',(r=>r.ok&&r.value.pinLockAfter===6)(J('qcfPolicyValidate({})')));
   s.ok('bad values refused',!J('qcfPolicyValidate({tolInch:-1})').ok&&!J('qcfPolicyValidate({stuckDays:2.5})').ok&&!J('qcfPolicyValidate({stuckDays:3})').ok&&!J('qcfPolicyValidate({foo:1})').ok&&!J('qcfPolicyValidate({pinLockAfter:0})').ok);
   s.ok('junk policy does not throw, is a default policy',J('qcfPolicyValidate(null)').ok===true);
   s.ok('change entry {field,old,new,by,at}',(r=>r.ok&&JSON.stringify(r.entry)===JSON.stringify({field:'tolInch',old:1,new:2,by:'ammar',at:5}))(J('qcfPolicyChange({},"tolInch",2,"ammar",5)')));

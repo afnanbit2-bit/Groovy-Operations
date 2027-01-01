@@ -40,7 +40,7 @@ async function _qcv1PinPost(action,fields,o){
   try{j=await r.json();}catch(e){j={};}
   if(r.ok&&j&&j.ok===true)return{ok:true,data:j,status:r.status};
   const st=r.status||0,code=j&&typeof j.code==='string'?j.code:'';
-  if(code==='locked'||st===423)return fail('locked','This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
+  if(code==='locked'||st===423)return fail('locked',typeof j.until==='number'?'Too many wrong PINs. This PIN is locked for 15 minutes. Wait, or ask the QC manager to reset it.':'This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
   if(code==='wrong')return fail('wrong','Wrong PIN. Try again.',st);
   if(code==='no_pin'||st===409)return fail('no_pin','No PIN is set for this person yet. Ask the QC manager.',st);
   if(st===429)return fail('throttled','Too many tries in a minute. Wait a minute, then try again.',st);

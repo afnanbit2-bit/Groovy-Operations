@@ -126,29 +126,29 @@ module.exports=async function(){
   {
     const SALT='0123456789abcdef0123456789abcdef',EMPL='zCuTdnXxgp0LfQbWZ2d8',DAY=24*3600000,T=1800000000000;
     const run=async(pins,at0,step)=>{let rec=await core.newRecord(EMPL,'4821'),res=[];for(let i=0;i<pins.length;i++){const c=await core.checkPin(rec,pins[i],at0+i*(step||1000));res.push(c.result);rec=c.record;}return{res,rec};};
-    // the attack: four wrong, the real person signs in, four more wrong, signs in again, four more wrong ...
-    let x=await run(['0001','0002','0003','0004','4821','0005','0006','0007','0008','4821','0009'],T);
-    s.ok('the attack (4 wrong, the real person signs in, 4 more wrong, signs in, ...): locked at the 5th wrong try overall, not 12 free guesses',x.res.indexOf('locked')===5&&x.res.slice(0,5).join()==='wrong,wrong,wrong,wrong,ok',x.res.join());
-    x=await run(['0001','0002','0003','0004','4821','0005'],T);
-    s.eq('exactly: 4 wrong + right + 1 wrong = locked',x.res.join(),'wrong,wrong,wrong,wrong,ok,locked');
+    // the attack: five wrong, the real person signs in, five more wrong, signs in, ... With the first rule (a count cleared by a right PIN) that was unlimited.
+    let x=await run(['0001','0002','0003','0004','0005','4821','0006','0007','0008','0009','0010','4821','0011'],T);
+    s.ok('the attack (5 wrong, the real person signs in, 5 more wrong, signs in, ...): locked at the 6th wrong try overall, not 15 free guesses',x.res.indexOf('locked')===6&&x.res.slice(0,6).join()==='wrong,wrong,wrong,wrong,wrong,ok',x.res.join());
+    x=await run(['0001','0002','0003','0004','0005','4821','0006'],T);
+    s.eq('exactly: 5 wrong + right + 1 wrong = locked',x.res.join(),'wrong,wrong,wrong,wrong,wrong,ok,locked');
     s.ok('a locked record refuses even the right PIN',(await core.checkPin(x.rec,'4821',T+99)).result==='locked');
-    // a normal day: a typo now and then is forgiven once 24 hours pass with no wrong try
-    x=await run(['0001','0002','0003','0004'],T);
-    let c=await core.checkPin(x.rec,'0005',T+DAY+5000);
-    s.ok('wrong tries more than 24 hours apart do not add up: the count starts again',c.result==='wrong'&&c.record.fails===1,J(c.record));
-    c=await core.checkPin(x.rec,'0005',T+DAY-5000+3000);
-    s.eq('...but a try inside the 24 hours still counts (5th = locked)',c.result,'locked');
+    // a normal day: a typo now and then is forgiven (the full proof, 1000 simulated days, is tests/qc-pin-sim.test.js)
+    x=await run(['0001','0002','0003','0004','0005'],T);
+    let c=await core.checkPin(x.rec,'0006',T+16*60000);
+    s.ok('wrong tries more than 15 minutes apart do not lock (they still count towards the 24-hour limit of 25)',c.result==='wrong'&&c.record.fails===6,J(c.record));
+    c=await core.checkPin(x.rec,'0006',T+5000);
+    s.eq('...but the 6th inside 15 minutes locks',c.result,'locked');
     c=await core.checkPin(x.rec,'4821',T+99);
-    s.ok('a right PIN is still accepted and changes nothing else',c.ok===true&&c.record.fails===4,J(c.record));
+    s.ok('a right PIN is still accepted and changes nothing else',c.ok===true&&c.record.fails===5&&c.record.tries.length===5,J(c.record));
     // the browser mirror (js/qc-flow.js qcfPinCheck) gives the same answers
     const a=harness.loadApp({files:[]});
     for(const f of ['js/ph-core.js','js/qc-flow.js'])vm.runInContext(read(f),a.ctx,{filename:f});
     a.ctx.kdf=core.kdf;
-    let rb=await core.newRecord(EMPL,'4821'),rs=rb;const seq=['0001','0002','0003','0004','4821','0005','4821'],ob=[],os=[];
+    let rb=await core.newRecord(EMPL,'4821'),rs=rb;const seq=['0001','0002','0003','0004','0005','4821','0006','4821'],ob=[],os=[];
     for(let i=0;i<seq.length;i++){a.ctx.__rec=rb;a.ctx.__pin=seq[i];
       const cb=JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinCheck(__rec,__pin,kdf,'+(T+i)+')))()'));
       const cs=await core.checkPin(rs,seq[i],T+i);ob.push(J([cb.result,cb.record,cb.log]));os.push(J([cs.result,cs.record,cs.log]));rb=cb.record;rs=cs.record;}
-    s.ok('the browser code and the server agree on the whole sequence (result, record, log)',J(ob)===J(os)&&/locked/.test(os[5]),os.slice(4,6).join(' | '));
+    s.ok('the browser code and the server agree on the whole sequence (result, record, log)',J(ob)===J(os)&&/locked/.test(os[6]),os.slice(5,7).join(' | '));
     // obvious PINs
     const bad=['0000','1111','9999','000000','111111','123456','1234','4321','654321','2345','0123','7890','8901','9012','3210','1212','121212','123123','4545','987654','5432'];
     const good=['4821','5599','907314','246801','135792','1357','2580','1379','7391','102938','1235','1243','6677'];

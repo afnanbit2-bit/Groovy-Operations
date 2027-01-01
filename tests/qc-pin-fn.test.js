@@ -121,16 +121,18 @@ async function body(env, errs) {
   s.eq('four wrong tries (one of them before a right PIN): not locked', rec(E.faizan).lockedAt, null);
   s.ok('the right PIN in between still works while the count is 4', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN })).code === 200 && rec(E.faizan).fails === 4);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
-  s.ok('the 5th wrong try (counted across the right PIN) locks (423)', r.code === 423 && r.body.code === 'locked' && rec(E.faizan).lockedAt !== null && rec(E.faizan).fails === 5);
+  s.ok('the 5th wrong try (counted across the right PIN) is still only wrong (lock rule: 6 wrong inside 15 minutes)', r.code === 401 && rec(E.faizan).lockedAt === null && rec(E.faizan).fails === 5);
+  r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
+  s.ok('the 6th wrong try inside 15 minutes locks for 15 minutes (423, code locked, `until` = now + 15 min)', r.code === 423 && r.body.code === 'locked' && rec(E.faizan).lockedAt !== null && rec(E.faizan).fails === 6 && typeof r.body.until === 'number' && rec(E.faizan).lockUntil === r.body.until && r.body.until - rec(E.faizan).lockedAt === 15 * 60 * 1000 && /15 minutes/.test(r.body.error));
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN });
-  s.ok('a locked PIN refuses even the right PIN, no stamp', r.code === 423 && !r.body.stamp && rec(E.faizan).fails === 5);
+  s.ok('a locked PIN refuses even the right PIN, no stamp, and counts nothing', r.code === 423 && !r.body.stamp && rec(E.faizan).fails === 6);
   s.eq('a checker cannot unlock', (await P('haris', { action: 'reset', employeeId: E.faizan })).code, 403);
   s.eq('the QC manager resets: lock cleared', (await P('shahmeer', { action: 'reset', employeeId: E.faizan })).code === 200 && rec(E.faizan).lockedAt === null && rec(E.faizan).fails === 0, true);
   s.eq('after a reset there is no PIN until set (409)', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN })).code, 409);
   await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: NEW });
   s.eq('the new PIN works', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: NEW })).code, 200);
   s.eq('the old PIN no longer works', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN })).code, 401);
-  s.eq('set also clears a lock', (await (async () => { for (let i = 0; i < 5; i++) await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD }); const l = rec(E.faizan).lockedAt !== null; await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: NEW }); return l && rec(E.faizan).lockedAt === null; })()), true);
+  s.eq('set also clears a lock', (await (async () => { for (let i = 0; i < 6; i++) await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD }); const l = rec(E.faizan).lockedAt !== null; await P('shahmeer', { action: 'set', employeeId: E.faizan, pin: NEW }); return l && rec(E.faizan).lockedAt === null; })()), true);
   s.eq('verify for a stranger personId is 400', (await P('packing', { action: 'verify', employeeId: E.arfat, pin: PIN })).code, 400);
   s.eq('verify for the view-only account is 400', (await P('packing', { action: 'verify', employeeId: E.claude, pin: PIN })).code, 400);
   s.eq('a manager can also act as the station', (await P('shahmeer', { action: 'verify', employeeId: E.shahmeer, pin: PIN })).code, 200);
@@ -140,7 +142,7 @@ async function body(env, errs) {
   const row = u => (r.body.people || []).find(p => p.employeeId === u);
   s.ok('a manager lists the whole roster with has-PIN / locked', r.code === 200 && r.body.people.length === 6 && row(E.faizan).hasPin === true && row(E.haris).hasPin === false && row(E.faizan).locked === false && !row(E.claude) && row(E.shahmeer).role === 'qc_manager' && row(E.shahmeer).name === 'Shahmeer', J(r.body).slice(0, 200));
   await P('afnan', { action: 'set', employeeId: E.basit, pin: PIN });
-  for (let i = 0; i < 5; i++) await P('packing', { action: 'verify', employeeId: E.basit, pin: BAD });
+  for (let i = 0; i < 6; i++) await P('packing', { action: 'verify', employeeId: E.basit, pin: BAD });
   r = await P('mustafa', { action: 'status' });
   s.ok('a locked person shows locked', row(E.basit).locked === true);
   const hashes = Object.values(env.cols.qc_pins).map(x => x.hash).concat(Object.values(env.cols.qc_pins).map(x => x.salt));
@@ -183,7 +185,7 @@ async function body(env, errs) {
   s.ok('every verify / set / reset left one entry', rows.length > 30);
   s.ok('entries have {employeeId, at, result, fails, by}', rows.every(x => typeof x.employeeId === 'string' && typeof x.at === 'number' && typeof x.result === 'string' && typeof x.fails === 'number' && typeof x.by === 'string'));
   s.ok('results seen: ok, wrong, locked, no_pin, set, reset', ['ok', 'wrong', 'locked', 'no_pin', 'set', 'reset'].every(k => rows.some(x => x.result === k)));
-  s.ok('the fifth wrong try is logged as locked with fails 5', rows.some(x => x.result === 'locked' && x.fails === 5));
+  s.ok('the sixth wrong try is logged as locked with fails 6', rows.some(x => x.result === 'locked' && x.fails === 6));
   s.ok('the station is recorded', rows.some(x => x.by === 'packing' && x.employeeId === E.faizan));
 
   s.section('a throw never carries the PIN or the hash');
@@ -266,7 +268,7 @@ async function body(env, errs) {
   s.ok('same employee-id rule on odd inputs', ['constructor', '__proto__', '', null, 'EMP-1', 'zCuTdnXxgp0LfQbWZ2d8', ' zCuTdnXxgp0LfQbWZ2d8'].every(x => core.employeeOk(x) === a.run('qcfEmployeeOk(' + J(x) + ')')));
   s.ok('user-key rules agree on odd inputs', ['Haris@GROOVY.OP', 'haris@x.com', 'constructor', '__proto__', '', null, ' shahmeer '].every(u => core.userKey(u) === a.run('qcfUserKey(' + J(u) + ')')));
   s.eq('iterations match QCF_PIN_ITER', core.ITER, a.run('QCF_PIN_ITER'));
-  s.eq('wrong-try window matches QCF_PIN_WINDOW_MS', core.LOCK_WINDOW_MS, a.run('QCF_PIN_WINDOW_MS'));
+  s.eq('lock rule numbers match (short window, short lock, day window, day cap)', [core.SHORT_WINDOW_MS, core.SHORT_LOCK_MS, core.DAY_WINDOW_MS, core.DAY_CAP].join(), a.run('[QCF_PIN_SHORT_MS,QCF_PIN_LOCK_MS,QCF_PIN_DAY_MS,QCF_PIN_DAY_CAP].join()'));
   s.eq('obvious-PIN message matches', core.OBVIOUS_PIN_MESSAGE, a.run('QCF_PIN_OBVIOUS_MESSAGE'));
   s.ok('same obvious-PIN rule on 0000-9999 and a sample of 5 and 6 digits', (() => { const all = []; for (let i = 0; i < 10000; i++) all.push(String(i).padStart(4, '0')); for (let i = 0; i < 1000000; i += 997) all.push(String(i).padStart(6, '0')); for (let i = 0; i < 100000; i += 101) all.push(String(i).padStart(5, '0')); return all.every(p => core.obviousPin(p) === a.run('qcfPinObvious(' + J(p) + ')')); })());
   s.eq('lock limit matches QCF_POLICY_DEFAULTS.pinLockAfter', core.LOCK_AFTER, a.run('QCF_POLICY_DEFAULTS.pinLockAfter'));
@@ -276,18 +278,25 @@ async function body(env, errs) {
   s.eq('identical hash for the same PIN and salt', await core.hashPin('4821', SALT), bh);
   s.ok('same PIN format rule', ['1234', '123456', '123', '1234567', 'abcd', '12 4', ''].every(p => core.formatOk(p) === a.run('qcfPinFormatOk(' + J(p) + ')')));
   // the same check sequence through both: right, 4 wrong, locked, right-while-locked
-  const seq = ['4821', '0000', '0000', '4821', '0000', '0000', '0000', '4821', 'x'];
-  let rb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","' + SALT + '",kdf)))()'));
-  let rs = Object.assign({}, rb);
-  const outB = [], outS = [];
-  for (let i = 0; i < seq.length; i++) {
-    a.ctx.__rec = rb; a.ctx.__pin = seq[i];
-    const cb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinCheck(__rec,__pin,kdf,' + (i + 1) + ')))()'));
-    const cs = await core.checkPin(rs, seq[i], i + 1);
-    outB.push(J([cb.ok, cb.result, cb.record, cb.log])); outS.push(J([cs.ok, cs.result, cs.record, cs.log]));
-    rb = cb.record; rs = cs.record;
+  const seq = ['4821', '0000', '0000', '4821', '0000', '0000', '0000', '4821', 'x', '0001', '0002', '4821', '0003'];
+  const base = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","' + SALT + '",kdf)))()'));
+  const seq2 = seq.concat(['0004', '0005', '0006', '0007', '0008', '0009', '4821', '0010', '0011', '4821', '0012', '0013', '0014', '0015', '0016', '0017', '4821']);
+  // three clocks: all within a few ms (short lock), 100 s apart (short lock, then it runs out), 10 minutes apart (only the day count can matter)
+  const clocks = [i => i + 1, i => 1000 + i * 100000, i => 1000 + i * 600000];
+  let agree = true, first = '';
+  for (const clock of clocks) {
+    let rb = Object.assign({}, base), rs = Object.assign({}, base);
+    const outB = [], outS = [];
+    for (let i = 0; i < seq2.length; i++) {
+      a.ctx.__rec = rb; a.ctx.__pin = seq2[i];
+      const cb = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinCheck(__rec,__pin,kdf,' + clock(i) + ')))()'));
+      const cs = await core.checkPin(rs, seq2[i], clock(i));
+      outB.push(J([cb.ok, cb.result, cb.record, cb.log])); outS.push(J([cs.ok, cs.result, cs.record, cs.log]));
+      rb = cb.record; rs = cs.record;
+    }
+    if (J(outB) !== J(outS)) { agree = false; first = outS.join(' | ').slice(0, 300); }
   }
-  s.ok('browser and server agree on every step of the lock sequence (result, record, log entry)', J(outB) === J(outS), outS.join(' | ').slice(0, 300));
+  s.ok('browser and server agree on every step of the lock sequences (result, record, log entry), on three clocks', agree, first);
   const nr = await core.newRecord(E.faizan, '4821'); a.ctx.__rec = nr;
   s.ok('a record created by the server verifies in the browser code', JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinCheck(__rec,"4821",kdf,1)))()')).ok === true);
 
