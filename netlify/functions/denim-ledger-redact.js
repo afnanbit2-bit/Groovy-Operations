@@ -5,6 +5,7 @@
 "use strict";
 const admin = require("firebase-admin");
 const { getDb } = require("../lib/postex-core");
+const { byRecords } = require("../lib/role-access.js");
 const core = require("../lib/denim-ledger-core");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"]; // mirrors firestore.rules isOwner()
@@ -20,8 +21,8 @@ const handler = async function (event) {
   if (!/^\d{1,20}$/.test(orderId) && !/^[A-Za-z0-9-]{4,40}$/.test(cn)) return json(400, { error: "Give orderId (digits) or cn." });
   let caller;
   try { getDb(); caller = await admin.auth().verifyIdToken(body.idToken); } catch { return json(401, { error: "Could not verify who you are - sign in again and retry." }); }
-  const email = String(caller.email || "").toLowerCase();
-  if (!OWNER_EMAILS.includes(email)) return json(403, { error: "Only an owner can redact a customer name." });
+  let email = String(caller.email || "").toLowerCase();
+  if (!OWNER_EMAILS.includes(email) && !(email = await byRecords(admin, caller, "own"))) return json(403, { error: "Only an owner can redact a customer name." });
   try {
     const r = await core.redactName({ db: getDb(), orderId: /^\d{1,20}$/.test(orderId) ? orderId : "", cn: /^\d{1,20}$/.test(orderId) ? "" : cn, by: email });
     return json(r.ok ? 200 : 404, r);

@@ -44,6 +44,7 @@
 const crypto = require('crypto');
 const admin = require('firebase-admin');
 const core = require('../../js/ma-core.js');
+const { byRecords } = require('./role-access.js');
 
 const MA_OWNER_EMAILS = ['afnan@groovy.op', 'ammar@groovy.op'];
 
@@ -160,8 +161,9 @@ async function accessToken(app) {
   return t.access_token;
 }
 
-// → {owner:{uid,email,u}} or {error:<response>}.
-async function verifyOwner(event, app) {
+// → {owner:{uid,email,u}} or {error:<response>}. `codes`: the roles that open it beside the list, read from the live
+// records; left out = those of isMasterAccounts in the rules.
+async function verifyOwner(event, app, codes) {
   const token = bearer(event);
   if (!token) return { error: fail(401, 'auth', 'Sign in again — this request carried no sign-in token.') };
   let decoded;
@@ -170,8 +172,8 @@ async function verifyOwner(event, app) {
   // Exactly the rules' test (isMasterAccounts: `userEmail() in [...]`) and
   // the rules' username (maUser: the part before the @), so an email the
   // rules would refuse is refused here too, whatever its case.
-  const email = decoded && typeof decoded.email === 'string' ? decoded.email : '';
-  if (MA_OWNER_EMAILS.indexOf(email) < 0) return { error: fail(403, 'forbidden', 'Master Accounts is for Afnan and Ammar only.') };
+  let email = decoded && typeof decoded.email === 'string' ? decoded.email : '';
+  if (MA_OWNER_EMAILS.indexOf(email) < 0 && !(email = await byRecords(app, decoded, ...(codes || ['own', 'acl'])))) return { error: fail(403, 'forbidden', 'Master Accounts is for Afnan and Ammar only.') };
   return { owner: { uid: decoded.uid, email, u: email.split('@')[0] } };
 }
 

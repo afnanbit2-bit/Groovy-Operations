@@ -9,6 +9,7 @@
  */
 "use strict";
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const lib = require("../lib/shopify-order-refresh.js");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"]; // mirrors firestore.rules isOwner()
@@ -35,8 +36,8 @@ const handler = async function (event) {
     if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     caller = await admin.auth().verifyIdToken(body.idToken);
   } catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
-  const email = String(caller.email || "").toLowerCase();
-  if (!OWNER_EMAILS.includes(email)) return json(403, { error: "Only an owner can re-sync order statuses." });
+  let email = String(caller.email || "").toLowerCase();
+  if (!OWNER_EMAILS.includes(email) && !(email = await byToken(admin, caller, "own"))) return json(403, { error: "Only an owner can re-sync order statuses." });
 
   const missing = lib.REQUIRED_ENV.filter((k) => !process.env[k]);
   if (missing.length) return json(500, { error: `Missing env vars: ${missing.join(", ")}` });

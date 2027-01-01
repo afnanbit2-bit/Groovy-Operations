@@ -52,7 +52,7 @@ const HLEAVE_POLICY_KEYS=['leaveActive','leaveFrom','leaveYearStart','leaveDaysA
 const HLEAVE_MIRROR_TRIGGERS=HLEAVE_POLICY_KEYS.filter(k=>k!=='leaveApprovers').concat(['holidays','shiftTemplatesActive','shiftTemplatesFrom']);
 const HLEAVE_YEAR_START_DEFAULT='01-01';
 
-function hleaveCan(u){return HLEAVE_USERS.indexOf(String(u==null?'':u))>=0;}
+function hleaveCan(u){return HLEAVE_USERS.indexOf(String(u==null?'':u))>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm','hra');}
 function hleaveCanManage(){return typeof session!=='undefined'&&!!session&&(hleaveCan(session.u)||(typeof isQaSession==='function'&&isQaSession()));}   // QA harness: view only, its writes are refused (17 Dec 2026)
 function hleaveTypeLabel(t){return HLEAVE_TYPE_INFO[t]?HLEAVE_TYPE_INFO[t].label:String(t||'');}
 function hleaveTypeOk(t){return HLEAVE_TYPES.indexOf(t)>=0;}   // an old 'unpaid' document is not a type GRVY has
@@ -110,7 +110,7 @@ function hleaveApproversOf(v){
 function hleaveApproverListed(pol,u){
   const name=String(u==null?'':u).toLowerCase();
   const list=pol&&Array.isArray(pol.approvers)?pol.approvers:HLEAVE_APPROVERS_DEFAULT;
-  return list.indexOf(name)>=0||(list.indexOf('owners')>=0&&HLEAVE_OWNER_LOGINS.indexOf(name)>=0);
+  return list.indexOf(name)>=0||(list.indexOf('owners')>=0&&(HLEAVE_OWNER_LOGINS.indexOf(name)>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(name,'own')));
 }
 function hleaveApprover(pol,u){return hleaveCan(u)&&hleaveApproverListed(pol,u);}
 /* ───────────── the worker-readable copy ─────────────

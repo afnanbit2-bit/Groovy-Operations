@@ -217,6 +217,8 @@ export function runSlip(w: any, useTs: boolean, c: ReturnType<typeof slipCase>) 
 /** The world plus js/payroll-individual.js and js/purchases.js (the writers), with the globals their pure functions read (the page lists, the policy, the permission helper). */
 export function writerWorld(): any {
   const w = world()
+  // the main app's own role helpers (js/auth.js, between the ROLE CHECKS marks), once its checks ask them: this session carries no codes, so the lists alone answer
+  runInContext(read('js/roles-core.js') + '\n' + (/\/\/ ROLE CHECKS[\s\S]*?\/\/ END ROLE CHECKS/.exec(read('js/auth.js'))?.[0] ?? ''), w)
   const extra = ['_isProvisionalJoinDate', '_provisionalJoinDateValue', '_hrmFmtPKR', '_canCheckPayslips', '_canManagePayslips', '_payUnchecked', '_payNoCheckReason', '_payCheckGate']
   runInContext(extra.map(grab).join('\n'), w)
   w.allPayslips = []

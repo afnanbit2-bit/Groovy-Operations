@@ -34,7 +34,7 @@ export const useExitsStore = defineStore('exits', () => {
   const busy = ref(false)
   const writeOn = computed(() => who.on('exitsWrite'))
   /** hexitCanManage: afnan, ammar, mustafa. */
-  const canManage = computed(() => who.isStaff.value && X.hexitCan(who.u.value))
+  const canManage = computed(() => who.isStaff.value && X.hexitCan(who.u.value, who.codes.value))
   const pol = computed(() => X.hexitPolicy(emps.policy))
   /** `today` is re-read on every load, and the writes below call todayKarachi() at the moment they run, so a page left open across midnight never judges by yesterday */
   const dayTick = ref(0)
@@ -80,7 +80,7 @@ export const useExitsStore = defineStore('exits', () => {
     try {
       const cur = await store.value.getRaw<ExitRow>('Employee Exit', empId)
       if (cur && cur.status === 'void') return fail('This person has a void exit. Open it and use "Reopen" instead of starting another.')
-      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, serverNow(), { policy: pol.value, today: todayKarachi(), existing: cur })
+      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, serverNow(), { policy: pol.value, today: todayKarachi(), existing: cur, codes: who.codes.value })
       if (b.error || !b.data) return fail(b.error || 'Not saved.')
       await store.value.setStaff('Employee Exit', empId, b.data)
       setRow({ ...(b.data as unknown as ExitRow), _id: empId })
@@ -103,7 +103,7 @@ export const useExitsStore = defineStore('exits', () => {
       if (!prev) return fail('That exit no longer exists.')
       if (expectedRev !== undefined && prev.rev !== expectedRev) return fail('This exit was changed by someone else. The list has been refreshed: look again.')
       const emp = emps.byId(prev.employeeId) as Emp | null
-      const ctx = { emp, policy: pol.value, today: todayKarachi(), store: rows.value }
+      const ctx = { emp, policy: pol.value, today: todayKarachi(), store: rows.value, codes: who.codes.value }
       if (enrich) {
         const e = await enrich(prev, ctx)
         if (e) return e
@@ -177,7 +177,7 @@ export const useExitsStore = defineStore('exits', () => {
     try {
       const prev = await store.value.getRaw<ExitRow>('Employee Exit', id)
       if (!prev) return fail('Could not read the exit from the server.')
-      const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: todayKarachi() }
+      const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: todayKarachi(), codes: who.codes.value }
       const e = await settleEnrich(prev, ctx)
       if (e) return e
       const b: any = X.hexitPrepareBuild(prev, input, who.u.value, who.name.value, serverNow(), ctx)

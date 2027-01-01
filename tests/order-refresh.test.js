@@ -188,7 +188,7 @@ module.exports=async function(){
     s.eq('Ammar (mixed-case email) is an owner, compared lower-cased',(await call({idToken:'t_ammar',days:3})).statusCode,200);
     s.eq('OWNER_EMAILS is exactly the two owners in firestore.rules isOwner()',J(now.OWNER_EMAILS),J(['afnan@groovy.op','ammar@groovy.op']));
     const rules=require('fs').readFileSync(path.join(ROOT,'firestore.rules'),'utf8');
-    s.ok('…and the rules still say the same',/function isOwner\(\) \{\s*return signedIn\(\) && userEmail\(\) in \['afnan@groovy.op','ammar@groovy.op'\];/.test(rules));
+    s.ok('…and the rules still say the same',/function isOwner\(\) \{\s*return signedIn\(\) && userEmail\(\) in \['afnan@groovy.op','ammar@groovy.op'\] \|\| hasRole\('own'\);/.test(rules));
     s.ok('shopify_orders / shopify_line_items / shopify_sync_meta stay write:false',['shopify_orders','shopify_line_items','shopify_sync_meta'].every(c=>new RegExp('match /'+c+'/\\{doc\\} \\{\\s*allow read:[^\\n]*\\n\\s*allow write: if false;').test(rules)));
     const toml=require('fs').readFileSync(path.join(ROOT,'netlify.toml'),'utf8');
     s.ok('scheduled in netlify.toml, offset from the order sync',/\[functions\."shopify-order-refresh-background"\]\s*\n\s*schedule = "20 \*\/4 \* \* \*"/.test(toml));

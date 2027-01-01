@@ -205,7 +205,7 @@ module.exports=async function(){
     const rules=read('firestore.rules'),idx=read('index.html'),sw=read('sw.js'),sh=read('js/shared.js');
     s.ok('the rules name the same three people as isHrmExcuser() and the JS list',/function isHrmExcuser\(\) \{[^}]*afnan@groovy\.op[^}]*ammar@groovy\.op[^}]*mustafa@groovy\.op/.test(rules)&&J(HX.HEXIT_USERS)===J(['afnan','ammar','mustafa']));
     s.ok('the rules hold the same types, checklist keys and labels as the JS',HX.HEXIT_TYPES.every(t=>rules.indexOf("'"+t+"'")>=0)&&HX.HEXIT_CHECK.every(c=>rules.indexOf("{'key':'"+c.key+"','label':'"+c.label+"','done':false")>=0));
-    s.ok('the rules allow create and update only through isHrmExcuser, read for owners/managers/QA, delete for owners',/match \/employee_exits\/\{id\} \{[^}]*allow read:\s+if isQaRead\(\) \|\| isOM\(\);[^}]*allow create: if isHrmExcuser\(\) && hexitCreateOk[^}]*allow update: if isHrmExcuser\(\) && hexitUpdateOk[^}]*allow delete: if isOwner\(\);/.test(rules));
+    s.ok('the rules allow create and update only through isHrmExcuser, read for owners/managers/QA, delete for owners',/match \/employee_exits\/\{id\} \{[^}]*allow read:\s+if isQaRead\(\) \|\| isOM\(\) \|\| hasRole\('hra'\);[^}]*allow create: if isHrmExcuser\(\) && hexitCreateOk[^}]*allow update: if isHrmExcuser\(\) && hexitUpdateOk[^}]*allow delete: if isOwner\(\);/.test(rules));
     s.ok('the audit list is append-only in the rules (prefix equal, one row added, rev + 1)',/d\.audit\[0:n\] == r\.audit/.test(rules)&&/d\.audit\.size\(\) == n \+ 1/.test(rules)&&/d\.rev == r\.rev \+ 1/.test(rules));
     s.ok('hrm-exit.js loads right after hrm-leave.js and before staff-directory.js',idx.indexOf('hrm-leave.js')<idx.indexOf('hrm-exit.js')&&idx.indexOf('hrm-exit.js')<idx.indexOf('staff-directory.js'));
     s.ok('it is precached and the cache version moved past the branch (v420)',/'\/js\/hrm-exit\.js'/.test(sw)&&Number((sw.match(/CACHE_VERSION = 'v(\d+)'/)||[])[1])>420);
@@ -411,7 +411,7 @@ module.exports=async function(){
     s.ok('without the one-open-exit check a second exit is accepted',!M.hexitValidate(IN(),Object.assign({emp:E1},CTX({existing:row()}))).errors.some(e=>/already has an exit/.test(e))&&HX.hexitValidate(IN(),Object.assign({emp:E1},CTX({existing:row()}))).errors.some(e=>/already has an exit/.test(e)));
     M=loadMut("if(old.length>=HEXIT_AUDIT_MAX)return null;","");
     s.ok('without the cap the audit grows past 80 rows',(()=>{const full=row({audit:new Array(80).fill({at:1,by:'afnan',byName:'A',action:'edited',note:''})});return!M.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error&&!!HX.hexitStatusBuild(full,'notice','','afnan','A',1,ctx()).error;})());
-    M=loadMut("function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}","function hexitCan(u){return true;}");
+    M=loadMut("function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm','hra');}","function hexitCan(u){return true;}");
     s.ok('without the who-check anyone (arfat) can start an exit',!M.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error&&!!HX.hexitBuild(E1,IN(),'arfat','A',1,CTX()).error);
   }
 

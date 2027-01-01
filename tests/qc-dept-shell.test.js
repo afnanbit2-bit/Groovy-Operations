@@ -335,7 +335,7 @@ module.exports=async function(){
     };
     const accOf=(bad,u)=>{const ctx=harness.loadApp({files:[],globals:{currentPage:'dashboard'}}).ctx;vm.runInContext(bad,ctx);return JSON.stringify(vm.runInContext('qcdAccess('+J(u)+')',ctx));};
     brk('arfat added to the table','faizan:QCD_FULL,','arfat:QCD_FULL,faizan:QCD_FULL,',bad=>accOf(bad,'arfat')==='null');
-    brk('own-property lookup dropped','Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:null','QCD_USERS[w]||null',bad=>accOf(bad,'constructor')==='null');
+    brk('own-property lookup dropped','Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:gvUserHasRole','QCD_USERS[w]?QCD_USERS[w]:gvUserHasRole',bad=>accOf(bad,'constructor')==='null');
     {
       const bad=src.replace("async function qcdStart(poId,btn){\n  if(!qcdCan('receive'))return{ok:false,code:'forbidden'};","async function qcdStart(poId,btn){\n");
       if(bad===src)throw new Error('break target missing: qcdStart receive check');

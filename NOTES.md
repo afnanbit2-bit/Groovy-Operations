@@ -49,6 +49,7 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 1 Jan 2027 branch claude/rules-A-additive: tests/name-guard-allow.json firestore.rules uzaib 3 -> 7 (A keeps the old `== 'uzaib'` literals, additive only; branch B, the tightening, goes back to 3) and tests/ph-mod-classic.test.js gets A's stripped rules md5 23c34969 in its allow list (deliberate, as every rules PR does). No rules text changed.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
 - 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
 - 28 Dec 2026 branch claude/parcelstage-step1: PostEx tab (js/fulfillment.js) + js/order-lookup.js moved onto psStage; olkPostexStage, _POSTEX_PIPELINE, _postexStageFor, psToOlkLabel, psToPipelineKey deleted; parcel-stage.js now loads before fulfillment.js; sw v548. Real PostEx read in docs/claude/parcel-stage.md. Project Denim untouched (pdPxBucket copy stays).
@@ -1963,3 +1964,22 @@
 - Gotcha: `role` in the token keeps its old meaning; a built-in login has no `role` claim and must not get one (the portal would stop using its own table for it).
 - Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
 - Next: every check becomes "role OR old list" (step 3).
+
+## Roles, not names: step 3 in the app (31 Dec 2026, sw v613)
+- Every access check by name in js/ is now "old list OR gvHasRole(codes)". Old lists unchanged, name-guard counts unchanged. Nobody holds a code yet.
+- session.r comes from the login's own ID token (_gvTakeRoles, js/auth.js), never awaited, [] on any failure. Details: docs/claude/roles.md.
+- The checks and their codes: tests/role-checks-table.js (one row each, tested with every code). Reusable to compare two versions login by login.
+- ui-kit/src/logic/ma-core.js is a generated copy: after a change in js/ma-core.js run `node ui-kit/scripts/sync-ma-core.mjs`.
+- Next, before a role is given to a login with another base role: the menus and page scopes that ask session.role, canPO, canFabric, stages.
+## Roles, not names: step 3, functions and HR portal (branch claude/roles-3-work-portal, 31 Dec 2026)
+- Every login check in netlify/ and hrm-portal/src is now "old list OR role". The old lists did not change. Which check takes which codes: docs/claude/roles.md.
+- Functions ask netlify/lib/role-access.js: `byToken` (the token) or `byRecords` (token and live records, for passwords, access, names, removals and Master Accounts).
+- Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
+- Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
+- Gotcha: the portal still picks its screens by the `role` claim, not by the codes.
+
+## Roles, not names: step 3, the comparison (31 Dec 2026)
+- `tools/roles/compare.js` (with `sides.js`, `rules-eval.js`, `portal-load.js`): each login's rights before (the last main without roles) and after, on the app, the functions, the portal and both rules files. A gain or a loss is exit 1; `--roles-only` is the readiness report. How to run it, the two input files and what it cannot see: docs/claude/roles.md, "The comparison".
+- The files it reads say who holds what: they stay outside every git folder, and so does the output.
+- `tests/roles-compare.test.js` (about 40 s): made-up people for each code and base role, every built-in login without codes, and a wrong role planted in a copy of each side. On the CI's node 20 the portal half is skipped and says so; `hrm-portal/tests/roles.access.test.ts` covers it there by code.
+- Checking a payslip takes the Owner role alone in the app, as in the portal, until the rules let a Payroll Checker write the check.

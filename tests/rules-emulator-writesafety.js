@@ -112,8 +112,11 @@ const hostOpt = () => ({ host: process.env.FIRESTORE_EMULATOR_HOST ? process.env
   });
 
   console.log('== custom claims: the rules path ==');
-  await t('rules read ONLY the email and empId claims (no role, admin or other claim anywhere)', async () => {
-    const used = Array.from(new Set((RULES.match(/request\.auth\.token\.(?:get\(\s*'([A-Za-z_]+)'|([A-Za-z_]+))/g) || []).map(m => (/'([A-Za-z_]+)'/.exec(m) || /token\.([A-Za-z_]+)/.exec(m))[1]))).sort();
+  await t('rules read ONLY the email and empId claims, and the role codes `r` inside hasRole() alone (no role, admin or other claim anywhere)', async () => {
+    const lines = RULES.split('\n'), roleFn = lines.filter(l => /function hasRole\(/.test(l)), rest = lines.filter(l => !/function hasRole\(/.test(l)).join('\n');
+    const claims = s => Array.from(new Set((s.match(/request\.auth\.token\.(?:get\(\s*'([A-Za-z_]+)'|([A-Za-z_]+))/g) || []).map(m => (/'([A-Za-z_]+)'/.exec(m) || /token\.([A-Za-z_]+)/.exec(m))[1]))).sort();
+    const used = claims(rest);
+    if (roleFn.length !== 1 || !/&& signedIn\(\); \}/.test(roleFn[0]) || claims(roleFn[0]).join() !== 'r') throw new Error('hasRole() must be one line, end in signedIn() and read r alone');
     const allowed = ['email', 'empId'];
     const extra = used.filter(u => allowed.indexOf(u) < 0);
     if (extra.length) throw new Error('rules read other claims: ' + extra.join(', '));

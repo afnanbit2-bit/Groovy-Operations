@@ -13,18 +13,18 @@ let _recipeTab='all', _jobTab='active';
 
 // ── Permission helpers ────────────────────────────────────────────────
 function _pu(){ return session&&session.u; }
-function canManageRecipes(){    return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
+function canManageRecipes(){    return _pu()&&(['ammar','afnan','arfat'].includes(session.u)||gvHasRole('own','mgr')); }
 function canLockRecipe(){       return _pu()&&session.u==='ammar'; }
-function canApproveNewPP(){     return _pu()&&['ammar','afnan','arfat'].includes(session.u); }
-function canApproveRepeatPP(){  return _pu()&&['ammar','afnan','arfat','mustafa','haris','shahmeer'].includes(session.u); }
-function canApproveUrgentBypass(){ return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
-function canApproveBilling(){   return _pu()&&['ammar','afnan','arfat','mustafa'].includes(session.u); }
+function canApproveNewPP(){     return _pu()&&(['ammar','afnan','arfat'].includes(session.u)||gvHasRole('own','mgr')); }
+function canApproveRepeatPP(){  return _pu()&&(['ammar','afnan','arfat','mustafa','haris','shahmeer'].includes(session.u)||gvHasRole('own','mgr','opm','qcm','qcc')); }
+function canApproveUrgentBypass(){ return _pu()&&(['ammar','afnan','arfat','mustafa'].includes(session.u)||gvHasRole('own','mgr','opm')); }
+function canApproveBilling(){   return _pu()&&(['ammar','afnan','arfat','mustafa'].includes(session.u)||gvHasRole('own','mgr','opm')); }
 function isObserver(){          return session&&(session.role==='owner'||session.role==='manager'); }
-function isPrintWorker(){       return _pu()&&session.u==='asghar'; }
+function isPrintWorker(){       return _pu()&&(session.u==='asghar'||gvHasRole('ppv')); }
 function isBundleWorker(){      return _pu()&&session.u==='zohaib'; }
-function isStitchWorker(){      return _pu()&&session.u==='waqas'; }
-function isQCWorker(){          return _pu()&&['haris','shahmeer'].includes(session.u); }
-function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'); }
+function isStitchWorker(){      return _pu()&&(session.u==='waqas'||gvHasRole('stl')); }
+function isQCWorker(){          return _pu()&&(['haris','shahmeer'].includes(session.u)||gvHasRole('qcm','qcc')); }
+function canSeePrinting(){      return session&&(isObserver()||isPrintWorker()||isBundleWorker()||isStitchWorker()||isQCWorker()||session.u==='ammar'||gvHasRole('own')); }
 function canViewQCReport(){     return session&&(isObserver()||isQCWorker()||session.u==='haris'); }
 
 // ── Constants ─────────────────────────────────────────────────────────
@@ -2165,7 +2165,7 @@ function _recPlacementHTML(pl,idx){
       ${imgBlock}
       ${techCollapsible}`);
   }
-  if(isQCWorker()){
+  if(isQCWorker()&&!isObserver()){   // the short card is for QC alone: a QC role never takes lines away from a manager
     return wrap(`${header}
       ${meas?`<div class="info-row"><span class="info-label">Measurement</span><span>${meas}${mUnit?' ('+mUnit+')':''}</span></div>`:''}
       <div class="info-row"><span class="info-label">Tolerance</span><span style="font-weight:700;color:var(--red)">${tol}</span></div>
@@ -2404,8 +2404,8 @@ function renderPrintingJobsPage(){
     ${myJobs.map(j=>bundlingWorkerCardHTML(j)).join('')||'<div class="empty">No bundling tasks right now.</div>'}`;
   }
 
-  // Waqas: stitching view
-  if(isStitchWorker()){
+  // Waqas: stitching view (only for somebody whose work is stitching: the role never takes the full list away)
+  if(isStitchWorker()&&!isObserver()&&!isQCWorker()){
     const myJobs=allPrintingJobs.filter(j=>['stitching'].includes(j.currentStage));
     return`<div class="page-head"><div class="page-title">Stitching Queue / سلائی قطار</div><div class="page-sub">${myJobs.length} lots to stitch</div></div>
     ${myJobs.map(j=>stitchingWorkerCardHTML(j)).join('')||'<div class="empty">No stitching tasks right now.</div>'}`;
@@ -3319,7 +3319,7 @@ function _embRecipePatch(j,r){
   return upd;
 }
 // The rate of a second outside job of a PO is not in the recipe (rateByHand): written here, until its bill is made.
-const _embCanSetRate=j=>j.rateByHand===true&&['afnan','ammar','mustafa'].includes(session.u)&&!allPrintBilling.some(b=>b.printingJobId===j._id);
+const _embCanSetRate=j=>j.rateByHand===true&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm'))&&!allPrintBilling.some(b=>b.printingJobId===j._id);
 window.embSetRate=async function(jobId){
   const j=allPrintingJobs.find(x=>x._id===jobId);if(!j||!_embCanSetRate(j))return;
   const t=prompt(`Rate for one piece in Rs. (${j.vendorName||JOB_TYPES[inferJobType(j)].label}):`,j.ratePerPiece||'');if(t===null)return;

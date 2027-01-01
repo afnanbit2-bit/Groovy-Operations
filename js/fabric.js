@@ -1247,9 +1247,9 @@ window.submitFabricEdit=async function(fabId){
 // 'manager' but does NOT get this). Every other manager/worker still goes
 // through the approval-request flow. Mirror in firestore.rules: fabricin
 // and fabric_inventory delete.
-function _fabCanDelete(){return !!(session&&(session.role==='owner'||session.u==='mustafa'));}
+function _fabCanDelete(){return !!(session&&(session.role==='owner'||session.u==='mustafa'||gvHasRole('own','opm')));}
 // Who can label fabric-issue registry entries — owners plus Uzaib (field staff).
-function _fabCanLabel(){return !!(session&&(session.role==='owner'||session.u==='uzaib'));}
+function _fabCanLabel(){return !!(session&&(session.role==='owner'||session.u==='uzaib'||gvHasRole('own','ctl')));}
 
 // Shared receipt deletion used by BOTH the owner immediate path and the
 // approval-execution path. Removes the receipt's rolls from inventory AND
