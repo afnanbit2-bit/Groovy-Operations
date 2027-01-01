@@ -40,8 +40,9 @@ function load(user,o){
   const run=f=>{let s=read(f);if(f==='js/qc-v1-write.js'&&o.on){if(!s.includes('const QCV1_ALL=false;'))throw new Error('the switch moved');s=s.replace('const QCV1_ALL=false;','const QCV1_ALL=true;');}vm.runInContext(s,ctx,{filename:f});};
   ['js/qc-shared.js','js/qc-confirms.js','js/vendor-pass.js','js/gp-poplan.js','js/ph-qc-write.js','js/qc-write.js','js/qc-flow.js','js/qc-v1-write.js','js/qc-v1-pin.js','js/qc-datacheck.js'].filter(f=>fs.existsSync(path.join(ROOT,f))).forEach(run);
   ctx.window.showPage=id=>{ctx.currentPage=id;if(id==='qc-dept')ctx.qcdRenderPage(dom.main);};
-  ['js/qc-dept.js','js/qc-v1-ui.js','js/qc-v1-manager.js','js/qc-v1-po.js'].forEach(run);
+  ['js/receive-core.js','js/qc-flow-recv.js','js/qc-recv-write.js','js/qc-dept.js','js/qc-v1-ui.js','js/qc-v1-manager.js','js/qc-v1-po.js','js/receive-stock.js','js/qc-v1-receive.js'].forEach(run);
   const R=c=>app.run(c);
+  ctx.__arr=()=>{ctx.__arrN=(ctx.__arrN||0)+1;return Promise.resolve(o.arr?o.arr(ctx.__arrN):{ok:true,rows:[],full:false});};R('qcsrRead=function(){return __arr();}');   // the real reading: tests/qc-v1-real-saves.test.js
   // the writers: what they were called with, and the answer of the test
   ctx.__call=(name,args)=>{calls.push({name,args:JSON.parse(J(args))});const a=o.res[name];return Promise.resolve(typeof a==='function'?a(...args):a||{ok:true,told:['mustafa','ammar']});};
   R("phQcClose=function(){return __call('close',[].slice.call(arguments));};phQcVoidLot=function(){return __call('voidLot',[].slice.call(arguments));};qcwVoidEntry=function(){return __call('voidEntry',[].slice.call(arguments));};phQcReopen=function(){return __call('reopen',[].slice.call(arguments));};phQcLockCut=function(){return __call('lock',[].slice.call(arguments));};window.qcUndoRework=function(){return __call('undo',[].slice.call(arguments));};window.qcRecordBundleDecision=function(po,m,d,n,s,x){return __call('decide',[po.id,m,d,n,s,x]);};"
@@ -113,12 +114,35 @@ module.exports=async function(){
     const m=load('mustafa');await m.go('mg-short');m.press('Close short PO-509');m.type('TEXTAREA','never came back');m.type('SELECT','other');m.press('Confirm close');await until(()=>m.calls.length,'the old short close');s.eq('the Operations Manager closes it with a reason and a cause',m.calls[0].args,['PO-509',{expectedRev:4,reason:'never came back',cause:'other'}]);
   }
 
+  s.section('arrivals to close');
+  {
+    const note=(n,st,lines,o)=>Object.assign({id:'STN-'+n,poId:'PO-1'+n,i:{state:st,count:{id:'QCR-STN-'+n+'-1-aaaa',lines,reason:'two not there [emp 7]',at:NOW-3600000,countedBy:'Umair',byName:'Umair'},records:[],counts:1}},o);
+    const rows=[note(1,'received_short',[{z:'M',booked:6,counted:4},{z:'L',booked:4,counted:4}]),note(2,'received_over',[{z:'M',booked:6,counted:7}]),note(3,'received',[{z:'M',booked:6,counted:6}])];
+    const ok=()=>({ok:true,full:false,rows}),set=(a,n,ans)=>{a.ctx.__ans=ans;a.R(n+'=function(){return __call("'+n+'",[].slice.call(arguments));}');};
+    for(const u of['shahmeer','mustafa','afnan']){
+      const a=load(u,{arr:ok});await a.go('mg-home');s.ok(u+': the tile counts the short and the over one',/Arrivals to close2/.test(a.text()),a.text().slice(0,500));
+      await a.go('mg-short');const t=a.text();s.ok(u+': listed, with who counted and why, without the tag',/STN-1 · PO-11/.test(t)&&/2 short/.test(t)&&/1 over/.test(t)&&!/STN-3/.test(t)&&/two not there/.test(t)&&!/\[emp/.test(t));
+      for(let i=0;i<4;i++)a.R('qcsRepaint(true)');s.eq(u+': read once, not at every repaint',a.ctx.__arrN,1);
+    }
+    const a=load('shahmeer',{arr:ok,res:{qcrwClose:{ok:true,of:'x',state:'closed'},qcrwVoid:{ok:true}}});set(a,'qcrwClose');set(a,'qcrwVoid');await a.go('mg-short');
+    a.press('Close short STN-1');a.press('Confirm close');s.ok('a reason first',/Write a reason of 5 or more characters/.test(a.text()));a.type('TEXTAREA','searched twice');a.press('Confirm close');s.ok('then a cause',/Choose a cause/.test(a.text())&&!a.calls.length);
+    a.type('SELECT','lost_in_line');a.twice('Confirm close');await until(()=>a.toasts.length,'the close');s.eq('one call: note, count, reason, cause',a.calls,[{name:'qcrwClose',args:['STN-1','QCR-STN-1-1-aaaa','searched twice','lost_in_line',{}]}]);
+    s.eq('told, and read again',[a.toasts,a.ctx.__arrN],[['STN-1 closed short.'],2]);await until(()=>!a.dlg(),'the dialog to close');
+    a.press('Count STN-2 again');a.type('TEXTAREA','wrong carton');a.press('Take the count back');await until(()=>a.calls.length===2&&!a.dlg(),'the void');s.eq('count again: the count is taken back',a.calls[1],{name:'qcrwVoid',args:['STN-2','QCR-STN-2-1-aaaa','wrong carton',{}]});
+    const r=load('shahmeer',{arr:ok,res:{qcrwClose:{ok:false,code:'permission',error:'This login cannot read the receiving counts.'}}});set(r,'qcrwClose');await r.go('mg-short');r.press('Close over STN-2');r.type('TEXTAREA','one too many');r.type('SELECT','other');r.press('Confirm close');await until(()=>/cannot read the receiving counts/.test(r.text()),'the refusal');s.ok('a refusal stands in the open dialog',!!r.dlg()&&!r.toasts.length);
+    const d=load('shahmeer',{arr:()=>({ok:false,denied:true,error:'no'})});await d.go('mg-short');s.ok('a login that may not read the counts: said, never an empty list',/may not read what Fulfilment counted/.test(d.text())&&!/No arrival to close/.test(d.text()));
+    await d.go('mg-home');s.ok('and on Needs you: Not read, not 0',/Arrivals to closeNot read/.test(d.text())&&/may not read what Fulfilment counted/.test(d.text()));
+    const e=load('shahmeer',{arr:n=>n===1?{ok:false,error:'The counts of the arrivals could not be read.'}:{ok:true,rows:[]}});await e.go('mg-short');s.ok('a failed read has a way on',/could not be read/.test(e.text())&&!/No arrival to close/.test(e.text()));e.press('Try again');await tick(5);s.ok('and then the truth',/No arrival to close/.test(e.text()));
+    const v=load('claude',{arr:ok});await v.go('mg-short');s.ok('the test login looks only',v.btns('Close short STN-1')[0].disabled&&v.btns('Count STN-2 again')[0].disabled);
+  }
+
   s.section('bundles');
   const dec=(b,d,at,note)=>({type:'qc_bundle_decision',at:at||NOW,byName:'Manager A',data:{decision:d,bundles:[b],note:note||'because'}});
   {
     const a=load('shahmeer');await a.go('mg-bundles');const t=a.text();
     s.eq('a bundle on its way is not missing: only POs with a question count',a.R("qcsmaBundles(qcsData(),'').rows.map(function(x){return x.po.id+' '+x.b.id+' '+x.kind;})"),['PO-501 2 short','PO-501 4 missing']);
-    s.ok('counted short: the ticket, who counted, and that no decision can be saved for it',/Ticket says 20\. Checker A \(QC Team\) counted 18\./.test(t)&&/Not ready yet/.test(t));
+    s.ok('counted short: the ticket, who counted, and the two ways it ends',/Ticket says 20\. Checker A \(QC Team\) counted 18\./.test(t)&&!/Not ready yet/.test(t)&&a.btns('Void bundle 2 of PO-501 and count it again').length===1&&a.btns('Close the count short').length===1);
+    a.press('Void bundle 2 of PO-501 and count it again');s.ok('the other bundles of that lot are named before',/2 more bundles were counted in the same lot/.test(a.dlg().textContent)&&/Count them again too: B-1, B-3\./.test(a.dlg().textContent),a.dlg().textContent);a.press('Cancel');
     a.press('Save decision فیصلہ محفوظ کریں');s.ok('choose first',/Choose Found, Remake or Close without it/.test(a.text()));
     a.press('Found');a.press('Save decision فیصلہ محفوظ کریں');s.ok('then a reason',/Write a reason of 5 or more characters/.test(a.text())&&!a.calls.length);
     a.type('INPUT','in the wrong trolley');a.twice('Save decision فیصلہ محفوظ کریں');await until(()=>a.toasts.length,'the decision');
@@ -144,7 +168,7 @@ module.exports=async function(){
   {
     const a=load('shahmeer');await a.go('mg-pins');await until(()=>/Locked/.test(a.text()),'the list');a.R('qcsRepaint(true)');
     const P=a.ctx.__people,me=P.find(p=>p.role==='qc_manager'),x=P.find((p,i)=>i===0),n=a.posts.length;
-    s.ok('works, locked, none yet',/Locked: 5 wrong tries/.test(a.text())&&/No PIN yet/.test(a.text())&&/Works/.test(a.text()));
+    s.ok('works, locked, none yet',/Locked: too many wrong tries/.test(a.text())&&/6 wrong tries in 15 minutes lock a PIN for 15 minutes/.test(a.text())&&/25 wrong tries in 24 hours/.test(a.text())&&/No PIN yet/.test(a.text())&&/Works/.test(a.text()));
     s.ok('the QC manager cannot touch their own, and is told who can',!a.btns('Reset PIN of '+me.name).length&&!a.btns('Set a new PIN for '+me.name).length&&/The Operations Manager or an owner resets this PIN/.test(a.text()));
     for(let i=0;i<5;i++)a.R('qcsRepaint(true)');await a.go('mg-home');s.eq('repaints and the home tile do not ask the server again',a.posts.length,n);
     s.ok('home: locked and missing PINs are counted',/PIN reset or locked2/.test(a.text()));

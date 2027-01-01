@@ -1,13 +1,15 @@
 /* QC flow v1: the QC manager's screens (mg-home, mg-short, mg-bundles, mg-pins). Names qcsma / _qcsma. Classic script, loaded after js/qc-v1-ui.js, whose header is the contract.
-   Nothing here runs while the switch is off. Writers: phQcClose (js/ph-qc-write.js), window.qcRecordBundleDecision (js/qc-v1-write.js), qcv1PinAdmin (js/qc-v1-pin.js).
+   Nothing here runs while the switch is off. Writers: phQcClose (js/ph-qc-write.js), window.qcRecordBundleDecision and qcv1VoidBundle (js/qc-v1-write.js), qcrwClose and qcrwVoid
+   (js/qc-recv-write.js), qcv1PinAdmin (js/qc-v1-pin.js).
    What these screens say on purpose, because the code works that way today:
    - the ask bell rings only for the logins of phQcAskBells (PHQC_BELL_MANAGERS): "Bell is with" is read from there, not written down here;
    - a PO whose count was opened under the old rule keeps its 2 percent allowance (qcv1CloseOn false) and closes the old way (qcdClosePlan);
-   - a decision can be saved for a bundle that NEVER arrived. For a bundle counted short there is no record to write yet, so that part reads "Not ready yet";
+   - a decision can be saved for a bundle that NEVER arrived. A bundle counted short ends in one of two ways: voided and counted again, or closed short with the PO;
+   - the arrivals Fulfilment counted are read from the database once in five minutes, not live, and not every manager's login may read them: then it says so, never an empty list;
    - a bundle decision rings no bell.
    A PIN lives in its two password boxes only: never in a draft, a message or a log. */
 
-const QCSMA_HIST_MS=60000,QCSMA_PIN_MS=60000;
+const QCSMA_HIST_MS=60000,QCSMA_PIN_MS=60000,QCSMA_ARR_MS=300000;
 const QCSMA_ROLE_WORDS=Object.freeze({qc_checker:'Checker',qc_manager:'QC manager',ops_manager:'Operations Manager',owner:'Owner'});
 const QCSMA_DECISIONS=Object.freeze({hold:{label:'On hold',open:true,toast:'Put on hold.'},ask_production:{label:'Production is asked to look',open:true,toast:'Saved: production is asked to look.'},
   found:{label:'Found, waits for its count',open:false,toast:'Saved as found. The checker counts it again.'},remake:{label:'Remake, waits for the new bundle',open:false,toast:'Saved as remake.'},
@@ -25,14 +27,14 @@ function _qcsmaRoles(users){
 }
 
 /* ── one dialog with a reason (also used by js/qc-v1-po.js) ──────────────
-   o {key, title, ur, text, lines:[node|text], min (0 = no reason box), reasonLabel, value, causes:bool, button, label, run(draft,pin), check (as in qcsSave), toast, done(res), fail(res), again()}
+   o {key, title, ur, text, lines:[node|text], min (0 = no reason box), max, reasonLabel, value, causes:bool, button, label, run(draft,pin), check (as in qcsSave), toast, done(res), fail(res), again()}
    What is typed is checked before the save starts (so before a PIN is asked) and kept in a draft until it is saved. `again` opens the same dialog on the newest numbers. */
 function qcsmaAsk(o){
   const d=qcsDraft(o.key,{reason:o.value||'',cause:''}),err=qcsEl('div','qcs-err');
   err.setAttribute('role','alert');err.hidden=true;
   const say=function(t){err.textContent=t;err.hidden=!t;};
   const body=(o.lines||[]).map(function(x){return typeof x==='string'?qcsEl('p','qcs-ro',x):x;});
-  if(o.min){const i=qcsInput({area:true,value:d.reason,max:500,on:function(v){d.reason=v;say('');}});body.push(qcsField(o.reasonLabel||'Reason',i,{req:'('+o.min+' or more characters)'}));}
+  if(o.min){const i=qcsInput({area:true,value:d.reason,max:o.max||500,on:function(v){d.reason=v;say('');}});body.push(qcsField(o.reasonLabel||'Reason',i,{req:'('+o.min+' or more characters)'}));}
   if(o.causes)body.push(qcsField('Cause',qcsSelect({value:d.cause,options:[{v:'',label:'Choose a cause'}].concat(QCF_CLOSE_CAUSES.map(function(c){return{v:c,label:QCD_CLOSE_CAUSE_LABELS[c]||c};})),on:function(v){d.cause=v;say('');}}),{req:'(required)'}));
   const go=qcsBtn(o.button,{big:true}),row=qcsSaveRow(go,o.key);
   const no=qcsBtn('Cancel',{kind:'outline',big:true,on:function(){dlg.close();}});
@@ -134,10 +136,66 @@ function _qcsmaCloseCell(r,u){
 // the action of a table row: one line, and on the right of the card on a phone
 function _qcsmaCell(n){n.style.whiteSpace='nowrap';n.style.marginLeft='auto';n.style.marginTop='0';return n;}
 function _qcsmaPoLink(id){const b=qcsBtn(id,{kind:'link',label:'Open '+id,on:function(){qcsGo('po',id);}});b.style.padding='0';return b;}
+
+/* ── arrivals to close: what Fulfilment counted short or over ────────── */
+qcsCheck('recvclose',async function(d){const t=await qcsFresh('stock_transfers',d.stn);return{saved:!!(t&&t.recvClose&&t.recvClose[d.id])};});
+qcsCheck('recvvoid',async function(d){const t=await qcsFresh('stock_transfers',d.stn);return{saved:!!(t&&t.recvVoid&&t.recvVoid[d.id])};});
+let _qcsmaArr={login:'',state:'',at:0,rows:[],full:false,error:'',busy:false};
+// -> {state:'loading'|'ok'|'denied'|'error', rows:[the note with its state i], full, error}. force: after a save, or asked for.
+function qcsmaArrivals(force){
+  const u=_qcsUser();
+  if(_qcsmaArr.login!==u)_qcsmaArr={login:u,state:'',at:0,rows:[],full:false,error:'',busy:false};
+  const A=_qcsmaArr;
+  if(!force&&(A.busy||(A.state&&Date.now()-A.at<QCSMA_ARR_MS)))return A;
+  const turn=A.turn=(A.turn||0)+1;
+  A.busy=true;if(A.state!=='ok')A.state='loading';
+  qcsrRead().then(function(r){
+    if(turn!==A.turn)return;
+    A.busy=false;A.at=Date.now();
+    A.state=r.ok?'ok':r.denied?'denied':'error';A.error=r.ok?'':r.error;
+    if(r.ok){A.rows=r.rows.filter(function(x){return _qcsrOff(x.i);});A.full=r.full;}
+    if(A===_qcsmaArr&&(qcsHere('mg-home')||qcsHere('mg-short')))qcsRepaint();
+  });
+  return A;
+}
+const QCSMA_ARR_DENIED='This login may not read what Fulfilment counted, so nothing is listed here. It does not mean that nothing waits: ask an owner, who can see and close these.';
+function _qcsmaArrDlg(x,o){
+  const c=x.i.count,c0=qcfrCount(x,Object.fromEntries(c.lines.map(function(l){return[l.z,l.counted];}))),again=function(r){if(r.code==='refused')qcsmaArrivals(true);},key='mga:'+o.kind+':'+c.id;
+  const kv=function(k,v){return qcsEl('div','',[qcsEl('div','qcs-k',k),qcsEl('div','qcs-v',v)]);},why=qcsrReason(c);
+  return qcsmaAsk({key:key,title:o.title,text:o.text,min:QCF_REASON_MIN,max:300,causes:o.causes,button:o.button,label:o.label,toast:o.toast,
+    lines:[qcsEl('div','qcs-kv',[kv('Booked',String(c0.booked)),kv('Counted',String(c0.counted)),kv('Difference',_qcsrDiffText(c))]),
+      qcsTable([{k:'z',label:'Size'},{k:'b',label:'Booked',num:1},{k:'n',label:'Counted',num:1}],c.lines.filter(function(l){return l.booked!==l.counted;}).map(function(l){return{z:l.z,b:l.booked,n:l.counted};})),
+      'Counted by '+qcsrWho(c)+', '+_qcsrWhen(c.at)+'.'+(why?' Reason: '+why:'')],
+    check:{kind:'recv'+o.kind,stn:x.id,id:c.id},run:function(d,pin){return qcsrSure(o.run(c.id,d,{pin:pin}));},done:function(){qcsmaArrivals(true);},fail:again});
+}
+function _qcsmaArrClose(x){
+  const w=x.i.state==='received_over'?'over':'short';
+  return _qcsmaArrDlg(x,{kind:'close',title:'Close '+w+': '+x.id,text:'Every short or over arrival needs a reason and a cause. After this it cannot be counted again.',causes:true,button:'Confirm close',label:'To close the count of '+x.id,
+    toast:function(r){return r.already&&!r.checked?x.id+' was closed already.':x.id+' closed '+w+'.';},run:function(id,d,o){return qcrwClose(x.id,id,d.reason,d.cause,o);}});
+}
+function _qcsmaArrVoid(x){
+  return _qcsmaArrDlg(x,{kind:'void',title:'Count '+x.id+' again',text:'The count stays on file as taken back, with the reason. Fulfilment counts the arrival again from zero.',button:'Take the count back',label:'To take back the count of '+x.id,
+    toast:x.id+': the count is taken back. Tell Fulfilment to count again.',run:function(id,d,o){return qcrwVoid(x.id,id,d.reason,o);}});
+}
+function _qcsmaArrCard(host){
+  const A=qcsmaArrivals(),card=qcsCard({title:'Arrivals to close',desc:'Fulfilment counted a booked stock transfer and it was not what Packing booked. Fulfilment never closes: you do.'});
+  const read=function(t){return qcsBtn(A.busy?'Reading…':t,{kind:'outline',disabled:A.busy,on:function(){qcsmaArrivals(true);qcsRepaint(true);}});};
+  host.appendChild(card);
+  if(A.state==='denied'){card.appendChild(qcsAlert('warn','Not read',QCSMA_ARR_DENIED,'lock'));return;}
+  if(A.state==='error'){card.appendChild(qcsAlert('bad','Not read',A.error));card.appendChild(qcsAct(read('Try again')));return;}
+  if(A.state!=='ok'){card.appendChild(qcsEl('p','qcs-ro','Reading the arrivals…'));return;}
+  card.appendChild(A.rows.length?qcsTable([{k:'s',label:'Transfer'},{k:'b',label:'Booked',num:1},{k:'n',label:'Counted',num:1},{k:'d',label:'Difference'},{k:'w',label:'Counted by'},{k:'r',label:'Reason'},{k:'act',label:''}],A.rows.map(function(x){
+    const c=x.i.count,sum=function(k){return c.lines.reduce(function(a,l){return a+l[k];},0);},w=x.i.state==='received_over'?'Close over':'Close short';
+    return{s:x.id+' · '+(x.poId||'no PO'),b:sum('booked'),n:sum('counted'),d:qcsBadge('bad',_qcsrDiffText(c)),w:qcsrWho(c)+', '+_qcsrWhen(c.at),r:qcsrReason(c)||'None',
+      act:qcsEl('div','qcs-act',[qcsBtn(w,{big:true,label:w+' '+x.id,disabled:!qcsCanSave(),on:function(){_qcsmaArrClose(x);}}),qcsBtn('Count again',{big:true,kind:'outline',label:'Count '+x.id+' again',disabled:!qcsCanSave(),on:function(){_qcsmaArrVoid(x);}})])};
+  })):qcsEmpty('No arrival to close','Every arrival that was counted matched its note or is closed.'));
+  card.appendChild(qcsAct(read('Read again'),qcsEl('span','qcs-ro','Read at '+new Date(A.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'})+'.'+(A.full?' Only the newest '+QCSR_MAX+' notes are read.':''))));
+}
+
 function _qcsmaShort(host,arg){
   host.appendChild(qcsHead('Short counts to close','کم گنتی','A checker counts and asks. You close it.'));
   const d=qcsData(),u=_qcsUser();
-  if(!qcsDataGate(host,d)){host.appendChild(_qcsmaBackRow());return;}
+  if(!qcsDataGate(host,d)){_qcsmaArrCard(host);host.appendChild(_qcsmaBackRow());return;}
   const list=qcsmaCounts(d),one=arg?d.get(arg):null;
   if(arg&&!one)host.appendChild(qcsAlert('warn','',arg+' is not in QC.'));
   else if(one&&one.closed)host.appendChild(qcsAlert('ok',arg+' is closed',one.recv+' of '+one.cut+' counted. '+qcsClosed(one.rc,one.recon).word+'. '+qcsClosed(one.rc,one.recon).by));
@@ -150,6 +208,7 @@ function _qcsmaShort(host,arg){
   const mine=phQcAskBells(list.map(function(r){return r.po;}).concat([{id:'PO-000',flow:2,packingReceipts:[],qcAsk:{at:1,recv:0,want:1,readBy:[]}}]),u).length>0;   // would a question ring on this login at all?
   host.appendChild(qcsEl('p','qcs-ro','There is no 2 percent allowance. Every short or over count comes to you, and every one of them needs a reason and a cause. A PO whose count was opened before this rule keeps its old allowance, and its close box says so. The QC manager, the Operations Manager or an owner can close; a checker only asks.'
     +(mine||!qcsCanSave()?'':' A question rings no bell on your login yet: look at this list.')));
+  _qcsmaArrCard(host);
   host.appendChild(_qcsmaBackRow());
 }
 
@@ -212,15 +271,24 @@ function _qcsmaSaveDecision(x,btn,key,decision,d,say){
     },
     done:function(){qcsDraftClear(key);_qcsmaForget(po.id);}});
 }
+// One bundle counted wrong: its count is void, and with it every bundle of the same lot (also used by js/qc-v1-checker.js, where the QC manager types the PIN on the station).
+function qcsmaVoidBundle(id,no,lot){
+  const p=qcsPo(id),lid=lot.id||lot.fbKey,name=function(b){const s=String(b.id);return/^\d/.test(s)?'B-'+s:s;},rest=(lot.bundles||[]).filter(function(b){return b&&qcfBundleKey(b.id)!==qcfBundleKey(no);}).map(name),me=name({id:no});
+  return qcsmaAsk({key:'mgv:'+lid+'/'+qcfBundleKey(no),title:'Void '+me+' and count again',text:'The count stays on file as void, with the reason. The bundle is counted again from zero, never topped up.',
+    lines:[rest.length?qcsAlert('warn',(rest.length===1?'1 more bundle was':rest.length+' more bundles were')+' counted in the same lot','Count '+(rest.length===1?'it':'them')+' again too: '+rest.join(', ')+'.'):null,
+      _qcsPinNeeded()?'Only the QC manager\'s PIN is accepted for this.':null].filter(Boolean),
+    min:QCF_REASON_MIN,button:'Void and count again',label:'To void '+me+' of '+id,check:{kind:'voidlot',id:lid},
+    toast:me+' is void. Count again: '+[me].concat(rest).join(', ')+'.',
+    run:function(x,pin){return qcv1VoidBundle(id,String(no),x.reason,{pin:pin,expectedRev:p.recon?p.recon.rev:undefined});},again:function(){qcsGo(_qcs.id,_qcs.arg);}});
+}
 function _qcsmaBundleCard(x){
   const r=x.po,b=x.b,lot=_qcsmaLotOf(r,b.id),lots=(r.lots||[]).slice().sort(function(a,c){return(a.at||0)-(c.at||0);});
   const title=[_qcsmaPoLink(r.id),' · '+(lot?'Lot '+(lots.indexOf(lot)+1)+' · ':'')+'Bundle '+b.id+' · Size '+b.size];
   if(x.kind==='short'){
     return qcsCard({title:title,body:[
       qcsEl('p','',['Ticket says '+b.exp+'. '+(lot?lot.byName||lot.by||'The checker':'The checker')+' counted '+b.recv+'. ',qcsBadge('bad',(b.exp-b.recv)+' short')]),
-      qcsEl('p','qcs-ro','Production looks for the missing '+(b.exp-b.recv===1?'piece':'pieces')+' first. If '+(b.exp-b.recv===1?'it turns':'they turn')+' up, the lot is voided and the bundle is counted again from zero. If not, the PO is closed short with a reason and a cause.'),
-      qcsAct(qcsBtn('Open the PO',{big:true,kind:'secondary',on:function(){qcsGo('po',r.id);}}),qcsBtn('Close the count short',{big:true,kind:'outline',on:function(){qcsGo('mg-short',r.id);}})),
-      qcsNotReady('A decision for a bundle that was counted short','Hold, ask production, found, remake and close without it can only be saved for a bundle that never arrived. Nothing is saved here for bundle '+b.id+'.')]});
+      qcsEl('p','qcs-ro','Ask production to look for the missing '+(b.exp-b.recv===1?'piece':'pieces')+' first. Tell them yourself: no bell goes out. If '+(b.exp-b.recv===1?'it turns':'they turn')+' up, void the count and the bundle is counted again from zero. If not, close the PO short with a reason and a cause.'),
+      qcsAct(lot?qcsBtn('Void and count again',{big:true,label:'Void bundle '+b.id+' of '+r.id+' and count it again',on:function(){qcsmaVoidBundle(r.id,b.id,lot);}}):null,qcsBtn('Close the count short',{big:true,kind:'outline',on:function(){qcsGo('mg-short',r.id);}}),qcsBtn('Open the PO',{big:true,kind:'ghost',on:function(){qcsGo('po',r.id);}}))]});
   }
   const key='mgb:'+r.id+'/'+b.id,d=qcsDraft(key,{dec:'',note:''}),err=qcsEl('div','qcs-err');
   err.setAttribute('role','alert');err.hidden=true;
@@ -321,12 +389,12 @@ function _qcsmaPins(host){
     const may=qcfCanManagePin(u,x.id);
     return{   // the third roster role is the packer's, as qcsRole reads it
       who:x.name+' ('+(QCSMA_ROLE_WORDS[x.role]||(QCF_ROSTER_ROLES.indexOf(x.role)>-1?'Packer':x.role||'no role'))+')',
-      pin:!x.read?qcsBadge('warn','Not read'):x.locked?qcsBadge('bad','Locked: 5 wrong tries'):x.hasPin?qcsBadge('ok','Works'):qcsBadge('warn','No PIN yet'),
+      pin:!x.read?qcsBadge('warn','Not read'):x.locked?qcsBadge('bad','Locked: too many wrong tries'):x.hasPin?qcsBadge('ok','Works'):qcsBadge('warn','No PIN yet'),
       act:!may?qcsEl('span','qcs-ro','The Operations Manager or an owner resets this PIN.'):_qcsmaCell(qcsEl('div','qcs-act',[
         x.hasPin||x.locked?qcsBtn('Reset PIN',{big:true,kind:x.locked?'':'secondary',label:'Reset PIN of '+x.name,on:function(){_qcsmaPinReset(x);}}):null,
         qcsBtn(x.hasPin||x.locked?'Set new PIN':'Set PIN',{big:true,kind:x.hasPin||x.locked?'outline':'',label:'Set a new PIN for '+x.name,on:function(){_qcsmaPinSet(x);}})]))};
   }),{empty:'Nobody is on the PIN list.'})}));
-  host.appendChild(qcsEl('p','qcs-ro','You reset a forgotten or shared PIN. You reset the PIN only; nothing else changes. Setting a new PIN also opens a locked one. The Operations Manager resets the QC manager\'s PIN and covers when they are away.'));
+  host.appendChild(qcsEl('p','qcs-ro','You reset a forgotten or shared PIN. You reset the PIN only; nothing else changes. Setting a new PIN also opens a locked one. '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock a PIN for 15 minutes, and then it opens by itself. '+QCF_PIN_DAY_CAP+' wrong tries in 24 hours lock it until you reset it. The Operations Manager resets the QC manager\'s PIN and covers when they are away.'));
   host.appendChild(_qcsmaBackRow());
 }
 
@@ -343,6 +411,9 @@ function _qcsmaHome(host){
     if(unread)host.appendChild(qcsUnreadAlert(qcsUnread(d)));
     if(l.state==='error')host.appendChild(qcsAlert('bad','Bundles not read',l.error));
   }
+  const A=qcsmaArrivals(),an=A.state==='ok'?A.rows.length:null;
+  host.appendChild(qcsTiles([{label:'Arrivals to close',n:A.state==='loading'?'…':an,kind:an?'warn':'',go:'mg-short'}]));
+  if(an===null&&A.state!=='loading')host.appendChild(qcsEl('p','qcs-ro',A.state==='denied'?QCSMA_ARR_DENIED:A.error));
   group('People and place');
   const P=qcsmaPins(),w=P.state==='ok'?_qcsmaPinWaits(P):null;
   host.appendChild(qcsTiles([{label:'PIN reset or locked',n:P.state==='loading'?'…':w,kind:w?'warn':'',go:'mg-pins'}]));
