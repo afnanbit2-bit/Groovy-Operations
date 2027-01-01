@@ -296,7 +296,7 @@ function qdyBatchesEl(po,count){
 function qdyCountBatch(id){
   if(!_qdyCan())return false;const po=_qcdPoOf(_qcd.detail),b=po&&qcsBatches(po).find(x=>x.id===id);if(!b||b.linked)return false;
   const cut=qcsSizes(po.cutQty,b.all).filter(k=>(po.cutQty||{})[k]||b.all[k]),f=_qdyForm(_qcd.detail,'batch',Object.fromEntries(cut.map(k=>['n-'+k,String(b.all[k]||0)])),{key:id});
-  if(qcsV1()&&!f.v.bn){f.v.bn=String(cut.length);cut.forEach((k,i)=>Object.assign(f.v,{['b-'+i]:'',['z-'+i]:k,['q-'+i]:f.v['n-'+k]}));}   // one line for each bundle, first one for each size
+  if(qcsV1()&&!f.v.bn){const had=cut.filter(k=>b.all[k]);f.v.bn=String(had.length);had.forEach((k,i)=>Object.assign(f.v,{['b-'+i]:'',['z-'+i]:k,['q-'+i]:f.v['n-'+k]}));}   // one line for each bundle, first one for each size
   _qcdUi.dlg=null;_phqcDlg=null;_qcdUi.sheet={batch:b,sizes:cut,f,bundle:'',size:'',pcs:'',note:'',msg:''};_qcdRepaintDetail();return true;
 }
 function qdySheetEl(d){

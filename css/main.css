@@ -8886,6 +8886,7 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qcs-as button{min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600}
 .qcs-pin-say{color:var(--accent-urgent);font-weight:600}
 .qcs-pin-say:empty{display:none}
+#qcs-pin .btn{width:auto;min-height:44px;margin:0}
 #qcs-pin label{display:flex;flex-direction:column;gap:5px}
 .qdy-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
 .qdy-line>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;flex:1 1 220px}

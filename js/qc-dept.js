@@ -541,7 +541,7 @@ function qcdCloseMath(rc){
   if(!rc||!rc.ok||!rc.verdict||!rc.verdict.total)return null;
   const t=rc.verdict.total,want=t.lost?t.expected:t.cut,tol=typeof phQcTolerance==='function'?phQcTolerance(want,rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:undefined):{pieces:t.allow,exact:t.allow===0};
   return{total:want,recv:t.recv,tol:tol,allow:t.lost?tol.pieces:t.allow,missing:Math.max(0,want-t.recv),over:Math.max(0,t.recv-t.cut),readyFrom:t.lost?t.from:t.cut-t.allow,state:t.state,phase:rc.phase,
-    zero:rc.tolBasis==='total'&&rc.verdict.tolPct===0,pct:rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:2,totalBasis:rc.tolBasis==='total'};
+    zero:rc.tolBasis==='total'&&(rc.verdict.tolPct===0||rc.phase==='awaiting_qc'&&_qcdV1()),pct:rc.tolBasis==='total'&&typeof rc.verdict.tolPct==='number'?rc.verdict.tolPct:2,totalBasis:rc.tolBasis==='total'};
 }
 /* What the gate passes say about closing a PO: {away, undone, why, due, lost}. away: pieces are at a vendor. undone: outside jobs without a gate pass; why: the sentence for them, due: the job
    whose pass can be made now. lost: "3 lost at Asghar Printing, GP-1274". Nothing is said while the passes are not loaded: the save judges them on the server. */
@@ -762,7 +762,7 @@ function _qcdBundleCard(d){
   if(!b||b.state==='loading'){card.appendChild(_qcdEl('div','qcd-note','Reading the bundles of this PO…'));return card;}
   if(b.state==='error'){card.appendChild(_qcdBanner('err','Could not read the bundles of '+_qcd.detail+' (bundles): '+((b.err&&(b.err.message||b.err.code))||'unknown')+'. Receipts can still be entered by size.',true));return card;}
   const t=qcdBundleTable(b.rows,d.lots);
-  if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. Receive by size.'));}
+  if(!t.rows.length){card.appendChild(_qcdEl('div','qcd-note','No bundles are on file for this PO. '+(_qcdV1()?'Write the number that is on the bundle.':'Receive by size.')));}
   else{
     const tb=_qcdEl('table','qcd-tbl qcd-btbl');
     const hd=_qcdEl('tr');['Bundle','Size','Expected','Received','Status',''].forEach(function(h){hd.appendChild(_qcdEl('th','',h));});
@@ -782,7 +782,8 @@ function _qcdBundleCard(d){
     const sc=_qcdEl('div','qcd-tscroll');sc.appendChild(tb);card.appendChild(sc);
   }
   if(t.loose>0)card.appendChild(_qcdEl('div','qcd-note',t.loose+' pcs in '+t.looseLots+' receipt'+(t.looseLots===1?'':'s')+' were entered by size, without a bundle number.'));
-  if(t.unknown.length)card.appendChild(_qcdEl('div','qcd-note','Receipts name bundle'+(t.unknown.length===1?'':'s')+' not on this PO: '+t.unknown.map(function(x){return'#'+x;}).join(', ')+'.'));
+  if(t.unknown.length&&!t.rows.length&&_qcdV1())card.appendChild(_qcdEl('div','qcd-note','Counted so far: '+t.unknown.map(function(x){return'#'+x;}).join(', ')+'.'));
+  else if(t.unknown.length)card.appendChild(_qcdEl('div','qcd-note','Receipts name bundle'+(t.unknown.length===1?'':'s')+' not on this PO: '+t.unknown.map(function(x){return'#'+x;}).join(', ')+'.'));
   return card;
 }
 // What QC expects: the PO total, or the cut less the pieces lost at a vendor (js/vendor-pass.js).
@@ -1353,7 +1354,7 @@ function _qcdPaintList(){
     if(!rows.length)return;
     shown+=rows.length;
     const sec=_qcdEl('section','qcd-grp');sec.setAttribute('data-qcd-group',g.id);
-    const gh=_qcdEl('h3','qcd-gh',g.id==='ready'&&_qcdV1()&&!_qcdMayClose()?'Ready, ask to close':g.label);gh.appendChild(_qcdEl('span','qcd-n',rows.length));
+    const gh=_qcdEl('h3','qcd-gh',g.id==='ready'&&_qcdV1()&&!_qcdMayClose()?'Ready':g.label);gh.appendChild(_qcdEl('span','qcd-n',rows.length));
     sec.appendChild(gh);
     const card=_qcdEl('div','qcd-card');
     rows.forEach(function(r){card.appendChild(_qcdRowEl(r,a,qcdBundleMatch(r,_qcd.q)));});
