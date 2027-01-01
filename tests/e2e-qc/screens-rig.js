@@ -36,6 +36,11 @@ const PORT_TAKEN = /port taken|EADDRINUSE|address already in use|is not open on|
 // what this process started and has not stopped yet: ended when the process ends, in whatever way it ends
 const LIVE = new Set();
 const endAll = () => { LIVE.forEach(f => { try { f(); } catch (e) { /* gone */ } }); LIVE.clear(); };
+const descendants = pid => {
+  const rows = cp.execFileSync('ps', ['-axo', 'pid=,ppid=']).toString().trim().split('\n').map(l => l.trim().split(/\s+/).map(Number)), out = [pid];
+  for (let i = 0; i < out.length; i++) rows.forEach(r => { if (r[1] === out[i]) out.push(r[0]); });
+  return out.slice(1);
+};
 let hooked = false;
 function hookEnds() {
   if (hooked) return; hooked = true;
@@ -77,13 +82,13 @@ async function startOnce(opts) {
     if (browser) await browser.close().catch(() => {});
     if (fn) await fn.close().catch(() => {});
     Object.values(servers).forEach(s => s.server.close());
-    if (!emuDone) { await new Promise(r => { emu.once('exit', r); try { process.kill(-emu.pid, 'SIGINT'); } catch (e) { r(); } setTimeout(() => { try { process.kill(-emu.pid, 'SIGKILL'); } catch (e) { /* gone */ } r(); }, 12000).unref(); }); }
+    if (!emuDone) { await new Promise(r => { emu.once('exit', r); try { process.kill(-emu.pid, 'SIGINT'); } catch (e) { r(); } setTimeout(() => { onExit(); r(); }, 12000).unref(); }); }
     fs.rmSync(tmp, { recursive: true, force: true }); LIVE.delete(onExit);
     const bad = guards.reduce((a, g) => a.concat(g.violations), []);
     if (bad.length && !quiet) throw new Error('GUARD: ' + bad.length + ' request(s) tried a Firebase / Google host (aborted): ' + bad.slice(0, 3).join(', '));
   }
-  // the emulators run in their own group (java is a grandchild), so the whole group is ended; the function server ends with its parent by itself too
-  const onExit = () => { if (fn) fn.kill(); try { process.kill(-emu.pid, 'SIGKILL'); } catch (e) { /* gone */ } fs.rmSync(tmp, { recursive: true, force: true }); };
+  // java leaves the group of firebase-tools, so its descendants are looked up and each one is ended; the function server ends with its parent by itself too
+  const onExit = () => { if (fn) fn.kill(); descendants(emu.pid).concat(-emu.pid).forEach(p => { try { process.kill(p, 'SIGKILL'); } catch (e) { /* gone */ } }); fs.rmSync(tmp, { recursive: true, force: true }); };
   LIVE.add(onExit);
   try {
     for (let t = 0; ; t++) {
