@@ -64,6 +64,17 @@ function _plnCanRequest(){return typeof _canManageLoans==='function'&&!!_canMana
 function _plnIsOwner(){return typeof _canApproveHRMOps==='function'&&!!_canApproveHRMOps();}  // afnan, ammar
 // the policy as payroll reads it: the document given, else (none given, or none found) the page's own copy, else the decided defaults
 function _plnPol(raw){return ppolPolicy(raw===undefined||raw===null?(typeof hrmPolicies!=='undefined'?hrmPolicies:null):raw);}
+// a simple-piece person judged on the average of their paid slips (`slips` given, else the page's own list); anyone else comes back as is
+function _plnWithSlips(emp,slips){
+  if(typeof ppolWithSimplePiece!=='function')return emp;
+  return ppolWithSimplePiece(emp,slips!==undefined?slips:(typeof allPayslips!=='undefined'&&Array.isArray(allPayslips)?allPayslips:[]));
+}
+// how the basis is named on the screen: the monthly basic, the reference income (old piece pay) or the average of paid slips (simple piece pay)
+function _plnBasisName(kind,form){
+  if(kind==='reference')return form==='long'?'reference monthly income':'reference income';
+  if(kind==='average')return form==='long'?'average monthly pay':'average pay';
+  return form==='long'?'monthly basic':'basic';
+}
 function _plnLoans(){return(typeof allLoans!=='undefined'&&Array.isArray(allLoans))?allLoans:[];}
 function _plnEmps(){return(typeof allEmployees!=='undefined'&&Array.isArray(allEmployees))?allEmployees:[];}
 function _plnAmountIn(v){          // an amount as typed: a whole number or something ppolLoanPlan will refuse (never rounded here)
@@ -98,7 +109,15 @@ async function _plnReadLive(empId,strictPolicy){
   if(pSnap&&pSnap.metadata&&pSnap.metadata.fromCache&&strictPolicy)
     return _plnFail('unread',"Could not read the loan policy (offline?) — nothing was saved. Try again once you're connected.");
   const policy=(pSnap&&pSnap.exists&&pSnap.exists()&&!(pSnap.metadata&&pSnap.metadata.fromCache))?pSnap.data():null;
-  return{ok:true,emp:Object.assign({},eSnap.data(),{_id:empId}),loans:lSnap.docs.map(d=>Object.assign({},d.data(),{_id:d.id})),policy};
+  const emp=Object.assign({},eSnap.data(),{_id:empId});
+  let slips=[];   // only a simple-piece person's grade depends on their slips; unreadable or offline -> none -> no policy loan (never a guess)
+  if(emp.payType==='piecesimple'){
+    try{
+      const sSnap=await getDocs(query(collection(db,'payslips'),where('employeeId','==',empId)));
+      if(!(sSnap&&sSnap.metadata&&sSnap.metadata.fromCache))slips=sSnap.docs.map(d=>Object.assign({},d.data(),{_id:d.id}));
+    }catch(e){slips=[];}
+  }
+  return{ok:true,emp,slips,loans:lSnap.docs.map(d=>Object.assign({},d.data(),{_id:d.id})),policy};
 }
 
 /* The plan for one request on the data given (pure but for hrm.js's provisional-join-date look-up). `loans` are this person's
@@ -107,7 +126,7 @@ function _plnCompute(a){
   const pol=_plnPol(a.policy);
   const prov=typeof _isProvisionalJoinDate==='function'?!!_isProvisionalJoinDate(a.emp):false;
   const others=(a.loans||[]).filter(l=>l&&l._id!==a.selfId);
-  return{pol,plan:ppolLoanPlan(a.emp,_plnAmountIn(a.principal),_plnMonthsIn(a.months),pol,{today:a.today,loans:others,joinDateProvisional:prov})};
+  return{pol,plan:ppolLoanPlan(_plnWithSlips(a.emp,a.slips),_plnAmountIn(a.principal),_plnMonthsIn(a.months),pol,{today:a.today,loans:others,joinDateProvisional:prov})};
 }
 function _plnFigures(plan){return{installment:plan.installment,total:plan.total,months:plan.months,grade:plan.grade};}
 // what moved between the figures somebody saw (expect) and the plan now; '' when nothing did
@@ -205,7 +224,7 @@ async function plnRequest(input){
     if(!live.ok)return live;
     if(live.emp.status==='inactive')return _plnFail('inactive','This person is not an active employee.');
     const today=_plnToday();
-    const c=_plnCompute({emp:live.emp,loans:live.loans,policy:live.policy,principal:input.amount,months:input.months,today,selfId:''});
+    const c=_plnCompute({emp:live.emp,slips:live.slips,loans:live.loans,policy:live.policy,principal:input.amount,months:input.months,today,selfId:''});
     const plan=c.plan;
     if(plan.problems.length)return _plnFail('not-allowed',plan.problems.map(p=>p.text).join(' '),{plan});
     if(plan.reasons.length&&!note)return _plnFail('note-needed','This person is not eligible: '+plan.reasons.map(r=>r.text).join(' ')+' Write a note for the owner who decides.',{plan});
@@ -226,7 +245,7 @@ async function plnRequest(input){
         if(!eSnap.exists())throw _plnErr('missing','This employee no longer exists. Reload the page.');
         const cur=Object.assign({},eSnap.data(),{_id:empId});
         if(cur.status==='inactive')throw _plnErr('inactive','This person is not an active employee.');
-        const c2=_plnCompute({emp:cur,loans:live.loans,policy:live.policy,principal:input.amount,months:input.months,today,selfId:''});
+        const c2=_plnCompute({emp:cur,slips:live.slips,loans:live.loans,policy:live.policy,principal:input.amount,months:input.months,today,selfId:''});
         if(c2.plan.problems.length)throw _plnErr('not-allowed',c2.plan.problems.map(p=>p.text).join(' '));
         const mv=_plnMoved(_plnFigures(plan),c2.plan);
         if(mv)throw _plnErr('moved',`The figures changed while the request was being sent: ${mv}. Reload the page and look at the figures again.`);
@@ -254,7 +273,7 @@ async function _plnApprovalRun(o){
   const months=direct?input.months:loan.calcMonths;
   const expect=direct?(input.expect||null):{installment:loan.calcInstallment,total:loan.totalAmount,months:loan.calcMonths,grade:loan.gradeAtApproval};
   const today=_plnToday();
-  const judge=(emp,loans,policy)=>_plnJudge({emp,loans,policy,principal,months,today,selfId:loanId,expect,direct,override:o.override});
+  const judge=(emp,loans,policy)=>_plnJudge({emp,slips:live.slips,loans,policy,principal,months,today,selfId:loanId,expect,direct,override:o.override});
   const pre=judge(live.emp,live.loans,live.policy);
   if(!pre.ok)return pre;
   const loanRef=direct?doc(collection(db,'loans')):doc(db,'loans',loanId);
@@ -488,7 +507,7 @@ function plnCardExtraHTML(l){
   // a LEGACY loan: its terms are its own; the screen shows what the policy would suggest and an owner sets the installment
   let h=`<div class="pln-extra"><span class="pln-tag pln-tag-legacy">Legacy loan</span> <span class="pln-muted">keeps its own terms</span>`;
   if(l.status==='active'||l.status==='paused'){
-    const emp=_plnEmps().find(e=>e&&e._id===l.employeeId),pol=_plnPol();
+    const emp=_plnWithSlips(_plnEmps().find(e=>e&&e._id===l.employeeId)),pol=_plnPol();
     const sug=emp?ppolLoanSuggestLegacy(l,emp,pol):{installment:null,why:'no-basis'};
     if(typeof sug.installment==='number'&&sug.installment>=1){
       const lim=ppolLoanLimits(emp,pol);
@@ -524,12 +543,13 @@ function plnPanelHTML(emp,plan,pol,opts){
     return`<div class="pln-grade">${_plnEsc(emp.name||'')}</div><ul class="pln-problems">${problems.map(p=>`<li>${_plnEsc(p.text)}</li>`).join('')||'<li>No policy loan can be worked out for this person.</li>'}</ul>`;
   }
   const row=pol.loanTable[L.grade]||{};
-  h+=`<div class="pln-grade">Grade <b>${_plnEsc(L.grade)}</b> · ${L.basis==='reference'?'reference monthly income':'monthly basic'} ${_plnFmt(L.basisAmount)}</div>`;
-  if(L.storedGradeDiffers)h+=`<div class="pln-note pln-warn">The stored grade is ${_plnEsc(emp.paygrade)}; the loan uses ${_plnEsc(L.grade)}, the band of the current ${L.basis==='reference'?'reference income':'basic'}.</div>`;
+  h+=`<div class="pln-grade">Grade <b>${_plnEsc(L.grade)}</b> · ${_plnBasisName(L.basis,'long')} ${_plnFmt(L.basisAmount)}</div>`;
+  if(L.basis==='average')h+=`<div class="pln-note">Based on the average of this person's last 3 to 6 paid piece-rate payslips, turned into a monthly figure. It moves as new payslips are paid.</div>`;
+  if(L.storedGradeDiffers)h+=`<div class="pln-note pln-warn">The stored grade is ${_plnEsc(emp.paygrade)}; the loan uses ${_plnEsc(L.grade)}, the band of the current ${_plnBasisName(L.basis,'short')}.</div>`;
   h+=`<dl class="pln-figs">
-    <dt>Most this grade can borrow</dt><dd>${_plnFmt(L.maxAmount)} (${_plnEsc(row.maxMultiple)} × ${L.basis==='reference'?'reference income':'basic'})</dd>
+    <dt>Most this grade can borrow</dt><dd>${_plnFmt(L.maxAmount)} (${_plnEsc(row.maxMultiple)} × ${_plnBasisName(L.basis,'short')})</dd>
     <dt>Longest term</dt><dd>${_plnEsc(L.maxMonths)} months</dd>
-    <dt>Installment cap</dt><dd>${_plnFmt(L.cap)} a month (${_plnEsc(row.maxInstallmentPct)}% of ${L.basis==='reference'?'reference income':'basic'})</dd>`;
+    <dt>Installment cap</dt><dd>${_plnFmt(L.cap)} a month (${_plnEsc(row.maxInstallmentPct)}% of ${_plnBasisName(L.basis,'short')})</dd>`;
   if(opts.hasAmount&&plan.installment!==null){
     h+=`<dt>Calculated installment</dt><dd><b>${_plnFmt(plan.installment)}</b> a month for ${_plnEsc(plan.months)} months${plan.minMonths!==null?` (shortest possible: ${_plnEsc(plan.minMonths)})`:''}</dd>`;
     if(plan.interestAmount>0)h+=`<dt>Interest</dt><dd>${_plnFmt(plan.interestAmount)} (${_plnEsc(pol.loanRules.interestPct)}%) · total to repay ${_plnFmt(plan.total)}</dd>`;
@@ -688,7 +708,7 @@ window.plnUiSetInstallment=function(id){
   if(!_plnIsOwner())return showToast('Only the owners (Afnan and Ammar) set a loan installment.',true);
   const l=_plnLoans().find(x=>x&&x._id===id);
   if(!l||(l.status!=='active'&&l.status!=='paused')||!ppolIsLegacy(l))return showToast('Only an active or paused legacy loan has an installment to set.',true);
-  const emp=_plnEmps().find(e=>e&&e._id===l.employeeId);
+  const emp=_plnWithSlips(_plnEmps().find(e=>e&&e._id===l.employeeId));
   const pol=_plnPol();
   const sug=emp?ppolLoanSuggestLegacy(l,emp,pol):{installment:null,why:'no-basis'};
   const cur=Number(l.monthlyDeduction)>0?_plnFmt(l.monthlyDeduction)+'/month':'variable (typed on each payslip)';
