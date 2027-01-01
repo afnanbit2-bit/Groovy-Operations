@@ -115,8 +115,8 @@ async function runPinE2E(h) {
   await asLogin('packing');
   g = await get('packing', E.basit, PIN.wrong);
   check('Chromium: a wrong PIN -> code wrong, plain sentence', g.ok === false && g.code === 'wrong' && /Wrong PIN/.test(g.error), g);
-  const codes2 = []; for (let i = 0; i < 4; i++) { const y = await get('packing', E.basit, PIN.wrong2); codes2.push(y.code); }
-  check('Chromium: wrong tries 2-4 are wrong, the 5th wrong try (counted from the first) is locked', codes2.join() === 'wrong,wrong,wrong,locked', codes2);
+  const codes2 = []; for (let i = 0; i < 5; i++) { const y = await get('packing', E.basit, PIN.wrong2); codes2.push(y.code); }
+  check('Chromium: wrong tries 2-5 are wrong, the 6th wrong try (counted from the first, inside 15 minutes) locks for 15 minutes', codes2.join() === 'wrong,wrong,wrong,wrong,locked', codes2);
   g = await get('packing', E.basit, PIN.basit);
   check('Chromium: locked -> the RIGHT PIN is refused with code locked', g.ok === false && g.code === 'locked', g);
   await asLogin('shahmeer');
