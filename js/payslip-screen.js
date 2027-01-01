@@ -477,12 +477,6 @@ function _pslipPaintPieceEarn(st,v){
   if(st.pieceError&&(st.kind==='preview'||st.kind==='draft')){const n=_pslipNote('The piece pay could not be read, so it is not in these figures: '+st.pieceError,'pslip-warn');n.id='ps-piece-error';n.setAttribute('role','alert');s.appendChild(n);}
   if(st.piece&&st.piece.rateConflicts&&st.piece.rateConflicts.length){const n=_pslipNote('Two rates share the same start day for '+st.piece.rateConflicts.map(c=>c.articleCode||'all articles').join(', ')+': the one made last is used. An owner should void one.','pslip-warn');n.id='ps-piece-rate-tie';s.appendChild(n);}
 }
-// ── simple piece pay: variant lines (pieces cut x price), typed here ────────────────────────────────────────────
-/* A payslip of a 'piecesimple' person. The lines are typed on the payslip (variant, pieces cut, price each); the amount of a line and the total are
-   pcoreSimplePieceLines' (this screen adds no money logic). While the payslip is editable the lines are boxes with "Add another variant" and a remove
-   button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
-const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
-function _pslipSpLinePrice(l){return _pslipPaisa(l&&l.pricePaisa);}
 // The gross of this person's newest PAID simple piece payslip (whole rupees), or null when there is none or the list is not loaded.
 function _pslipSpPrevGross(st){
   const list=typeof allPayslips!=='undefined'&&Array.isArray(allPayslips)?allPayslips:[];
@@ -493,6 +487,12 @@ function _pslipSpPrevGross(st){
   const g=Math.round(Number(paid[0].pieceSimpleGross!==undefined?paid[0].pieceSimpleGross:paid[0].grossSalary));
   return Number.isFinite(g)&&g>0?g:null;
 }
+// ── simple piece pay: variant lines (pieces cut x price), typed here ────────────────────────────────────────────
+/* A payslip of a 'piecesimple' person. The lines are typed on the payslip (variant, pieces cut, price each); the amount of a line and the total are
+   pcoreSimplePieceLines' (this screen adds no money logic). While the payslip is editable the lines are boxes with "Add another variant" and a remove
+   button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
+const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
+function _pslipSpLinePrice(l){return _pslipPaisa(l&&l.pricePaisa);}
 function _pslipPaintSimpleEarn(st,v){
   const s=st.refs.earn,d=v.d;
   const lines=Array.isArray(d.pieceSimpleLines)?d.pieceSimpleLines:[];
@@ -509,11 +509,11 @@ function _pslipPaintSimpleEarn(st,v){
     st.refs.spRows.forEach((r,i)=>{const l=lines[i];r.amt.textContent=l&&typeof l==='object'?_hrmFmtPKR(l.amount):'—';});
   }
   const t=_pslipRow('Piece pay (gross)',_hrmFmtPKR(d.pieceSimpleGross!==undefined?d.pieceSimpleGross:d.grossSalary));t.id='ps-sp-gross';t.className+=' pslip-piece-total';s.appendChild(t);
-  if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
-    const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
-  });
   if(editing&&typeof pcoreSimpleJumpWarning==='function')pcoreSimpleJumpWarning(lines,_pslipSpPrevGross(st)).forEach((w,i)=>{    // a soft warning only: nothing is blocked
     const n=_pslipNote(w.message,'pslip-warn');n.id='ps-sp-jump-'+i;n.setAttribute('role','status');s.appendChild(n);
+  });
+  if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
+    const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
   });
   s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
 }
