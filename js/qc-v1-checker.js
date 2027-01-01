@@ -115,6 +115,7 @@ function _qcsckRecv(host,arg){
   if(closed)body.push(qcsAlert('ok','This PO is closed','Nothing more is counted on it.'));
   else if(out)body.push(qcsAlert('warn','The pieces are not here',row.where+'. They are counted when they are back.'));
   else if(!started)body.push(_qcsckStart(arg));
+  if(can&&wait.length)body.push(qcsAct(qcsBtn('Count the next bundle: '+_qcsckB(wait[0].id),{big:true,on:function(){qcsGo('ck-bundle',arg+'/'+wait[0].id);}})));   // on top: a phone shows a long list below
   if(t.state!=='ok')body.push(t.state==='error'?qcsAlert('bad','Not read',t.error):qcsEl('p','qcs-ro','Reading the bundle tickets…'));
   if(t.state==='error')body.push(qcsAct(qcsBtn('Try again',{kind:'outline',on:qcsRetry})));
   if(t.state==='ok'){
@@ -136,8 +137,7 @@ function _qcsckRecv(host,arg){
   if(d.live.length)host.appendChild(_qcsckLots(d,closed));
   if(!closed&&!out&&recv>0)host.appendChild(_qcsckAsk(arg,d,wait.length));
   const pend=_qcsckSum(qcPendingBySize(d.po)),next=[];
-  if(can&&wait.length)next.push(qcsBtn('Count the next bundle: '+_qcsckB(wait[0].id),{big:true,on:function(){qcsGo('ck-bundle',arg+'/'+wait[0].id);}}));
-  if(pend)next.push(qcsBtn('Sort '+_qcsckPcs(pend),{ur:'چھانٹی',big:true,kind:next.length?'outline':'',on:function(){qcsGo('ck-sort',arg);}}));
+  if(pend)next.push(qcsBtn('Sort '+_qcsckPcs(pend),{ur:'چھانٹی',big:true,kind:can&&wait.length?'outline':'',on:function(){qcsGo('ck-sort',arg);}}));
   next.push(qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}}));
   host.appendChild(qcsAct.apply(null,next));
 }
@@ -361,7 +361,7 @@ function _qcsckBundleForm(id,d,x,back){
     Object.keys(notes).forEach(function(c){notes[c].hidden=f.indexOf(c)<0;});
     faults();
   };
-  const step=qcsStepper({value:D.n,label:'Counted pieces',on:function(s){D.n=s;sync();}});step.input.id='qcsck-n';
+  const step=qcsStepper({value:D.n,label:'Counted pieces',on:function(s){D.n=s;sync();}});step.input.id='qcsck-n';step.input.placeholder='';
   const list=QCF_BUNDLE_CHECKS.map(function(c,i){
     const inp=qcsInput({value:D.note[c.id],max:160,placeholder:c.id==='count'?'for example: one piece missing':'What is wrong?',on:function(v){D.note[c.id]=v;}});inp.id='qcsck-note-'+c.id;
     const nb=notes[c.id]=qcsEl('div','',qcsField('What is wrong',inp,c.id==='count'?{hint:'Empty: the two numbers are saved as the note.'}:{req:true}));
