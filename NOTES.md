@@ -1962,3 +1962,9 @@
 - New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
+
+## Name guard: QC seeded roster (allow-list entries, Jan 2027)
+- tests/name-guard-allow.json `nameTables` now has js/qc-flow.js (QCF_PEOPLE) and netlify/lib/qc-pin-core.js (PEOPLE): 7 logins, 1 each.
+- Why: QC roles are seeded by username (the PIN/close chain needs a role per login). These two are the ONLY places in QC code holding names; everything else uses roles (qcfRolesOf, QCF_ROLES, session.role).
+- Why two: Netlify cannot load browser scripts, so qc-pin-core.js mirrors the table; tests/qc-pin-fn.test.js ("same people, strongest role...") fails if they drift.
+- Rule: a new QC login is added to both tables AND to these counts by hand; never add a name elsewhere in QC code.
