@@ -36,7 +36,7 @@
         An answer {already:true} is checked the same way. res.checked = the server was asked; res.gone = it was saved before and taken back.
    qcsCheck(kind, fn(data)->Promise)   fn answers {saved:true, res?} | {saved:false, text?} and THROWS when the server cannot be read. data = check + {since, local, u, name, emp}.
    qcsFresh(...path)               one document from the server, or null; throws on the device's own copy.   qcsOp(draft, contents) the id {now, rand} of a save, new when the contents change.
-   qcsEar(call, {ok, already?, agreed?, after?})   runs a writer that only answers with a toast.
+   qcsEar(call, {ok, already?, agreed?, after?})   runs a writer that only answers with a toast.   qcsMute(call)  runs one that answers a result, without its toast.
    qcsSaveRow(btn, key)            the row to put a Save button in: the button, "Saving as Haris. Not you?" when a PIN is needed, and the place for the refusal.
    qcsWho()                        {employeeId, name} working now on this login, or null.  qcsPeople() who may save on this login.
    qcsCanSave()                    false for the test login (draw the button disabled or leave it: qcsSave refuses anyway).
@@ -653,7 +653,7 @@ function _qcsPinPaint(){
   D.body.appendChild(pad);
   const go=qcsBtn('Check PIN',{big:true,disabled:D.checking||D.n.length<4,on:_qcsPinSend});
   D.plain=[not,cancel,D.x];
-  D.body.appendChild(qcsEl('p','qcs-ro','PIN forgotten: ask the QC manager to reset it.'));
+  D.body.appendChild(qcsEl('p','qcs-ro','PIN forgotten: ask the '+(me.role==='qc_manager'?'Operations Manager':'QC manager')+' to reset it.'));
   D.body.appendChild(qcsEl('div','qcs-df',[cancel,go]));
   (D.again&&!D.again.disabled?D.again:D.box).focus();D.again=null;
 }
@@ -672,9 +672,15 @@ function _qcsPinSend(){
 }
 function _qcsPinSay(r){
   const D=_qcsPin;if(!D)return;
-  const next={wrong:' 5 wrong tries lock it, also with right ones in between. The count starts again after 24 hours without a wrong try.',locked:' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
-  D.checking=false;D.bad=true;D.msg=(r.error||'The PIN check failed. Try again.')+next;
+  const boss=(qcfPerson(D.emp)||{}).role==='qc_manager';   // nobody resets their own PIN
+  const next={wrong:' '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between.',locked:_qcsPinUntil(r)+' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
+  D.checking=false;D.bad=true;D.msg=(boss?String(r.error||'').replace('the QC manager','the Operations Manager'):r.error||'The PIN check failed. Try again.')+next;
   _qcsPinPaint();
+}
+// When a timed lock ends. The PIN service's own end time does not reach this page, so it is the latest it can be: a lock lasts 15 minutes and it is there now. '' for a lock a manager must open.
+function _qcsPinUntil(r){
+  if(!/locked for 15 minutes/.test(String(r.error||'')))return'';
+  return' It opens by itself at '+new Date(_qcsNow()+QCF_PIN_LOCK_MS).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'})+' at the latest.';
 }
 function _qcsPinClose(){
   const D=_qcsPin;if(!D)return;
@@ -934,6 +940,13 @@ async function qcsEar(call,x){
   const lost=errs.filter(function(t){return/^Error: /.test(t);})[0];
   if(lost)return{ok:false,code:'failed',error:lost.slice(7)};
   return errs.length?{ok:false,code:/^Not allowed/.test(errs[errs.length-1])?'permission':'refused',error:errs[errs.length-1]}:{ok:false,code:'unclear',error:'The save gave no clear answer.'};
+}
+
+// A writer that answers a result of its own still shows a toast: it is held back, because the screen says it in its own words. -> the writer's result
+async function qcsMute(call){
+  const say=showToast,M={off:function(){if(_qcsEar!==M)return;_qcsEar=null;showToast=say;}};
+  _qcsEar=M;_qcsRunning++;showToast=function(){};
+  try{const r=await call();if(r&&!r.ok&&typeof qclConflictClear==='function')qclConflictClear();return r;}finally{_qcsRunning--;M.off();}
 }
 
 /* ── Station sign-in: who is working now. It opens no right and keeps no stamp: every save asks again ──────────────────────────────── */

@@ -4,7 +4,7 @@
      bstockAssign(fbKey,size,{pin}) reads #bs-qty-<fbKey>-<size>, #bs-carton-<fbKey>-<size>. A new-style PO is refused without the stamp; the line keeps the person.
      bstockTransferCarton(id)       asks poAsk first, NO stamp: the record shows the login, and the screen says so.
      packRecord(fbKey,{pin})        reads #pack-in-<size>; older POs only.
-   They answer with a toast and return nothing: qcsEar (js/qc-v1-ui.js) turns it into {ok, ...}, and the qcsCheck kinds below ask the server when the answer got lost.
+   bstockAssign answers a result; the others answer with a toast and qcsEar (js/qc-v1-ui.js) turns it into {ok, ...}. The qcsCheck kinds below ask the server when the answer got lost.
    A booking of a new-style PO has its own id while the page lives (js/production.js _qcIdem), so a second press finds the first; after a reload only the question to the server does. Urdu: from the approved design, NOT checked by a reader of Urdu. */
 
 const QCS_PK_LATELY=8,QCS_PK_OLDER_STEP=10,QCS_PK_CARTON_STEP=12;
@@ -212,7 +212,7 @@ function _qcsPkBoxDlg(po,z,n){
     _qcsPkSay(msg,e);if(e)return;
     qcsSave({btn:b,key:key,label:'To box '+_qcsPkPcs(k)+' of '+po.id+', size '+z,
       check:{kind:'box',po:po.id,size:z,qty:k,carton:d.c,named:po.flow===2},
-      run:async function(pin){const x=await qcsEar(function(){return window.bstockAssign(po.fbKey,z,{pin:pin});},{ok:/→ (CTN-\d+)/});return x.ok?{ok:true,id:x.m[1]}:x;},
+      run:async function(pin){const x=await qcsMute(function(){return window.bstockAssign(po.fbKey,z,{pin:pin});});return x&&x.ok?{ok:true,id:x.cartonId}:x;},
       toast:function(x){return(x.already?'It was boxed already, into ':'Boxed into ')+x.id+'.';},done:function(){dlg.close();}});
   });
 }

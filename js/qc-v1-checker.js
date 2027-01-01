@@ -1,7 +1,7 @@
 /* QC flow v1: the QC checker's screens (ck-home, ck-recv, ck-bundle, ck-sort, ck-rework). Names _qcsck. Classic script, loaded after js/qc-v1-ui.js, whose header is the contract.
    Each screen is one qcsRegister({id, render}); nothing here runs while the switch is off.
    Bundles: a bundle is one lot of one bundle (phQcAddLot). The id of a save (qcsOp) is fixed while its contents stay the same, so a retry after a lost answer finds the same lot.
-   Sort and rework: qcRecord and qcResolveRework answer with a toast only (qcsEar).
+   Sort and rework: qcRecord and qcResolveRework take what they need as arguments and answer a result (qcsMute holds their toast back).
    A PO that has live lots by size, without bundle numbers (qcfOldStyleLots), is finished that way: no bundle is opened on it. */
 
 /* ── small helpers ───────────────────────────────────────────────────── */
@@ -466,18 +466,6 @@ function _qcsckBundleForm(id,d,x,back){
 }
 qcsRegister({id:'ck-bundle',render:_qcsckBundle,draft:true});
 
-/* ── the classic writers of js/production.js ─────────────────────────── */
-// One size of a sort. qcRecord reads the size and five number boxes of the classic form from the page: the same five are put in the page, out of sight, for the time of the call.
-async function _qcsckRecordSort(po,size,buckets,fault,pin){
-  if(document.getElementById('qc-in-passed'))return{ok:false,code:'busy',error:'The old sort form is open on this page. Close it first. Nothing was saved.'};
-  const box=qcsEl('div','',QC_BUCKETS.map(function(b){const i=document.createElement('input');i.id='qc-in-'+b.key;i.value=String(buckets[b.key]||0);return i;}));
-  box.hidden=true;box.setAttribute('aria-hidden','true');
-  const was=_qcSize;
-  document.body.appendChild(box);_qcSize=size;
-  const r=await qcsEar(function(){return window.qcRecord(po,{pin:pin,fault:fault});},{ok:/^(Already saved|Disposition recorded)/,already:/^Already saved/,
-    after:function(){_qcSize=was;if(box.parentNode)box.parentNode.removeChild(box);}});
-  return r.ok?{ok:true,already:r.already}:r;
-}
 // this person, this size, made since the press, the same pieces in every bucket, and not taken back
 qcsCheck('sort',async function(d){
   const by={},po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[];
@@ -569,7 +557,7 @@ function _qcsckSortSize(id,z,pend){
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
     qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
       check:{kind:'sort',po:id,size:z,buckets:r.buckets,idem:'disp:'+id+':'+z+':'+JSON.stringify(QC_BUCKETS.filter(function(q){return r.buckets[q.key]>0;}).map(function(q){return{kind:q.key,qty:r.buckets[q.key]};}))},
-      run:function(pin){return _qcsckRecordSort(id,z,r.buckets,r.fault,pin);},
+      run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin});});},
       done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
   return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key)]);
@@ -631,7 +619,7 @@ function _qcsckRwRow(id,it){
     const want=Object.assign({size:it.size,from:it.from,fixed:0,failed:0},o),op=qcsOp(D,want),opts=Object.assign(want,{opId:'RWR-'+op.now+'-'+op.rand});
     return qcsSave({btn:btn,key:k,lock:base,label:'To save '+n+' '+(opts.fixed?'fixed':'failed')+' of size '+it.size+' on '+id,
       check:{kind:'rework',po:id,op:opts.opId,fixed:opts.fixed,failed:opts.failed},
-      run:async function(pin){const r=await qcsEar(function(){return window.qcResolveRework(id,null,Object.assign({pin:pin},opts));},{ok:/^(Already saved|\d+ \S+ resolved )/,already:/^Already saved/});return r.ok?{ok:true,already:r.already}:r;},
+      run:function(pin){return qcsMute(function(){return window.qcResolveRework(id,null,Object.assign({pin:pin},opts));});},
       fail:function(r){if(r.gone)delete D.op;},
       done:function(){_qcsckDone(base);if(done)done();},
       toast:function(r){return r.already?'That result was saved already. Nothing was added twice.':n+' of size '+it.size+(opts.fixed?' fixed.':' failed, now B-stock.');}});
@@ -668,7 +656,7 @@ function _qcsckRwLog(id){
 }
 function _qcsckUndoWhy(x,now){
   if(!qcsCanSave())return'Look only';
-  const w=qcwVoidWho(x,_qcsUser(),now);
+  const w=qcwVoidWho(x,_qcsUser(),now,false);   // false: an undo is not opened to the QC manager, as qcUndoRework has it
   return w?'Ask the Operations Manager or an owner to undo it':'';
 }
 function _qcsckUndo(id,x,t){
