@@ -263,3 +263,8 @@ html[data-theme="dark"] .qcs.qcs-pin{background:rgba(0,0,0,.5)}
 .qcs.qcs-pin .qcs-df .qcs-btn{flex:1 1 0}
 @media(max-height:700px){.qcs.qcs-pin{padding:6px}.qcs.qcs-pin .qcs-dlg{padding:10px 14px;max-height:99vh}.qcs .qcs-pinpad{gap:6px;margin:6px auto 4px}.qcs .qcs-pinpad button{min-height:52px}.qcs.qcs-pin .qcs-hd{margin-bottom:6px}.qcs.qcs-pin .qcs-df{margin-top:8px}.qcs .qcs-pinwho{padding:2px 10px}}
 @media(prefers-reduced-motion:reduce){.qcs *{transition:none!important;animation:none!important}}
+.qcs .qcsr-gap{margin-top:12px}
+.qcs .qcsr-box{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.qcs .qcsr-box>*{margin-top:0;margin-bottom:0}
+.qcs .qcsr-box>.qcsr-gap:empty{display:none}
+.qcs .qcs-h2{font-size:17px;font-weight:600;margin:18px 0 8px}
