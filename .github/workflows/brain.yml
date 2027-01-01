@@ -60,5 +60,5 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: brain-html, path: brain-out }
       - run: npm install --no-save --no-audit --no-fund playwright-core@1.49.1
-      - name: Open the page in Chrome (title, build line, no console errors, frame rate floor; CI has no real GPU)
-        run: node tools/brain/smoke.mjs brain-out/brain.html --min-fps 30
+      - name: Open the page in Chrome (title, build line, no console errors, frame rate floor of 5; CI has no real GPU, software drawing gives about 10)
+        run: node tools/brain/smoke.mjs brain-out/brain.html --min-fps 5
