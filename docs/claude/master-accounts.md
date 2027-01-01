@@ -548,7 +548,11 @@ re-run 30 Sept: 632 passed).
 8. **Loaders never reject.** `maLoad` settles all eleven reads on their
    own; a refused one is an error card naming the collection ("… republish
    firestore.rules with the Master Accounts block"), never an empty list or
-   a zero — the Store lesson.
+   a zero — the Store lesson. **The drawer read does not hold the page
+   (31 Dec 2026):** `maLoad` starts the Store Accounts read (`_maMirrorStart`)
+   beside the `ma_*` reads and sets `maLoaded` when the `ma_*` reads are in; the
+   page paints with the drawer marked "not read — still being read" and paints
+   again when the figure lands (one read at a time, `_maMirrorBusy`).
 9. **The PDFs compute nothing.** Five `js/print-engine.js` variants, every
    figure from `maPdf*Data`: `ma-ledger` (one account, A4 LANDSCAPE, its
    head redrawn on every page), `ma-statement-party`, `ma-statement-holder`

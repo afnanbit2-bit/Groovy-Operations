@@ -99,7 +99,7 @@ let maData={parties:[],commitments:[],accounts:[],settings:[],journal:[],transfe
 let maLoaded=false;
 let _maLoading=null;
 let _maLoadErrs=[];           // [{key,col,core,message,code}]
-let _maMirror={ok:false,cash:null,why:'not read yet'};
+let _maMirror={ok:false,cash:null,why:'still being read'};
 let _maC=null;                // the derived context, rebuilt after any change
 let _maPage='ma-overview';
 let _maBusy=false;
@@ -109,6 +109,9 @@ async function maLoad(force){
   if(_maLoading)return _maLoading;
   _maLoading=(async()=>{
     try{
+      // The drawer figure (Store Accounts) is read BESIDE the ma_* reads, never after them, and the page does not wait for it: it paints when the ma_*
+      // documents are in, says "drawer not read — still being read" until the figure lands, and repaints then (_maMirrorStart).
+      _maMirrorStart();
       const res=await Promise.allSettled(_MA_LOADS.map(j=>Promise.resolve().then(()=>getDocs(j.q()))));
       const errs=[];
       res.forEach((r,i)=>{
@@ -127,7 +130,6 @@ async function maLoad(force){
         }
       });
       _maLoadErrs=errs;
-      await _maLoadMirror();
       maLoaded=true;
     }catch(e){
       _maLoadErrs=[{key:'all',col:'ma_*',core:true,message:String(e&&e.message||e),code:''}];
@@ -216,17 +218,23 @@ function _maMirrorAsOf(){
    with the older figure — it says "as of" — and again when the read lands,
    unless someone is typing: a repaint would take the caret away. */
 let _maMirrorBusy=null;
-function _maMirrorFreshen(id){
+/* ONE Store Accounts read at a time; when it lands the figure is in _maMirror, the derived context is dropped and the page that is open repaints
+   (unless someone is typing: a repaint would take the caret away). Started by maLoad (beside the ma_* reads) and by _maMirrorFreshen. */
+function _maMirrorStart(){
   if(_maMirrorBusy)return _maMirrorBusy;
-  if(!maLoaded||(Number.isFinite(_maMirror.at)&&Date.now()-_maMirror.at<_MA_MIRROR_FRESH))return null;
   _maMirrorBusy=_maLoadMirror().then(()=>{
     _maInvalidate();
-    if(id&&(typeof currentPage==='undefined'||currentPage===id)){
+    if(maLoaded&&(typeof currentPage==='undefined'||currentPage===_maPage)){
       const a=document.activeElement;
       if(!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(String(a.tagName||''))))_maPaint();
     }
   }).finally(()=>{_maMirrorBusy=null;});
   return _maMirrorBusy;
+}
+function _maMirrorFreshen(){
+  if(_maMirrorBusy)return _maMirrorBusy;
+  if(!maLoaded||(Number.isFinite(_maMirror.at)&&Date.now()-_maMirror.at<_MA_MIRROR_FRESH))return null;
+  return _maMirrorStart();
 }
 
 /* ── The derived context — everything a page reads, computed by the core ─ */
@@ -871,9 +879,11 @@ async function _maPopulateDashboard(){
   };
   try{
     if(!maLoaded)await maLoad();
+    // The first drawer read is still on its way (maLoad no longer waits for it): wait, so this card never shows "incomplete" for a figure that is a second away.
+    if(!Number.isFinite(_maMirror.at)&&_maMirrorBusy)await _maMirrorBusy;
     paint();
     // A drawer figure older than five minutes is read again, then painted.
-    const f=_maMirrorFreshen(null);
+    const f=_maMirrorFreshen();
     if(f){await f;paint();}
   }catch(e){const b=document.getElementById('ma-dash-body');if(b)b.textContent='Master Accounts could not load.';}
 }
@@ -953,8 +963,8 @@ function _maErrorCard(errs){
     <div class="ma-errcard-acts"><button class="ma-btn" onclick="window.maRetry()">Retry</button></div></div>`;
 }
 function _maSkeleton(){
-  // The shell too, so the page does not jump 16px when it lands (QA F18).
-  return `<div class="ma-shell"><div class="ma-page"><div class="ma-head"><div class="ma-head-t"><div class="gv-skel" style="height:22px;width:180px"></div></div></div>
+  // The shell too, so the page does not jump 16px when it lands (QA F18). A plain line says what is going on: the shimmer alone reads as a blank page.
+  return `<div class="ma-shell"><div class="ma-page"><div class="ma-muted" role="status" aria-live="polite" style="margin-bottom:10px">Loading Master Accounts…</div><div class="ma-head"><div class="ma-head-t"><div class="gv-skel" style="height:22px;width:180px"></div></div></div>
     <div class="ma-stats">${'<div class="ma-stat"><div class="gv-skel" style="height:12px;width:60%"></div><div class="gv-skel" style="height:24px;width:80%;margin-top:8px"></div></div>'.repeat(4)}</div>
     ${'<div class="gv-skel" style="height:40px;margin-bottom:8px"></div>'.repeat(5)}</div></div>`;
 }
@@ -976,7 +986,7 @@ function maRenderPage(id){
     return;
   }
   _maPaint();
-  _maMirrorFreshen(id);
+  _maMirrorFreshen();
 }
 function _maPaint(){
   const m=document.getElementById('main-content');
