@@ -512,8 +512,8 @@ function _pslipPaintSimpleEarn(st,v){
   if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
     const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
   });
-  if(editing&&typeof pcoreSimplePieceWarnings==='function')pcoreSimplePieceWarnings(lines,_pslipSpPrevGross(st)).forEach((w,i)=>{    // a soft warning only: nothing is blocked
-    const n=_pslipNote(w.message,'pslip-warn');n.id='ps-sp-warn-'+i;n.setAttribute('role','status');s.appendChild(n);
+  if(editing&&typeof pcoreSimpleJumpWarning==='function')pcoreSimpleJumpWarning(lines,_pslipSpPrevGross(st)).forEach((w,i)=>{    // a soft warning only: nothing is blocked
+    const n=_pslipNote(w.message,'pslip-warn');n.id='ps-sp-jump-'+i;n.setAttribute('role','status');s.appendChild(n);
   });
   s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
 }

@@ -721,28 +721,18 @@ function pcoreSimplePieceLines(raw){
   return out;
 }
 
-/* Soft warnings for a simple piece payslip (never a block, never changes a figure): a typo catcher for the preparer.
-   pcoreSimplePieceWarnings(lines, prevGross) -> [{code,message}]. `lines` = the computed lines [{variant,qty,pricePaisa,amount}] (or the stored ones);
-   `prevGross` = the whole-rupee gross of the person's previous PAID simple piece payslip, or null/0 when there is none (then no size check).
-   'piecesimple-big': the gross of these lines is more than 5 x prevGross. 'piecesimple-dup': the same variant name (ignoring case and spacing) is on two
-   lines. Reads only; pcoreSimplePieceLines stays the only place that prices a line. */
+/* Soft warning for a simple piece payslip (never a block, never changes a figure): a typo catcher for the preparer. The repeated-name and very-large-line warnings are
+   elsewhere (pcoreSimpleWarnings, PR 354); this one is only the jump against the person's own last paid piece payslip.
+   pcoreSimpleJumpWarning(lines, prevGross) -> [{code:'piecesimple-big',message}] or []. `lines` = the computed lines [{variant,qty,pricePaisa,amount}];
+   `prevGross` = whole-rupee gross of the person's previous PAID simple piece payslip, or null/0 when there is none (then no check). Reads only. */
 const PCORE_SIMPLE_BIG_FACTOR=5;
-function pcoreSimplePieceWarnings(lines,prevGross){
+function pcoreSimpleJumpWarning(lines,prevGross){
   const out=[];
   if(!Array.isArray(lines))return out;
-  const ok=lines.filter(l=>l&&typeof l==='object');
   const prev=Math.round(Number(prevGross));
-  if(Number.isFinite(prev)&&prev>0){
-    const gross=ok.reduce((a,l)=>a+(Number.isFinite(Number(l.amount))?Math.round(Number(l.amount)):0),0);
-    if(gross>prev*PCORE_SIMPLE_BIG_FACTOR)out.push({code:'piecesimple-big',message:'This pay is more than '+PCORE_SIMPLE_BIG_FACTOR+' times the last paid piece payslip. Check the pieces and the prices against the paper tally.'});
-  }
-  const seen=new Set(),dups=[];
-  ok.forEach(l=>{
-    const k=String(l.variant==null?'':l.variant).replace(/\s+/g,' ').trim().toLowerCase();
-    if(k==='')return;
-    if(seen.has(k)){if(!dups.includes(k))dups.push(k);}else seen.add(k);
-  });
-  if(dups.length)out.push({code:'piecesimple-dup',message:'The same variant is on more than one line: '+dups.slice(0,3).join(', ')+'. Each line is paid, so check it is not typed twice.'});
+  if(!(Number.isFinite(prev)&&prev>0))return out;
+  const gross=lines.reduce((a,l)=>a+(l&&typeof l==='object'&&Number.isFinite(Number(l.amount))?Math.round(Number(l.amount)):0),0);
+  if(gross>prev*PCORE_SIMPLE_BIG_FACTOR)out.push({code:'piecesimple-big',message:'This pay is more than '+PCORE_SIMPLE_BIG_FACTOR+' times the last paid piece payslip. Check the pieces and the prices against the paper tally.'});
   return out;
 }
 

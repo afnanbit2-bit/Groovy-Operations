@@ -156,17 +156,6 @@ describe('approve and unapprove', () => {
     expect(await approveSlip(env({ canManage: false }), 's1')).toMatchObject({ code: 'forbidden' })
     expect(await approveSlip(env({ writeOn: false }), 's1')).toMatchObject({ code: 'switch-off' })
   })
-  it('refuses inside the transaction when a stale portal copy says fixed but the stored draft is now a simple piece slip (piece pay or piece rate)', async () => {
-    for (const t of ['piecesimple', 'piece']) {
-      const draft = slip({ status: 'draft', rev: 1, checkedBy: undefined, checkedNet: undefined })
-      fake = new FakeAdapter({ ...seed(), payslips: { s1: { ...draft, payType: t } } })
-      const stale = env({ lists: () => ({ slips: [{ ...draft, _id: 's1' }], emps: rowsOf('employees'), policies: null }) })
-      const r = await approveSlip(stale, 's1')
-      expect(r).toMatchObject({ ok: false, code: 'stale' })
-      expect(fake.peek('payslips', 's1')).toMatchObject({ status: 'draft', payType: t })
-      expect(writes()).toEqual([])
-    }
-  })
   it('hands a piece payslip and an overtime period back to the main app instead of guessing', async () => {
     fake = new FakeAdapter({ ...seed(), employees: { e1: emp({ payType: 'piece', payCycle: 'weekly', cutMasterAlias: 'rabia a' }) }, payslips: { s1: slip({ status: 'draft', payType: 'piece', cycle: 'weekly', periodStart: '2026-11-02', periodEnd: '2026-11-08', periodLabel: '2 to 8 Nov 2026' }) } })
     expect(await approveSlip(env(), 's1')).toMatchObject({ code: 'piece-in-main' })

@@ -186,23 +186,18 @@ module.exports=async function(){
     s.ok('no attendance and no overtime are read for a piecesimple person',/isPiece&&!isSimple|!isPiece&&!isSimple/.test(ind)&&/\(isPiece\|\|isSimple\)\?null:await pindOtPrepare/.test(ind));
   }
 
-  s.section('pcoreSimplePieceWarnings: a soft warning for a big jump or a repeated variant (never changes a figure)');
+  s.section('pcoreSimpleJumpWarning: a soft warning for a big jump against the last paid piece slip (never changes a figure)');
   {
-    const W=(lines,prev)=>F.pcoreSimplePieceWarnings(lines,prev).map(w=>w.code).join('+');
+    const W=(lines,prev)=>F.pcoreSimpleJumpWarning(lines,prev).map(w=>w.code).join('+');
     const ln=(variant,amount)=>({variant,qty:1,pricePaisa:amount*100,amount});
     s.eq('exactly 5 x the last paid slip (5 x 10000 = 50000): no warning',W([ln('A',50000)],10000),'');
     s.eq('50001 is over 5 x 10000: big warning',W([ln('A',50001)],10000),'piecesimple-big');
     s.eq('two lines 30000 + 30000 = 60000 over 5 x 10000: big warning',W([ln('A',30000),ln('B',30000)],10000),'piecesimple-big');
     s.eq('no previous paid slip (null, 0, junk): no size warning',J([W([ln('A',999999)],null),W([ln('A',999999)],0),W([ln('A',999999)],'x'),W([ln('A',999999)],undefined)]),J(['','','','']));
-    s.eq('the same variant twice: dup warning',W([ln('Hoodie',100),ln('Hoodie',100)],null),'piecesimple-dup');
-    s.eq('same name with other case and spacing counts as the same',W([ln('Hoodie  Red',100),ln(' hoodie red',100)],null),'piecesimple-dup');
-    s.eq('different variants: no warning',W([ln('Hoodie',100),ln('Tee',100)],null),'');
-    s.eq('blank names are not duplicates of each other',W([ln('',0),ln('',0)],null),'');
-    s.eq('both warnings can show together',W([ln('A',90000),ln('A',90000)],10000),'piecesimple-big+piecesimple-dup');
     s.eq('not a list / junk rows: no warning and no throw',J([W(null,1),W(undefined,1),W([null,5,'x'],1)]),J(['','','']));
-    s.ok('the messages have no em dash',F.pcoreSimplePieceWarnings([ln('A',90000),ln('A',90000)],10000).every(w=>!/\u2014/.test(w.message)));
+    s.ok('the message has no em dash',F.pcoreSimpleJumpWarning([ln('A',90000)],10000).every(w=>!/\u2014/.test(w.message)));
     const lines=[L('Hoodie',10,'15')],before=J(F.pcoreSimplePieceLines(lines));
-    F.pcoreSimplePieceWarnings(F.pcoreSimplePieceLines(lines).lines,1);
+    F.pcoreSimpleJumpWarning(F.pcoreSimplePieceLines(lines).lines,1);
     s.eq('asking for warnings changes no line and no gross',J(F.pcoreSimplePieceLines(lines)),before);
     vm.runInContext(fs.readFileSync(path.join(ROOT,'js','payslip-screen.js'),'utf8'),app.ctx,{filename:'js/payslip-screen.js'});
     const PS=(id,end,g,o)=>Object.assign({employeeId:id,status:'paid',payType:'piecesimple',periodEnd:end,grossSalary:g,pieceSimpleGross:g},o||{});
@@ -210,7 +205,7 @@ module.exports=async function(){
     s.eq('previous gross = the newest PAID simple piece slip of this person (12000), not approved, fixed or another person',F._pslipSpPrevGross({emp:{_id:'e1'}}),12000);
     s.eq('no paid simple piece slip for this person: null',F._pslipSpPrevGross({emp:{_id:'e9'}}),null);
     const scr=fs.readFileSync(path.join(ROOT,'js','payslip-screen.js'),'utf8');
-    s.ok('the screen shows the warnings as a note (pslip-warn), not as a problem that blocks',/pcoreSimplePieceWarnings\(lines,_pslipSpPrevGross\(st\)\)/.test(scr)&&/ps-sp-warn-/.test(scr));
+    s.ok('the screen shows the warnings as a note (pslip-warn), not as a problem that blocks',/pcoreSimpleJumpWarning\(lines,_pslipSpPrevGross\(st\)\)/.test(scr)&&/ps-sp-jump-/.test(scr));
   }
 
   console.log('\n'+'─'.repeat(60));
