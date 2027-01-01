@@ -1999,7 +1999,7 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 and urgent units on 1 Jan 2027, sw v616; not live)
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 and urgent units and accounts on 1 Jan 2027, sw v617; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
 ### Decisions
@@ -2009,7 +2009,8 @@
 - No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
 - Repairs are look only: QC writes both ends in `qcDispositions`.
 - Round 2 (owner, 1 Jan): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
-- Accounts and rates per operation: a later round, nothing of it is in the code.
+- Accounts (1 Jan): collection `stitch_book`, docs/claude/stitching-accounts.md. Which group an article is in stands in one document (`codes`), so it is never in two. Earnings are worked out, never stored on a PO. Rates count from a lock on; old work is filled in by the first lock.
+- Accounts: rule is a draft (rules-candidates/stitch-book.edits.json, 181 emulator cases). It fits alone (254,219 B), NOT together with the fabric suppliers' draft (257,266 of 256,000) until diet step 3 is live. Publish the rule before the code.
 - No conversion for round-1 entries (`out` without `made`): none was ever live.
 - Urgent units (owner, 1 Jan): own collection `urgent_units`, one document a line, first tab of Stitching; QC and the warehouse show the same lines, the warehouse adds too. `open` is a field so that only open lines are read. "Enough" never closes a line: a person presses Arrived; no undo of that.
 - Days are working days (owner, 1 Jan): Sunday off, or HR's work days of `stitching` while shift timings are switched on there; a day off counts when work was written on it.
@@ -2017,6 +2018,7 @@
 - Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
 ### Files touched
 - New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
+- New, accounts: js/stitch-money.js, js/stitch-book.js, js/stitch-accounts.js, 3 suites, tests/rules-emulator-stitch-book.js; `stitch-statement` in js/print-engine.js, the rates part in js/product-library-edit.js, ma-backup.js.
 - Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
 - Urgent units: js/urgent-core.js, js/urgent-save.js (shared with QC and the warehouse, manual in the header), js/ph-mod-urgent.js, tests/urgent-units.test.js, tests/rules-emulator-urgent.js, rules-candidates/urgent-units.edits.json; small: stitch-core.js (`stcWeek`, `o.units`), ph-mod-stitching.js, ph-i18n.js, stitching.css.
 ### Gotchas
@@ -2027,6 +2029,7 @@
 - A vendor return has a total, no sizes: the boxes stay empty then.
 - Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
 - The old My Work page of the stitching login stays for old-style POs.
+- Accounts: another login on the same page must not stay on the tab (`_phsPaint` leaves it). A payslip of pay type `piecesimple` is not linked with the account: the same work could be paid twice.
 - At merge: the QC branch and the trims branch both touch stitch-core.js and ph-mod-stitching.js; `s.fin` now means stitched, `s.sent` handed over.
 - Chrome logs a focus warning for the scan box inside a closed frame; harmless, only in the test copy's frame.
 ### Next

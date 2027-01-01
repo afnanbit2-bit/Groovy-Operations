@@ -17,7 +17,8 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
-- **Stitching tab in Production Ops (Built on a branch, not live; second round 1 Jan).** Full screen. What came from cutting or from an outside job, what is being sewn, what is stitched, what was handed over to QC, start and drop date with pieces a day, bundle numbers by size, damaged pieces, stops with a reason, and a second round for labels after the garment dye. Days are working days. A first tab, Urgent units, lists the articles needed now, for stitching, QC and the warehouse; it needs one small rules addition (`urgent_units`), drafted and not published. It uses the Studio stylesheet. An accounts tab is asked for and comes in a later round.
+- **Stitching tab in Production Ops (Built on a branch, not live; second round 1 Jan).** Full screen. What came from cutting or from an outside job, what is being sewn, what is stitched, what was handed over to QC, start and drop date with pieces a day, bundle numbers by size, damaged pieces, stops with a reason, and a second round for labels after the garment dye. Days are working days. A first tab, Urgent units, lists the articles needed now, for stitching, QC and the warehouse; it needs one small rules addition (`urgent_units`), drafted and not published. It uses the Studio stylesheet.
+- **Accounts of Stitching (Built on a branch, not live; 1 Jan).** A tab of its own: rates for each operation by group of articles, locked by an owner, what each PO cost, the weekly account with payments and balance. Only the four people it is for see it. A missing rate never stops the work. It needs a new database rule, which is a draft and not published; it does not fit next to the fabric suppliers' draft until the smaller rules text is live.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
@@ -36,6 +37,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - The app never decides or suggests how many pieces go in a bundle. The floor does, and the real pieces of each bundle are typed in. (Afnan, 28 Dec)
 - The final PO after cutting is always one A4 page, printed in black and white. (Afnan, 28 Dec)
 - Stitching is a stage of its own. (Afnan, 23 Dec)
+- Stitching rates: the stitching login, Mustafa, Afnan and Ammar enter them, only Afnan and Ammar lock them; a changed rate is for new POs only, work from before the first rate is filled in later; all stitched pieces count; labels after the garment dye have their own rate; repairs from QC cost nothing. (Afnan, 1 Jan)
 - Garment dye is a stage of its own, always after stitching and done outside. (Afnan, 23 Dec)
 - Vendor costs can be entered in the Vendors tab, and the tab shows a ledger. (Afnan, 23 Dec)
 - Vendor bills stay in Master Accounts. (Suggested by Afnan's Claude, agreed by Afnan, 23 Dec)
@@ -75,7 +77,7 @@ None at the moment.
 
 ## Claims (29 Dec 2026)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
-- Stitching (branch) changes `index.html`, `sw.js`, `js/shared.js`, `js/hrm.js`, `js/ph-ui.js`, `js/ph-data.js`, `js/ph-i18n.js`, `js/por-core.js`, `js/por-screens.js`, `js/po-registry.js`, `js/qc-dept.js` and `js/scan-box.js`, a few lines each. `index.html` and `sw.js` are claimed only at the moment of a merge.
+- Stitching (branch) changes `index.html`, `sw.js`, `js/shared.js`, `js/hrm.js`, `js/ph-ui.js`, `js/ph-data.js`, `js/ph-i18n.js`, `js/por-core.js`, `js/por-screens.js`, `js/po-registry.js`, `js/qc-dept.js`, `js/scan-box.js`, `js/print-engine.js`, `js/product-library-edit.js` and `netlify/functions/ma-backup.js`, a few lines each. `index.html` and `sw.js` are claimed only at the moment of a merge.
 - No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers

@@ -28,7 +28,7 @@ module.exports=async function(){
       live('PO-138',{stitch:[ev('in','sew',{S:60,M:60},{day:'2026-12-05'}),...both('sew',{S:60,M:60},{},{day:'2026-12-10'})]}),
       live('PO-135',{qcDispositions:[{id:'a',kind:'rafu',size:'S',qty:4,ts:T}],packingReceipts:[{receiptId:'r',size:'S',qty:60,ts:T,by:'faizan'}]})];
     const d=await screen(all,{passes:[pass('G1','PO-132','Printing'),pass('G2','PO-133','Garment dye',Object.assign({dest:'Febknit'},back()))]});
-    s.eq('the sub-tabs with their counts',J(d.dom.byClass(d.host(),'phs-tog').map(b=>b.textContent)),J(['Urgent units0','To sew3','Labels1','Repairs1','At QC1','Output']));
+    s.eq('the sub-tabs with their counts',J(d.dom.byClass(d.host(),'phs-tog').map(b=>b.textContent)),J(['Urgent units0','To sew3','Labels1','Repairs1','At QC1','Output','Accounts']));
     const row=id=>d.dom.all(d.host(),n=>n.tagName==='LI'&&n.textContent.includes(id)).map(n=>n.textContent)[0]||'';
     s.ok('a row: urgent, the reason of the stop, the numbers, the days',/Stopped: Machine down/.test(row('PO-131'))&&/Urgent/.test(row('PO-131'))&&/60 short/.test(row('PO-131'))&&/120Sent here60Received60Still sewing0Stitched, waiting0Handed to QC/.test(row('PO-131'))&&/Since today/.test(row('PO-131'))&&/10 days here/.test(row('PO-130')),row('PO-131'));
     s.ok('at a vendor: under "Not here yet", with where it is',/Not here yet \(1\)/.test(d.txt())&&/120 still at Asghar Printing \(Printing\)/.test(row('PO-132')),row('PO-132'));
