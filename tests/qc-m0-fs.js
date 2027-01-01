@@ -8,6 +8,8 @@
 'use strict';
 const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 const tick=()=>new Promise(r=>setImmediate(r));
+/* Real Firestore refuses an array inside an array ("Nested arrays are not supported"): the fake does too, so that class of bug is caught here (found by tests/e2e-qc, 1 Jan 2027). */
+function noNested(v,where){if(Array.isArray(v)){v.forEach(x=>{if(Array.isArray(x))throw new Error('Nested arrays are not supported (found in document '+where+')');noNested(x,where);});}else if(v&&typeof v==='object'){Object.keys(v).forEach(k=>noNested(v[k],where));}return v;}
 function makeStore(){
   const docs=new Map(),ver=new Map(),listeners=new Set();
   const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null}};
@@ -48,9 +50,9 @@ function deviceApi(S,name){
     query:(c,...cons)=>({path:c.path,isCol:true,wheres:(c.wheres||[]).concat(cons.filter(x=>x&&x.__w).map(x=>x.__w)),lim:(cons.find(x=>x&&x.__l!==undefined)||{}).__l||c.lim,ord:(cons.find(x=>x&&x.__o)||{}).__o}),
     getDoc:async r=>{await tick();if(!st.cacheOnly)off();count(r.path.split('/')[0],1);return snap(r.path);},
     getDocs:async q=>{await tick();if(!st.cacheOnly)off();const keys=S.query(q);count(q.path,Math.max(1,keys.length));return{docs:keys.map(snap),size:keys.length,empty:!keys.length,metadata:{fromCache:!!st.cacheOnly}};},
-    setDoc:async(r,d,o)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
+    setDoc:async(r,d,o)=>{noNested(d,r.path);await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       S.apply({op:o&&o.merge?'update':'set',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
-    updateDoc:async(r,d)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
+    updateDoc:async(r,d)=>{noNested(d,r.path);await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       if(!S.docs.has(r.path))throw new Error('No document to update: '+r.path);S.apply({op:'update',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
     deleteDoc:async r=>{await tick();refuse([r]);S.apply({op:'delete',path:r.path});S.notify([r.path]);},
     runTransaction:async(db,fn)=>{
@@ -61,8 +63,8 @@ function deviceApi(S,name){
         const buf=[],seen=new Map();let wrote=false;
         const tx={
           get:async r=>{if(wrote)throw new Error('Firestore transactions require all reads to be executed before all writes.');await tick();off();seen.set(r.path,S.ver.get(r.path)||0);count(r.path.split('/')[0],1);return snap(r.path);},
-          set(r,d,o){wrote=true;buf.push({op:o&&o.merge?'update':'set',path:r.path,data:clone(d)});return tx;},
-          update(r,d){wrote=true;buf.push({op:'update',path:r.path,data:clone(d),needs:true});return tx;},
+          set(r,d,o){noNested(d,r.path);wrote=true;buf.push({op:o&&o.merge?'update':'set',path:r.path,data:clone(d)});return tx;},
+          update(r,d){noNested(d,r.path);wrote=true;buf.push({op:'update',path:r.path,data:clone(d),needs:true});return tx;},
           delete(r){wrote=true;buf.push({op:'delete',path:r.path});return tx;}
         };
         const res=await fn(tx);

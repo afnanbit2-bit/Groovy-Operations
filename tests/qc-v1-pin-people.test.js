@@ -1,0 +1,30 @@
+/* QC flow v1: qcv1PinPeople (js/qc-v1-pin.js), the by-name picker list for the PINs setup screen. Pure. */
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const harness=require('./harness');
+const {suite}=harness;
+module.exports=async function(){
+  const s=suite('qc-v1-pin-people');
+  const a=harness.loadApp({files:[]});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','qc-v1-pin.js'),'utf8'),a.ctx,{filename:'js/qc-v1-pin.js'});
+  const run=(rows)=>JSON.parse(a.run('JSON.stringify(qcv1PinPeople('+JSON.stringify(rows)+'))'));
+  const J=x=>JSON.stringify(x);
+  const emp=(id,name,dept,x)=>Object.assign({_id:id,name,department:dept,basicSalary:50000,phone:'0300',cnic:'42101'},x||{});
+  s.section('shape and sorting');
+  const r=run([emp('kQ3abc123XYZ','Usman','QC'),emp('aB9def456UVW','haris ','QC'),emp('zz7ghi789RST','Basit','Packing')]);
+  s.eq('sorted by name, case-insensitive, name trimmed',J(r.map(x=>x.name)),J(['Basit','haris','Usman']));
+  s.eq('carries name, department, employeeId only',J(Object.keys(r[0]).sort()),J(['department','employeeId','name']));
+  s.eq('employee id is the document id (_id)',r[0].employeeId,'zz7ghi789RST');
+  s.eq('no pay, phone or CNIC copied',JSON.stringify(r).indexOf('50000')<0&&JSON.stringify(r).indexOf('42101')<0,true);
+  s.section('sources and filters');
+  s.eq('staff_directory rows (employeeId) work',run([{employeeId:'abc123',name:'Rida',department:'QC',active:true}]).length,1);
+  s.eq('inactive (status) left out',run([emp('abc123','Gone','QC',{status:'inactive'})]).length,0);
+  s.eq('inactive (active:false) left out',run([{employeeId:'abc123',name:'Gone',active:false}]).length,0);
+  s.eq('duplicate id listed once',run([emp('abc123','A','QC'),emp('abc123','A','QC')]).length,1);
+  s.eq('no name -> left out',run([emp('abc123','  ','QC')]).length,0);
+  s.eq('id that cannot be a PIN id -> left out',run([emp('a b','X','QC'),emp('ab','Y','QC'),emp('','Z','QC')]).length,0);
+  s.eq('missing department -> empty string',run([{_id:'abc123',name:'N'}])[0].department,'');
+  s.eq('junk input -> []',J([run(null),run('x'),run([null,5,'s',{}])].map(x=>x.length)),J([0,0,0]));
+  s.eq('same name twice (two people) both kept, told apart by id',J(run([emp('id-bbb','Ali','QC'),emp('id-aaa','Ali','Packing')]).map(x=>x.employeeId)),J(['id-aaa','id-bbb']));
+  return s;
+};

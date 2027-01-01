@@ -103,3 +103,22 @@ const qcv1PinAdmin={
     return r.ok?{ok:true,people:Array.isArray(r.data.people)?r.data.people:[]}:r;
   }
 };
+
+/* qcv1PinPeople(employees): the PINs setup screen's list, picked BY NAME so nobody types an employee id. Pure.
+   Input: rows of the `employees` collection as js/hrm.js keeps them (allEmployees: id in `_id`) or of `staff_directory` (id in `employeeId`), or {id}.
+   Output: [{name, department, employeeId}] sorted by name (then id), active people only, one row per id, ids that fit the PIN id format only
+   (3-40 letters, digits, - or _; a Firestore document id does). Nothing else from the record (no pay, phone, CNIC) is copied. */
+function qcv1PinPeople(employees){
+  const out=[],seen={},idRe=/^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;
+  (Array.isArray(employees)?employees:[]).forEach(function(e){
+    if(!e||typeof e!=='object')return;
+    const id=[e.employeeId,e._id,e.id].filter(function(x){return typeof x==='string'&&x;})[0]||'';
+    const name=typeof e.name==='string'?e.name.trim():'';
+    if(!name||!idRe.test(id)||seen[id])return;
+    if(e.status==='inactive'||e.active===false)return;
+    seen[id]=1;
+    out.push({name:name,department:typeof e.department==='string'?e.department.trim():'',employeeId:id});
+  });
+  out.sort(function(a,b){return a.name.toLowerCase()<b.name.toLowerCase()?-1:a.name.toLowerCase()>b.name.toLowerCase()?1:(a.employeeId<b.employeeId?-1:1);});
+  return out;
+}

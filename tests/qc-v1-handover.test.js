@@ -47,7 +47,7 @@ module.exports=async function(){
   const lots=S.colKeys('po_qc_lots').filter(k=>k.indexOf(PO)>-1).map(k=>S.get(k));
   const b2=lots[0].bundles.find(b=>b.id==='B2'),b6=lots[1].bundles.find(b=>b.id==='B6');
   s.ok('B2 stored: k 11101111, note, fault, still {id,size,qty}',b2&&b2.k==='11101111'&&b2.f==='stitching'&&b2.n.stitching&&b2.qty===20&&b2.size==='S');
-  s.ok('B6 stored: the measurement check failed by 2 inches',b6&&b6.k==='11111101'&&b6.f==='measured_pieces'&&J(b6.m)===J([[30,28]]));
+  s.ok('B6 stored: the measurement check failed by 2 inches',b6&&b6.k==='11111101'&&b6.f==='measured_pieces'&&J(b6.m)===J([30,28]));
   s.ok('the receive entry carries the same bundles (allowed key), in the v2 key list',(()=>{const e=S.colKeys('po_qc_entries').filter(k=>/-R-/.test(k)).map(k=>S.get(k))[0];return e.bundles.length===4&&e.bundles[1].k==='11101111'&&Object.keys(e).every(k=>'poId,type,status,flow,by,byName,byUid,at,day,month,dev,total,code,article,cutMaster,firstRecvAt,sizes,lotId,size,buckets,outcome,fault,note,undoes,reason,bundles'.split(',').indexOf(k)>-1);})());
   let pl=await pool(q);
   s.eq('waiting for QC: S40 M40 L30',J(pl.pend),J({S:40,M:40,L:30}));

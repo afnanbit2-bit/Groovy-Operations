@@ -114,7 +114,8 @@ module.exports=async function(){
     const sheet=(o)=>{const c={};ids.forEach(i=>c[i]={ok:true});c.measured_pieces.measures=(o&&o.measures)||[{spec:30,actual:30.9}];Object.assign(c,(o&&o.patch)||{});return Object.assign({bundle:'B1',checks:c},(o&&o.rest)||{});};
     const E=(x)=>a.run('JSON.parse(JSON.stringify(qcfBundleCheckEncode('+J(x)+')))');
     let e=E(sheet());
-    s.ok('a clean bundle: k 11111111, the measurement kept, passed',e.ok&&e.passed&&e.value.k==='11111111'&&J(e.value.m)===J([[30,30.9]])&&!('f' in e.value));
+    s.ok('a clean bundle: k 11111111, the measurement kept, passed',e.ok&&e.passed&&e.value.k==='11111111'&&J(e.value.m)===J([30,30.9])&&!('f' in e.value));
+    s.ok('the stored measurements are a FLAT list (Firestore refuses arrays inside arrays; found by the emulator run) and decode back to the same pairs',e.value.m.every(x=>typeof x==='number')&&J(a.run('JSON.parse(JSON.stringify(qcfBundleCheckDecode('+J(Object.assign({id:'B1',size:'S',qty:20},e.value))+').checks.measured_pieces.measures))'))===J([{spec:30,actual:30.9}]));
     s.ok('the whole value is small (under 60 bytes for a clean bundle)',J(e.value).length<60,String(J(e.value).length));
     s.ok('1 inch over passes, 1.5 over fails the measurement',E(sheet({measures:[{spec:30,actual:31}]})).passed===true&&E(sheet({measures:[{spec:30,actual:31.5}],patch:{}})).ok===false);
     e=E(sheet({measures:[{spec:30,actual:31.5}],patch:{measured_pieces:{ok:false,note:'chest 1.5 in over',measures:[{spec:30,actual:31.5}]}}}));
