@@ -105,7 +105,7 @@ service cloud.firestore {
                         || (isProdOpsManager() && pofDraftOk(request.resource.data, doc)));
       allow update: if pofFlowSame()
                     && (pofGeneralOk()
-                        || (pofKashif() && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
+                        || ((pofKashif() || hasRole('ctl')) && (pofEntryOk() || pofLiveOk() || pofLegacyCutOk() || (pofAff().hasOnly(['printLog']) && pofAff().hasAll(['printLog'])))));
       allow delete: if isOwner() || isMustafa();
       // Production Ops (12 Oct 2026): the append-only history of one PO. A NEW
       match /history/{row} {
@@ -158,12 +158,12 @@ service cloud.firestore {
           && pofAff().hasOnly(['cutEntry','entryStartedAt','entryStartedBy','poStatus','currentStage','releasedAt'])
           && request.resource.data.get('cutEntry', null) is map
           && request.resource.data.cutEntry.get('rev', null) == resource.data.get('cutEntry', {}).get('rev', 0) + 1
-          && request.resource.data.cutEntry.get('updatedBy', '') == 'uzaib'
+          && phBy(request.resource.data.cutEntry.get('updatedBy', ''))
           && !request.resource.data.cutEntry.keys().hasAny(['committedAt','committedBy','passId','committedRev'])
           && (!pofAff().hasAny(['entryStartedAt','entryStartedBy'])
               || (resource.data.get('entryStartedAt', null) == null
                   && request.resource.data.get('entryStartedAt', null) is number
-                  && request.resource.data.get('entryStartedBy', '') == 'uzaib'))
+                  && phBy(request.resource.data.get('entryStartedBy', ''))))
           && (!pofAff().hasAny(['poStatus','currentStage'])
               || (resource.data.get('poStatus', '') == 'reserved' && resource.data.get('currentStage', null) == null
                   && request.resource.data.get('poStatus', '') == 'in_production'
@@ -178,8 +178,8 @@ service cloud.firestore {
           && resource.data.get('currentStage', '') == 'cutting'
           && resource.data.get('entryStartedAt', null) != null
           && request.resource.data.get('cutEntry', {}).get('committedAt', null) is number
-          && request.resource.data.get('cutEntry', {}).get('committedBy', '') == 'uzaib'
-          && request.resource.data.get('liveBy', '') == 'uzaib'
+          && phBy(request.resource.data.get('cutEntry', {}).get('committedBy', ''))
+          && phBy(request.resource.data.get('liveBy', ''))
           && request.resource.data.get('liveAt', null) is number
           // QC Department Phase 5: make-live lands the PO straight at 'qc' and nowhere else (js/po-entry.js poeMakeLive passes
           && request.resource.data.get('currentStage', '') == 'qc'
