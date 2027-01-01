@@ -2055,3 +2055,11 @@
 - Decision: QC clock = FIRST LOT day (earliest live po_qc_lots `day`, else `at`; js/ph-write.js phQcBuildLot) + 3 working days (Sun off). No lot = no due date, nothing late.
 - Changed: qcfDueDate(firstLotDay,policy) -> day|null; qcfDueStatus(firstLotDay,today,policy) -> {due:null,status:'not_started',daysLeft:null,label:'Starts when the first lot arrives'} with no lot; amber >=3 workdays, red >= stuckDays calendar days, BOTH from the first lot. qcfDueBase removed. qcv1DueInfo same; cutLock/cutAt/cutDate fallback deleted.
 - Gotcha: arg order of qcfDueDate/qcfDueStatus changed (live day dropped). Tests updated: qc-v1-build, qc-v1-scenarios, qc-v1-stamp, qc-v1-due-pin. sw.js v622.
+
+## QC v1 emulator harness + switch-back (1 Jan 2027, branch claude/project-thread-ivken1)
+- Decision: any Netlify preview shares the LIVE database (index.html 474-481, js/env.js: emulator only on localhost ?env=emulator). Test copy = local emulator only.
+- tests/e2e-qc/{guard,launch,run}.js: `node tests/e2e-qc/launch.js` starts Auth+Firestore emulators (demo-groovy-ops, candidate rules), drives the real pages in Chromium. Guard refuses without emulator env / demo- project; aborts non-local requests, fails on any Firebase/Google host. tests/e2e-guard.test.js proves it. Ran: 31 checks pass. Not covered: qcteam/packing logins, qc-pin function (runs as owner).
+- BUG FOUND + FIXED by the emulator: js/qc-flow.js qcfBundleCheckEncode stored `m` as [[spec,actual]] (nested array, Firestore refuses). Now flat [spec,actual,...]. tests/qc-m0-fs.js fake now refuses nested arrays.
+- tests/qc-v1-switchback.test.js: ON rows then OFF devices; old render fns do not throw, totals right, old path closes + books STN. Findings: js/qc-dept.js:849-856 _qcdEntryWhat labels rework/rework_undo as "Sorted"; :857-864 Void offered on them but qcwVoidEntry refuses (QCW_ENTRY_RE R|D); after switch back QC manager cannot close short (js/ph-qc-write.js:451).
+- Employee id = employees doc id (`_id`). No screen shows it (hrm-portal MyProfile.vue:50 prints the name). js/qc-v1-pin.js qcv1PinPeople(employees) picks by name. employees read: owners+Mustafa+Arfat; staff_directory: owners, Mustafa, Umair, QA.
+- Next: build PINs screen after mock approval; CACHE_VERSION now v623.

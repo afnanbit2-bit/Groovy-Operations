@@ -214,7 +214,7 @@ function qcfBundleCheckEncode(input,tolInches){
   if(!passed&&QCF_FAULT_TYPES.indexOf(a.fault)<0)errors.push('A bundle that failed a check or is in doubt needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
   if(passed&&a.fault!==undefined&&a.fault!==null&&a.fault!=='')errors.push('A bundle that passed has no fault type.');
   if(errors.length)return{ok:false,errors:errors,value:null,passed:false};
-  const val={k:QCF_CHECK_IDS.map(function(id){return cs[id].ok===true?'1':'0';}).join(''),m:ms.map(function(x){return[x.spec,x.actual];})};
+  const val={k:QCF_CHECK_IDS.map(function(id){return cs[id].ok===true?'1':'0';}).join(''),m:ms.reduce(function(a,x){a.push(x.spec,x.actual);return a;},[])};   // FLAT [spec1,actual1,spec2,actual2,...]: Firestore refuses arrays inside arrays (found by the emulator run, 1 Jan 2027)
   const n={};
   v.failed.forEach(function(id){n[id]=String(cs[id].note).trim().slice(0,200);});
   if(v.failed.length)val.n=n;
@@ -227,12 +227,12 @@ function qcfBundleCheckDecode(item,tolInches){
   const bad=function(e){return{ok:false,errors:[e],bundle:null,checks:null,fault:'',doubt:false,passed:false};};
   const x=item!==null&&typeof item==='object'&&!Array.isArray(item)?item:null;
   if(!x||typeof x.k!=='string'||!/^[01]{8}$/.test(x.k))return bad('No stored checks on this bundle.');
-  if(!Array.isArray(x.m)||x.m.some(function(p){return!Array.isArray(p)||p.length!==2;}))return bad('The stored measurements are not readable.');
+  if(!Array.isArray(x.m)||x.m.length%2!==0||x.m.some(function(v){return typeof v!=='number';}))return bad('The stored measurements are not readable.');
   const n=x.n!==null&&typeof x.n==='object'&&!Array.isArray(x.n)?x.n:{},checks={};
   QCF_CHECK_IDS.forEach(function(id,i){
     const c={ok:x.k.charAt(i)==='1'};
     if(!c.ok&&typeof n[id]==='string')c.note=n[id];
-    if(id==='measured_pieces')c.measures=x.m.map(function(p){return{spec:p[0],actual:p[1]};});
+    if(id==='measured_pieces')c.measures=x.m.filter(function(v,j){return j%2===0;}).map(function(v,j){return{spec:v,actual:x.m[2*j+1]};});
     checks[id]=c;
   });
   const doubt=x.d===1,fault=typeof x.f==='string'?x.f:'';
