@@ -186,6 +186,31 @@ module.exports=async function(){
   r=await UN(m,'PO-401-W-1700000000000-abcd','does not exist really');
   s.ok('an unknown entry is refused',!r.ok&&/does not exist/.test(r.error),J(r));
 
+  s.section('ON: rework outcome is the QC checker side only (Ammar: the Packing Team may not record or undo it)');
+  const nW=()=>S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k)).length,w0=nW(),cc=S.get('pos/PO-401').qcEntryCount;
+  r=await RW(p,{size:'S',fixed:1,pin:BP()});
+  s.ok('the Packing Team login with a packer stamp is refused, nothing written',!r.ok&&/Packing Team cannot/.test(r.msg)&&nW()===w0&&S.get('pos/PO-401').qcEntryCount===cc,r.msg);
+  r=await RW(p,{size:'S',fixed:1});
+  s.ok('the Packing Team login with no stamp is refused with the same clear message',!r.ok&&/Packing Team cannot/.test(r.msg)&&nW()===w0,r.msg);
+  r=await RW(q,{size:'S',fixed:1,pin:stampFor('basit','qcteam')});
+  s.ok('a packer stamp on the QC Team login is refused too (roster role packing)',!r.ok&&nW()===w0,r.msg);
+  r=await RW(a,{size:'S',fixed:1});
+  s.ok('an owner may record a rework outcome (fallback chain)',r.ok&&nW()===w0+1,r.msg);
+  r=await RW(q,{size:'S',fixed:1,pin:HQ()});
+  s.ok('a QC checker (Haris on the QC Team login) may',r.ok&&nW()===w0+2,r.msg);
+  const wid=S.colKeys('po_qc_entries').filter(k=>/-W-/.test(k)).map(k=>k.split('/')[1]).pop();
+  r=await UN(p,wid,'packing tries to undo',{pin:BP()});
+  s.ok('the Packing Team login cannot undo a rework',!r.ok&&r.code==='forbidden'&&/Packing Team cannot/.test(r.error)&&!S.get('po_qc_entries/'+wid.replace('-W-','-U-')),J(r));
+  r=await UN(p,wid,'packing tries to undo');
+  s.ok('same with no stamp: forbidden, not a PIN question',!r.ok&&r.code==='forbidden',J(r));
+  r=await UN(a,wid,'owner takes it back');
+  s.ok('an owner may undo (the existing void rule)',r.ok,J(r));
+  s.ok('qcfCanReworkOutcome by role: checker, station, manager, ops manager, owner yes; packing station, viewer, unknown no',
+    J(await m.app.run("['haris','faizan','qcteam','shahmeer','mustafa','afnan','packing','claude','nobody'].map(function(u){return qcfCanReworkOutcome(u);})"))===J([true,true,true,true,true,true,false,false,false]));
+  const offp=makeDevice(S,'packing','offp',{extraFiles:EXTRA});await offp.refresh();
+  r=await offp.app.run('qcv1Rework({flow:2},"packing",{fixed:1,failed:0})');
+  s.ok('switch OFF: qcv1Rework is null for the Packing Team (no new rule, the old path runs)',r===null,J(r));
+
   s.section('ON: ask is stamped');
   await rcv(q,'PO-403',{S:20,M:30,L:10},HQ());await q.refresh();
   r=await q.app.run('phQcAsk("PO-403",{recv:60,want:70},{})');

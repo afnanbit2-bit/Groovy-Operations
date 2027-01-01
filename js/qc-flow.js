@@ -55,6 +55,13 @@ function qcfCanSee(user){return qcfRoleOf(user)!==null;}
 function qcfCanRecord(user){const r=qcfRoleOf(user);return r!==null&&r!=='viewer';}
 // The checker asks; the close itself is the QC manager's (or the fallback chain's).
 function qcfCanAsk(user){return qcfCanRecord(user);}
+// Who may record a REWORK outcome (fixed / failed) and take one back (Ammar's ruling, Jan 2027): the QC checker side (checker, QC Team station) and the chain
+// QC manager, Operations Manager, owner. Not the Packing Team station. A stamped person whose roster role is 'packing' is refused too (personRole).
+const QCF_REWORK_ROLES=Object.freeze(['qc_checker','qc_station','qc_manager','ops_manager','owner']);
+function qcfCanReworkOutcome(user,personRole){
+  if(personRole==='packing')return false;
+  return QCF_REWORK_ROLES.some(function(r){return qcfHasRole(user,r);});
+}
 function qcfCanCloseFull(user){return QCF_CLOSE_CHAIN.some(function(r){return qcfHasRole(user,r);});}
 // PIN reset and the missing-bundle decision follow the same chain.
 function qcfCanReset(user){return qcfCanCloseFull(user);}

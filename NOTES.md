@@ -1976,3 +1976,10 @@
 - Stamp required for stations + personal checker logins on lot, sort (qcRecord opts.pin), rework, undo, ask; optional for manager/owner logins. New lot of a flow 2 PO needs bundles (qcfLotBundlesOk); receive entry stores `bundles`.
 - window.qcRecordBundleDecision writes pos history qc_bundle_decision {decision,bundles,note}. Bells by role: qcfBellRecipients (shahmeer, mustafa, afnan, ammar). qcfDueDate(live,policy,firstLotDay).
 - Screen call sites still to pass the stamp / bundles: see the thread report. sw.js v616. Gotcha: name-guard counts for js/qc-flow.js + qc-pin-core.js raised (roster names).
+
+## QC rework outcome = QC checker side only (Ammar, Jan 2027)
+- Decision: with qcFlowV1 ON, qcResolveRework/qcUndoRework refuse the Packing Team (station `packing`, or a stamp of a roster-role `packing` person). Allowed: qc_checker, qc_station, qc_manager, ops_manager, owner (qcfCanReworkOutcome, js/qc-flow.js).
+- Files: js/qc-flow.js (qcfCanReworkOutcome, QCF_REWORK_ROLES), js/qc-v1-write.js (qcv1Who returns `role`; checks in qcv1Rework, qcUndoRework), tests/qc-v1-writers.test.js (new section), sw.js v619.
+- Gotcha: qcUndoRework keeps the old "only a manager (ops/owner) undoes another person's entry" rule; the QC manager cannot undo a station's entry.
+- Rules: client-only in v1. A rules clause on rework/rework_undo entries costs +122 B (255,847 -> 255,969; 31 B spare) but cannot stop the pos.qcDispositions rows (pos update is not field-gated), so it is half a lock.
+- Mock-to-code table: /mnt/project-files/qc-rules/mock-to-code.md
