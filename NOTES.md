@@ -2179,8 +2179,10 @@
   - Compare bundle numbers only with qcfBundleKey. The screens print "B-5"; the stored number is "5": typed "B-5" is turned back first.
   - The writers' own retry ids for STN and sort work only on flow:2 POs with the switch on, and only while the page lives. After a reload the read-back (qcsCheck) is what finds the save.
   - Every qcsSave({...}) needs a check: (a test reads the source for it). Exceptions: the PIN admin and the arrival count.
+  - After a lost answer a sort or STN is ours only if it carries this press's own id (_qcIdem). Box and older receipt have no id: matched by login, size, pieces and time.
+  - How a PO was closed (short, over, exact, by whom, why): qcsClosed(rc, recon). Never "to go" on a closed PO.
   - Void and reopen do not store the PIN person yet; the dialogs say so.
   - The Urdu texts are not checked by a reader yet.
   - Counting an arrival has no writer yet (qcv1RecvCount): the screen says it is not ready.
-- How to run the browser rig (made-up data, local emulators, Chrome): set QC_RIG_TOOLS to a folder with playwright-core, firebase-tools and firebase-admin (header of tests/e2e-qc/screens-rig.js), then `node tests/e2e-qc/screens-walk-<checker|manager|packing|receive|lost>.js [--rules repo|open]`. 'open' allows every save and proves nothing about firestore.rules. screens-walk-lost.js cuts the network between the commit and its reply.
+- How to run the browser rig (made-up data, local emulators, Chrome): set QC_RIG_TOOLS to a folder with playwright-core, firebase-tools and firebase-admin (header of tests/e2e-qc/screens-rig.js), then `node tests/e2e-qc/screens-walk-<checker|manager|packing|receive|lost|all>.js [--rules repo|open]`. 'open' allows every save and proves nothing about firestore.rules. screens-walk-lost.js cuts the network between the commit and its reply.
 - Next: writers that take arguments and return a result for sort, rework, STN, box and older receipt; the person on void and reopen; the arrival writer.
