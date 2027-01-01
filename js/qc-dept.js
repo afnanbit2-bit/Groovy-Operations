@@ -56,6 +56,7 @@ function qcdCan(action,u){
 }
 // production.js asks: does the department host this classic page right now?
 function qcdHostsPage(page){
+  if(typeof qcsOn==='function'&&qcsOn())return qcsHostsPage(page);   // QC flow v1 screens (js/qc-v1-ui.js): every qcsOn line in this file is dead while the switch is off
   return currentPage==='qc-dept'&&_qcd.detail===''&&QCD_HOSTED[_qcd.tab]===page;
 }
 
@@ -70,6 +71,7 @@ function qcdAliasTab(id){
   return qcdCan('tab:'+t)?t:null;
 }
 function qcdAliasPrepare(tab){
+  if(typeof qcsOn==='function'&&qcsOn()){if(!qcdCan('tab:'+tab))return false;qcsOldTab(tab);return true;}
   if(!qcdCan('tab:'+tab))return false;
   _qcd.tab=tab;_qcd.detail='';_qcdSetHash('');
   return true;
@@ -244,6 +246,7 @@ function _qcdStillHere(tab){return currentPage==='qc-dept'&&_qcd.tab===tab&&_qcd
 /* ── the page ─────────────────────────────────────────────────────────── */
 function qcdRenderPage(m){
   if(!m)return;
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRenderPage(m);return;}
   const a=qcdAccess();
   while(m.firstChild)m.removeChild(m.firstChild);
   if(!a){
@@ -286,6 +289,7 @@ function _qcdTabCount(id){
   return null;
 }
 function qcdPaintTabs(){
+  if(typeof qcsOn==='function'&&qcsOn())return;
   const box=document.getElementById('qcd-tabs'),a=qcdAccess();
   if(!box||!a)return;
   while(box.firstChild)box.removeChild(box.firstChild);
@@ -302,6 +306,7 @@ function qcdPaintTabs(){
 }
 function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
+  if(typeof qcsOn==='function'&&qcsOn()){qcsOldTab(id);window.showPage('qc-dept');return true;}
   _qcd.tab=id;_qcd.detail='';
   if(id==='bstock'&&typeof window.bstockTab==='function')window.bstockTab('unassigned',true);  // opening B-Stock always starts on Unassigned, never on the sub-tab left last time
   _qcdSetHash('');
@@ -317,6 +322,7 @@ function _qcdSetHash(h){
   }catch(e){}
 }
 function qcdPaintBody(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   const host=_qcdHostEl();
   if(!host)return;
   const a=qcdAccess();
@@ -382,6 +388,7 @@ function _qcdDirty(root){
   return false;
 }
 function qcdLiveRepaint(){
+  if(typeof qcsOn==='function'&&qcsOn())return qcsLiveRepaint();
   if(currentPage!=='qc-dept')return true;
   const host=_qcdHostEl();
   if(typeof qclReapply==='function')qclReapply();
@@ -420,6 +427,7 @@ function _qcdWarnZone(){
 /* ── opening and leaving the detail ──────────────────────────────────── */
 function qcdOpenPO(id,opts){
   if(!QCD_PO_RE.test(String(id))||!qcdCan('tab:live'))return false;
+  if(typeof qcsOn==='function'&&qcsOn())return qcsOpenPO(id,opts);
   _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_phqcDlg=null;_phqcFlash=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
   if(typeof qclConflictClear==='function')qclConflictClear();
@@ -428,6 +436,7 @@ function qcdOpenPO(id,opts){
   return true;
 }
 function qcdBack(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsBack();return;}
   _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_phqcDlg=null;_phqcFlash=null;_qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
   if(typeof qclStopEntries==='function')qclStopEntries();
@@ -620,6 +629,7 @@ function _qcdKickDetail(id){
   }
 }
 function _qcdRepaintDetail(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   if(currentPage!=='qc-dept'||!_qcd.detail||!_qcdHostEl())return;
   _qcdPaintDetail(_qcdHostEl());
 }
@@ -1238,6 +1248,7 @@ function _qcdKick(force){
 function qcdRetry(){_qcdKick(true);_qcdRepaintLive();}
 // async data landed: repaint the LIST only when it is on screen (the search box keeps its caret), else the whole tab
 function _qcdRepaintLive(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   if(_qcd.detail&&currentPage==='qc-dept'){_qcdRepaintDetail();return;}
   if(!_qcdStillHere('live')||!_qcdHostEl())return;
   if(document.getElementById('qcd-list'))_qcdPaintList();else _qcdPaintLive(_qcdHostEl());
