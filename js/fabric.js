@@ -1497,7 +1497,7 @@ window._fabDoCorrect=async function(oldKey){
     const newRolls=movable.map((r,i)=>({rollCode:`${base}-${lot}-R${String(i+1).padStart(2,'0')}`,weight:r.weight,gsm:newGsm,unit,sourceFabId:r.sourceFabId,addedAt:r.addedAt||0,count:r.count}));   // the same roll: the day it came in and its count stay
     const codeMap={};movable.forEach((r,i)=>{codeMap[r.rollCode]=newRolls[i].rollCode;});
     // 1) add corrected rolls to the NEW combo, 2) remove old codes from OLD combo.
-    await _fabInvUpsert({fabType:newType,gsm:newGsm,color:newColor,unit,oneUnit:true,addRolls:newRolls,note:`Corrected from ${s.fabType} ${s.gsm}gsm ${s.color}`,sourceCol:'fabric_inventory',sourceId:newKey});
+    await _fabInvUpsert({fabType:newType,gsm:newGsm,color:newColor,unit,oneUnit:!!s.unit,addRolls:newRolls,note:`Corrected from ${s.fabType} ${s.gsm}gsm ${s.color}`,sourceCol:'fabric_inventory',sourceId:newKey});
     try{
       await _fabInvUpsert({fabType:s.fabType,gsm:s.gsm,color:s.color,unit,deleteRollCodes:movable.map(r=>r.rollCode),note:`Corrected to ${newColor}`,sourceCol:'fabric_inventory',sourceId:oldKey});
     }catch(e){ showToast('Corrected rolls added, but couldn’t remove the old ones — delete the old entry manually.',true); }

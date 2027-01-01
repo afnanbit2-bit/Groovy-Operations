@@ -1798,9 +1798,10 @@ window.gpRetMore=function(){_gpRetMax+=50;renderReturnsList();};
 //   oneUnit              addRolls: refused when the fabric still has rolls in the other unit (the
 //                        fabric key holds no unit, and kg and metres are never added together)
 const FAB_ROLLS_UNAVAILABLE='fabric/rolls-unavailable';
+/* Only a unit that is written on a roll and is surely the other one refuses. A roll without one, an unknown spelling, or a fabric that has both already never does. */
 function _fabUnitClash(stock,unit){
-  const u=_fabUnitNorm(unit);
-  return stock&&(stock.rolls||[]).some(r=>['in_stock','reserved','missing'].includes(r.status||'in_stock')&&Number(r.weight)>0&&_fabUnitNorm(r.unit||stock.unit)!==u)?`${stock.fabType} ${stock.gsm} gsm ${stock.color} is kept in ${u==='m'?'kg':'metres'}, and it has rolls in the app. Receive it in ${u==='m'?'kg':'metres'} too.`:'';
+  const u=_fabUnitNorm(unit),other=u==='m'?'kg':'m',own=((stock||{}).rolls||[]).filter(r=>['in_stock','reserved','missing'].includes(r.status||'in_stock')&&Number(r.weight)>0&&String(r.unit||'').trim()).map(r=>_fabUnitNorm(r.unit)),say=x=>x==='m'?'metres':'kg';
+  return own.includes(other)&&!own.includes(u)?`${stock.fabType} ${stock.gsm} gsm ${stock.color} is kept in ${say(other)}, and it has rolls in the app. Receive it in ${say(other)} too.`:'';
 }
 function _fabInvError(verb,items,why){
   const codes=items.map(i=>i.code);

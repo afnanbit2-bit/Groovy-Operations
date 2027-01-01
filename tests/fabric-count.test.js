@@ -57,6 +57,21 @@ module.exports=async function(){
     el['fab-unit'].dataset.picked='1';el['fab-unit'].value='kg';a.run('window.updateFabUnit()');eq('what the person picked stays',a.run('_fabInUnit()'),'kg');
   }
 
+  s.section('old records: nothing is refused for a missing or differently written unit, and the pages open');
+  {
+    const k=open('afnan'),clash=(unit,...rolls)=>!!k.run(`_fabUnitClash(${J(rolls[0]===null?null:{fabType:'Twill',gsm:240,color:'Khaki',unit:'kg',rolls:rolls.length?rolls:undefined})},'${unit}')`),r=(unit,x)=>Object.assign({rollCode:'x',weight:5,unit,status:'in_stock'},x);
+    for(const m of ['m','M','meter','meters','metre','Metres',' m '])eq(`rolls in "${m}": metres go in, kg does not`,[clash('m',r(m)),clash('kg',r(m))],[false,true]);
+    for(const q of ['kg','KG','Kgs'])eq(`rolls in "${q}": kg goes in, metres do not`,[clash('kg',r(q)),clash('m',r(q))],[false,true]);
+    for(const [what,...L] of [['no unit on the roll',r(undefined)],['an empty unit',r('')],['a unit nobody knows',r('mtr')],['no unit and no status',r(null,{status:undefined})],['both units already, as some Daniyal Twill fabric may have',r('m'),r('kg')],['only rolls that are gone',r('m',{status:'issued'}),r('kg',{status:'returned_supplier'})],['a roll of 0',r('m',{weight:0})],['no fabric yet',null],['a fabric without rolls']])eq(what+': both go in',[clash('kg',...L),clash('m',...L)],[false,false]);
+    const bare={fabricin:[{id:'FAB-OLD',supplier:'JR Trader',fabType:'Jersey',gsm:220,color:'Black'},{id:'FAB-X',ts:mk.ts(40),supplier:'',fabType:'Twill',gsm:240,color:'Khaki',rolls:[{rollNumber:'T9',weight:'12'}]}],
+      fabric_inventory:[{_id:'jersey__220gsm__black',fabType:'Jersey',gsm:220,color:'Black',rolls:[{rollCode:'O1',weight:12},{rollCode:'O2',weight:9.5,sourceFabId:'FAB-OLD'}]},{_id:'twill__240gsm__khaki',fabType:'Twill',gsm:'240',color:'Khaki',unit:'meters'}]};
+    const a=open('afnan',{world:bare}),add=o=>a.run(`_fabInvUpsert(Object.assign({oneUnit:true,fabType:'Jersey',gsm:220,color:'Black',unit:'kg',addRolls:[{rollCode:'N1',weight:5}]},${J(o||{})})).then(()=>'done',e=>e.message)`);
+    eq('an old fabric with no unit takes kg, a bucket in "meters" takes metres',[await add(),await add({fabType:'Twill',gsm:240,color:'Khaki',unit:'m'})],['done','done']);
+    eq('its old rolls are as they were',a.db.fabric_inventory.jersey__220gsm__black.rolls.slice(0,2),bare.fabric_inventory[0].rolls);
+    s.ok('the Count tab lists them',/O1/.test((go(a,'O1'),a.run('_fctHTML()'))));await same(a);eq('... and one is counted',R(a,'O1').count.state,'ok');
+    const b=mk('afnan',{world:bare});await b.run('_fspOpen()');for(const v of ['over','price','worth'])s.ok('Fabric suppliers, '+v+': opens',!/NaN|undefined|Invalid/.test(b.run(`_fsp.view='${v}';_fspHTML()`))&&!b.run('_fsp.fail'));
+  }
+
   s.section('a counted roll in the rest of Fabric Inventory');
   {
     const w=mk.world(),up=(a,o)=>a.run(`_fabInvUpsert(Object.assign({fabType:'Jersey',gsm:220,color:'Black',unit:'kg'},${J(o)})).then(()=>'done',e=>e.message)`),inv=x=>{const v=JSON.parse(J(w.fabric_inventory));Object.assign(v[0].rolls[0],x);return{world:{fabric_inventory:v}};};
