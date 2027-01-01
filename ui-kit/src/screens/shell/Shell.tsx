@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   Activity, BadgeCheck, Banknote, Bell, BookOpen, Boxes, Bug, Building2, CalendarDays, ChartColumn, ChevronRight, CircleAlert, CircleDot, ClipboardCheck, ClipboardList, DoorOpen,
   ExternalLink, Eye, Factory, FilePen, FilePlus, FileText, House, Images, Inbox, KanbanSquare, KeyRound, Layers, LayoutDashboard, List, Lock, LogOut, Megaphone, Menu,
-  Moon, Package, PackageCheck, PackageMinus, PackagePlus, PackageSearch, PackageX, Palette, Printer, Receipt, RefreshCw, RotateCcw, Scale, ScrollText, Search, Shirt, ShoppingBag,
+  Moon, Package, PackageCheck, PackageMinus, PackagePlus, PackageSearch, PackageX, Palette, Printer, RefreshCw, RotateCcw, ScrollText, Search, Shirt, ShoppingBag,
   Store, Sun, Tags, Truck, User, Users, Wallet, WifiOff, X, type LucideIcon,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -34,15 +34,15 @@ type Actions = {
 type Item = { id: string; label: string; badge: string; on: boolean; extra?: boolean }
 type Group = { key: string; label: string; flat: boolean; link: boolean; items: Item[] }
 
-const GROUP_ICON: Record<string, LucideIcon> = { work: LayoutDashboard, production: Factory, embellishments: Palette, store: Store, sales: Megaphone, accounts: Wallet, hr: Users, admin: Building2 }
+const GROUP_ICON: Record<string, LucideIcon> = { work: LayoutDashboard, production: Factory, embellishments: Palette, store: Store, sales: Megaphone, hr: Users, admin: Building2 }
 const ICON: Record<string, LucideIcon> = {
   'tb-dash': KanbanSquare, dashboard: LayoutDashboard, 'my-work': House, 'creative-hub': Images, gatepass: DoorOpen, 'qc-dept': ClipboardCheck, 'qc-disposition': BadgeCheck, bstock: PackageX,
   packing: Package, 'po-create': FilePlus, 'po-registry': FileText, library: BookOpen, 'prod-ops': Factory, 'project-denim': Shirt, 'fabric-inventory': Layers,
   'recipe-directory': ScrollText, 'printing-jobs': Printer, 'observer-tower': Eye, 'color-library': Palette,
-  'store-dashboard': LayoutDashboard, 'acct-ledger': Wallet, 'store-inventory': Boxes, 'store-receive': PackagePlus, 'store-issue': PackageMinus, 'store-log': List, 'store-analytics': ChartColumn,
+  'store-dashboard': LayoutDashboard, accounts: Wallet, 'store-inventory': Boxes, 'store-receive': PackagePlus, 'store-issue': PackageMinus, 'store-log': List, 'store-analytics': ChartColumn,
   'store-templates': Tags, 'po-issue-list': ClipboardList, 'po-edit-inbox': Inbox, fulfillment: Truck, 'fulfillment-accounts': Banknote, 'fulfillment-purchases': ShoppingBag,
   'fulfillment-returns': RotateCcw, 'fulfillment-log': List, 'fulfillment-entry': FilePen, 'order-lookup': PackageSearch, 'shopify-intel': ChartColumn, 'mkt-creators': Users, 'mkt-dispatches': PackageCheck, 'mkt-paid-pr': Banknote,
-  'mkt-reports': ChartColumn, 'ma-overview': CalendarDays, 'ma-money': Banknote, 'ma-in': PackagePlus, 'ma-out': PackageMinus, 'ma-parties': Users, 'ma-ledger': Receipt, 'ma-close': Scale,
+  'mkt-reports': ChartColumn,
   'hrm-link': Users, 'bug-tracker': Bug, activity: Activity, monitor: Eye, users: User,
   // phone bar only
   po: FileText, hrm: Users, me: User, menu: Menu, 'tb-calendar': CalendarDays, 'tb-lists': List, 'tb-inbox': Inbox,
