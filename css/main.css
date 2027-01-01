@@ -9059,6 +9059,10 @@ body.kshell.prs-menu:has(#main-content>#prs) #kit-shell{--shell-z:1002;position:
 @media (prefers-reduced-motion:reduce){body.kshell .app-body{transition:none}}
 @media print{#kit-shell{display:none!important}body.kshell .app-body{padding:0}}
 
+/* roles-page START */
+/* Roles (js/roles-page.js): the line above a page for somebody who covers that seat. In the flow, so nothing is hidden under it. */
+#rpg-cover-banner{padding:8px 16px;background:var(--accent-warning-soft);color:var(--sw-yellow);border-bottom:1px solid var(--border);font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+/* roles-page END */
 /* ph-mod-monitor START */
 /* Production Ops ▸ Monitor and Overview (js/ph-mod-monitor.js). Tokens only: no literal colour in this block. Text >= 12px (chrome) / 13px (content). */
 .phm-sec{margin:22px 0 10px;font-size:15px;font-weight:700;color:var(--text)}
