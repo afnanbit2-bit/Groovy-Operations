@@ -466,7 +466,7 @@ function qcfLotBundlesAgainst(bundles,lots,tickets,o){
     const n=t.bundleNumber!==undefined&&t.bundleNumber!==null?t.bundleNumber:t.bundleId,k=qcfBundleKey(n);
     if(k&&!Object.prototype.hasOwnProperty.call(tk,k))tk[k]=t;
   });
-  const hasTickets=Object.keys(tk).length>0;
+  const hasTickets=opt.hasTickets===true||Object.keys(tk).length>0;   // item 9: a caller that read only the tickets of the counted numbers says whether the PO has ANY ticket
   for(let i=0;i<list.length;i++){
     const b=list[i],k=b&&typeof b==='object'?qcfBundleKey(b.id):'';
     if(!k)continue;
@@ -482,7 +482,12 @@ function qcfLotBundlesAgainst(bundles,lots,tickets,o){
     if(tick){
       const t=tk[k],units=Number(t.units);
       if(typeof t.size==='string'&&t.size&&t.size!==b.size)return'Bundle '+nm+' is size '+t.size+' on its ticket, not '+b.size+'.';
-      if(isFinite(units)&&units>=1&&b.qty>units)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs.';
+      if(isFinite(units)&&units>=1&&b.qty>units){
+        // Item 4: more pieces than the ticket says are recorded by the QC manager's chain only, with a reason (xs:1 + xr inside the bundle item)
+        if(b.xs!==1)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. If the extra pieces are real, ask the QC manager to record them with a reason.';
+        if(opt.canNoTicket!==true)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. Only the QC manager can record extra pieces; ask the QC manager.';
+        if(typeof b.xr!=='string'||b.xr.trim().length<QCF_REASON_MIN)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. Give a reason of at least '+QCF_REASON_MIN+' characters for the extra pieces.';
+      }
     }
   }
   return'';

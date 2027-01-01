@@ -89,8 +89,9 @@ function qcwNextCount(po){return(Number(po&&po.qcEntryCount)||0)+1;}
 
 /* ── void ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 // Who may void: a manager any time; the person who made it within 24 hours. -> '' or a sentence.
-function qcwVoidWho(entry,u,now){
+function qcwVoidWho(entry,u,now,pin){
   if(typeof phCanManage==='function'&&phCanManage(u)===true)return'';
+  if(pin!==false&&typeof qcv1VoidAnyOk==='function'&&qcv1VoidAnyOk(u,pin,now))return'';   // QC flow v1 (switch on, review 3 item 4): the QC manager's chain may void a sort someone else made (false with the switch off)
   if(entry.by!==u)return'Only a manager can void an entry someone else made.';
   if(now-(typeof entry.at==='number'?entry.at:0)>QCW_VOID_WINDOW_MS)return'Your entry is more than 24 hours old; only a manager can void it now.';
   return'';
@@ -161,7 +162,7 @@ async function qcwVoidEntry(entryId,reason,opts){
       const E=es.data()||{};
       if(E.poId!==poId||E.type!=='disp')throw _qcwRefuse('refused','QC entry '+entryId+' is not a disposition of '+poId+'.');
       if(E.status!=='live')throw _qcwRefuse('refused','QC entry '+entryId+' is already void.');
-      const w=qcwVoidWho(E,a.u,now);if(w)throw _qcwRefuse('forbidden',w);
+      const w=qcwVoidWho(E,a.u,now,o.pin);if(w)throw _qcwRefuse('forbidden',w);
       const ps=await tx.get(pref);
       if(!ps||!ps.exists())throw _qcwRefuse('missing','PO '+poId+' does not exist.');
       const po=ps.data()||{};
