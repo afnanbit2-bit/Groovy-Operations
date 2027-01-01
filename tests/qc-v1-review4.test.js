@@ -183,5 +183,35 @@ module.exports=async function(){
     r=await lot(q,many);
     s.ok('a lot of 60 bundles is counted in one save (one ticket read per 30 numbers)',r.ok,r.msg);
   }
+
+  /* ───────── item H: qcRecord takes its numbers as arguments (switch on) ───────── */
+  s.section('item H: qcRecord(fbKey,{size,buckets,pin,fault}) for a new screen; the old form is unchanged');
+  {
+    const S=fresh(),q=mk(S,'qcteam');await q.refresh();
+    let r=await lot(q,[{id:'521',size:'S',qty:20}]);await q.refresh();
+    // no form fields are filled and no size is picked on the page: everything comes from the arguments
+    const out=await q.app.run('window.qcRecord("PO-404",'+J({size:'S',buckets:{passed:12,rafu:8},fault:'stitching',pin:HQ()})+')');
+    s.ok('the answer is a result: {ok:true, dispId, entryId, total:20}',out&&out.ok===true&&/^QCD-/.test(out.dispId)&&out.total===20,J(out));
+    s.eq('the PO holds the two rows (passed 12, rafu 8)',J((S.get('pos/PO-404').qcDispositions||[]).map(e=>[e.kind,e.qty]).sort()),J([['passed',12],['rafu',8]]));
+    const bad=await q.app.run('window.qcRecord("PO-404",'+J({size:'S',buckets:{passed:50},pin:HQ()})+')');
+    s.ok('a refusal is a result too, with the live figure, nothing saved',bad&&bad.ok===false&&bad.code==='refused'&&/waiting for QC/.test(bad.error),J(bad));
+    const nopin=await q.app.run('window.qcRecord("PO-404",'+J({size:'S',buckets:{passed:0,rafu:0}})+')');
+    s.ok('no quantity: {ok:false,code:invalid}',nopin&&nopin.ok===false&&nopin.code==='invalid',J(nopin));
+    // qcResolveRework: same idea
+    const rw=await q.app.run('window.qcResolveRework("PO-404",null,'+J({size:'S',from:'rafu',fixed:3,failed:0,pin:HQ(),opId:'RWR-1797480099000-ab12'})+')');
+    s.ok('qcResolveRework with numbers as arguments answers {ok:true, entryId, qty:3}',rw&&rw.ok===true&&rw.entryId==='RWR-1797480099000-ab12'&&rw.qty===3,J(rw));
+    const rw2=await q.app.run('window.qcResolveRework("PO-404",null,'+J({size:'S',from:'rafu',fixed:3,failed:0,pin:HQ(),opId:'RWR-1797480099000-ab12'})+')');
+    s.ok('the same press again answers {ok:true, already:true}',rw2&&rw2.ok===true&&rw2.already===true,J(rw2));
+    const rw3=await q.app.run('window.qcResolveRework("PO-404",null,'+J({size:'S',from:'rafu',fixed:99,pin:HQ()})+')');
+    s.ok('too many: {ok:false, code:refused} with the live figure',rw3&&rw3.ok===false&&rw3.code==='refused'&&/in rework now/.test(rw3.error),J(rw3));
+    // the old way still works: the page form, no opts.buckets, answers nothing
+    const S2=fresh(),q2=mk(S2,'qcteam');await q2.refresh();await lot(q2,[{id:'521',size:'S',qty:20}]);await q2.refresh();
+    const old=await q2.dispose('PO-404','S',{passed:10},{pin:HQ()});
+    s.ok('the form path still saves (10 passed)',old.ok,old.msg);
+    // switch OFF: the arguments are ignored (the form is read), the answer is nothing
+    const S3=fresh(),f=mkOff(S3,'faizan');await f.refresh();await f.receive('PO-404',{S:20});await f.refresh();
+    const off=await f.app.run('window.qcRecord("PO-404",'+J({size:'S',buckets:{passed:5}})+')');
+    s.ok('switch off: opts.buckets is ignored and nothing is returned',off===undefined&&(S3.get('pos/PO-404').qcDispositions||[]).length===0,J(off));
+  }
   return s;
 };
