@@ -23,6 +23,7 @@
    qcsEntries(id)                  {state, error, rows}: the entry log (sort, rework, asks) of ONE PO, oldest first. Ask for one PO per screen only.
    qcsDataGate(host, d)            draws loading / error + Retry for a d that is not ok and answers false; true = go on. NEVER show an unread figure as 0.
    qcsUnread(d) qcsUnreadAlert(rows)   the POs of qcsData() that could not be read, and the sentence that lists them.
+   qcsClosed(rc, recon)   how a PO was closed: {word, by, off}.
    qcsDueText(due)                 'Due Thu 7 Jan.' | 'Late: was due Thu 7 Jan.' | 'No due date until the first lot arrives.'
    qcsSave({btn, key, label, run(pin), check, lock?, saved(res)?, done(res)?, fail(res)?, toast?})   THE ONLY WAY A SCREEN SAVES. -> Promise<res>
         run    calls the writer and returns its {ok:true,...} | {ok:false, error, code}; pass `pin` on as opts.pin (undefined for a manager's own login).
@@ -366,6 +367,14 @@ function qcsDayText(day){
 function qcsDueText(due){
   if(!due||!due.due)return'No due date until the first lot arrives.';
   return due.status!=='closed'&&typeof due.daysLeft==='number'&&due.daysLeft<0?'Late: was due '+qcsDayText(due.due)+'.':'Due '+qcsDayText(due.due)+'.';
+}
+
+// How a PO was closed, from its receiving record: nothing is "to go" any more. -> {word:'Closed 13 short', by:'Closed on … by …. Cause: …. Reason: …', off:1 when not exact}
+function qcsClosed(rc,recon){
+  const m=qcdCloseMath(rc),r=recon||{},o=(Array.isArray(r.overrides)?r.overrides:[]).filter(function(x){return x&&x.kind==='close_short';}).slice(-1)[0],who=r.closedByName||r.closedBy;
+  const own=o&&(typeof r.closedAt!=='number'||o.at===r.closedAt)?o:null,why=own?own.reason:(r.closeVerdict||{}).dropReason;   // an override of an earlier close does not explain this one
+  return{off:!!m&&m.recv!==m.total,word:!m?'Closed':m.over>0?'Closed '+m.over+' over':m.missing>0?'Closed '+m.missing+' short':'Closed, exact count',
+    by:['Closed'+(r.closedAt?' on '+_qcdStamp(r.closedAt):'')+(who?' by '+who:'')+'.',own&&own.cause?'Cause: '+(QCD_CLOSE_CAUSE_LABELS[own.cause]||own.cause)+'.':'',why?'Reason: '+String(why).replace(/\.?\s*$/,'.'):''].filter(Boolean).join(' ')};
 }
 
 /* ── screens and the way between them ────────────────────────────────── */

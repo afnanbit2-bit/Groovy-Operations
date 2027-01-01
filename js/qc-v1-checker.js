@@ -117,7 +117,7 @@ function _qcsckRecv(host,arg){
   const started=_qcsckStarted(d),can=started&&!closed&&!out;
   const got=_qcsckCounted(d.live),t=d.tickets,old=qcfOldStyleLots(d.live),wait=old.length?[]:_qcsckWaiting(t.rows,d.live);
   const body=[old.length?qcsBar(Math.min(recv,cut),cut):qcsBar(t.rows.length-wait.length,t.rows.length)];
-  if(closed)body.push(qcsAlert('ok','This PO is closed','Nothing more is counted on it.'));
+  if(closed)body.push(qcsAlert('ok','This PO is closed',qcsClosed(d.rc,d.recon).word+'. '+qcsClosed(d.rc,d.recon).by+' Nothing more is counted on it.'));
   else if(out)body.push(qcsAlert('warn','The pieces are not here',row.where+'. They are counted when they are back.'));
   else if(!started)body.push(_qcsckStart(arg));
   if(old.length&&!closed)body.push(_qcsckOldWhy(d,old));
@@ -129,7 +129,7 @@ function _qcsckRecv(host,arg){
     const rows=t.rows.map(function(x){
       const g=got[qcfBundleKey(x.id)],bad=g&&x.recv!==x.exp;
       return{b:_qcsckB(x.id),z:x.size,e:x.exp,r:qcsEl('b','',String(x.recv)),_bad:bad,
-        s:bad?qcsBadge('bad','Stopped: count wrong'):g?qcsBadge('ok','Counted'):x.status&&x.status.done?qcsBadge('ok',x.status.text):qcsBadge('mute','Waiting'),
+        s:bad?qcsBadge('bad','Stopped: count wrong'):g?qcsBadge('ok','Counted'):x.status&&x.status.done?qcsBadge('ok',x.status.text):qcsBadge('mute',closed?'Never came':'Waiting'),
         o:g?open(x.id,'See','دیکھیں','ghost'):can&&!old.length&&!(x.status&&x.status.done)?open(x.id,'Open','کھولیں','outline'):null};
     });
     Object.keys(got).filter(function(k){return!t.rows.some(function(x){return qcfBundleKey(x.id)===k;});}).forEach(function(k){
@@ -138,7 +138,7 @@ function _qcsckRecv(host,arg){
     body.push(qcsTable([{k:'b',label:'Bundle'},{k:'z',label:'Size'},{k:'e',label:'Expected',num:1},{k:'r',label:'Received',num:1},{k:'s',label:'Status'},{k:'o',label:'',nolab:1}],rows,{empty:'This PO has no bundle tickets. Use "Lot typed by size" below.'}));
     if(t.rows.some(function(x){return got[qcfBundleKey(x.id)]&&x.recv!==x.exp;}))body.push(qcsEl('p','qcs-ro','A wrong count is saved as you counted it. It stays on this list and the QC manager decides. This screen rings nobody: ask the QC manager below.'));
   }
-  host.appendChild(qcsCard({title:_qcsckTitle(d),desc:['Cut '+cut+'. Counted so far ',qcsEl('b','',String(recv)),'. The bar shows '+(old.length?'pieces':'bundles')+' counted. '+qcsDueText(d.due)],body:body}));
+  host.appendChild(qcsCard({title:_qcsckTitle(d),desc:['Cut '+cut+(closed?'. Counted ':'. Counted so far '),qcsEl('b','',String(recv)),'. The bar shows '+(old.length?'pieces':'bundles')+' counted.'+(closed?'':' '+qcsDueText(d.due))],body:body}));
   if(can&&t.state==='ok')host.appendChild(_qcsckBySize(arg,d));
   if(d.live.length)host.appendChild(_qcsckLots(d,closed));
   if(!closed&&!out&&recv>0)host.appendChild(_qcsckAsk(arg,d,wait.length));

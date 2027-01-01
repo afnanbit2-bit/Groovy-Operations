@@ -19,6 +19,7 @@ const ok = (n, c, x) => { if (c) good++; else bad++; console.log((c ? 'ok   ' : 
   // the PIN box: name first when nobody is known, then the digits on the pad
   const pin = async (p, who, digits, o) => {
     await p.waitForSelector('.qcs-pin');
+    const other = p.locator('.qcs-pin .qcs-pinwho button'); if (await other.count() && !new RegExp(who, 'i').test(await p.locator('.qcs-pin').innerText())) await other.click();   // the box remembers the last person
     const n = p.locator('.qcs-pin .qcs-names button', { hasText: new RegExp(who, 'i') }); if (await n.count()) await n.click();
     for (const c of digits || rig.PIN[who]) await p.locator('.qcs-pin [data-qcs-k="' + c + '"]').click();
     await p.locator('.qcs-pin button', { hasText: 'Check PIN' }).click();
@@ -63,7 +64,7 @@ const ok = (n, c, x) => { if (c) good++; else bad++; console.log((c ? 'ok   ' : 
     if (login === 'qcteam') {   // a bundle whose ticket was lost: the QC manager's PIN only
       await go(p, 'ck-recv', P.notStarted); await p.selectOption('#qcsck-sz-size', tk[2].size); await p.fill('#qcsck-sz-n', '3'); await p.fill('#qcsck-sz-nos', 'X77'); await p.locator('.qcs button', { hasText: /^Ticket lost/ }).click(); await p.fill('#qcsck-sz-why', 'torn off in washing'); await fits(p, T + ' lost ticket');
       await tap(p, /^Save lot by size/); await pin(p, 'haris'); ok(T + ' a lost ticket refuses a checker', /Only the QC manager/.test(await alerts(p)) && (await live(P.notStarted)).length === 2, await alerts(p));
-      await tap(p, /^Save lot by size/); await p.waitForSelector('.qcs-pin'); await p.locator('.qcs-pin .qcs-pinwho button').click(); await pin(p, 'shahmeer'); ok(T + ' and takes the QC manager', (await live(P.notStarted)).some(x => x.total === 3 && /Shahmeer/.test(x.byName)), await alerts(p));
+      await tap(p, /^Save lot by size/); await p.waitForSelector('.qcs-pin'); await pin(p, 'shahmeer'); ok(T + ' and takes the QC manager', (await live(P.notStarted)).some(x => x.total === 3 && /Shahmeer/.test(x.byName)), await alerts(p));
     }
 
     await go(p, 'ck-sort', P.readyToSort); const M = p.locator('.qcs-card', { hasText: 'Save sort · size M' });

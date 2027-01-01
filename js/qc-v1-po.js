@@ -25,7 +25,7 @@ function _qcspoLotBundles(r){
 function _qcspoChip(r){
   if(!r.readable)return qcsBadge('bad','Not read');
   const m=qcdCloseMath(r.rc),asked=phQcAsked(r.po);
-  if(r.closed)return qcsBadge(m&&m.recv!==m.total?'warn':'ok',m&&m.over>0?'Closed, '+m.over+' over':m&&m.missing>0?'Closed, '+m.missing+' short':'Closed');
+  if(r.closed){const c=qcsClosed(r.rc,r.recon);return qcsBadge(c.off?'warn':'ok',c.word);}
   if(!(r.recv>0))return qcsBadge('mute',r.group==='out'?'At a vendor':'Waiting for the first lot');
   if(m&&m.over>0)return qcsBadge('bad','Over by '+m.over);
   if(m&&m.missing===0)return qcsBadge('ok','Exact count');
@@ -153,7 +153,7 @@ function _qcspoNext(p,id){
   }
   if(sort)return{text:_qcsmaPcs(sort)+' wait to be sorted.'+(work?'':' A checker sorts them.'),btn:work?go('Sort','چھانٹی','ck-sort'):null};
   if(rw)return{text:_qcsmaPcs(rw)+' in rework.'+(work?'':' A checker records the result.'),btn:work?go('Rework','دوبارہ کام','ck-rework'):null};
-  return{text:'Counted, sorted and closed. Nothing waits at QC.'};
+  return{text:'Sorted and closed. Nothing waits at QC.'};
 }
 function _qcspoHeader(p,id){
   const po=p.po,c=p.recon&&p.recon.status==='closed'?p.recon:null,ordered=_phOrderedQty(po),m=qcdCloseMath(p.rc),g=p.gate||{};
@@ -164,8 +164,8 @@ function _qcspoHeader(p,id){
   const fx=flash?qcsEl('p','qcs-ro'):null;if(fx){phI18nSet(fx,flash.text);fx.id='phaf-flash';fx.tabIndex=-1;}
   return qcsCard({title:id+' · '+(po.name||'No name')+(po.code?' ('+po.code+')':'')+' · ordered '+(ordered||'not recorded')+', cut '+(p.rc.ok&&p.rc.cut?p.rc.cut.total:'not read'),body:[
     fx,
-    line(m?m.recv+' of '+m.total+' counted'+(m.over>0?', '+m.over+' over':m.missing>0?', '+m.missing+' to go':', exact')+'. '+(old?'Opened under the older rule: '+m.pct+' percent allowance ('+_qcsmaPcs(m.allow)+').':'No count allowance: any difference goes to the QC manager.'):p.rc.ok?'Nothing is counted yet. No count allowance: any difference goes to the QC manager.':'The count could not be read: '+(p.rc.why||'unknown reason')+'.'),
-    c?line('Closed on '+_qcdStamp(c.closedAt)+' by '+(c.closedByName||c.closedBy||'')+'.'):line(due.due?[qcsEl('b','',qcsDueText(due).replace(/\.$/,'')),first?', '+QCF_POLICY_DEFAULTS.delayTargetDays+' working days after the first lot was received ('+qcsDayText(phDay(first))+').':'.']:qcsDueText(due)),
+    c?line(m?m.recv+' of '+m.total+' counted. '+qcsClosed(p.rc,c).word+'.':'The count could not be read.'):line(m?m.recv+' of '+m.total+' counted'+(m.over>0?', '+m.over+' over':m.missing>0?', '+m.missing+' to go':', exact')+'. '+(old?'Opened under the older rule: '+m.pct+' percent allowance ('+_qcsmaPcs(m.allow)+').':'No count allowance: any difference goes to the QC manager.'):p.rc.ok?'Nothing is counted yet. No count allowance: any difference goes to the QC manager.':'The count could not be read: '+(p.rc.why||'unknown reason')+'.'),
+    c?line(qcsClosed(p.rc,c).by):line(due.due?[qcsEl('b','',qcsDueText(due).replace(/\.$/,'')),first?', '+QCF_POLICY_DEFAULTS.delayTargetDays+' working days after the first lot was received ('+qcsDayText(phDay(first))+').':'.']:qcsDueText(due)),
     g.away?qcsAlert('warn','Pieces are at a vendor',g.away):null,
     !c&&g.why?qcsAlert('warn','',g.why):null,
     _qcspoSteps(p),
@@ -188,7 +188,7 @@ function _qcspoBundles(p,id){
   if(t.state!=='ok'){const h=qcsEl('div','qcs-lst');qcsDataGate(h,t);return[h];}
   const never=t.rows.filter(function(b){return b.recv===0&&!b.bySize;}).length;
   return[qcsTable([{k:'id',label:'Bundle'},{k:'z',label:'Size'},{k:'e',label:'Expected',num:1},{k:'r',label:'Received',num:1},{k:'c',label:'Status'}],t.rows.map(function(b){
-    const c=b.bySize?qcsBadge('mute',b.status.text):b.recv===0?qcsBadge('mute','Waiting'):b.gap===0?qcsBadge('ok','OK'):b.gap<0?qcsBadge('bad','Short '+(-b.gap)):qcsBadge('bad','Over '+b.gap);
+    const c=b.bySize?qcsBadge('mute',b.status.text):b.recv===0?qcsBadge('mute',p.rc.phase==='closed'?'Never came':'Waiting'):b.gap===0?qcsBadge('ok','OK'):b.gap<0?qcsBadge('bad','Short '+(-b.gap)):qcsBadge('bad','Over '+b.gap);
     return{id:b.id,z:b.size,e:b.exp,r:b.recv,c:c};
   }),{empty:p.po.flow===2?'No bundle ticket was made for this PO.':'This PO is from before bundle tickets in QC.'}),
     never&&_qcspoManages()&&p.recon&&p.rc.phase!=='closed'&&p.po.flow===2?qcsAct(qcsBtn('Decide on a bundle that never came',{kind:'outline',on:function(){qcsGo('mg-bundles',id);}})):null];

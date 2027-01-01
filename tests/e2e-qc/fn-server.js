@@ -26,7 +26,7 @@ async function startFnServer(opts) {
   const secret = crypto.randomBytes(24).toString('hex');   // 48 chars (the function takes an override of >= 32)
   const childEnv = Object.assign({}, env, { QC_PIN_STAMP_SECRET: secret, FN_SERVER_PROJECT: projectId, GCLOUD_PROJECT: projectId });
   delete childEnv.SIGNUP_CODE_PEPPER;
-  const child = cp.spawn(process.execPath, [__filename, '--serve'], { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = cp.spawn(process.execPath, [__filename, '--serve'], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });   // stdin is the leash: it closes when this process ends, in any way, and the child ends with it
   const logs = [], blocked = [];
   let port = 0, buf = '';
   const ready = new Promise((res, rej) => {
@@ -45,6 +45,7 @@ async function startFnServer(opts) {
       const raw = await r.text(); let j = null; try { j = JSON.parse(raw); } catch (e) { /* not JSON */ }
       return { status: r.status, body: j, raw };
     },
+    kill() { child.kill('SIGKILL'); },   // at once, for an exit handler
     async close() { await new Promise(r => { child.once('exit', r); child.kill('SIGTERM'); setTimeout(r, 3000).unref(); }); }
   };
 }
@@ -52,6 +53,7 @@ async function startFnServer(opts) {
 // ---- child side ----
 async function serve() {
   const env = process.env, projectId = env.FN_SERVER_PROJECT;
+  process.stdin.on('end', () => process.exit(0)).on('error', () => process.exit(0)).resume();
   const problems = problemsFor(env, projectId);
   if (problems.length) { console.error('fn-server child REFUSING TO START: ' + problems.join(' | ')); process.exit(1); }
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });

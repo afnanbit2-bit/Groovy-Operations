@@ -2,7 +2,7 @@
    Page, data and fake writers: tests/qc-v1-manager.test.js. Made-up data. */
 'use strict';
 const fs=require('fs'),path=require('path');
-const {suite}=require('./harness.js'),{load,T}=require('./qc-v1-manager.test.js'),{until,tick,NOW,DAY}=T,J=JSON.stringify;
+const {suite}=require('./harness.js'),{load,data,T}=require('./qc-v1-manager.test.js'),{until,tick,NOW,DAY}=T,J=JSON.stringify;
 const src=fs.readFileSync(path.join(__dirname,'..','js/qc-v1-po.js'),'utf8');
 const W='-'+(NOW-3600000)+'-bbbb';
 const E=(id,type,o)=>Object.assign({id,poId:'PO-505',type,status:'live',at:NOW-3600000,by:'qcteam',byName:'Checker A (QC Team)',size:'M',total:3},o);
@@ -81,6 +81,16 @@ module.exports=async function(){
     s.eq('reopen',await one('afnan','PO-508',a=>a.press('Reopen'),'Reopen PO','reopen',{status:'reopened'},'the reopen'),'po_qc_recon/PO-508');
     const a=load('qcteam',{entries:ENTRIES()});await a.go('po','PO-505');ent('Void: Sorted')(a);s.ok('with a PIN: says the name is not stored on a void yet',/a void cannot keep your name yet: it shows the login/.test(a.dlg().textContent));
     const b=load('mustafa');await b.go('po','PO-505');b.press('Void Lot 1');s.ok('on a manager\'s own login the login is the person: not said',!/cannot keep your name/.test(b.dlg().textContent)&&!/with who/.test(b.dlg().textContent));
+  }
+
+  s.section('a closed PO says how it was closed, never what is to go');
+  {
+    const shut=async(u,screen,sizes,recon)=>{data.shut={sizes,recon};try{const a=load(u);await a.go(screen,'PO-508');return a.text();}finally{data.shut=null;}};
+    const ov={closedAt:NOW-DAY,overrides:[{kind:'close_short',at:NOW-9*DAY,reason:'an older close',cause:'other'},{kind:'close_short',at:NOW-DAY,by:'mustafa',byName:'Manager B',reason:'two never came',cause:'lost_in_line'}]},S={S:10,M:20,L:18};
+    let t=await shut('mustafa','po',S,ov);s.ok('short: by whom and why',/48 of 50 counted\. Closed 2 short\./.test(t)&&/Closed on .* by Manager B\. Cause: Lost in .*\. Reason: two never came\./.test(t)&&!/to go|older close|No count allowance/.test(t),t.slice(0,700));
+    t=await shut('mustafa','po',{S:10,M:20,L:21});s.ok('over, no reason stored',/51 of 50 counted\. Closed 1 over\./.test(t)&&!/to go|Reason:/.test(t),t.slice(0,500));
+    t=await shut('mustafa','po',{S:10,M:20,L:20});s.ok('exact',/50 of 50 counted\. Closed, exact count\./.test(t)&&!/to go/.test(t),t.slice(0,500));
+    t=await shut('shahmeer','mg-short',S,ov);s.ok('the list of counts to close says the same',/PO-508 is closed\s*48 of 50 counted\. Closed 2 short\./.test(t)&&/two never came/.test(t)&&!/to go/.test(t),t.slice(0,500));
   }
 
   s.section('history, reopen, lock, data check');

@@ -244,6 +244,9 @@ module.exports=async function(){
     const row=P.R("(function(r){return r&&r.readable;})(qcsData().get('"+RS+"'))");eq('(the PO is unreadable now)',row,false);
     s.ok('home lists it as not read',new RegExp('Not read: '+RS).test(P.text()),P.text().slice(0,500));
     await P.go('ck-recv');s.ok('the list too',new RegExp('Not read: '+RS).test(P.text()));await P.go('ck-recv',RS);s.ok('the PO: not read, never 0',/Not read/.test(P.text())&&!/Cut 0/.test(P.text()),P.text().slice(0,500));
+    // closed short: said so, and nothing reads as still to come
+    const cr=S.colKeys('po_qc_recon').find(k=>k.endsWith('/'+H)),rr=S.get(cr),shut=Date.now();S.put(cr,Object.assign({},rr,{status:'closed',closedAt:shut,closedByName:'Manager B',overrides:[{kind:'close_short',at:shut,reason:'never came',cause:'other'}]}));await tick(20);await P.go('ck-home');await P.go('ck-recv',H);
+    s.ok('a PO closed short says so, by whom and why',/This PO is closed\s*Closed \d+ short\. Closed on [^.]* by Manager B\..* Reason: never came\./.test(P.text())&&/Never came/.test(P.text())&&!/Waiting|so far|to go/.test(P.text().split('Bundles in: receive')[1]||'Waiting'),P.text().slice(0,900));
   }
   {
     // offline; a lot of another login; two people on one bundle

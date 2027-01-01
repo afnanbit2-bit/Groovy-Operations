@@ -29,10 +29,19 @@ const MOCK_ROLE = { ck: 'checker', station: 'checker', mg: 'manager', pk: 'packi
 const OPEN_RULES = "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} { allow read, write: if request.auth != null; }\n  }\n}\n";
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon' };
 
-const freePort = want => new Promise((res, rej) => {
-  const s = net.createServer(); s.once('error', () => want ? freePort(0).then(res, rej) : rej(new Error('no free port')));
-  s.listen(want || 0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); });
-});
+// Always a port the system picks. All are held open together, so one rig never gets a port twice, and closed only when the emulators are about to take them.
+// Another program can still take one in that moment: start() then tries again with new ports.
+const holdPort = () => new Promise((res, rej) => { const s = net.createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => res({ port: s.address().port, free: () => new Promise(r => s.close(r)) })); });
+const PORT_TAKEN = /port taken|EADDRINUSE|address already in use|is not open on|could not start .*port|Port \d+ .*(taken|in use)/i;
+// what this process started and has not stopped yet: ended when the process ends, in whatever way it ends
+const LIVE = new Set();
+const endAll = () => { LIVE.forEach(f => { try { f(); } catch (e) { /* gone */ } }); LIVE.clear(); };
+let hooked = false;
+function hookEnds() {
+  if (hooked) return; hooked = true;
+  process.on('exit', endAll);   // also the way out of an exception nobody caught
+  for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) process.on(sig, () => { endAll(); process.exit(128 + n); });
+}
 const toFs = v => v === null || v === undefined ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
   : Array.isArray(v) ? { arrayValue: { values: v.map(toFs) } } : { mapValue: { fields: fieldsOf(v) } };
 const fieldsOf = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, toFs(v)]));
@@ -41,11 +50,14 @@ const fromFs = f => 'stringValue' in f ? f.stringValue : 'integerValue' in f ? N
 const docOf = fields => Object.fromEntries(Object.entries(fields || {}).map(([k, x]) => [k, fromFs(x)]));
 
 async function start(opts) {
+  for (let t = 1; ; t++) { try { return await startOnce(opts); } catch (e) { if (t > 4 || !PORT_TAKEN.test(String(e && e.message))) throw e; console.log('screens-rig: a port was taken by another program, trying again'); } }
+}
+async function startOnce(opts) {
   const o = opts || {};
   const nm = path.join(TOOLS, 'node', 'node_modules'), need = ['playwright-core', 'firebase-tools', 'firebase-admin'].filter(x => !fs.existsSync(path.join(nm, x)));
   if (need.length) throw new Error('screens-rig: missing in ' + nm + ': ' + need.join(', ') + '. Run there: npm i playwright-core firebase-tools@13 firebase-admin@13');
   const java = (() => { const d = path.join(TOOLS, 'jre', 'x'); if (!fs.existsSync(d)) return ''; return fs.readdirSync(d).map(x => path.join(d, x, 'Contents', 'Home')).filter(x => fs.existsSync(path.join(x, 'bin', 'java')))[0] || ''; })();
-  const port = { fs: await freePort(8080), auth: await freePort(9099), ws: await freePort(0), hub: await freePort(0), log: await freePort(0), none: await freePort(0) };
+  const held = {}, port = {}; for (const k of ['fs', 'auth', 'ws', 'hub', 'log', 'none']) { held[k] = await holdPort(); port[k] = held[k].port; }
   const FS = '127.0.0.1:' + port.fs, AUTH = '127.0.0.1:' + port.auth;
   const env = Object.assign({}, process.env, { FIRESTORE_EMULATOR_HOST: FS, FIREBASE_AUTH_EMULATOR_HOST: AUTH, GCLOUD_PROJECT: PROJECT, CI: '1', XDG_CONFIG_HOME: path.join(TOOLS, 'cfg'), FIREBASE_EMULATORS_PATH: path.join(TOOLS, 'emulators'),
     NODE_PATH: [nm, process.env.NODE_PATH].filter(Boolean).join(path.delimiter) }, java ? { JAVA_HOME: java, PATH: path.join(java, 'bin') + path.delimiter + process.env.PATH } : {});
@@ -55,7 +67,7 @@ async function start(opts) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-rig-'));
   fs.copyFileSync(path.join(ROOT, 'firestore.rules'), path.join(tmp, 'repo.rules'));
   fs.writeFileSync(path.join(tmp, 'firebase.json'), JSON.stringify({ emulators: { auth: { host: '127.0.0.1', port: port.auth }, firestore: { host: '127.0.0.1', port: port.fs, websocketPort: port.ws }, hub: { port: port.hub }, logging: { port: port.log }, ui: { enabled: false }, singleProjectMode: true }, firestore: { rules: 'repo.rules' } }));
-  let emuLog = '', emuDone = false;
+  let emuLog = '', emuDone = false; hookEnds(); await Promise.all(Object.values(held).map(h => h.free()));
   const emu = cp.spawn(process.execPath, [path.join(nm, 'firebase-tools', 'lib', 'bin', 'firebase.js'), 'emulators:start', '--only', 'auth,firestore', '--project', PROJECT, '--config', path.join(tmp, 'firebase.json')], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   emu.stdout.on('data', d => { emuLog += d; }); emu.stderr.on('data', d => { emuLog += d; }); emu.on('exit', () => { emuDone = true; });
   const servers = {}; let fn = null, browser = null, stopped = false; const guards = [];
@@ -66,12 +78,13 @@ async function start(opts) {
     if (fn) await fn.close().catch(() => {});
     Object.values(servers).forEach(s => s.server.close());
     if (!emuDone) { await new Promise(r => { emu.once('exit', r); try { process.kill(-emu.pid, 'SIGINT'); } catch (e) { r(); } setTimeout(() => { try { process.kill(-emu.pid, 'SIGKILL'); } catch (e) { /* gone */ } r(); }, 12000).unref(); }); }
-    fs.rmSync(tmp, { recursive: true, force: true }); process.removeListener('exit', onExit);
+    fs.rmSync(tmp, { recursive: true, force: true }); LIVE.delete(onExit);
     const bad = guards.reduce((a, g) => a.concat(g.violations), []);
     if (bad.length && !quiet) throw new Error('GUARD: ' + bad.length + ' request(s) tried a Firebase / Google host (aborted): ' + bad.slice(0, 3).join(', '));
   }
-  const onExit = () => { if (!emuDone) try { process.kill(-emu.pid, 'SIGKILL'); } catch (e) { /* gone */ } };
-  process.on('exit', onExit);
+  // the emulators run in their own group (java is a grandchild), so the whole group is ended; the function server ends with its parent by itself too
+  const onExit = () => { if (fn) fn.kill(); try { process.kill(-emu.pid, 'SIGKILL'); } catch (e) { /* gone */ } fs.rmSync(tmp, { recursive: true, force: true }); };
+  LIVE.add(onExit);
   try {
     for (let t = 0; ; t++) {
       if (emuDone) throw new Error('the emulators stopped: ' + emuLog.slice(-900));

@@ -140,7 +140,7 @@ function _qcsmaShort(host,arg){
   if(!qcsDataGate(host,d)){host.appendChild(_qcsmaBackRow());return;}
   const list=qcsmaCounts(d),one=arg?d.get(arg):null;
   if(arg&&!one)host.appendChild(qcsAlert('warn','',arg+' is not in QC.'));
-  else if(one&&one.closed)host.appendChild(qcsAlert('ok',arg+' is closed',one.chip&&one.chip.text||''));
+  else if(one&&one.closed)host.appendChild(qcsAlert('ok',arg+' is closed',one.recv+' of '+one.cut+' counted. '+qcsClosed(one.rc,one.recon).word+'. '+qcsClosed(one.rc,one.recon).by));
   if(one&&!one.closed){const i=list.indexOf(one);if(i>-1)list.splice(i,1);list.unshift(one);}   // the PO this screen was opened for stands first, asked or not
   const unread=qcsUnread(d);
   if(unread.length)host.appendChild(qcsUnreadAlert(unread));

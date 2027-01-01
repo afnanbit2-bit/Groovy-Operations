@@ -15,9 +15,9 @@ function data(){
   const zero=(id,o)=>recon(id,Object.assign({tolPct:0,rev:7},o)),L=(id,sizes,bundles,o)=>lot(id,sizes,Object.assign({fbKey:id+'-'+(NOW-DAY)+'-aaaa',bundles,by:'qcteam',byName:'Checker A (QC Team)'},o));
   return{
     pos:[po('PO-510',5),po('PO-501',45,ask(45)),po('PO-502',50,ask(50,{at:NOW-7200000,readBy:['mustafa']})),po('PO-503',52,ask(52)),po('PO-504',50),po('PO-505',20),po('PO-506',0),po('PO-507',49,ask(49)),po('PO-508',50,{currentStage:'completed'}),po('PO-509',40,ask(40))],
-    recon:[zero('PO-510'),zero('PO-501'),zero('PO-502'),zero('PO-503'),zero('PO-504'),zero('PO-505'),recon('PO-507',{rev:3}),zero('PO-508',{status:'closed',closedAt:NOW-DAY,closedBy:'mustafa',closedByName:'Manager B'}),recon('PO-509',{rev:4})],
+    recon:[zero('PO-510'),zero('PO-501'),zero('PO-502'),zero('PO-503'),zero('PO-504'),zero('PO-505'),recon('PO-507',{rev:3}),zero('PO-508',{status:'closed',closedAt:NOW-DAY,closedBy:'mustafa',closedByName:'Manager B',...(data.shut&&data.shut.recon)}),recon('PO-509',{rev:4})],
     lots:[...(data.bad?[L('PO-510',{M:'x'})]:[L('PO-510',{M:5},[{id:'31',size:'M',qty:5}])]),L('PO-501',{S:10,M:18,L:17},[{id:'1',size:'S',qty:10},{id:'2',size:'M',qty:18},{id:'3',size:'L',qty:17}]),L('PO-502',CUT),L('PO-503',{S:10,M:22,L:20}),L('PO-504',CUT),L('PO-505',{M:20},[{id:'21',size:'M',qty:20}]),
-      L('PO-507',{S:10,M:20,L:19}),L('PO-508',CUT),L('PO-509',{S:10,M:20,L:10})]
+      L('PO-507',{S:10,M:20,L:19}),L('PO-508',data.shut?data.shut.sizes:CUT),L('PO-509',{S:10,M:20,L:10})]
   };
 }
 const B=(n,size,units)=>({bundleNumber:n,size,units}),TICKETS={'PO-501':[B(1,'S',10),B(2,'M',20),B(3,'L',17),B(4,'L',3)],'PO-505':[B(20,'S',10),B(21,'M',20),B(22,'L',20)]};
@@ -200,4 +200,5 @@ module.exports=async function(){
   return s;
 };
 module.exports.load=load;
+module.exports.data=data;
 module.exports.T={until,tick,NOW,DAY};
