@@ -39,7 +39,7 @@ function makeDevice(S,user,label,opts){
     console:{log(){},warn(){},error(){},info(){}},isPacking:()=>USERS[user].role==='packing',
     auth:{currentUser:{getIdToken:async()=>{}}}
   })});
-  FILES.concat(opts.extraFiles||[]).filter(f=>(opts.skip||[]).indexOf(f)<0).forEach(f=>{let src=fs.readFileSync(path.join(REPO,f),'utf8');
+  FILES.concat(opts.extraFiles||[]).filter(f=>(opts.skip||[]).indexOf(f)<0).forEach(f=>{let src=(opts.srcOf&&opts.srcOf(f))||fs.readFileSync(path.join(REPO,f),'utf8');
     ((opts.mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,app.ctx,{filename:f});});
   installMint(app);

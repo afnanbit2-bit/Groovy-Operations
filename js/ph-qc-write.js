@@ -457,7 +457,8 @@ async function phQcClose(poId,opts){
           if(PHQC_CLOSE_CAUSES.indexOf(cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
           if((Array.isArray(r.overrides)?r.overrides.length:0)>=PHQC_OVERRIDES_MAX)throw _phRefuse('refused','This reconciliation has '+PHQC_OVERRIDES_MAX+' overrides already; no more can be recorded.');
         }
-        const mv=v1&&phQcMoveWho(r.status,'closed',action)?null:phQcMoveProblem(r.status,'closed',action,a.u);   // v1: the authority above already decided whoif(mv)throw _phRefuse('forbidden',mv);
+        const mv=v1&&phQcMoveWho(r.status,'closed',action)?null:phQcMoveProblem(r.status,'closed',action,a.u);   // v1: the authority above already decided who
+        if(mv)throw _phRefuse('forbidden',mv);
         // R1: may the classic Final QC fields be written? Judged on the PO as read in THIS transaction; when the answer is yes, every
         // bundle is read again here (reads before writes) and judged again, so a bundle changed since the read is seen.
         let cls=phQcClassicDecision(po,br);
