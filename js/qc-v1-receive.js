@@ -87,7 +87,7 @@ function _qcsrDiffText(c){   // "2 short" | "1 over" | "2 short and 1 over"
 /* ── drawing ── */
 function _qcsrDraw(){
   const h=document.getElementById('qcsr');if(!h||!qcsrOn())return;
-  const box=qcsEl('div','qcsr-box');
+  const box=qcsEl('div','qcs-rbox');
   if(_qcsr.stn)_qcsrCount(box,_qcsr.stn);else _qcsrList(box);
   const a=document.activeElement,id=a&&a.id&&h.contains(a)?a.id:'';
   _qcsClear(h);h.appendChild(box);
@@ -127,7 +127,7 @@ function _qcsrList(host){
   const stray=qcsWorkRow({title:'Stock arrived with no STN',text:whrCanSave()?'Receive stock records it without a booking.':'Ask Packing for the STN number first. Recording it without one is not switched on for this login.',
     btn:whrCanSave()?qcsBtn('Open Receive stock',{kind:'outline',big:true,on:function(){_qcsrView('old');}}):null});
   host.appendChild(stray);
-  host.appendChild(qcsEl('div','qcsr-gap',qcsAlert('','B-stock cartons are not received here','The QC manager signs those off.')));
+  host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('','B-stock cartons are not received here','The QC manager signs those off.')));
   host.appendChild(qcsEl('p','qcs-ro','A booked STN is a claim by Packing. It becomes a receipt only when you count it. A count that matches is received. A short or over count waits for the QC manager to close it.'));
   function rows(){
     _qcsClear(list);
@@ -184,7 +184,7 @@ function _qcsrCount(host,id){
   if(info&&info.state!=='awaiting'&&info.state!=='void'){_qcsrDone(host,stn,info);host.appendChild(qcsAct(back()));return;}
   if(!_qcsrReady())host.appendChild(_qcsrNotReady());
   const d=_qcsrDraft(id),look=!qcsCanSave(),art=stn.productCode||stn.poName||stn.poId||'',diff={},inputs={};
-  const say=qcsEl('div','qcsr-gap');say.setAttribute('role','status');
+  const say=qcsEl('div','qcs-rgap');say.setAttribute('role','status');
   const rows=qcfrCount(stn,Object.fromEntries(d.x.map(function(z){return[z,0];}))).lines.map(function(l){
     const i=qcsInput({value:d.n[l.size],mode:'numeric',placeholder:'0',sm:true,max:5,label:'counted '+l.size,on:function(v){d.n[l.size]=v;changed();}});
     i.id='qcsr-n-'+l.size;i.disabled=look;inputs[l.size]=i;
@@ -195,7 +195,7 @@ function _qcsrCount(host,id){
   const whyBox=qcsField('Reason, because the count differs',why,{req:true,hint:'5 or more characters.'});
   const body=[qcsTable([{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'b',label:'Booked',num:true},{k:'n',label:'You counted'},{k:'d',label:'Difference'}],rows)];
   const left=QCSR_SIZES.filter(function(z){return inputs[z]===undefined;});
-  if(left.length&&!look)body.push(qcsEl('div','qcsr-gap qcs-pc-row',[qcsField('A size that is not on the note?',qcsSelect({value:'',options:[{v:'',label:'Add a size'}].concat(left.map(function(z){return{v:z,label:z};})),
+  if(left.length&&!look)body.push(qcsEl('div','qcs-rgap qcs-pc-row',[qcsField('A size that is not on the note?',qcsSelect({value:'',options:[{v:'',label:'Add a size'}].concat(left.map(function(z){return{v:z,label:z};})),
     on:function(z){if(!z)return;d.x.push(z);keep();_qcsrDraw();const f=document.getElementById('qcsr-n-'+z);if(f)f.focus();}}))]));
   body.push(whyBox);
   const when=_qcsrWhen(stn.ts);
@@ -214,7 +214,7 @@ function _qcsrCount(host,id){
   }
   act.appendChild(back());host.appendChild(act);
   if(whrCanSave())host.appendChild(qcsAct(qcsBtn('Open Receive stock',{kind:'link',on:function(){_qcsrView('old');}})));
-  host.appendChild(qcsEl('p','qcs-ro qcsr-gap','Your own login, no PIN. A count that matches is received. A short or over count, with your reason, waits for the QC manager, the Operations Manager or an owner to close it. Cartons for another PO: do not count them, send them back to Packing.'));
+  host.appendChild(qcsEl('p','qcs-ro qcs-rgap','Your own login, no PIN. A count that matches is received. A short or over count, with your reason, waits for the QC manager, the Operations Manager or an owner to close it. Cartons for another PO: do not count them, send them back to Packing.'));
   function typed(){return d.x.length>0||!!d.r||Object.keys(d.n).some(function(z){return String(d.n[z]).trim()!=='';});}
   function keep(){_qcsrKeep(id,typed()?d:null);}
   function changed(){keep();paint();}
@@ -255,9 +255,9 @@ function _qcsrDone(host,stn,i){
   const st=QCSR_STATE[i.state],c=i.count;
   host.appendChild(qcsCard({title:[stn.id+' · '+(stn.poId||'')+' ',qcsBadge(st[0],st[1])],desc:'Counted by '+c.by+', '+_qcsrWhen(c.at)+'.',
     body:[qcsTable([{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'b',label:'Booked',num:true},{k:'n',label:'Counted',num:true}],c.lines.map(function(l){return{a:l.a||stn.poName||'',z:l.z,b:String(l.booked),n:String(l.counted),_bad:l.booked!==l.counted};})),
-      c.reason?qcsEl('p','qcsr-gap','Reason: '+c.reason):null]}));
+      c.reason?qcsEl('p','qcs-rgap','Reason: '+c.reason):null]}));
   const waits=i.state==='received_short'||i.state==='received_over';
-  host.appendChild(qcsEl('div','qcsr-gap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it.')
+  host.appendChild(qcsEl('div','qcs-rgap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it.')
     :qcsAlert('ok',i.state==='closed'?'Closed':'Received: the counts matched','Nothing more to do here.')));
-  if(i.conflict)host.appendChild(qcsEl('div','qcsr-gap',qcsAlert('warn','This note was counted twice, with different numbers','The newest count is shown. Tell the QC manager.')));
+  if(i.conflict)host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('warn','This note was counted twice, with different numbers','The newest count is shown. Tell the QC manager.')));
 }
