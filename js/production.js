@@ -38,6 +38,7 @@ const _qcBusy={};
 function _qcBusyStart(key){if(_qcBusy[key])return false;_qcBusy[key]=true;return true;}
 function _qcBusyEnd(key){delete _qcBusy[key];}
 function _qcRefusal(msg){const e=new Error(msg);e.qcRefuse=true;return e;}
+function _qcPinRefusal(msg){const e=_qcRefusal(msg);e.qcPin=true;return e;}   // a refusal because the PIN is missing, wrong or cancelled (bstockAssign answers code 'pin')
 function _qcRand4(){const a='0123456789abcdefghijklmnopqrstuvwxyz';let r=a.charAt(Math.floor(Math.random()*10));for(let i=0;i<3;i++)r+=a.charAt(Math.floor(Math.random()*a.length));return r;}   // always holds a digit
 // The time of a QC save: with the QC flow v1 switch on, the server-synced time (js/qc-v1-write.js qcv1Now, read after qcv1ClockReady); else Date.now() exactly as before.
 function _qcNowMs(){const w=typeof qcv1Now==='function'&&typeof session!=='undefined'&&session?qcv1Now(session.u):null;return w===null||w===undefined?Date.now():w;}
@@ -1053,16 +1054,26 @@ function _bstockBoxedMap(live,freshItems){
 }
 window.bstockAssign=async function(fbKey,size,opts){
   opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read
-  if(_qcQaRefused())return;
-  if(_qcRoleRefused())return;
-  const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
+  // QC flow v1 (switch ON only): the writer ANSWERS a result, {ok:true,itemId,cartonId,size,qty} | {ok:false,code,error}; the existing screen's call (two arguments, the numbers read from the page) is the same call.
+  // A missing PIN is asked through the keypad the screen registered (qcv1SetKeypad); no keypad = one plain refusal, code 'pin', nothing written. Switch off: no answer and no PIN, exactly as before.
+  const byRes=typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  const RES=function(r){return byRes?r:undefined;};
+  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});
+  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.'});
+  const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
-  if(qty<=0){showToast('Enter a quantity.',true);return;}
-  if(!cartonSel){showToast('Choose or create a carton.',true);return;}
-  if(_qcOfflineRefused())return;
-  const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
+  if(qty<=0){showToast('Enter a quantity.',true);return RES({ok:false,code:'invalid',error:'Enter a quantity.'});}
+  if(!cartonSel){showToast('Choose or create a carton.',true);return RES({ok:false,code:'invalid',error:'Choose or create a carton.'});}
+  if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved; your numbers are kept. Try again when you are back online.'});
+  const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   try{
+    if(byRes&&opts.pin===undefined&&typeof qcv1PinNeeded==='function'&&qcv1PinNeeded(session.u)){
+      if(typeof qcv1KeypadReady!=='function'||!qcv1KeypadReady())throw _qcPinRefusal('Boxing B-stock needs your PIN, and this screen has no PIN keypad yet. Nothing was boxed.');
+      const g=await qcv1GetPin({reason:'box B-stock'});
+      if(!g.ok)throw _qcPinRefusal(g.error||'The PIN was not entered. Nothing was boxed.');
+      opts=Object.assign({},opts,{pin:g.pin});
+    }
     const floor=cartonSel==='__new__'?await _ctnFloorNow():0;   // first, as before: a list that cannot be trusted refuses before anything is read or written
     const freshItems=await _bstockFreshItems('poId',po.id);
     if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
@@ -1121,7 +1132,8 @@ window.bstockAssign=async function(fbKey,size,opts){
     await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} → ${cartonId} ✓`);
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
-  }catch(e){_qcFailToast(e);}
+    return RES({ok:true,itemId:itemId,cartonId:cartonId,size:size,qty:qty});
+  }catch(e){_qcFailToast(e);return RES({ok:false,code:e&&e.qcPin?'pin':e&&e.qcRefuse?'refused':e&&e.code==='permission-denied'?'permission':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 // QC M0: the carton and ALL its lines change in ONE commit (it used to be a carton write then a loop of line writes, so a failure

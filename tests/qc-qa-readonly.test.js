@@ -182,7 +182,7 @@ module.exports=async function(){
     for(const [name,from,to,fn,args] of [
       ['packRecord guard dropped','window.packRecord=async function(fbKey){\n  if(_qcQaRefused())return;','window.packRecord=async function(fbKey){\n','packRecord','"x"'],
       ['bookTransfer guard dropped','window.bookTransfer=async function(fbKey){\n  if(_qcQaRefused())return;','window.bookTransfer=async function(fbKey){\n','bookTransfer','"x"'],
-      ['bstockAssign guard dropped','window.bstockAssign=async function(fbKey,size,opts){\n  opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read\n  if(_qcQaRefused())return;','window.bstockAssign=async function(fbKey,size,opts){\n  opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read\n','bstockAssign','"x","M"'],
+      ['bstockAssign guard dropped',"  const RES=function(r){return byRes?r:undefined;};\n  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});\n","  const RES=function(r){return byRes?r:undefined;};\n",'bstockAssign','"x","M"'],
       ['bstockTransferCarton guard dropped','window.bstockTransferCarton=async function(cartonId){\n  if(_qcQaRefused())return;','window.bstockTransferCarton=async function(cartonId){\n','bstockTransferCarton','"x"'],
       ['_qcCanRecord ignores QA','function _qcCanRecord(){\n  if(_qcQaView())return false;','function _qcCanRecord(){\n','qcRecord','"x"']
     ]){
