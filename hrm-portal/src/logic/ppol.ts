@@ -305,9 +305,51 @@ export function ppolGradeBasis(emp){
     const r=_ppolWholeMoney(e.referenceIncome);
     return r>0?{kind:'reference',amount:r}:{kind:'stored',amount:0};
   }
-  if(e.payType==='piecesimple')return{kind:'stored',amount:0};     // simple piece pay has no basic and no reference income: the stored grade is kept (an average of paid slips is a follow-up)
+  if(e.payType==='piecesimple'){   // judged on the average of their paid slips (see ppolSimplePieceBasis), only when the caller worked it out and attached it; else the stored grade is kept
+    const r=_ppolWholeMoney(e._simplePieceMonthly);
+    return r>0?{kind:'average',amount:r}:{kind:'stored',amount:0};
+  }
   const b=_ppolWholeMoney(e.basicSalary);
   return b>0?{kind:'salary',amount:b}:{kind:'stored',amount:0};
+}
+
+/* Simple piece pay (payType 'piecesimple'): the monthly figure the grade and the loan limits are judged on. Pure.
+   paidSlips = any payslips (a wider list is fine, e.g. all of one person's): only status 'paid' and payType 'piecesimple' with a
+   whole, non-negative grossSalary count; the same slip id counts once. They are ordered newest first (periodEnd, then periodStart,
+   then id) and the newest PPOL_SIMPLE_MAX_SLIPS (6) are used. Fewer than PPOL_SIMPLE_MIN_SLIPS (3) -> amount null (the stored
+   grade is kept, no policy loan). Each slip's gross is turned into a MONTHLY figure by the pay-cycle convention of _payProrate:
+   monthly x1, fifteen-day (fortnightly, two periods a month) x2, weekly x52/12. The amount is the average of those, rounded ONCE
+   at the end, half up, on exact whole-number working (thirds of a rupee). Returns {amount,slips,slipIds,min,max}. */
+export const PPOL_SIMPLE_MIN_SLIPS=3,PPOL_SIMPLE_MAX_SLIPS=6;
+function _ppolCycleMonthlyThirds(cycle){return cycle==='weekly'?13:cycle==='fortnightly'?6:3;}   // x52/12 = x13/3 ; x2 = x6/3 ; x1 = x3/3
+export function ppolSimplePieceBasis(paidSlips){
+  const seen=new Set(),list=[];
+  (Array.isArray(paidSlips)?paidSlips:[]).forEach(s=>{
+    if(!s||typeof s!=='object'||s.status!=='paid'||s.payType!=='piecesimple')return;
+    if(typeof s.grossSalary!=='number'||!Number.isSafeInteger(s.grossSalary)||s.grossSalary<0)return;
+    const id=typeof s.id==='string'?s.id:(typeof s._id==='string'?s._id:'');
+    if(id){if(seen.has(id))return;seen.add(id);}
+    const cy=(s.cycle==='weekly'||s.cycle==='fortnightly')?s.cycle:'monthly';   // a slip from before pay cycles is a whole month
+    list.push({id,end:typeof s.periodEnd==='string'?s.periodEnd:'',start:typeof s.periodStart==='string'?s.periodStart:'',gross:s.grossSalary,cy});
+  });
+  const cmp=(a,b)=>a<b?-1:a>b?1:0;
+  list.sort((a,b)=>cmp(b.end,a.end)||cmp(b.start,a.start)||cmp(b.id,a.id));
+  const used=list.slice(0,PPOL_SIMPLE_MAX_SLIPS),n=used.length,slipIds=used.map(x=>x.id);
+  if(n<PPOL_SIMPLE_MIN_SLIPS)return{amount:null,slips:n,slipIds};
+  let thirds=0;used.forEach(x=>{thirds+=x.gross*_ppolCycleMonthlyThirds(x.cy);});
+  if(!Number.isSafeInteger(2*thirds+3*n))return{amount:null,slips:n,slipIds};
+  const num=2*thirds+3*n,den=6*n;   // round(thirds / (3n)) half up, exactly
+  return{amount:(num-num%den)/den,slips:n,slipIds};
+}
+/* The employee with the simple-piece monthly figure attached for the grade and loan functions (a COPY; never written to the
+   database). Anyone who is not 'piecesimple' comes back as the very same object, so nobody else can change. `slips` = that
+   person's payslips (any status); the slips of other people in the list are ignored when the person has an id. */
+export function ppolWithSimplePiece(emp,slips){
+  if(!emp||typeof emp!=='object'||emp.payType!=='piecesimple'||!Array.isArray(slips))return emp;   // no list given: nothing is attached (the person is judged as stored)
+  const id=emp._id||emp.id||'';
+  const mine=slips.filter(s=>s&&typeof s==='object'&&(!id||s.employeeId===undefined||s.employeeId===null||s.employeeId===id));
+  const r=ppolSimplePieceBasis(mine);
+  return Object.assign({},emp,{_simplePieceMonthly:r.amount===null?0:r.amount});
 }
 
 /* The grade whose band holds the amount (rounded to a whole rupee once); '' for 0, a negative or a non-number. The top is
@@ -322,8 +364,8 @@ export function ppolGradeFor(amount,pol){
 
 /* {grade,basis,changes}: the grade the bands give this person, the basis kind, and whether that differs from the stored grade.
    Basis 'stored': grade = the stored one, changes false, always. */
-export function ppolTargetGrade(emp,pol){
-  const e=(emp&&typeof emp==='object')?emp:{};
+export function ppolTargetGrade(emp,pol,slips?){
+  const e=ppolWithSimplePiece((emp&&typeof emp==='object')?emp:{},slips);   // `slips` (optional): payslips, used only for a 'piecesimple' person
   const b=ppolGradeBasis(e),stored=typeof e.paygrade==='string'?e.paygrade:'';
   if(b.kind==='stored')return{grade:stored,basis:'stored',changes:false};
   const grade=ppolGradeFor(b.amount,pol);
@@ -375,9 +417,12 @@ export function ppolLoanPlan(emp,amount,months,pol,ctx){
 
   // amount
   const principal=_ppolInt(amount,1,_PPOL_BAND_MAX_SANE);
-  if(!L.ok)prob('no-basis','This person has no basic salary or reference income to base a loan on.');
+  const nounOf=L.basis==='average'?'average monthly pay':'basic';
+  if(!L.ok)prob('no-basis',e.payType==='piecesimple'
+    ?'A loan for a simple piece-rate person needs at least '+PPOL_SIMPLE_MIN_SLIPS+' paid piece-rate payslips to take an average of. This person does not have that many yet.'
+    :'This person has no basic salary or reference income to base a loan on.');
   if(principal===null)prob('amount-invalid','The amount must be a whole number of rupees, 1 or more.');
-  else if(L.ok&&principal>L.maxAmount)prob('over-limit','The most this person can borrow is PKR '+_ppolFmt(L.maxAmount)+' ('+L.grade+': '+P.loanTable[L.grade].maxMultiple+' x basic).');
+  else if(L.ok&&principal>L.maxAmount)prob('over-limit','The most this person can borrow is PKR '+_ppolFmt(L.maxAmount)+' ('+L.grade+': '+P.loanTable[L.grade].maxMultiple+' x '+nounOf+').');
 
   const interestAmount=principal===null?0:Math.round(principal*Math.round(R.interestPct*10)/1000);
   const total=principal===null?0:principal+interestAmount;
@@ -400,7 +445,7 @@ export function ppolLoanPlan(emp,amount,months,pol,ctx){
   let installment=null;
   if(principal!==null&&useMonths!==null)installment=_ppolCeilDiv(total,useMonths);
   if(installment!==null&&L.ok&&installment>cap){
-    prob('over-cap','The installment ('+_ppolFmt(installment)+' a month) is more than the '+P.loanTable[L.grade].maxInstallmentPct+'% of basic this grade allows (PKR '+_ppolFmt(cap)+')'
+    prob('over-cap','The installment ('+_ppolFmt(installment)+' a month) is more than the '+P.loanTable[L.grade].maxInstallmentPct+'% of '+nounOf+' this grade allows (PKR '+_ppolFmt(cap)+')'
       +(minMonths!==null&&minMonths<=maxMonths?'. It needs at least '+minMonths+' months.':minMonths!==null?'. Even over the longest term ('+maxMonths+' months) it does not fit; lower the amount.':'.'));
   }
 
@@ -543,6 +588,7 @@ export function ppolRegradePlan(emps,pol,opts){
     const id=_ppolEmpId(e),name=typeof e.name==='string'?e.name:'';
     if(!id){skipped.push({id:'',name,why:'no-id'});return;}
     if(e.status==='inactive'){skipped.push({id,name,why:'inactive'});return;}
+    e=ppolWithSimplePiece(e,o.slips);   // a simple-piece person is judged on the average of their paid slips (opts.slips, any people's slips)
     const t=ppolTargetGrade(e,P);
     if(t.basis==='stored'){skipped.push({id,name,why:'stored-basis'});return;}
     if(!t.changes){unchanged++;return;}

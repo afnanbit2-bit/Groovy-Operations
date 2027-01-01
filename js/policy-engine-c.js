@@ -95,6 +95,7 @@ function _ppePgKey(pg){
 function _ppeBase(doc){
   return{paygradesKey:_ppePgKey(_ppeEffPaygrades(doc)),bandsHash:ppolBandsHash(ppolPolicy(doc).bands)};
 }
+function _ppeSlips(){return(typeof allPayslips!=='undefined'&&Array.isArray(allPayslips))?allPayslips:[];}   // the page's payslips: a simple-piece person's grade is judged on their paid ones
 function _ppeEmpFp(e){
   e=e||{};
   return JSON.stringify([e.basicSalary===undefined?null:e.basicSalary,e.payType===undefined?null:e.payType,
@@ -528,7 +529,7 @@ function ppeRegradePreview(polNew,trigger){
   if(nu===undefined)return _ppeFail('invalid','The new grade bands are not valid.');
   if((trigger==='bands')!==(nu!==null))return _ppeFail('invalid','A band save needs the new bands; a re-grade check must not carry any.');
   const merged=nu?Object.assign({},doc0,{paygrades:nu}):doc0;
-  const plan=ppolRegradePlan(emps,ppolPolicy(merged),{loans:_ppeLoans(),polOld:ppolPolicy(doc0)});
+  const plan=ppolRegradePlan(emps,ppolPolicy(merged),{loans:_ppeLoans(),polOld:ppolPolicy(doc0),slips:_ppeSlips()});
   plan.ppeBase=_ppeBase(doc0);
   const oldPg=_ppeEffPaygrades(doc0);
   return{ok:true,plan,polNew:nu?{paygrades:nu}:null,trigger,oldPaygrades:oldPg,newPaygrades:nu,
@@ -579,7 +580,7 @@ async function _ppeRegradeRun(plan,nu,why,trigger){
   if(trigger==='bands'&&_ppePgKey(nu)===_ppePgKey(oldPg))return _ppeFail('nochange','No change.');
   // 3. re-plan on the live people: the signature must be the one that was previewed
   const merged=nu?Object.assign({},liveDoc,{paygrades:nu}):liveDoc;
-  const re=ppolRegradePlan(emps,ppolPolicy(merged),{loans:[],polOld:ppolPolicy(liveDoc)});
+  const re=ppolRegradePlan(emps,ppolPolicy(merged),{loans:[],polOld:ppolPolicy(liveDoc),slips:_ppeSlips()});
   if(re.signature!==plan.signature)return _ppeFail('stale',STALE);
   if(re.rows.length>PPE_MAX_ROWS)return _ppeFail('too-many','Too many people to move at once ('+re.rows.length+'). Nothing was changed.');
   const byId={};emps.forEach(e=>{byId[e._id]=e;});
@@ -659,7 +660,7 @@ function _ppeRegradeModalHTML(pv){
     const ef=r.effects||{},warn=[];
     if(ef.activeLoanOverCap)warn.push('Has an active loan whose installment is above the new cap (the loan is not changed).');
     if(ef.pendingLoan)warn.push('Has a loan waiting for approval — check it again.');
-    return`<li class="ppe-mover"><div class="ppe-mover-h"><strong>${_ppeEsc(r.name||'—')}</strong> <span class="ppe-move">${_ppeGradeLabel(r.from)} → ${_ppeGradeLabel(r.to)}</span> <span class="ppe-dim">on ${_ppeEsc(r.basis==='reference'?'reference income':'salary')} ${_ppeMoney(r.amount)}</span></div>
+    return`<li class="ppe-mover"><div class="ppe-mover-h"><strong>${_ppeEsc(r.name||'—')}</strong> <span class="ppe-move">${_ppeGradeLabel(r.from)} → ${_ppeGradeLabel(r.to)}</span> <span class="ppe-dim">on ${_ppeEsc(r.basis==='reference'?'reference income':r.basis==='average'?'average piece pay':'salary')} ${_ppeMoney(r.amount)}</span></div>
       <div class="ppe-sub">${_ppeEsc(_ppeEffectsText(ef))}</div>${warn.map(w=>`<div class="ppe-warn-s">${_ppeEsc(w)}</div>`).join('')}</li>`;
   }).join('');
   const skipped=plan.skipped||[],stored=skipped.filter(s=>s.why==='stored-basis').length,inact=skipped.filter(s=>s.why==='inactive').length;
