@@ -579,6 +579,9 @@ function _qcsPinOpen(r){
     else if(e.key==='Enter'&&!(D.plain||[]).some(function(b){return b===document.activeElement;})){e.preventDefault();_qcsPinSend();}   // Enter on "Not you?" or Cancel presses that button
   };
   document.addEventListener('keydown',D.key,true);
+  // the second half of a double tap on Save lands on this box: it must not type a digit or choose a name
+  D.young=true;setTimeout(function(){D.young=false;},600);
+  D.ov.addEventListener('click',function(e){if(D.young&&e.detail>1){e.stopPropagation();e.preventDefault();}},true);
   // the login changed or the page was left under the box: nothing is saved
   D.watch=setInterval(function(){if(_qcsUser()!==D.user)_qcsPinClose();},500);
   _qcsPin=D;
