@@ -2049,3 +2049,4 @@
 - The rule of `vendor_book` is live (1 Jan 2027, 10:34 UTC, md5 6c7a330b). In this order: PR 319, rule of `fabric_book`, this branch with that rule in firestore.rules, then Afnan sets up the suppliers, then the count.
 - `tools/rules/publish/propose.js` does not hand over the readable copy of a shortened live text, so it stops with CONFLICT on any function name. Worked around outside the repo; the tool is worth a fix.
 - The fabric rule leaves 943 B free: room must be made before the next rule.
+- With that rule in firestore.rules the name guard counts one more `afnan` there (only he enters prices, the rules have no helper for one person): raise it by one in tests/name-guard-allow.json. Scripts for both steps: project files, fabric-suppliers/release/rule.
