@@ -255,7 +255,9 @@ async function _phQcwAddLotOnce(poId,input,opts){
         {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
-        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
+        let lotBundles=bc.bundles;
+        {const bx=typeof qcv1LotBundles==='function'?qcv1LotBundles(po,a.u,bc.bundles,o.checks):null;if(bx){if(bx.error)throw _phRefuse('invalid',bx.error);lotBundles=bx.bundles;}}   // QC flow v1: the eight checks of each bundle, stored inside its item
+        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:lotBundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
         const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:Object.assign({lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r},sg&&sg.employeeId?{employeeId:sg.employeeId}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
@@ -275,7 +277,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         // QC M3: a flow:2 save by QC ops also writes ONE entry document (js/qc-write.js), bound to qcEntryCount + 1 on the PO; its id is the lot's (same ms + rand)
         if(typeof qcwLogs==='function'&&qcwLogs(po,a.u)){
           const eid=qcwLotEntryId(lot.id);
-          const eb=eid?qcwBuild(poId,po,{u:a.u,name:ctx.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total,bundles:sg&&!sg.error?bc.bundles:undefined,note:sg&&sg.tag?sg.tag:undefined}):{error:'bad lot id'};
+          const eb=eid?qcwBuild(poId,po,{u:a.u,name:ctx.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total,bundles:sg&&!sg.error?lotBundles:undefined,note:sg&&sg.tag?sg.tag:undefined}):{error:'bad lot id'};
           if(eb.error)throw _phRefuse('invalid',eb.error);
           ppatch.qcEntryCount=qcwNextCount(po);
           tx.set(doc(db,'po_qc_entries',eid),eb.data);

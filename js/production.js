@@ -242,9 +242,12 @@ window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.inne
 window.packRecord=async function(fbKey){
   if(_qcQaRefused())return;
   if(_qcRoleRefused())return;
+  const opts=arguments[1]||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} (qc-pin); the Older POs screen passes it once it asks for the PIN
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   if(po.flow===2){showToast(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.',true);return;}   // QC Department Phase 1
+  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,Date.now(),'older'):null;
+  if(pw&&pw.error){showToast(pw.error,true);return;}
   const cut=poCutBySize(po),rec=poReceivedBySize(po);
   const entries=[];let over=false;
   PO_FLOW_SIZES.forEach(sz=>{
@@ -266,7 +269,7 @@ window.packRecord=async function(fbKey){
       merged=null;
       const live=await _qcLivePo(tx,poRef,po.id);
       if(live.flow===2)throw _qcRefusal(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.');
-      const newEntries=entries.map(e=>({id:receiptId+'-'+e.size,receiptId,size:e.size,qty:e.qty,ts,by:session.name}));
+      const newEntries=entries.map(e=>Object.assign({id:receiptId+'-'+e.size,receiptId,size:e.size,qty:e.qty,ts,by:pw&&pw.byName?pw.byName:session.name},pw&&pw.employeeId?{emp:pw.employeeId}:{}));
       merged=(Array.isArray(live.packingReceipts)?live.packingReceipts:[]).concat(newEntries);
       tx.update(poRef,{packingReceipts:merged});
     });
@@ -384,8 +387,11 @@ async function _stnFloorNow(){
 window.bookTransfer=async function(fbKey){
   if(_qcQaRefused())return;
   if(_qcRoleRefused())return;
+  const opts=arguments[1]||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} (qc-pin) for a new-style PO
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
+  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,Date.now(),'stn'):null;   // checked BEFORE a transfer number is used
+  if(pw&&pw.error){showToast(pw.error,true);return;}
   const entries=[];
   PO_FLOW_SIZES.forEach(sz=>{const el=document.getElementById('bc-in-'+sz);if(!el)return;const q=parseInt(el.value)||0;if(q<=0)return;entries.push({size:sz,qty:q});});
   if(!entries.length){showToast('Enter at least one quantity.',true);return;}
@@ -405,7 +411,7 @@ window.bookTransfer=async function(fbKey){
     const total=entries.reduce((a,e)=>a+e.qty,0);
     let mergedT=null;
     const made=await _qcMint(()=>createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
-      build:(n,transferId)=>({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:session.name,ts,status:'booked'}),
+      build:(n,transferId)=>Object.assign({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:pw&&pw.byName?pw.byName:session.name,ts,status:'booked'},pw&&pw.employeeId?{emp:pw.employeeId}:{}),
       reads:async tx=>{
         const live=await _qcLivePo(tx,poRef,po.id);
         const avail=poToBarcodeBySize(live);
@@ -416,7 +422,7 @@ window.bookTransfer=async function(fbKey){
       writes:(tx,m)=>{
         const live=(typeof m.pre.data==='function'?(m.pre.data()||{}):{});
         const stamp=_qcRowStamp(live,now);
-        const newEntries=entries.map(e=>Object.assign({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:session.name},stamp));
+        const newEntries=entries.map(e=>Object.assign({id:m.id+'-'+e.size,transferId:m.id,size:e.size,qty:e.qty,ts,by:pw&&pw.byName?pw.byName:session.name},stamp,pw&&pw.employeeId?{emp:pw.employeeId}:{}));
         mergedT=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).concat(newEntries);
         tx.update(poRef,{stockTransfers:mergedT});
       }
@@ -425,7 +431,7 @@ window.bookTransfer=async function(fbKey){
     if(mergedT)_qcPatchPo(fbKey,{stockTransfers:mergedT});
     await logActivity('Stock transfer',`${transferId} — ${po.id} ${entries.map(e=>e.size+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     if(typeof printDocument==='function'){
-      try{printDocument({type:'stock-transfer',data:{id:transferId,documentNumber:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,fromLabel:'Packing (Faizan)',toLabel:'Warehouse',issuedBy:session.name},filename:`stock-transfer-${transferId}.pdf`});}catch(_pe){console.warn('[production] transfer print failed',_pe);}
+      try{printDocument({type:'stock-transfer',data:{id:transferId,documentNumber:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,fromLabel:'Packing (Faizan)',toLabel:'Warehouse',issuedBy:pw&&pw.byName?pw.byName:session.name},filename:`stock-transfer-${transferId}.pdf`});}catch(_pe){console.warn('[production] transfer print failed',_pe);}
     }
     // Umair notification is wired in Phase 7.
     showToast(`${transferId} booked ✓ — ${total} pcs`);
@@ -659,6 +665,8 @@ window.qcRecord=async function(fbKey,opts){
   const entries=[];let sum=0;
   QC_BUCKETS.forEach(b=>{const q=parseInt(document.getElementById('qc-in-'+b.key)?.value)||0;if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
   if(!sum){showToast('Enter at least one quantity.',true);return;}
+  const fv=typeof qcv1SortFault==='function'?qcv1SortFault(po,session.u,entries,opts.fault):null;   // QC flow v1 (switch off or an older PO = null): a bucket that is not plain QC Passed needs a fault type
+  if(fv&&fv.error){showToast(fv.error,true);return;}
   if(_qcOfflineRefused())return;
   const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
@@ -680,12 +688,12 @@ window.qcRecord=async function(fbKey,opts){
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{}));
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},fv&&fv.faults[e.kind]?{fault:fv.faults[e.kind]}:{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
       const patch={qcDispositions:merged};
       if(eref){
         const buckets={};entries.forEach(e=>{buckets[e.kind]=e.qty;});
-        const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum,note:sg&&sg.tag?sg.tag:undefined});
+        const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum,note:fv&&fv.summary?_qcv1Note(fv.summary,sg&&sg.tag?sg.tag:''):(sg&&sg.tag?sg.tag:undefined),fault:fv&&fv.single?fv.single:undefined});
         if(eb.error)throw _qcRefusal(eb.error);
         entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;
         tx.set(eref,eb.data);

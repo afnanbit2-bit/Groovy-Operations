@@ -1983,3 +1983,14 @@
 - Gotcha: qcUndoRework keeps the old "only a manager (ops/owner) undoes another person's entry" rule; the QC manager cannot undo a station's entry.
 - Rules: client-only in v1. A rules clause on rework/rework_undo entries costs +122 B (255,847 -> 255,969; 31 B spare) but cannot stop the pos.qcDispositions rows (pos update is not field-gated), so it is half a lock.
 - Mock-to-code table: /mnt/project-files/qc-rules/mock-to-code.md
+
+## QC flow v1, writer/helper layer 2 (2 Jan 2027, branch claude/project-thread-ivken1, switch still OFF, no UI)
+- PIN client: js/qc-v1-pin.js (qcv1GetPin, qcv1PinAdmin.set/reset/status, qcv1PinNeeded, qcv1ForgetPins); askPin() callback = the keypad later; stamp cached per person+login, 30 s margin; PIN never stored/logged.
+- Missing bundle: QCF_BUNDLE_DECISIONS (hold, ask_production, close_short, found, remake) in qc-flow.js; found needs opts.found [{id,size}], remake sets data.expected 'later'; writer counts nothing.
+- Sort fault: qcv1SortFault (qc-v1-write.js); qcRecord opts.fault (string or {bucket:type}); row `fault`, entry `fault` (type or 'mixed') + list in `note`. Needs no new rule (fault/note allowed keys).
+- Checks: qcfBundleCheckEncode/Decode (qc-flow.js), qcv1LotBundles; phQcAddLot opts.checks stores k/m/n/f/d INSIDE each bundle item (lot + receive entry `bundles`, list of 60, any shape inside). 0 rules bytes.
+- Due: qcv1DueInfo(po,recon,lots,policy,today). Live day = recon.cutLock.lockedAt/cutAt, else po.cutAt (ASSUMPTION, no single live field).
+- Packing stamp: qcv1PackWho; bookTransfer (new-style PO) and packRecord (older PO) take opts via arguments[1] (signature unchanged: tests mutate the source text). Rows/STN doc get `emp`, by = "Name (Station)".
+- Tests: tests/qc-v1-build.test.js, tests/qc-v1-handover.test.js; kit got o.fault / o.checks / o.pin on dispose, receive, transfer, legacyReceive.
+- Gotcha: existing qc-v1-writers sort tests now pass a fault (required when ON). sw.js v621.
+- Gaps: stock_transfers stays 'booked' (no receiver writer), no B-stock carton sign-off, no count-out-of-ironing, no A-stock box count, no complaint writer, no STN Draft state.

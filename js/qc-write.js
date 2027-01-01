@@ -79,6 +79,7 @@ function qcwBuild(poId,po,ctx,f){
     const bk=Object.keys(f.buckets||{});
     if(!bk.length||bk.some(function(k){return QCW_BUCKETS.indexOf(k)<0;}))return{error:'a disposition entry names only the five buckets'};
     d.size=f.size;d.buckets=JSON.parse(JSON.stringify(f.buckets));
+    if(typeof f.fault==='string'&&f.fault)d.fault=f.fault.slice(0,40);   // QC flow v1: the fault type of a sort (the one type, or 'mixed'); the v2 rules allow fault (1 to 40 characters)
   }
   if(typeof f.note==='string'&&f.note.trim())d.note=f.note.trim().slice(0,200);   // QC flow v1: the person's tag "[emp ...]" (the v2 rules: note up to 200)
   return{id:f.id,data:d};
