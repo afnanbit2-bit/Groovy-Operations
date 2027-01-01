@@ -19,7 +19,7 @@ const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const ALLOWED=['afnan','ammar','mustafa','faizan','haris'];
-const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js'];
+const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js','js/accounts.js'];
 const GOLDEN=path.join(__dirname,'fixtures','qc-retire-nav-golden.json');
 const md5=s=>crypto.createHash('md5').update(String(s)).digest('hex');
 
@@ -38,6 +38,7 @@ function sheets(b){
 }
 // 19 Dec 2026: every account now has an HRM entry (sidebar item, phone button or More-sheet item). The golden predates it, so the comparison
 // strips exactly those three fragments; everything else stays byte-for-byte.
+// 31 Dec 2026: the golden of arfat and raees was written again: their Accounts left the Store list and is an entry of its own (tests/accounts.test.js).
 const noHrm=x=>String(x).replace(/\s*<div class="nav-divider"><\/div>\s*<div class="nav-item" id="nav-hrm-link"[^>]*>[\s\S]*?<\/span><\/div>/g,'').replace(/<button class="mob-nav-btn" id="mobnav-hrm"[\s\S]*?<\/button>/g,'').replace(/<button class="mob-sheet-item"[^>]*openHRMPortal[\s\S]*?<\/button>/g,'');
 function snap(u){
   const b=bootNav(u);

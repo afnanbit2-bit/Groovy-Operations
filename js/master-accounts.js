@@ -47,9 +47,6 @@ const MA_PAGES=[
   {id:'ma-ledger',label:'Ledger'},
   {id:'ma-close',label:'Close & audit'}
 ];
-// A detail page lights its parent in the nav.
-const _MA_PARENT={'ma-holder':'ma-money','ma-party':'ma-parties'};
-function maNavItems(){return maCanSee()?MA_PAGES.map(p=>({id:p.id,label:p.label,iconName:'money'})):[];}
 
 /* ── Firestore references — literal collection names, so the invariants
    test sees every collection this file touches. ──────────────────────── */
@@ -516,7 +513,17 @@ function _maNeedsRelock(){
 function _maUnlocked(how){
   _maUnlockedAt=Date.now();_maTouch();
   _maAuditQuiet('enter',null,'Unlocked with '+how);_maEnterLogged=true;
-  maRenderPage(_maPage);
+  if(typeof currentPage!=='undefined'&&currentPage==='accounts')renderPage('accounts');else maRenderPage(_maPage);
+}
+/* The pages behind the lock: every ma-* page, and Accounts > Overview (js/accounts.js), which shows figures of the books. */
+function _maLockedPage(){return typeof currentPage!=='undefined'&&(String(currentPage).startsWith('ma-')||currentPage==='accounts');}
+/* Asked before such a page is drawn. false = the lock is on the screen instead. */
+function maGate(){
+  if(_maNeedsRelock()){_maShowLock();return false;}
+  _maLockShown=false;
+  _maTouch();
+  if(!_maEnterLogged){_maEnterLogged=true;_maAuditQuiet('enter',null,'Opened Master Accounts');}
+  return true;
 }
 /* THE LOCK IS ASKED EVERYWHERE, never only on navigation (M1.6b, security
    F5). It used to be read in maRenderPage alone, and the activity bump
@@ -564,7 +571,7 @@ function _maCardRelock(){
    timer, a tap). true = the lock is on screen. */
 function _maRelockCheck(){
   _maCardRelock();
-  if(typeof currentPage==='undefined'||!String(currentPage).startsWith('ma-')||!maCanSee())return false;
+  if(!_maLockedPage()||!maCanSee())return false;
   return !_maMayPaint();
 }
 if(typeof document!=='undefined'&&document.addEventListener){
@@ -572,7 +579,7 @@ if(typeof document!=='undefined'&&document.addEventListener){
   // or a key while the lock is due (or showing) shows the lock instead.
   const bump=()=>{
     if(_maDeadCheck())return;
-    if(typeof currentPage==='undefined'||!String(currentPage).startsWith('ma-')||!maCanSee()){_maCardRelock();return;}
+    if(!_maLockedPage()||!maCanSee()){_maCardRelock();return;}
     if(_maRelockCheck())return;
     if(Date.now()-_maLastTouch>15000)_maTouch();
   };
@@ -976,10 +983,7 @@ function maRenderPage(id){
   if(!maCanSee()){m.innerHTML='<div class="ma-page"><div class="ma-errcard">Master Accounts is for Afnan and Ammar.</div></div>';return;}
   if(_maPage!==id){_maRail=null;_maLedgerShown=50;}
   _maPage=id;
-  if(_maNeedsRelock()){_maShowLock();return;}
-  _maLockShown=false;
-  _maTouch();
-  if(!_maEnterLogged){_maEnterLogged=true;_maAuditQuiet('enter',null,'Opened Master Accounts');}
+  if(!maGate())return;
   if(!maLoaded){
     m.innerHTML=_maSkeleton();
     maLoad().then(()=>{if(typeof currentPage==='undefined'||currentPage===id)_maPaint();});
@@ -997,8 +1001,6 @@ function _maPaint(){
   m.innerHTML=_maPageHTML(_maPage);
   _maRailParcelsLoad();
   _maCourierScroll();
-  const parent=_MA_PARENT[_maPage];
-  if(parent){const n=document.getElementById('nav-'+parent);if(n&&n.classList)n.classList.add('on');}
 }
 function _maPageHTML(id){
   const errs=_maCoreErrs();
@@ -1021,8 +1023,8 @@ function _maPageHTML(id){
   const rail=_maRailHTML();
   return `<div class="ma-shell${rail?' rail-open':''}"><div class="ma-page">${main}</div>${rail}</div>`;
 }
-window.maRetry=function(){maLoad(true).then(_maPaint);};
-window.maRefresh=function(){_maToast('Refreshing…');maLoad(true).then(_maPaint);};
+window.maRetry=function(){maLoad(true).then(_maPaintIfHere);};
+window.maRefresh=function(){_maToast('Refreshing…');maLoad(true).then(_maPaintIfHere);};
 
 /* ═══ Today ═══════════════════════════════════════════════════════════════ */
 let _maAllConcerns=false;
