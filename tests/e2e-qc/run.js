@@ -3,8 +3,8 @@
    REFUSES TO START (exit 1) unless tests/e2e-qc/guard.js is satisfied; aborts every request that leaves this machine and FAILS if one goes to a Firebase / Google API host.
    The app is pointed at the emulators by js/env.js itself (?env=emulator on 127.0.0.1): no served file is edited. Made-up accounts and POs only (PO-99xx, EX- names).
    Screens of the new flow do not exist yet (mock not approved): where a step has no screen it drives the real window function (phQcAddLot, qcResolveRework, qcUndoRework,
-   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". NOT covered: the qc-pin server function and the station logins (qcteam, packing need a
-   sign-up account + Netlify function; see TEST-COPY-SCRIPT.md), the real rules publish, a phone. */
+   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". NOT covered: the qc-pin server function and the station logins (the PIN function IS covered now (step 7: the real qc-pin.js behind a local HTTP server, tests/e2e-qc/fn-server.js + pin-e2e.js); NOT covered: the typed login
+   form for the station logins, the real rules publish, a phone. */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
 const G = require('./guard.js');
@@ -20,7 +20,7 @@ if (!start.ok || envProject !== PROJECT) {
   process.exit(1);
 }
 const FS = process.env.FIRESTORE_EMULATOR_HOST, AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-const PASS = 'Emu-Only-Pw-4471-xqz!';
+const PASS = 'Emu-' + require('crypto').randomBytes(9).toString('hex') + '!';   // made up per run, valid only in this run's Auth emulator
 const OWNER = 'afnan';
 let pass = 0, fail = 0;
 const check = (name, ok, extra) => { if (ok) { pass++; console.log('  ok   ' + name); } else { fail++; console.log('  FAIL ' + name + (extra !== undefined ? '   -> ' + (typeof extra === 'string' ? extra : JSON.stringify(extra)).slice(0, 400) : '')); } };
@@ -75,7 +75,7 @@ function serve() {
   console.log('QC v1 end-to-end on the EMULATORS (project ' + PROJECT + '; Firestore ' + FS + ', Auth ' + AUTH + '; rules ' + (process.env.QC_E2E_RULES || '?') + ')');
 
   step('1. seed: made-up accounts and POs (emulator only)');
-  const people = ['afnan', 'ammar', 'mustafa', 'shahmeer', 'qcteam', 'packing', 'claude'];
+  const people = ['afnan', 'ammar', 'mustafa', 'shahmeer', 'qcteam', 'packing', 'claude', 'haris'];
   const acc = {}; for (const u of people) acc[u] = await makeAccount(u);
   check('accounts made in the Auth emulator: ' + people.join(', '), people.every(u => acc[u].idToken));
   const PO = 'PO-9901', PX = 'PO-9902';
@@ -185,6 +185,15 @@ function serve() {
     check('the PO is completed and keeps stockTransfers summing to 93', !!poAfter && (poAfter.stockTransfers || []).reduce((n, x) => n + x.qty, 0) === 93, poAfter && { cs: poAfter.currentStage, st: poAfter.stockTransfers });
     const bad = errs.filter(e => !/^console: Failed to load resource/.test(e));
     check('no page errors in the OFF run', bad.length === 0, bad.slice(0, 3));
+
+    step('7. the QC PIN function: the real qc-pin.js over local HTTP (emulators), direct and through the page (tests/e2e-qc/pin-e2e.js)');
+    const { startFnServer } = require('./fn-server.js');
+    const refused = await startFnServer({ env: Object.assign({}, process.env, { FIRESTORE_EMULATOR_HOST: 'firestore.googleapis.com:443' }), projectId: PROJECT }).then(() => false, e => e.refused === true);
+    const refused2 = await startFnServer({ env: process.env, projectId: 'groovy-gatepass' }).then(() => false, e => e.refused === true);
+    check('the function server REFUSES to start on a non-local Firestore host, and on a non-demo project id', refused && refused2);
+    const fn = await startFnServer({ env: process.env, projectId: PROJECT });
+    try { await require('./pin-e2e.js').runPinE2E({ check, step, base, ctx, acc, PASS, AUTH, fn, adminList, asUser }); }
+    finally { await fn.close(); }
   } catch (e) {
     check('the run completed', false, String(e && e.stack || e).split('\n').slice(0, 4).join(' | '));
   }

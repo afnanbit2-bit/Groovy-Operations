@@ -143,6 +143,38 @@ async function body(env, errs) {
   const hashes = Object.values(env.cols.qc_pins).map(x => x.hash).concat(Object.values(env.cols.qc_pins).map(x => x.salt));
   s.ok('status carries no hash, salt or count', hashes.every(h => r.raw.indexOf(h) < 0) && !/"hash"|"salt"|"fails"/.test(r.raw));
 
+  s.section('people: the by-name list, roster people only, managers only');
+  r = await P('shahmeer', { action: 'people' });
+  const want = Object.keys(core.ROSTER).map(id => ({ employeeId: id, displayName: core.ROSTER[id].name, role: core.ROSTER[id].role, station: core.ROSTER[id].stations[0] }));
+  s.ok('the QC manager gets exactly {employeeId, displayName, role, station} for every roster person', r.code === 200 && J(r.body.people) === J(want) && r.body.people.length === 7 && r.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station'), J(r.body).slice(0, 200));
+  s.ok('only QC and Packing roles are listed (no manager-of-managers, no owner, no stranger)', r.body.people.every(p => ['qc_checker', 'packing', 'qc_manager'].indexOf(p.role) > -1) && !r.body.people.some(p => p.employeeId === E.afnan || p.employeeId === E.mustafa || p.employeeId === E.claude));
+  s.ok('the answer carries no hash, salt, count, lock or PIN flag', !/"hash"|"salt"|"fails"|"locked"|"hasPin"|"lockedAt"/.test(r.raw));
+  s.ok('the ops manager and an owner may read it', (await P('mustafa', { action: 'people' })).code === 200 && (await P('afnan', { action: 'people' })).code === 200);
+  s.eq('a checker is refused', (await P('haris', { action: 'people' })).code, 403);
+  s.eq('the QC Team station is refused', (await P('qcteam', { action: 'people' })).code, 403);
+  s.eq('the Packing station is refused', (await P('packing', { action: 'people' })).code, 403);
+  s.eq('the view-only account is refused', (await P('claude', { action: 'people' })).code, 403);
+  s.eq('an acting token is refused', (await P('acting', { action: 'people' })).code, 403);
+  s.eq('a bad token is 401', (await P('nobody-token', { action: 'people' })).code, 401);
+  const readEmp = []; const realColl = env.db.collection;
+  env.db.collection = function (n) { readEmp.push(n); return realColl.apply(this, arguments); };
+  await P('shahmeer', { action: 'people' });
+  env.db.collection = realColl;
+  s.ok('people reads no collection at all (the private employees collection is never touched)', readEmp.length === 0, readEmp.join());
+
+  s.section('reset hierarchy');
+  const canSet = async (tok, id) => (await P(tok, { action: 'set', employeeId: id, pin: NEW })).code === 200;
+  const canReset = async (tok, id) => (await P(tok, { action: 'reset', employeeId: id })).code === 200;
+  s.ok('QC manager: sets a checker, a packer, resets a checker, resets a packer', await canSet('shahmeer', E.haris) && await canSet('shahmeer', E.basit) && await canReset('shahmeer', E.haris) && await canReset('shahmeer', E.basit));
+  s.ok('QC manager: NOT their own (set and reset)', !(await canSet('shahmeer', E.shahmeer)) && !(await canReset('shahmeer', E.shahmeer)));
+  // a second QC manager: the roster is frozen, so load the lib with Rida made a QC manager
+  const src2 = fs.readFileSync(path.join(__dirname, '..', 'netlify', 'lib', 'qc-pin-core.js'), 'utf8').replace("name: 'Rida',     role: 'qc_checker'", "name: 'Rida',     role: 'qc_manager'");
+  const m2 = { exports: {} }; new Function('module', 'exports', 'require', src2)(m2, m2.exports, require);
+  s.ok('(modified roster with a second QC manager) a QC manager cannot manage another QC manager, nor themself; the ops manager and owners can', src2 !== fs.readFileSync(path.join(__dirname, '..', 'netlify', 'lib', 'qc-pin-core.js'), 'utf8') && m2.exports.ROSTER[E.rida].role === 'qc_manager' && m2.exports.canManagePinOf('shahmeer', E.rida) === false && m2.exports.canManagePinOf('shahmeer', E.shahmeer) === false && m2.exports.canManagePinOf('mustafa', E.rida) === true && m2.exports.canManagePinOf('afnan', E.rida) === true && m2.exports.canManagePinOf('shahmeer', E.haris) === true);
+  s.ok('Operations Manager: anyone\'s PIN (QC manager, checker, packer), set and reset', await canSet('mustafa', E.shahmeer) && await canReset('mustafa', E.shahmeer) && await canSet('mustafa', E.haris) && await canSet('mustafa', E.faizan) && await canReset('mustafa', E.faizan));
+  s.ok('Owner: anyone\'s PIN too', await canSet('afnan', E.shahmeer) && await canReset('afnan', E.shahmeer) && await canSet('afnan', E.rida) && await canReset('afnan', E.rida));
+  s.ok('checkers, stations and the view-only account cannot set or reset anybody', !(await canSet('haris', E.rida)) && !(await canSet('qcteam', E.rida)) && !(await canReset('packing', E.faizan)) && !(await canSet('claude', E.rida)));
+
   s.section('attempt log: who, when, result, never the PIN');
   const rows = logRows();
   s.ok('every verify / set / reset left one entry', rows.length > 30);
@@ -224,6 +256,9 @@ async function body(env, errs) {
   s.ok('the roster block is identical in the browser module and the function lib (ids, names, roles, stations)', J(browserRoster) === J(core.ROSTER), J(browserRoster).slice(0, 160));
   s.ok('every roster station is a login both sides know', Object.values(core.ROSTER).every(p => p.stations.every(st => core.PEOPLE[st] !== undefined && core.canRecord(st))));
   s.ok('same people may set a PIN, for every roster person and every login', Object.keys(core.ROSTER).every(id => Object.keys(core.PEOPLE).every(u => core.canManagePinOf(u, id) === a.run('qcfCanManagePin(' + J(u) + ',' + J(id) + ')'))));
+  const a2 = harness.loadApp({ files: [] });
+  for (const f of ['js/ph-core.js', 'js/qc-flow.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace("name:'Rida',    role:'qc_checker'", "name:'Rida',    role:'qc_manager'"), a2.ctx, { filename: f });
+  s.ok('(modified roster, second QC manager) the browser rule matches the server: QC manager cannot manage another QC manager or self, ops manager and owner can', a2.run('qcfPerson("EMP-PLACEHOLDER-rida").role') === 'qc_manager' && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-rida")') === false && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-shahmeer")') === false && a2.run('qcfCanManagePin("mustafa","EMP-PLACEHOLDER-rida")') === true && a2.run('qcfCanManagePin("afnan","EMP-PLACEHOLDER-rida")') === true && a2.run('qcfCanManagePin("shahmeer","EMP-PLACEHOLDER-haris")') === true);
   s.ok('same person / station rule', Object.keys(core.ROSTER).every(id => Object.keys(core.PEOPLE).every(u => core.mayActUnder(id, u) === a.run('qcfMayActUnder(' + J(id) + ',' + J(u) + ')'))));
   s.ok('same employee-id rule on odd inputs', ['constructor', '__proto__', '', null, 'EMP-1', 'EMP-PLACEHOLDER-haris', ' EMP-PLACEHOLDER-haris'].every(x => core.employeeOk(x) === a.run('qcfEmployeeOk(' + J(x) + ')')));
   s.ok('user-key rules agree on odd inputs', ['Haris@GROOVY.OP', 'haris@x.com', 'constructor', '__proto__', '', null, ' shahmeer '].every(u => core.userKey(u) === a.run('qcfUserKey(' + J(u) + ')')));

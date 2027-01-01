@@ -58,6 +58,12 @@ function canManagePinOf(caller, employeeId) {
   return r === 'ops_manager' || r === 'owner';
 }
 
+// The `people` action's rows: ONLY {employeeId, displayName, role, station} for the roster people (QC and Packing roles). `station` is the person's home
+// login (the first of their stations). Built field by field from the roster block: nothing else can leak into the answer.
+function peopleRows() {
+  return Object.keys(ROSTER).map(id => ({ employeeId: id, displayName: ROSTER[id].name, role: ROSTER[id].role, station: ROSTER[id].stations[0] }));
+}
+
 function formatOk(pin) { return typeof pin === 'string' && /^\d{4,6}$/.test(pin); }
 function kdf(pin, salt, iter) {
   return new Promise((res, rej) => crypto.pbkdf2(pin, salt, iter, 32, 'sha256', (e, k) => (e ? rej(new Error('kdf')) : res(k.toString('hex')))));
@@ -132,5 +138,5 @@ function verifyStamp(stamp, secret, nowMs) {
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, formatOk,
+module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };
