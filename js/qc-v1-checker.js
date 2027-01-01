@@ -1,7 +1,9 @@
 /* QC flow v1: the QC checker's screens (ck-home, ck-recv, ck-bundle, ck-sort, ck-rework). Names _qcsck. Classic script, loaded after js/qc-v1-ui.js, whose header is the contract.
    Each screen is one qcsRegister({id, render}); nothing here runs while the switch is off.
-   Bundles: a bundle is one lot of one bundle (phQcAddLot). The id of the lot is fixed when the form opens (now + rand in the draft), so a retry after a lost answer finds the same lot.
-   Sort and rework: qcRecord and qcResolveRework answer with a toast only. _qcsckClassic listens to that answer and, when it is not a plain yes or no, reads the PO from the server. */
+   Bundles: a bundle is one lot of one bundle (phQcAddLot). The id of a save (qcsOp) is fixed while its contents stay the same, so a retry after a lost answer finds the same lot.
+   Sort and rework: qcRecord and qcResolveRework answer with a toast only (qcsEar).
+   A PO that has live lots by size, without bundle numbers (qcfOldStyleLots), is finished that way: no bundle is opened on it. */
+const QCSCK_NO_NAME='Your PIN is checked, but a void cannot keep your name yet: it shows the login.';
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 function _qcsckNum(v){const n=Number(v);return isFinite(n)?n:0;}
@@ -10,9 +12,8 @@ function _qcsckInch(s){const t=String(s===undefined||s===null?'':s).trim().repla
 function _qcsckPcs(n){return n+(n===1?' piece':' pieces');}
 function _qcsckBun(n){return n+(n===1?' bundle':' bundles');}
 function _qcsckB(id){return/^\d/.test(String(id))?'B-'+id:String(id);}   // as on the ticket
-function _qcsckBKey(s){return String(s).trim().toLowerCase().replace(/^(b-?|#)(?=\d)/,'').replace(/^0+(?=\d)/,'');}
+function _qcsckTyped(s){return String(s).trim().replace(/^#/,'').replace(/^b-(?=\d)/i,'');}   // and back: the "B-" these screens print is not part of the number
 function _qcsckSum(m){return Object.keys(m||{}).reduce(function(a,k){return a+_qcsckNum(m[k]);},0);}
-function _qcsckRand(){let s='';while(s.length<4)s+='0123456789abcdefghijklmnopqrstuvwxyz'.charAt(Math.floor(Math.random()*36));return s;}
 function _qcsckSay(btn,key,text){_qcsSay(_qcsSlot(btn,key),key,text,'alert');}   // a refusal before the PIN is asked
 // after a good save: the typed values go, and so does the focus (some phones leave it in the number box, and a live update waits while a box has it)
 function _qcsckDone(key){qcsDraftClear(key);const a=document.activeElement;if(a&&a.blur&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName||''))a.blur();}
@@ -26,25 +27,25 @@ function _qcsckTickets(r){
   const b=typeof _phqcBundles!=='undefined'?_phqcBundles[r.id]:null;
   if(!b&&typeof phqcLoadBundles==='function')phqcLoadBundles(r.id).then(function(){qcsRepaint();});
   if(!b||b.state!=='ok')return{state:b&&b.state==='error'?'error':'loading',rows:[],wait:[]};
-  const rows=qcdBundleTable(b.rows,r.lots).rows;
-  return{state:'ok',rows:rows,wait:_qcsckWaiting(rows,r.lots)};
+  const rows=qcsTicketRows(b.rows,r.lots),old=qcfOldStyleLots(r.lots).length>0;
+  return{state:'ok',rows:rows,old:old,wait:old?[]:_qcsckWaiting(rows,r.lots)};
 }
 // still to be counted: nothing received on the ticket, and its size is not all in by lots without numbers
 function _qcsckWaiting(rows,lots){
   const got=_qcsckCounted(lots);
-  return rows.filter(function(t){return!got[_qcsckBKey(t.id)]&&!(t.status&&t.status.done);});
+  return rows.filter(function(t){return!got[qcfBundleKey(t.id)]&&!(t.status&&t.status.done);});
 }
 // bundle key -> {lot, item}: the live lot that counted it
 function _qcsckCounted(lots){
   const m=Object.create(null);
-  (lots||[]).forEach(function(l){if(l&&l.status==='live')(l.bundles||[]).forEach(function(b){if(b)m[_qcsckBKey(b.id)]={lot:l,item:b};});});
+  (lots||[]).forEach(function(l){if(l&&l.status==='live')(l.bundles||[]).forEach(function(b){if(b)m[qcfBundleKey(b.id)]={lot:l,item:b};});});
   return m;
 }
 function _qcsckOpen(r){return r.readable&&!r.closed&&r.group!=='out';}
 // what this PO needs from a checker: {count, sort, rework}
 function _qcsckNeeds(r){
   const t=_qcsckOpen(r)?_qcsckTickets(r):{state:'ok',rows:[],wait:[]};
-  return{t:t,count:_qcsckOpen(r)&&(t.state==='ok'&&t.rows.length?t.wait.length>0:r.left>0),sort:_qcsckSum(qcPendingBySize(r.po)),rework:_qcsckSum(qcInReworkBySize(r.po)),
+  return{t:t,count:_qcsckOpen(r)&&(t.state==='ok'&&t.rows.length&&!t.old?t.wait.length>0:r.left>0),sort:_qcsckSum(qcPendingBySize(r.po)),rework:_qcsckSum(qcInReworkBySize(r.po)),
     ask:_qcsckOpen(r)&&r.recv>0&&!phQcAsked(r.po)};
 }
 function _qcsckByDue(a,b){
@@ -61,6 +62,7 @@ function _qcsckCountText(r,t){
   const due=' '+qcsDueText(r.due);
   if(t.state==='loading')return'Cut '+r.cut+', '+r.recv+' counted. Reading the bundle tickets…'+due;
   if(t.state==='error')return'Cut '+r.cut+', '+r.recv+' counted. The bundle tickets could not be read.'+due;
+  if(t.old)return'Cut '+r.cut+', '+r.recv+' counted. This PO is counted by size.'+due;
   if(!t.rows.length)return'Cut '+r.cut+', '+r.recv+' counted. No bundle tickets on this PO.'+due;
   return _qcsckBun(t.rows.length)+', '+(t.wait.length?t.wait.length+' not counted yet.':'all counted.')+due;
 }
@@ -74,10 +76,11 @@ function _qcsckHome(host){
   const cnt=jobs.filter(function(j){return j.n.count;}),sort=jobs.filter(function(j){return j.n.sort>0;}),rw=jobs.filter(function(j){return j.n.rework>0;});
   const ask=jobs.filter(function(j){return!j.n.count&&j.n.ask&&j.n.t.state==='ok';});
   const sum=function(l,k){return l.reduce(function(a,j){return a+j.n[k];},0);};
-  const st=cnt.map(function(j){return j.n.t.state;}),bare=cnt.filter(function(j){return j.n.t.state==='ok'&&!j.n.t.rows.length;});
+  const st=cnt.map(function(j){return j.n.t.state;}),bare=cnt.filter(function(j){return j.n.t.state==='ok'&&(j.n.t.old||!j.n.t.rows.length);}),unread=qcsUnread(d);
   const nb=cnt.reduce(function(a,j){return a+j.n.t.wait.length;},0);
+  if(unread.length)host.appendChild(qcsUnreadAlert(unread));
   host.appendChild(qcsTiles([
-    {label:'Waiting to be counted',n:st.indexOf('error')>-1?'Not read':st.indexOf('loading')>-1?'Reading…':_qcsckBun(nb)+(bare.length?' + '+bare.length+' PO without tickets':''),go:'ck-recv'},
+    {label:'Waiting to be counted',n:st.indexOf('error')>-1||(unread.length&&!cnt.length)?'Not read':st.indexOf('loading')>-1?'Reading…':_qcsckBun(nb)+(bare.length?' + '+bare.length+(bare.length===1?' PO':' POs')+' by size':''),go:'ck-recv'},
     {label:'In rework now',n:_qcsckPcs(sum(rw,'rework')),go:'ck-rework'},
     {label:'Counted, waiting to sort',n:_qcsckPcs(sum(sort,'sort')),go:'ck-sort'}]));
   const go=function(id,text,ur,r){return qcsBtn(text,{ur:ur,big:true,label:text+' '+r.id,on:function(){qcsGo(id,r.id);}});};
@@ -98,6 +101,8 @@ function _qcsckRecv(host,arg){
   host.appendChild(qcsHead('Bundles in: receive and count','بنڈل وصول اور گنتی','Expected against received for each bundle. Open a bundle to count it.'));
   const all=qcsData();
   if(!qcsDataGate(host,all))return;
+  const unread=qcsUnread(all);
+  if(unread.length&&!arg)host.appendChild(qcsUnreadAlert(unread));
   if(!arg){
     _qcsckPick(host,all.rows.filter(_qcsckOpen).sort(_qcsckByDue).map(function(r){
       const n=_qcsckNeeds(r);
@@ -107,32 +112,34 @@ function _qcsckRecv(host,arg){
   }
   const d=qcsPo(arg);
   if(!qcsDataGate(host,d))return;
+  if(!d.rc.ok){host.appendChild(qcsUnreadAlert([{id:arg}]));host.appendChild(qcsAct(qcsBtn('Try again',{big:true,on:qcsRetry}),qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}})));return;}
   const row=all.get(arg),closed=row?row.closed:d.rc.phase==='closed',out=!!row&&row.group==='out';
   const cut=row?row.cut:d.rc.cut?d.rc.cut.total:0,recv=row?row.recv:d.rc.recv?d.rc.recv.total:0;
   const started=_qcsckStarted(d),can=started&&!closed&&!out;
-  const got=_qcsckCounted(d.live),t=d.tickets,wait=_qcsckWaiting(t.rows,d.live);
-  const body=[qcsBar(t.rows.length-wait.length,t.rows.length)];
+  const got=_qcsckCounted(d.live),t=d.tickets,old=qcfOldStyleLots(d.live),wait=old.length?[]:_qcsckWaiting(t.rows,d.live);
+  const body=[old.length?qcsBar(Math.min(recv,cut),cut):qcsBar(t.rows.length-wait.length,t.rows.length)];
   if(closed)body.push(qcsAlert('ok','This PO is closed','Nothing more is counted on it.'));
   else if(out)body.push(qcsAlert('warn','The pieces are not here',row.where+'. They are counted when they are back.'));
   else if(!started)body.push(_qcsckStart(arg));
+  if(old.length&&!closed)body.push(_qcsckOldWhy(d,old));
   if(can&&wait.length)body.push(qcsAct(qcsBtn('Count the next bundle: '+_qcsckB(wait[0].id),{big:true,on:function(){qcsGo('ck-bundle',arg+'/'+wait[0].id);}})));   // on top: a phone shows a long list below
   if(t.state!=='ok')body.push(t.state==='error'?qcsAlert('bad','Not read',t.error):qcsEl('p','qcs-ro','Reading the bundle tickets…'));
   if(t.state==='error')body.push(qcsAct(qcsBtn('Try again',{kind:'outline',on:qcsRetry})));
   if(t.state==='ok'){
     const open=function(id,text,ur,kind){return qcsBtn(text,{ur:ur,kind:kind,label:text+' '+_qcsckB(id),on:function(){qcsGo('ck-bundle',arg+'/'+id);}});};
     const rows=t.rows.map(function(x){
-      const g=got[_qcsckBKey(x.id)],bad=g&&x.recv!==x.exp;
+      const g=got[qcfBundleKey(x.id)],bad=g&&x.recv!==x.exp;
       return{b:_qcsckB(x.id),z:x.size,e:x.exp,r:qcsEl('b','',String(x.recv)),_bad:bad,
         s:bad?qcsBadge('bad','Stopped: count wrong'):g?qcsBadge('ok','Counted'):x.status&&x.status.done?qcsBadge('ok',x.status.text):qcsBadge('mute','Waiting'),
-        o:g?open(x.id,'See','دیکھیں','ghost'):can&&!(x.status&&x.status.done)?open(x.id,'Open','کھولیں','outline'):null};
+        o:g?open(x.id,'See','دیکھیں','ghost'):can&&!old.length&&!(x.status&&x.status.done)?open(x.id,'Open','کھولیں','outline'):null};
     });
-    Object.keys(got).filter(function(k){return!t.rows.some(function(x){return _qcsckBKey(x.id)===k;});}).forEach(function(k){
+    Object.keys(got).filter(function(k){return!t.rows.some(function(x){return qcfBundleKey(x.id)===k;});}).forEach(function(k){
       const i=got[k].item;rows.push({b:_qcsckB(i.id),z:i.size,e:'No ticket',r:qcsEl('b','',String(i.qty)),s:qcsBadge('warn','Counted, no ticket'),o:open(i.id,'See','دیکھیں','ghost')});
     });
     body.push(qcsTable([{k:'b',label:'Bundle'},{k:'z',label:'Size'},{k:'e',label:'Expected',num:1},{k:'r',label:'Received',num:1},{k:'s',label:'Status'},{k:'o',label:'',nolab:1}],rows,{empty:'This PO has no bundle tickets. Use "Lot typed by size" below.'}));
-    if(t.rows.some(function(x){return got[_qcsckBKey(x.id)]&&x.recv!==x.exp;}))body.push(qcsEl('p','qcs-ro','A wrong count is saved as you counted it. It stays on this list and the QC manager decides. Tell them: this screen rings nobody.'));
+    if(t.rows.some(function(x){return got[qcfBundleKey(x.id)]&&x.recv!==x.exp;}))body.push(qcsEl('p','qcs-ro','A wrong count is saved as you counted it. It stays on this list and the QC manager decides. This screen rings nobody: ask the QC manager below.'));
   }
-  host.appendChild(qcsCard({title:_qcsckTitle(d),desc:['Cut '+cut+'. Counted so far ',qcsEl('b','',String(recv)),'. The bar shows bundles counted. '+qcsDueText(d.due)],body:body}));
+  host.appendChild(qcsCard({title:_qcsckTitle(d),desc:['Cut '+cut+'. Counted so far ',qcsEl('b','',String(recv)),'. The bar shows '+(old.length?'pieces':'bundles')+' counted. '+qcsDueText(d.due)],body:body}));
   if(can&&t.state==='ok')host.appendChild(_qcsckBySize(arg,d));
   if(d.live.length)host.appendChild(_qcsckLots(d,closed));
   if(!closed&&!out&&recv>0)host.appendChild(_qcsckAsk(arg,d,wait.length));
@@ -141,24 +148,33 @@ function _qcsckRecv(host,arg){
   next.push(qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}}));
   host.appendChild(qcsAct.apply(null,next));
 }
+// why this PO is not counted by bundle
+function _qcsckOldWhy(d,old){
+  const l=d.live.filter(function(x){return old.indexOf(String(x.id||x.fbKey))>-1;}),n=l.reduce(function(a,x){return a+_qcsckNum(x.total);},0);
+  return qcsAlert('warn','Counted by size: finish it by size',_qcsckPcs(n)+' of this PO '+(n===1?'was':'were')+' counted by size, without bundle numbers. A bundle counted now could count the same pieces twice. Type the rest by size below. To count by bundle, a manager voids '+(l.length===1?'that lot':'those '+l.length+' lots')+' first.');
+}
 function _qcsckStarted(d){return typeof d.po.qcStartedAt==='number'||d.live.length>0;}
 function _qcsckStart(id){
   const key='start:'+id,b=qcsBtn('Start receiving',{ur:'وصولی شروع کریں',big:true,on:function(){
-    qcsSave({btn:b,key:key,label:'To start receiving '+id,run:function(pin){return phQcStartReceiving(id,{pin:pin});},toast:function(r){return r.already?id+' was already started.':'Receiving started for '+id+'.';}});
+    qcsSave({btn:b,key:key,label:'To start receiving '+id,check:{kind:'start',po:id},run:function(pin){return phQcStartReceiving(id,{pin:pin});},toast:function(r){return r.already?id+' was already started.':'Receiving started for '+id+'.';}});
   }});
   return qcsEl('div','',[qcsAlert('','Not started yet','Press Start receiving when the bundles are on your table. Then open each bundle and count it.'),qcsSaveRow(b,key)]);
 }
 // A lot typed by size. The pieces of each bundle come from its ticket when the typed total is what the tickets say; otherwise the person types them per bundle.
+// A number on no ticket is refused while the PO has tickets, unless its ticket was lost: then the reason goes with it, and the save takes the QC manager's PIN only.
 function _qcsckBySizeRead(D,t,lots){
-  const out={bundles:[],error:'',lines:[]},tk=Object.create(null),got=_qcsckCounted(lots),seen={};
-  t.forEach(function(x){tk[_qcsckBKey(x.id)]=x;});
-  const ids=String(D.nos).split(/[\s,;،]+/).filter(Boolean),total=_qcsckWhole(D.n);
+  const out={bundles:[],error:'',lines:[],lost:[]},tk=Object.create(null),got=_qcsckCounted(lots),seen={};
+  t.forEach(function(x){tk[qcfBundleKey(x.id)]=x;});
+  const total=_qcsckWhole(D.n);out.total=total;
+  if(qcfOldStyleLots(lots).length){out.error=!D.size?'Choose the size.':!total?'Type how many pieces you counted.':'';out.old=true;return out;}
+  const ids=String(D.nos).split(/[\s,;،]+/).filter(Boolean).map(_qcsckTyped);
   ids.forEach(function(s){
-    const k=_qcsckBKey(s),x=tk[k];
+    const k=qcfBundleKey(s),x=tk[k];
     if(!out.error&&seen[k])out.error='Bundle '+_qcsckB(s)+' is typed twice.';
     if(!out.error&&got[k])out.error='Bundle '+_qcsckB(s)+' is counted already. Open it in the list to see it.';
     if(!out.error&&x&&D.size&&x.size!==D.size)out.error='The ticket of '+_qcsckB(x.id)+' says size '+x.size+', not '+D.size+'.';
-    seen[k]=1;out.lines.push({k:k,id:x?x.id:s.replace(/^#/,'').slice(0,40),exp:x?x.exp:null});
+    seen[k]=1;if(!x&&t.length)out.lost.push(s);
+    out.lines.push({k:k,id:x?x.id:s.slice(0,40),exp:x?x.exp:null});
   });
   const same=out.lines.length>0&&out.lines.every(function(l){return l.exp!==null;})&&total!==null&&out.lines.reduce(function(a,l){return a+l.exp;},0)===total;
   out.ticket=same;
@@ -174,15 +190,45 @@ function _qcsckBySizeRead(D,t,lots){
     if(miss.length)out.error='Type how many pieces are in '+miss.map(function(l){return _qcsckB(l.id);}).join(', ')+'.';
     else if(sum!==total)out.error='The bundles add up to '+sum+', but you typed '+_qcsckPcs(total)+'. Count again.';
   }
-  out.total=total;
-  out.bundles=out.lines.map(function(l){return{id:String(l.id),size:D.size,qty:l.qty};});
+  const names=out.lost.map(_qcsckB).join(', '),why=D.why.trim();
+  if(!out.error&&out.lost.length&&!D.lost)out.error=names+(out.lost.length===1?' is':' are')+' on no ticket of this PO. Check the number, or choose "Ticket lost".';
+  if(!out.error&&out.lost.length&&why.length<QCF_REASON_MIN)out.error='Write why the ticket is missing, at least '+QCF_REASON_MIN+' characters.';
+  out.bundles=out.lines.map(function(l){return Object.assign({id:String(l.id),size:D.size,qty:l.qty},l.exp===null&&t.length?{noTicket:true,noTicketReason:why}:{});});
   return out;
 }
+// is this lot on the server, live, and what was typed?
+function _qcsckLotCheck(po,op,sizes,bundles){return{kind:'lot',id:phQcLotId(po,op.now,op.rand),sizes:sizes,bundles:bundles.map(function(b){return{id:b.id,qty:b.qty};})};}
+qcsCheck('lot',async function(d){
+  const l=await qcsFresh('po_qc_lots',d.id),bun=function(a){return JSON.stringify((a||[]).map(function(b){return qcfBundleKey(b.id)+':'+b.qty;}).sort());};
+  const siz=function(m){return JSON.stringify(Object.keys(m||{}).sort().map(function(k){return[k,m[k]];}));};
+  if(!l)return{saved:false};
+  if(l.status!=='live')return{saved:false,text:'This count was saved before and then voided. Press save again to count it as new.'};
+  return siz(l.sizes)===siz(d.sizes)&&bun(l.bundles)===bun(d.bundles)?{saved:true}:{saved:false,text:'Another count is on file under this number. Look at "Lots saved on this PO", then press save again.'};
+});
+qcsCheck('start',async function(d){const p=await qcsFresh('pos',d.po);return{saved:!!p&&typeof p.qcStartedAt==='number'};});
+qcsCheck('ask',async function(d){const p=await qcsFresh('pos',d.po),q=p&&p.qcAsk;return{saved:!!q&&q.at>=d.since-2000&&q.recv===d.recv&&q.want===d.want};});
+qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'};});
+qcsCheck('undo',async function(d){return{saved:!!await qcsFresh('po_qc_entries',qcfReworkUndoId(d.id))};});
 function _qcsckBySize(id,d){
-  const key='size:'+id,D=qcsDraft(key,function(){return{size:'',n:'',nos:'',per:{},now:_qcsNow(),rand:_qcsckRand()};});
-  const cut=d.po.cutQty||d.po.sizes||{},sizes=_qcsckSizes(cut),per=qcsEl('div');
+  const key='size:'+id,D=qcsDraft(key,function(){return{size:'',n:'',nos:'',per:{},lost:false,why:''};}),old=qcfOldStyleLots(d.live).length>0;
+  const cut=d.po.cutQty||d.po.sizes||{},sizes=_qcsckSizes(cut),per=qcsEl('div'),lbox=qcsEl('div');let lshown='';
+  const lost=function(r){
+    const names=r.lost.map(_qcsckB).join(', ');
+    if(D.lostFor!==names){D.lostFor=names;D.lost=false;}   // another number: asked again
+    const want=names+(names?D.lost:'');
+    if(want===lshown)return;lshown=want;_qcsClear(lbox);
+    if(!r.lost.length)return;
+    lbox.appendChild(qcsAlert('warn',r.lost.map(_qcsckB).join(', ')+': on no ticket of this PO','Check the number first. Was the ticket really lost?'));
+    lbox.appendChild(qcsSeg({label:'The ticket',value:D.lost,options:[{v:false,label:'I check the number'},{v:true,label:'Ticket lost',kind:'rw'}],on:function(v){D.lost=v;paint();}}));
+    if(!D.lost)return;
+    const i=qcsInput({value:D.why,max:120,placeholder:'for example: torn off in washing',on:function(v){D.why=v;}});i.id='qcsck-sz-why';
+    lbox.appendChild(qcsField('Why is the ticket missing?',i,{req:true,hint:QCF_REASON_MIN+' or more characters.'}));
+    lbox.appendChild(qcsEl('p','qcs-ro','Only the QC manager\'s PIN is accepted for this, on the QC Team station. A checker is refused: ask the QC manager to come and type it.'));
+  };
   const paint=function(){
     const r=_qcsckBySizeRead(D,d.tickets.rows,d.live);_qcsClear(per);
+    if(r.old)return;
+    lost(r);
     if(!r.lines.length||r.ticket){if(r.ticket&&!r.error)per.appendChild(qcsEl('p','qcs-ro','As on the tickets: '+r.lines.map(function(l){return _qcsckB(l.id)+' '+l.exp;}).join(', ')+'.'));return;}
     if(r.lines.length===1)return;
     per.appendChild(qcsEl('p','qcs-ro','The total is not what the tickets say, or a bundle has no ticket. Type the pieces of each bundle.'));
@@ -197,14 +243,17 @@ function _qcsckBySize(id,d){
   const b=qcsBtn('Save lot by size',{ur:'محفوظ کریں',big:true,kind:'outline',on:function(){
     const r=_qcsckBySizeRead(D,d.tickets.rows,d.live);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
-    const z={};z[D.size]=r.total;
+    const z={};z[D.size]=r.total;const op=qcsOp(D,[z,r.bundles]);
     qcsSave({btn:b,key:key,label:'To save '+_qcsckPcs(r.total)+' of size '+D.size+' on '+id,
-      run:function(pin){return phQcAddLot(id,{sizes:z,bundles:r.bundles},{expectedRev:d.recon?d.recon.rev:0,now:D.now,rand:D.rand,pin:pin});},
-      done:function(){_qcsckDone(key);},toast:function(x){return x.already?'This lot was saved already. Nothing was added twice.':'Lot saved: '+_qcsckPcs(r.total)+' of size '+D.size+'.';}});
+      check:_qcsckLotCheck(id,op,z,r.bundles),run:function(pin){return phQcAddLot(id,r.old?{sizes:z}:{sizes:z,bundles:r.bundles},{expectedRev:d.recon?d.recon.rev:0,now:op.now,rand:op.rand,pin:pin});},
+      fail:function(x){if(x.gone)delete D.op;},done:function(){_qcsckDone(key);},toast:function(x){return x.already?'This lot was saved already. Nothing was added twice.':'Lot saved: '+_qcsckPcs(r.total)+' of size '+D.size+'.';}});
   }});
   paint();
+  if(old)return qcsCard({title:'Count the rest by size',body:[
+    qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n)]),qcsSaveRow(b,key),
+    qcsEl('p','qcs-ro','This PO was started without bundle numbers, so none are asked. Count only pieces that are not in a lot yet.')]});
   return qcsCard({title:'Lot typed by size: bundle numbers are still needed',body:[
-    qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n),qcsField('Bundle numbers',nos,{req:true})]),per,qcsSaveRow(b,key),
+    qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n),qcsField('Bundle numbers',nos,{req:true})]),lbox,per,qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','Every lot has bundle numbers, also a lot typed by size. The save refuses a lot with none. The 8 checks are not saved this way: open the bundle for those.')]});
 }
 function _qcsckLots(d,closed){
@@ -223,7 +272,7 @@ function _qcsckAsk(id,d,wait){
   else{
     if(wait)body.push(qcsEl('p','qcs-ro',_qcsckBun(wait)+(wait===1?' is':' are')+' not counted yet. Ask only when no more will come.'));
     const b=qcsBtn('Ask the QC manager to close',{ur:'مینیجر کو بھیجیں',big:true,kind:all?'':'outline',on:function(){
-      qcsSave({btn:b,key:key,label:'To ask the QC manager to close '+id+' at '+m.recv+' of '+m.total,run:function(pin){return phQcAsk(id,{recv:m.recv,want:m.total},{pin:pin});},
+      qcsSave({btn:b,key:key,label:'To ask the QC manager to close '+id+' at '+m.recv+' of '+m.total,check:{kind:'ask',po:id,recv:m.recv,want:m.total},run:function(pin){return phQcAsk(id,{recv:m.recv,want:m.total},{pin:pin});},
         toast:function(r){return r.already?'It was asked already.':'The QC manager is asked to close '+id+'.';}});
     }});
     body.push(qcsSaveRow(b,key));
@@ -238,11 +287,11 @@ function _qcsckVoid(d,l,after){
     const t=why.value.trim();
     if(t.length<PHQC_VOID_REASON_MIN){_qcsckSay(b,key,'Write why, at least '+PHQC_VOID_REASON_MIN+' characters. Nothing was changed.');why.focus();return;}
     const p=qcsPo(id);
-    qcsSave({btn:b,key:key,label:'To void the count of '+(names.join(', ')||'this lot'),run:function(pin){return phQcVoidLot(lot,t,{expectedRev:p.recon?p.recon.rev:undefined,pin:pin});},
+    qcsSave({btn:b,key:key,label:'To void the count of '+(names.join(', ')||'this lot'),check:{kind:'voidlot',id:lot},run:function(pin){return phQcVoidLot(lot,t,{expectedRev:p.recon?p.recon.rev:undefined,pin:pin});},
       done:function(){dlg.close();if(after)after();},toast:'The count is void. Count again from zero.'});
   }});
-  const dlg=qcsDialog({title:'Void this count and recount',text:'The count stays on file as void, with who and why. Nothing is topped up.',
-    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),qcsSaveRow(b,key)],
+  const dlg=qcsDialog({title:'Void this count and recount',text:'The count stays on file as void, with the login, the time and the reason. Nothing is topped up.',
+    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCSCK_NO_NAME):null,qcsSaveRow(b,key)],
     actions:[qcsBtn('Keep the count',{kind:'outline',on:function(){dlg.close();}})]});
   return dlg;
 }
@@ -266,11 +315,14 @@ function _qcsckBundle(host,arg){
   const id=m[1],d=qcsPo(id);
   if(!qcsDataGate(host,d))return;
   const back=function(kind){return qcsBtn('Back to bundles',{big:true,kind:kind||'outline',on:function(){qcsGo('ck-recv',id);}});};
+  if(!d.rc.ok){host.appendChild(qcsUnreadAlert([{id:id}]));host.appendChild(qcsAct(back('')));return;}
   if(d.tickets.state!=='ok'){qcsDataGate(host,{state:d.tickets.state,error:d.tickets.error});return;}
-  const k=_qcsckBKey(m[2]),x=d.tickets.rows.filter(function(y){return _qcsckBKey(y.id)===k;})[0],g=_qcsckCounted(d.live)[k];
+  const k=qcfBundleKey(_qcsckTyped(m[2])),x=d.tickets.rows.filter(function(y){return qcfBundleKey(y.id)===k;})[0],g=_qcsckCounted(d.live)[k];
   const row=all.get(id);
   if(g){_qcsckBundleDone(host,id,d,x,g,row,back);return;}
-  if(!x){host.appendChild(qcsAlert('warn','No ticket for '+_qcsckB(m[2])+' on '+id,'Check the number. A bundle without a ticket is saved with "Lot typed by size".'));host.appendChild(qcsAct(back('')));return;}
+  const old=qcfOldStyleLots(d.live);
+  if(old.length){host.appendChild(_qcsckOldWhy(d,old));host.appendChild(qcsAct(back('')));return;}
+  if(!x){host.appendChild(qcsAlert('warn','No ticket for '+_qcsckB(_qcsckTyped(m[2]))+' on '+id,'Check the number. If its ticket was lost, use "Lot typed by size" on the bundles page: the QC manager saves it with their PIN.'));host.appendChild(qcsAct(back('')));return;}
   if(!row||!_qcsckOpen(row)){host.appendChild(qcsAlert('warn','This bundle cannot be counted now',row&&row.group==='out'?row.where+'.':'The PO is closed or not at QC.'));host.appendChild(qcsAct(back('')));return;}
   if(!_qcsckStarted(d)){host.appendChild(qcsCard({title:_qcsckTitle(d),body:_qcsckStart(id)}));host.appendChild(qcsAct(back()));return;}
   host.appendChild(_qcsckBundleForm(id,d,x,back));
@@ -281,13 +333,16 @@ function _qcsckNext(id,d,cur){
   if(p)l.push(qcsBtn('Sort '+_qcsckPcs(p),{ur:'چھانٹی',big:true,kind:w?'outline':'',on:function(){qcsGo('ck-sort',id);}}));
   return l;
 }
+// the next step of a short or missing bundle: the question to the QC manager is on the bundles page
+function _qcsckAskBtn(id){return qcsBtn('Ask the QC manager',{ur:'مینیجر کو بھیجیں',big:true,kind:'secondary',on:function(){qcsGo('ck-recv',id);}});}
 function _qcsckBundleDone(host,id,d,x,g,row,back){
   const l=g.lot,i=g.item,exp=x?x.exp:null,bad=exp!==null&&i.qty!==exp,dec=i.k!==undefined?qcfBundleCheckDecode(i):null,closed=!!row&&row.closed;
   const failed=dec&&dec.checks?QCF_BUNDLE_CHECKS.filter(function(c){return dec.checks[c.id]&&dec.checks[c.id].ok===false;}):[];
-  const body=[qcsAlert(bad?'bad':'ok',bad?'Stopped: count wrong, '+i.qty+' of '+exp:'Counted: '+_qcsckPcs(i.qty),'By '+(l.byName||l.by)+' on '+_qcdStamp(l.at)+'.'+(bad?' It is saved as you counted it. The QC manager decides about the missing pieces. Tell them: this screen rings nobody.':''))];
+  const body=[qcsAlert(bad?'bad':'ok',bad?'Stopped: count wrong, '+i.qty+' of '+exp:'Counted: '+_qcsckPcs(i.qty),'By '+(l.byName||l.by)+' on '+_qcdStamp(l.at)+'.'+(bad?' It is saved as you counted it. Nobody is told yet: ask the QC manager, who decides about the missing pieces.':''))];
   if(dec)body.push(failed.length?qcsEl('p','',['Not OK: ',qcsEl('b','',failed.map(function(c){return c.label;}).join('. ')),'.']):qcsEl('p','','All 8 checks are OK.'));
   else body.push(qcsEl('p','qcs-ro','This bundle was typed by size, so it has no checks.'));
   const nx=_qcsckNext(id,d,x?x.id:'');
+  if(bad&&!closed)nx.unshift(_qcsckAskBtn(id));
   nx.push(back(nx.length?'outline':''));
   body.push(qcsAct.apply(null,nx));
   host.appendChild(qcsCard({title:_qcsckB(i.id)+' · Size '+i.size+(exp!==null?' · Expected '+exp:' · No ticket'),body:body}));
@@ -339,7 +394,8 @@ function _qcsckFailedNow(D,x){
   return l;
 }
 function _qcsckBundleForm(id,d,x,back){
-  const key='bundle:'+id+'/'+x.id,D=qcsDraft(key,function(){return{n:'',a:{},note:{},ms:[{spec:'',act:''}],fault:null,doubt:false,now:_qcsNow(),rand:_qcsckRand()};});
+  const key='bundle:'+id+'/'+x.id,D=qcsDraft(key,function(){return{n:'',a:{},note:{},ms:[{spec:'',act:''}],fault:null,doubt:false};});
+  const askRow=qcsAct(_qcsckAskBtn(id));
   const sayN=qcsEl('p','qcs-ro'),fbox=qcsEl('div'),notes={},resC=qcsEl('div'),resM=qcsEl('div');
   let shown='';
   const faults=function(){
@@ -352,8 +408,9 @@ function _qcsckBundleForm(id,d,x,back){
   const sync=function(){
     const n=_qcsckWhole(D.n),f=_qcsckFailedNow(D,x);
     _qcsClear(resC);_qcsClear(resM);
-    sayN.textContent=n===null?'Type what you counted. It is not filled in for you.':n===x.exp?'Same as the ticket.':n>x.exp?'More than the ticket ('+x.exp+'). This cannot be saved. Count again.':n===0?'An empty bundle cannot be saved. Tell the QC manager.':
-      (x.exp-n)+' less than the ticket. Counted only part of it? Finish counting first. If '+n+' is all there is, save it: the bundle stops for the QC manager.';
+    sayN.textContent=n===null?'Type what you counted. It is not filled in for you.':n===x.exp?'Same as the ticket.':n>x.exp?'More than the ticket ('+x.exp+'). This cannot be saved. Count again.':n===0?'An empty bundle cannot be saved, and nobody is told. Ask the QC manager.':
+      (x.exp-n)+' less than the ticket. Counted only part of it? Finish counting first. If '+n+' is all there is, save it, then ask the QC manager: this screen rings nobody.';
+    askRow.hidden=n!==0;
     sayN.className=n===null||n===x.exp?'qcs-ro':'qcs-err';
     resC.appendChild(n===null?qcsBadge('mute','Type the count first'):n===x.exp?qcsBadge('ok','OK'):qcsBadge('bad','Not OK'));
     const any=D.ms.some(function(r){return _qcsckInch(r.spec)&&_qcsckInch(r.act);});
@@ -386,57 +443,49 @@ function _qcsckBundleForm(id,d,x,back){
   const b=qcsBtn('Save bundle',{ur:'محفوظ کریں',big:true,on:function(){
     const r=_qcsckSheet(D,x);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
-    const z={};z[x.size]=r.n;
+    const z={},bs=[{id:String(x.id),size:x.size,qty:r.n}];z[x.size]=r.n;const op=qcsOp(D,[z,bs,r.sheet]);
     qcsSave({btn:b,key:key,label:'To save '+_qcsckB(x.id)+' of '+id+': '+_qcsckPcs(r.n),
-      run:function(pin){return phQcAddLot(id,{sizes:z,bundles:[{id:String(x.id),size:x.size,qty:r.n}]},{expectedRev:d.recon?d.recon.rev:0,now:D.now,rand:D.rand,pin:pin,checks:[r.sheet]});},
+      check:_qcsckLotCheck(id,op,z,bs),run:function(pin){return phQcAddLot(id,{sizes:z,bundles:bs},{expectedRev:d.recon?d.recon.rev:0,now:op.now,rand:op.rand,pin:pin,checks:[r.sheet]});},
+      fail:function(a){if(a.gone)delete D.op;},
       done:function(){_qcsckDone(key);},
       toast:function(a){return a.already?_qcsckB(x.id)+' was saved already. Nothing was added twice.':_qcsckB(x.id)+' saved: '+r.n+' of '+x.exp+'.';}});
   }});
+  // a short or empty count that was typed and not saved: nobody knows about it
+  const leave=function(){
+    const n=_qcsckWhole(D.n),go=function(){if(_qcs.dlg)_qcs.dlg.close();qcsGo('ck-recv',id);};
+    if(n===null||n>=x.exp){go();return;}
+    qcsDialog({title:_qcsckB(x.id)+' is not saved',text:'You typed '+n+' of '+x.exp+'. Nobody is told that it is '+(n?'short':'missing')+'. '+(n?'Save the count, or ask':'Ask')+' the QC manager.',
+      actions:[qcsBtn('Stay here',{big:true,on:function(){_qcs.dlg.close();}}),qcsBtn('Ask the QC manager',{big:true,kind:'secondary',on:go}),qcsBtn('Leave',{big:true,kind:'outline',on:go})]});
+  };
   meas();sync();
   return qcsCard({title:_qcsckB(x.id)+' · Size '+x.size+' · Expected '+x.exp,desc:_qcsckTitle(d),body:[
-    sayN,step.el,qcsEl('div','qcs-lst',list),
+    sayN,askRow,step.el,qcsEl('div','qcs-lst',list),
     qcsEl('div','',[qcsEl('div','qcs-card-t','Measure a piece'),mbox]),
     qcsEl('div','qcs-h qcs-act',[qcsEl('span','','Not sure about this bundle?'),doubt]),fbox,
     qcsEl('div','',[qcsEl('div','qcs-card-t',['A piece has a fault ',qcsUr('خرابی')]),qcsEl('p','qcs-ro','Put that piece aside. After this save press Sort: there the piece goes to rework, or to B-stock if it cannot be fixed. The rest of the bundle carries on.')]),
-    qcsSaveRow(b,key),qcsAct(back()),
+    qcsSaveRow(b,key),qcsAct(qcsBtn('Back to bundles',{big:true,kind:'outline',on:leave})),
     qcsEl('p','qcs-ro','Saving opens the PIN box. Your name is recorded on the count.')]});
 }
 qcsRegister({id:'ck-bundle',render:_qcsckBundle,draft:true});
 
 /* ── the classic writers of js/production.js ─────────────────────────── */
-/* qcRecord and qcResolveRework say what happened in a toast and return nothing. call() runs one of them; its toasts are kept and still shown. An error that is not the writer's own refusal
-   (a lost answer) may have been saved: then landed(rows) looks for it in the PO read from the server. -> {ok:true, already?} | {ok:false, error, code} */
-async function _qcsckClassic(po,call,landed){
-  const say=showToast,heard=[];
-  showToast=function(m,e){const good=e!==true&&/^(Already saved|Disposition recorded|\d+ \S+ resolved )/.test(String(m));heard.push({m:String(m),e:e===true,good:good});if(!good)return say.apply(this,arguments);};   // the good news is told once, by qcsSave
-  try{await call();}finally{showToast=say;}
-  const bad=heard.filter(function(h){return h.e;})[0],good=heard.filter(function(h){return h.good;})[0];
-  if(good)return{ok:true,already:/^Already saved/.test(good.m),text:good.m};
-  if(bad&&!/^Error: /.test(bad.m))return{ok:false,code:/^Not allowed/.test(bad.m)?'permission':'refused',error:bad.m};
-  try{
-    const s=await getDoc(doc(db,'pos',po));
-    if(s&&s.exists()&&!(s.metadata&&s.metadata.fromCache)){
-      if(landed((s.data()||{}).qcDispositions||[]))return{ok:true,already:true,text:''};
-      return{ok:false,code:'failed',error:(bad?bad.m.replace(/^Error: /,''):'The save gave no answer.')+' Nothing was saved.'};
-    }
-  }catch(e){}
-  return{ok:false,code:'unclear',error:'The network dropped and it is not known if this was saved. Nothing is added twice by waiting: when the network is back, look at the numbers of '+po+' first.'};
-}
 // One size of a sort. qcRecord reads the size and five number boxes of the classic form from the page: the same five are put in the page, out of sight, for the time of the call.
 async function _qcsckRecordSort(po,size,buckets,fault,pin){
   if(document.getElementById('qc-in-passed'))return{ok:false,code:'busy',error:'The old sort form is open on this page. Close it first. Nothing was saved.'};
   const box=qcsEl('div','',QC_BUCKETS.map(function(b){const i=document.createElement('input');i.id='qc-in-'+b.key;i.value=String(buckets[b.key]||0);return i;}));
   box.hidden=true;box.setAttribute('aria-hidden','true');
-  const was=_qcSize,from=_qcsNow()-1000;
+  const was=_qcSize;
   document.body.appendChild(box);_qcSize=size;
-  try{
-    return await _qcsckClassic(po,function(){return window.qcRecord(po,{pin:pin,fault:fault});},function(rows){   // ours: this person, this size, made since the press, the same pieces in every bucket
-      const by={};
-      rows.forEach(function(r){const m=/^QCD-(\d{13})-/.exec(String(r&&r.dispId));if(m&&Number(m[1])>=from&&r.size===size&&(!pin||r.emp===pin.employeeId)&&!r.voidOf)(by[r.dispId]=by[r.dispId]||{})[r.kind]=r.qty;});
-      return Object.keys(by).some(function(k){return QC_BUCKETS.every(function(b){return(by[k][b.key]||0)===(buckets[b.key]||0);});});
-    });
-  }finally{_qcSize=was;if(box.parentNode)box.parentNode.removeChild(box);}
+  const r=await qcsEar(function(){return window.qcRecord(po,{pin:pin,fault:fault});},{ok:/^(Already saved|Disposition recorded)/,already:/^Already saved/,
+    after:function(){_qcSize=was;if(box.parentNode)box.parentNode.removeChild(box);}});
+  return r.ok?{ok:true,already:r.already}:r;
 }
+// this person, this size, made since the press, the same pieces in every bucket, and not taken back
+qcsCheck('sort',async function(d){
+  const by={},po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[];
+  rows.forEach(function(r){const m=/^QCD-(\d{13})-/.exec(String(r&&r.dispId));if(m&&Number(m[1])>=d.since-2000&&r.size===d.size&&(r.emp||'')===d.emp&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;}))(by[r.dispId]=by[r.dispId]||{})[r.kind]=r.qty;});
+  return{saved:Object.keys(by).some(function(k){return QC_BUCKETS.every(function(b){return(by[k][b.key]||0)===(d.buckets[b.key]||0);});})};
+});
 
 /* ── ck-sort ─────────────────────────────────────────────────────────── */
 const _QCSCK_RW=Object.freeze([{v:'rafu',label:'Rafu'},{v:'washing',label:'Washing'},{v:'alteration',label:'Alteration'}]);
@@ -488,7 +537,9 @@ function _qcsckSortRead(D,pend){
   return o;
 }
 function _qcsckSortSize(id,z,pend){
-  const key='sort:'+id+':'+z,D=qcsDraft(key,function(){return{g:[{n:'',to:'',kind:'',fault:null}]};});
+  const key='sort:'+id+':'+z,D=qcsDraft(key,function(){return{g:[{n:'',to:'',kind:'',fault:null}],pend:pend};});
+  const moved=D.pend!==pend&&D.g.some(function(g){return g.to||g.n;})?D.pend:0;   // more or fewer pieces wait than when these choices were made
+  if(D.pend!==pend){D.g=[{n:'',to:'',kind:'',fault:null}];D.pend=pend;if(moved)D.was=moved;}
   const box=qcsEl('div'),sum=qcsEl('div','qcs-step');let rest=null;
   const tell=function(){
     const r=_qcsckSortRead(D,pend),b=r.buckets;
@@ -518,10 +569,12 @@ function _qcsckSortSize(id,z,pend){
   const b=qcsBtn('Save sort · size '+z,{ur:'محفوظ کریں',big:true,on:function(){
     const r=_qcsckSortRead(D,pend);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
-    qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,run:function(pin){return _qcsckRecordSort(id,z,r.buckets,r.fault,pin);},
-      done:function(){_qcsckDone(key);},toast:function(){return'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
+    qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
+      check:{kind:'sort',po:id,size:z,buckets:r.buckets,idem:'disp:'+id+':'+z+':'+JSON.stringify(QC_BUCKETS.filter(function(q){return r.buckets[q.key]>0;}).map(function(q){return{kind:q.key,qty:r.buckets[q.key]};}))},
+      run:function(pin){return _qcsckRecordSort(id,z,r.buckets,r.fault,pin);},
+      done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
-  return qcsEl('div','qcs-card',[box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key)]);
+  return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key)]);
 }
 qcsRegister({id:'ck-sort',render:_qcsckSort,draft:true});
 
@@ -561,8 +614,14 @@ function _qcsckRework(host,arg){
   l.push(qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}}));
   host.appendChild(qcsAct.apply(null,l));
 }
+qcsCheck('rework',async function(d){
+  const po=await qcsFresh('pos',d.po),all=po&&po.qcDispositions||[],rows=all.filter(function(r){return r&&r.dispId===d.op;}),sum=function(k){return rows.filter(function(r){return r.kind===k;}).reduce(function(a,r){return a+_qcsckNum(r.qty);},0);};
+  if(!rows.length)return{saved:false};
+  if(all.some(function(r){return r&&r.voidOf===d.op;}))return{saved:false,text:'This result was saved before and then undone. Press the button again to save it as new.'};
+  return sum('rework_to_barcode')===d.fixed&&sum('rework_to_bstock')===d.failed?{saved:true}:{saved:false,text:'Another result is on file under this number. Look at the log, then press the button again.'};
+});
 function _qcsckRwRow(id,it){
-  const base='rw:'+id+':'+it.size+':'+it.from,D=qcsDraft(base,function(){return{n:it.open===1?'1':'',op:'RWR-'+_qcsNow()+'-'+_qcsckRand()};});
+  const base='rw:'+id+':'+it.size+':'+it.from,D=qcsDraft(base,function(){return{n:it.open===1?'1':''};});
   const q=qcsInput({value:D.n,mode:'numeric',max:5,on:function(v){D.n=v;}});q.id='qcsck-rw-'+it.size+'-'+it.from;
   const key=base;
   const count=function(b){
@@ -571,19 +630,21 @@ function _qcsckRwRow(id,it){
     return n;
   };
   const save=function(btn,k,n,o,done){
-    const opts=Object.assign({size:it.size,from:it.from,fixed:0,failed:0,opId:D.op},o);
-    return qcsSave({btn:btn,key:k,label:'To save '+n+' '+(opts.fixed?'fixed':'failed')+' of size '+it.size+' on '+id,
-      run:function(pin){return _qcsckClassic(id,function(){return window.qcResolveRework(id,null,Object.assign({pin:pin},opts));},function(rows){return rows.some(function(r){return r&&r.dispId===opts.opId;});});},
+    const want=Object.assign({size:it.size,from:it.from,fixed:0,failed:0},o),op=qcsOp(D,want),opts=Object.assign(want,{opId:'RWR-'+op.now+'-'+op.rand});
+    return qcsSave({btn:btn,key:k,lock:base,label:'To save '+n+' '+(opts.fixed?'fixed':'failed')+' of size '+it.size+' on '+id,
+      check:{kind:'rework',po:id,op:opts.opId,fixed:opts.fixed,failed:opts.failed},
+      run:async function(pin){const r=await qcsEar(function(){return window.qcResolveRework(id,null,Object.assign({pin:pin},opts));},{ok:/^(Already saved|\d+ \S+ resolved )/,already:/^Already saved/});return r.ok?{ok:true,already:r.already}:r;},
+      fail:function(r){if(r.gone)delete D.op;},
       done:function(){_qcsckDone(base);if(done)done();},
       toast:function(r){return r.already?'That result was saved already. Nothing was added twice.':n+' of size '+it.size+(opts.fixed?' fixed.':' failed, now B-stock.');}});
   };
   const ok=qcsBtn('Fixed',{ur:'ٹھیک ہو گیا',big:true,label:'Fixed, size '+it.size+' '+it.kind,on:function(){const n=count(ok);if(n)save(ok,key,n,{fixed:n});}});
   const no=qcsBtn('Failed',{ur:'ناکام',big:true,kind:'destructive',label:'Failed, size '+it.size+' '+it.kind,on:function(){
     const n=count(ok);if(!n)return;
-    _qcsckSay(ok,key,'');
+    if(!_qcsUnsure(base))_qcsckSay(ok,key,'');
     const p=qcsFaultPicker({}),k2=key+':failed';
     const b=qcsBtn('Save '+n+' as failed',{kind:'destructive',big:true,on:function(){if(!p.check()){p.focus();return;}save(b,k2,n,{failed:n,fault:p.value()},function(){dlg.close();});}});
-    const dlg=qcsDialog({title:_qcsckPcs(n)+' failed rework',ur:'ناکام',text:id+' · size '+it.size+' · '+it.kind+'. A piece that fails rework becomes B-stock.',body:[p.el,qcsSaveRow(b,k2)],actions:[qcsBtn('Cancel',{kind:'outline',on:function(){dlg.close();}})]});
+    const dlg=qcsDialog({title:_qcsckPcs(n)+' failed rework',ur:'ناکام',text:id+' · size '+it.size+' · '+it.kind+'. A piece that fails rework becomes B-stock.',body:[p.el,qcsSaveRow(b,k2,base)],actions:[qcsBtn('Cancel',{kind:'outline',on:function(){dlg.close();}})]});
   }});
   const two=[ok,no],row=qcsSaveRow(two,key);ok._qcsSlot=two._qcsSlot;   // both buttons share one place for a refusal
   return qcsEl('div','qcs-sortrow',[qcsEl('div','qcs-h',[qcsEl('b','','Size '+it.size+' · '+_qcsckPcs(it.open)+' · '+it.kind),qcsEl('span','qcs-ro',it.faults)]),
@@ -617,7 +678,7 @@ function _qcsckUndo(id,x,t){
   const b=qcsBtn('Undo this result',{kind:'destructive',big:true,on:function(){
     const r=why.value.trim();
     if(r.length<QCF_REASON_MIN){_qcsckSay(b,key,'Write why, at least '+QCF_REASON_MIN+' characters. Nothing was changed.');why.focus();return;}
-    qcsSave({btn:b,key:key,label:'To undo a rework result on '+id,run:function(pin){return window.qcUndoRework(x.id,r,{pin:pin});},done:function(){dlg.close();},toast:'Undone. The pieces are back in rework.'});
+    qcsSave({btn:b,key:key,label:'To undo a rework result on '+id,check:{kind:'undo',id:x.id},run:function(pin){return window.qcUndoRework(x.id,r,{pin:pin});},done:function(){dlg.close();},toast:'Undone. The pieces are back in rework.'});
   }});
   const dlg=qcsDialog({title:'Undo this result',text:t+'. '+(x.outcome==='fixed'?'Fixed':'Failed')+' by '+(x.byName||x.by)+'. The pieces go back to rework. The log keeps both lines.',body:[qcsField('Why',why,{req:true}),qcsSaveRow(b,key)],actions:[qcsBtn('Keep the result',{kind:'outline',on:function(){dlg.close();}})]});
 }

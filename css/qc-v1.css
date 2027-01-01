@@ -203,6 +203,7 @@ html[data-theme="dark"] .qcs .qcs-badge.qcs-bad{background:color-mix(in oklch,va
 .qcs .qcs-ro{color:var(--q-muted-foreground);font-size:13.5px}
 .qcs .qcs-tile.qcs-btnlike{text-align:left;width:100%;min-height:92px;cursor:pointer;display:grid;gap:2px;align-content:start}
 .qcs .qcs-tile.qcs-btnlike b{font-size:28px}
+.qcs .qcs-tile.qcs-btnlike b.qcs-words{font-size:19px}
 .qcs .qcs-tile.qcs-btnlike:hover{outline:2px solid var(--q-ring)}
 .qcs .qcs-tiles3{display:grid;gap:12px;grid-template-columns:1fr 1fr}
 @media(min-width:900px){

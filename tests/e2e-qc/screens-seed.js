@@ -69,7 +69,7 @@ async function buildSeed(nowMs) {
   const SH = POS.askedShort; add(SH, 4, { S: 24, M: 36, L: 24, XL: 12 }, 'EX Denim Jacket Ink', 'EX105'); at(2); await count(SH, tickets[SH].slice(0, 7), 'haris', { short: { 2: 10 } }); await ask(SH, 'haris');
   const EX = POS.askedExact; add(EX, 4, { M: 24, L: 24 }, 'EX Cargo Pant Olive', 'EX106'); at(2); await count(EX, tickets[EX], 'rida'); await ask(EX, 'rida');
   const OV = POS.askedOver; add(OV, 4, { M: 24, L: 24 }, 'EX Rib Tank Rust', 'EX107'); at(2); await count(OV, tickets[OV], 'usman');
-  await count(OV, [{ bundleNumber: 'X-1', size: 'L', units: 2, lost: 'ticket lost in washing' }], 'shahmeer');   // only the QC manager's PIN counts a bundle whose ticket was lost await ask(OV, 'usman');
+  await count(OV, [{ bundleNumber: 'X-1', size: 'L', units: 2, lost: 'ticket lost in washing' }], 'shahmeer'); await ask(OV, 'usman');   // only the QC manager's PIN counts a bundle whose ticket was lost
 
   const done = async (id, name, code, cut, pass, daysAgo) => {   // counted, sorted and closed exact; pass(size) = buckets and fault
     add(id, daysAgo, cut, name, code); at(daysAgo - 2); await count(id, tickets[id], 'haris');

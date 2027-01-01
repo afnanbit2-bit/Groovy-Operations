@@ -22,6 +22,7 @@
    qcsPo(id)                       {state, error, po, recon, lots (all), live (not void), rc (phQcReconcile), gate, due, tickets:{state, error, rows:[{id,size,exp,recv,gap,status}]}}
    qcsEntries(id)                  {state, error, rows}: the entry log (sort, rework, asks) of ONE PO, oldest first. Ask for one PO per screen only.
    qcsDataGate(host, d)            draws loading / error + Retry for a d that is not ok and answers false; true = go on. NEVER show an unread figure as 0.
+   qcsUnread(d) qcsUnreadAlert(rows)   the POs of qcsData() that could not be read, and the sentence that lists them.
    qcsDueText(due)                 'Due Thu 7 Jan.' | 'Late: was due Thu 7 Jan.' | 'No due date until the first lot arrives.'
    qcsSave({btn, key, label, run(pin), check, lock?, saved(res)?, done(res)?, fail(res)?, toast?})   THE ONLY WAY A SCREEN SAVES. -> Promise<res>
         run    calls the writer and returns its {ok:true,...} | {ok:false, error, code}; pass `pin` on as opts.pin (undefined for a manager's own login).
@@ -250,7 +251,7 @@ function qcsStepper(o){
 }
 function qcsTiles(list){
   return qcsEl('div','qcs-tiles3',list.map(function(t){
-    const k=[qcsEl('small','',t.label),qcsEl('b','',t.n===undefined||t.n===null?'Not read':String(t.n))];
+    const n=t.n===undefined||t.n===null?'Not read':String(t.n),k=[qcsEl('small','',t.label),qcsEl('b',/^\d*$/.test(n)?'':'qcs-words',n)];
     if(!t.go)return qcsEl('div','qcs-tile',k);
     const b=qcsEl('button','qcs-tile qcs-btnlike'+(t.kind?' qcs-'+t.kind:''),k);b.type='button';
     b.addEventListener('click',function(){qcsGo(t.go,t.arg);});return b;
@@ -331,8 +332,19 @@ function qcsPo(id){
   const live=d.lots.filter(function(l){return l&&l.status==='live';});
   return{state:'ok',error:'',po:d.po,recon:d.recon,lots:d.lots,live:live,rc:d.rc,gate:d.gate,due:_qcsDue(d.po,d.recon,d.lots),
     tickets:{state:b.state==='ok'?'ok':b.state==='error'?'error':'loading',error:b.state==='error'?'The bundle tickets could not be read: '+((b.err&&b.err.message)||'unknown reason')+'.':'',
-      rows:b.state==='ok'?qcdBundleTable(b.rows,d.lots).rows:[]}};
+      rows:b.state==='ok'?qcsTicketRows(b.rows,d.lots):[]}};
 }
+// The tickets against the lots. A lot may hold a bundle number in another spelling (B-05, 5): it is the same bundle by qcfBundleKey.
+function qcsTicketRows(tickets,lots){
+  const id={};
+  tickets.forEach(function(t){if(!t)return;const n=t.bundleNumber!==undefined&&t.bundleNumber!==null?t.bundleNumber:t.bundleId!==undefined?t.bundleId:t.fbKey||'';id[qcfBundleKey(n)]=String(n);});
+  return qcdBundleTable(tickets,(lots||[]).map(function(l){
+    return l&&Array.isArray(l.bundles)?Object.assign({},l,{bundles:l.bundles.map(function(b){const k=b?qcfBundleKey(b.id):'';return k&&id[k]!==undefined?Object.assign({},b,{id:id[k]}):b;})}):l;
+  })).rows;
+}
+// POs whose numbers could not be read: listed, never left out and never shown as 0
+function qcsUnread(d){return d.rows.filter(function(r){return!r.readable;});}
+function qcsUnreadAlert(rows){return qcsAlert('bad','Not read: '+rows.map(function(r){return r.id;}).join(', '),'The count of '+(rows.length===1?'this PO':'these POs')+' could not be worked out, so '+(rows.length===1?'it is':'they are')+' not in the numbers here. Tell the Operations Manager.');}
 // the entry log of ONE PO (one listener, moved to the PO asked last): rows oldest first
 function qcsEntries(id){
   const w=typeof qclWantEntries==='function'?qclWantEntries(id):null,rows=typeof qclEntriesOf==='function'?qclEntriesOf(id):null;
