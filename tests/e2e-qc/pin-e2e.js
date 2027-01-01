@@ -111,7 +111,7 @@ async function runPinE2E(h) {
   const hStamp = g.pin && g.pin.stamp;
   check('Chromium: qcv1GetPin (packing login, right PIN) -> {ok, stamp}; the request went through the proxy to the real function', g.ok === true && !!hStamp && proxied === n0 + 1 && core.verifyStamp(hStamp, fn.secret, Date.now()) !== null, g);
   g = await get('packing', E.faizan, PIN.newFaizan);
-  check('... a second call for the same person is served from the 5-minute cache: no new request', g.ok === true && g.cached === true && proxied === n0 + 1);
+  check('... a second call for the same person goes to the server again (nothing is cached)', g.ok === true && g.cached === undefined && proxied === n0 + 2);
   await asLogin('packing');
   g = await get('packing', E.basit, PIN.wrong);
   check('Chromium: a wrong PIN -> code wrong, plain sentence', g.ok === false && g.code === 'wrong' && /Wrong PIN/.test(g.error), g);

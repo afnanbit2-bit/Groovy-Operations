@@ -20,7 +20,7 @@ module.exports=async function(){
   };
   const PO={id:'PO-404',flow:2,cutAt:'2026-12-29T05:00:00.000Z'};
 
-  s.section('1. the PIN client: a stamp, cached 5 minutes, plain errors, the PIN never kept');
+  s.section('1. the PIN client: a stamp checked at every save (nothing cached), plain errors, the PIN never kept');
   {
     const a=load('qcteam');
     const calls=[],ls=[];
@@ -31,15 +31,16 @@ module.exports=async function(){
     const ans={employeeId:'zCuTdnXxgp0LfQbWZ2d8',pin:'4821'};let asked=0;
     a.ctx.__ask=async()=>{asked++;return ans;};
     let r=await a.run('qcv1GetPin({askPin:__ask,fetch:__f,idToken:"tok",now:'+T0+'})');
-    s.ok('a right PIN gives {employeeId, stamp}',r.ok&&r.pin.employeeId==='zCuTdnXxgp0LfQbWZ2d8'&&r.pin.stamp==='eyJ4IjoxfQ.sig'&&r.cached===false,J(r));
+    s.ok('a right PIN gives {employeeId, stamp}',r.ok&&r.pin.employeeId==='zCuTdnXxgp0LfQbWZ2d8'&&r.pin.stamp==='eyJ4IjoxfQ.sig'&&r.cached===undefined,J(r));
     s.ok('POSTed to the qc-pin function with action verify and the ID token',calls.length===1&&calls[0].url==='/.netlify/functions/qc-pin'&&calls[0].method==='POST'&&calls[0].body.action==='verify'&&calls[0].body.idToken==='tok'&&calls[0].body.employeeId==='zCuTdnXxgp0LfQbWZ2d8'&&calls[0].body.pin==='4821');
     s.eq('the askPin answer is blanked after the call',ans.pin,'');
-    s.ok('the PIN is nowhere in the cache, the result, localStorage or the console',!/4821/.test(J(r))&&!/4821/.test(a.run('JSON.stringify(_qcv1PinCache)'))&&!ls.length&&!a.logs.some(x=>/4821/.test(x)));
+    s.ok('the PIN is nowhere in the result, localStorage or the console',!/4821/.test(J(r))&&!ls.length&&!a.logs.some(x=>/4821/.test(x)));
+    ans.pin='4821';
     r=await a.run('qcv1GetPin({askPin:__ask,fetch:__f,idToken:"tok",employeeId:"zCuTdnXxgp0LfQbWZ2d8",now:'+(T0+60000)+'})');
-    s.ok('a second save within 5 minutes reuses the stamp: no new call, the keypad is not asked',r.ok&&r.cached===true&&calls.length===1&&asked===1);
+    s.ok('a second save within 5 minutes asks the keypad and the server again (nothing is reused)',r.ok&&calls.length===2&&asked===2&&r.cached===undefined,J(r));
     ans.pin='4821';
     r=await a.run('qcv1GetPin({askPin:__ask,fetch:__f,idToken:"tok",employeeId:"zCuTdnXxgp0LfQbWZ2d8",now:'+(T0+290000)+'})');
-    s.ok('with under 30 seconds left the PIN is asked again',r.ok&&r.cached===false&&calls.length===2&&asked===2);
+    s.ok('and every save after that',r.ok&&calls.length===3&&asked===3);
     const bad=async(status,body,label,re,code)=>{a.ctx.__f=fake(status,body);a.run('qcv1ForgetPins()');ans.pin='4821';const x=await a.run('qcv1GetPin({askPin:__ask,fetch:__f,idToken:"tok",now:'+T0+'})');s.ok(label,!x.ok&&x.code===code&&re.test(x.error)&&!/4821/.test(J(x)),J(x));};
     await bad(401,{ok:false,error:'Wrong PIN.',code:'wrong'},'wrong PIN: a plain sentence',/Wrong PIN/,'wrong');
     await bad(423,{ok:false,error:'locked',code:'locked'},'locked out: says who to ask',/locked.*QC manager/,'locked');

@@ -1,28 +1,27 @@
 /* QC flow v1: the PIN CLIENT (Jan 2027). Names qcv1 / _qcv1 / QCV1_. Classic script, loaded after js/qc-flow.js and js/qc-v1-write.js. No screen, no keypad.
    What it does: asks the server function netlify/functions/qc-pin.js (POST, the signed-in login's Firebase ID token) to check a person's PIN and hands back the
-   5-minute stamp {employeeId, stamp} that every v1 writer takes as `opts.pin`.
-     qcv1GetPin(opts)   -> {ok:true, pin:{employeeId, stamp}, cached} | {ok:false, code, error}
+   5-minute stamp {employeeId, stamp} that every v1 writer takes as `opts.pin`. The PIN is typed and checked by the SERVER at EVERY save (Ammar's rule; outside review 3,
+   finding 6): nothing is kept between saves, so a wrong PIN can never ride on an earlier right one.
+     qcv1GetPin(opts)   -> {ok:true, pin:{employeeId, stamp}, expiresAt} | {ok:false, code, error}
                            opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT LATER (the keypad); a test passes a fake.
-                           opts.employeeId  when known: a stamp cached for that person on this login is reused (while more than 30 s of it are left) and askPin is not called.
+                           opts.employeeId  only a hint for the keypad (who is expected); the PIN is asked and sent to the server every time.
                            opts.now / opts.fetch / opts.idToken: test seams (default Date.now, fetch, auth.currentUser.getIdToken()).
      qcv1PinAdmin.set(employeeId, pin) / .reset(employeeId) / .status() / .people()   the PINs screen's calls (people = the by-name list; the QC manager cannot read `employees`); the server decides who may (qcfCanManagePin is checked first to save a trip).
      qcv1PinNeeded(u)   true when a save under this login needs a stamp and the switch is on (a screen asks for the PIN only then).
-     qcv1ForgetPins()   drops every cached stamp (sign-out, station change).
+     qcv1ForgetPins()   nothing is cached any more, so it has nothing to drop; kept so a screen can call it before each qcv1GetPin (and on sign-out) without change.
    The PIN is never logged, never stored (no localStorage, no cache entry, no error text), and the object askPin returned is blanked after the call.
    Lock-out, wrong PIN, no PIN set, expired sign-in and "too many tries" come back as plain sentences in `error` with a `code`. */
 
 const QCV1_PIN_FN='/.netlify/functions/qc-pin';
-const QCV1_PIN_MARGIN_MS=30000;
-const _qcv1PinCache={};   // "employeeId|station" -> {employeeId, stamp, exp}; the stamp is a signed token, not the PIN
 
-// Review lead 4: a stamp's iat / exp are the SERVER's clock, so the cache is judged on the server-synced time when the switch is on (js/qc-v1-write.js qcv1Now), not on a PC clock that may be minutes out.
+// Review lead 4: the fallback expiry of a stamp is judged on the server-synced time when the switch is on (js/qc-v1-write.js qcv1Now), not on a PC clock that may be minutes out.
 function _qcv1PinNow(o){if(typeof o.now==='number'&&isFinite(o.now))return o.now;const w=typeof qcv1Now==='function'?qcv1Now(_qcv1PinStation()):null;return w===null||w===undefined?Date.now():w;}
 function _qcv1PinStation(){try{return typeof session!=='undefined'&&session&&session.u?String(session.u):'';}catch(e){return'';}}
 function qcv1PinNeeded(u){
   const w=u===undefined?_qcv1PinStation():u;
   return typeof qcv1On==='function'&&qcv1On(w)&&typeof qcfStampRequired==='function'&&qcfStampRequired(w)===true;
 }
-function qcv1ForgetPins(){Object.keys(_qcv1PinCache).forEach(function(k){delete _qcv1PinCache[k];});}
+function qcv1ForgetPins(){}   // no stamp or PIN is kept between saves (finding 6); see the header
 
 // The one transport. body has no PIN logging anywhere: the request text lives in this function only. -> {ok:true, data} | {ok:false, code, error, status}
 async function _qcv1PinPost(action,fields,o){
@@ -55,32 +54,24 @@ async function qcv1GetPin(opts){
   const station=_qcv1PinStation();
   if(!station)return fail('signin','Sign in first.');
   {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(station):null;if(cr)await cr;}
-  let now=_qcv1PinNow(o);
   if(typeof o.askPin!=='function')return fail('invalid','The PIN keypad is not connected.');
-  if(typeof o.employeeId==='string'&&o.employeeId){
-    const hit=_qcv1PinCache[o.employeeId+'|'+station];
-    if(hit&&hit.exp-now>QCV1_PIN_MARGIN_MS)return{ok:true,pin:{employeeId:hit.employeeId,stamp:hit.stamp},cached:true};
-  }
   let ans=null;
   try{ans=await o.askPin({employeeId:typeof o.employeeId==='string'?o.employeeId:'',station:station,reason:o.reason||''});}catch(e){return fail('cancelled','The PIN was not entered.');}
   if(!ans||typeof ans!=='object')return fail('cancelled','The PIN was not entered.');
-  now=_qcv1PinNow(o);   // the keypad may have been open for minutes: the cache and the fallback expiry use the time NOW
+  const now=_qcv1PinNow(o);   // the keypad may have been open for minutes: the fallback expiry uses the time NOW
   const emp=typeof ans.employeeId==='string'?ans.employeeId:(typeof o.employeeId==='string'?o.employeeId:'');
   let pin=typeof ans.pin==='string'?ans.pin:'';
   ans.pin='';
   try{
     if(!emp)return fail('invalid','Choose who is checking.');
     if(!qcfPinFormatOk(pin))return fail('invalid','A PIN is 4 to 6 digits.');
-    const hit=_qcv1PinCache[emp+'|'+station];
-    if(hit&&hit.exp-now>QCV1_PIN_MARGIN_MS)return{ok:true,pin:{employeeId:hit.employeeId,stamp:hit.stamp},cached:true};
     const r=await _qcv1PinPost('verify',{employeeId:emp,pin:pin},o);
     pin='';
     if(!r.ok)return r;
     const stamp=r.data.stamp;
     if(typeof stamp!=='string'||!stamp)return fail('failed','The PIN check did not return a stamp. Try again.');
     const exp=typeof r.data.expiresAt==='number'?r.data.expiresAt:now+300000;
-    _qcv1PinCache[emp+'|'+station]={employeeId:emp,stamp:stamp,exp:exp};
-    return{ok:true,pin:{employeeId:emp,stamp:stamp},cached:false,expiresAt:exp};
+    return{ok:true,pin:{employeeId:emp,stamp:stamp},expiresAt:exp};
   }finally{pin='';}
 }
 
@@ -97,8 +88,7 @@ const qcv1PinAdmin={
     const o=opts||{},u=_qcv1PinStation();
     if(!qcfCanManagePin(u,employeeId))return{ok:false,code:'forbidden',error:'Only the QC manager, or the Operations Manager or an owner, resets a PIN; the QC manager\'s own PIN only the Operations Manager or an owner.'};
     const r=await _qcv1PinPost('reset',{employeeId:employeeId},o);
-    if(r.ok){Object.keys(_qcv1PinCache).forEach(function(k){if(k.indexOf(employeeId+'|')===0)delete _qcv1PinCache[k];});return{ok:true};}
-    return r;
+    return r.ok?{ok:true}:r;
   },
   async status(opts){
     const o=opts||{},u=_qcv1PinStation();
