@@ -23,7 +23,7 @@ const ROOT = path.join(__dirname, '..', '..'), PROJECT = 'demo-groovy-ops';
 const TOOLS = process.env.QC_RIG_TOOLS || path.join(os.tmpdir(), 'qc-rig-tools');
 const MOCK = process.env.QC_RIG_MOCK || '';
 const SHOTS = process.env.QC_RIG_SHOTS || path.join(os.tmpdir(), 'qc-rig-shots');
-const BASE_REF = 'origin/claude/project-thread-ivken1';
+const BASE_REF = 'origin/claude/project-thread-ivken1';   // source 'base' = the newest version of it that this checkout has merged
 const LOGINS = ['qcteam', 'packing', 'haris', 'faizan', 'shahmeer', 'mustafa', 'afnan', 'ammar', 'claude', 'umair'];
 const MOCK_ROLE = { ck: 'checker', station: 'checker', mg: 'manager', pk: 'packing', rc: 'receiver', po: 'checker', older: 'checker' };
 const OPEN_RULES = "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} { allow read, write: if request.auth != null; }\n  }\n}\n";
@@ -142,7 +142,7 @@ async function startOnce(opts) {
     let baseDir = '';
     const sourceDir = src => {
       if (src !== 'base') return ROOT;
-      if (!baseDir) { baseDir = path.join(tmp, 'base'); fs.mkdirSync(baseDir); const tar = path.join(tmp, 'base.tar'); cp.execFileSync('git', ['-C', ROOT, 'archive', '-o', tar, BASE_REF, 'index.html', 'sw.js', 'manifest.json', 'min-version.txt', 'js', 'css', 'assets']); cp.execFileSync('tar', ['xf', tar, '-C', baseDir]); }
+      if (!baseDir) { baseDir = path.join(tmp, 'base'); fs.mkdirSync(baseDir); const tar = path.join(tmp, 'base.tar'); cp.execFileSync('git', ['-C', ROOT, 'archive', '-o', tar, cp.execFileSync('git', ['-C', ROOT, 'merge-base', 'HEAD', BASE_REF]).toString().trim(), 'index.html', 'sw.js', 'manifest.json', 'min-version.txt', 'js', 'css', 'assets']); cp.execFileSync('tar', ['xf', tar, '-C', baseDir]); }
       return baseDir;
     };
     async function served(src, on, whr) {

@@ -296,6 +296,9 @@ module.exports=async function(){
     await P.go('ck-sort',RS);P.R("runTransaction=async function(){throw Object.assign(new Error('deadline'),{code:'unavailable'});};__gd=getDoc;getDoc=async function(){throw new Error('offline');}");
     seg('S',0,'Passed');P.press('Save sort · size S');await P.pin('Haris');
     s.ok('not known: it says so, and is locked',/It is not known if this was saved/.test(say())&&!/Not saved/.test(say()),say());
+    P.R("getDoc=async function(r){const x=await __gd(r),d=x.data();d.qcDispositions=d.qcDispositions.concat({id:'Z',dispId:'QCD-'+(_qcsNow()+5)+'-zzzz',size:'S',kind:'passed',qty:10,emp:'"+PEOPLE.haris.employeeId+"'});return{exists:function(){return true;},data:function(){return d;},metadata:{fromCache:false}};}");
+    P.press('Check again');await P.done();s.ok('the same person, the same pieces, saved on another PC: not ours',/The server was asked and it is not there/.test(say()),say());
+    P.R("getDoc=async function(){throw new Error('offline');}");P.press('Save sort · size S');await P.pin('Haris');
     P.R('getDoc=__gd');P.press('Check again');await P.done();s.ok('asked again: it is not there',/The server was asked and it is not there/.test(say()),say());
     // more pieces wait than when the choice was made
     const p2=S.get('pos/'+RS);p2.qcDispositions=p2.qcDispositions.filter(r=>r.id!=='X');S.put('pos/'+RS,p2);await tick(20);P.R('qcsRepaint(true)');

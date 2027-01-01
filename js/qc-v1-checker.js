@@ -480,7 +480,7 @@ async function _qcsckRecordSort(po,size,buckets,fault,pin){
 // this person, this size, made since the press, the same pieces in every bucket, and not taken back
 qcsCheck('sort',async function(d){
   const by={},po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[];
-  rows.forEach(function(r){const m=/^QCD-(\d{13})-/.exec(String(r&&r.dispId));if(m&&Number(m[1])>=d.since-2000&&r.size===d.size&&(r.emp||'')===d.emp&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;}))(by[r.dispId]=by[r.dispId]||{})[r.kind]=r.qty;});
+  rows.forEach(function(r){const m=/^QCD-(\d{13})-/.exec(String(r&&r.dispId));if(m&&(d.op?r.dispId==='QCD-'+d.op.now+'-'+d.op.rnd:Number(m[1])>=d.since-2000)&&r.size===d.size&&(r.emp||'')===d.emp&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;}))(by[r.dispId]=by[r.dispId]||{})[r.kind]=r.qty;});
   return{saved:Object.keys(by).some(function(k){return QC_BUCKETS.every(function(b){return(by[k][b.key]||0)===(d.buckets[b.key]||0);});})};
 });
 

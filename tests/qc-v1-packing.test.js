@@ -175,6 +175,9 @@ module.exports=async function(){
     a=load('packing',{say:ERR,srv:{'pos/K10':rows('stockTransfers',[stn({ts:iso(NOW-60000)})])}});a.R("_qcIdem['transfer:K10:[{\"size\":\"M\",\"qty\":5}]']={now:"+(NOW-60000)+",rnd:'a1b2'}");a.go('pk-stn','PO-10');a.set('Size M in this note','5');a.press('Book stock transfer');await a.pin();await a.idle();
     s.ok('STN: a second press looks from the time of the first',/STN-0010 is booked/.test(a.text()));
 
+    a=load('packing',{say:ERR,srv:{'pos/K10':rows('stockTransfers',[stn({ts:iso(NOW+1)})])}});a.R("_qcIdem['transfer:K10:[{\"size\":\"M\",\"qty\":5}]']={now:"+NOW+",rnd:'a1b2'}");a.go('pk-stn','PO-10');a.set('Size M in this note','5');a.press('Book stock transfer');await a.pin();await a.idle();
+    s.ok('STN: the same person, the same pieces, another PC: not ours',/The server was asked and it is not there/.test(a.text())&&!/STN-0010 is booked/.test(a.text()));
+
     const item={poId:'PO-10',size:'L',qty:1,cartonId:'CTN-0002',assignedBy:'packing',ts:NOW};
     const box=async o=>{const a=load('packing',Object.assign({say:ERR},o));a.go('pk-bstock');a.press('Box PO-10 size L');a.set('Pieces into the carton','1');a.set('Carton','__new__');a.press('Box',a.btns('Box').length-1);await a.pin();await a.idle();return a;};
     a=await box({srv:{items:[item]}});s.ok('box: it is there: told with its carton, sheet closed',a.toasts.some(t=>/boxed already, into CTN-0002/.test(t.m))&&!/Pieces into the carton/.test(a.text()));

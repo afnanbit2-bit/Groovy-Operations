@@ -772,7 +772,8 @@ function _qcsWithin(p,ms){
 function _qcsMaybe(r){return!r.ok&&['failed','offline','unclear'].indexOf(r.code)>-1&&!/nothing (was|is) (saved|changed|checked|booked)|nobody was asked/i.test(String(r.error||''));}
 // Ask the server about a save whose answer is missing. -> {ok:true, already, checked} | {ok:false, code:'failed'} (it is not there) | {ok:false, code:'unknown'}
 async function _qcsAsk(lock,why){
-  const m=_qcsUnsure(lock),L=_qcsLive[lock],u=_qcsUser();
+  const m=_qcsUnsure(lock),L=_qcsLive[lock],u=_qcsUser(),w=m&&m.idem&&typeof _qcIdem!=='undefined'?_qcIdem[m.idem]:null;
+  if(w&&!m.op){m.op={now:w.now,rnd:w.rnd};_qcsUnsureSet(lock,m);}   // the writer's own id of this press: the same pieces saved on another PC are not ours
   let r=null;
   try{r=m?await _qcsWithin(_qcsChecks[m.kind](m),QCS_CHECK_MS):null;}catch(e){r=null;}
   if(_qcsUser()!==u)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};

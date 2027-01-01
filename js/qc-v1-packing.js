@@ -17,7 +17,7 @@ function _qcsPkSig(items){return items.map(function(i){return i.size+':'+(Number
 function _qcsPkMine(e,d){return Date.parse(e.ts)>=d.since-2000&&(e.emp?e.emp===d.emp:e.by===d.name);}
 async function _qcsPkFind(d,list,key){
   const po=await qcsFresh('pos',d.po),rows=po&&Array.isArray(po[list])?po[list]:[];
-  const g=_qcsPkGroups(rows.filter(function(e){return e&&_qcsPkMine(e,d);}),key).filter(function(x){return _qcsPkSig(x.items)===_qcsPkSig(d.items);})[0];
+  const g=_qcsPkGroups(rows.filter(function(e){return e&&_qcsPkMine(e,d)&&(!d.op||Date.parse(e.ts)===d.op.now);}),key).filter(function(x){return _qcsPkSig(x.items)===_qcsPkSig(d.items);})[0];
   return g?{saved:true,res:{id:g.id}}:{saved:false};
 }
 qcsCheck('stn',function(d){return _qcsPkFind(d,'stockTransfers','transferId');});
