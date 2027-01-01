@@ -64,7 +64,8 @@ const hostOpt=()=>({host:process.env.FIRESTORE_EMULATOR_HOST?process.env.FIRESTO
     await t((w.u||'signed-out')+' cannot excuse a day',async()=>{await reset();const b=build(MUSTAFA);const d=Object.assign({},b.data,{by:w.u||'x'});
       await assertFails(setDoc(doc(as(w),'attendance_excuses',b.id),d));});
   await t('both kinds and both reasons are accepted',async()=>{await reset();
-    for(const [kind,reason] of [['early','machine_fault'],['early','genuine_mistake'],['missingOut','genuine_mistake']]){const b=build(AFNAN,{kind,reason,date:'2026-12-0'+(1+Math.floor(Math.random()*8))});await assertSucceeds(setDoc(doc(as(AFNAN),'attendance_excuses',b.id),b.data));}});
+    for(const [i,[kind,reason]] of [['early','machine_fault'],['early','genuine_mistake'],['missingOut','genuine_mistake']].entries()){const b=build(AFNAN,{kind,reason,date:'2026-12-0'+(1+i)});   // a distinct day per write: the id is employee_day_kind and update is refused, so a repeated day made the 2nd write an update (was random: ~1 run in 8 flaked)
+     await assertSucceeds(setDoc(doc(as(AFNAN),'attendance_excuses',b.id),b.data));}});
 
   console.log('the shape: exact keys, id, caller, time');
   const lie=(w,over,del)=>async()=>{await reset();const b=build(w);const d=Object.assign({},b.data,over||{});(del||[]).forEach(k=>delete d[k]);await assertFails(setDoc(doc(as(w),'attendance_excuses',b.id),d));};

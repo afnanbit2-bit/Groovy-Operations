@@ -1,0 +1,136 @@
+# Groovy Operations: Firestore rules emulator suites
+#
+# Runs the tests/rules-emulator*.js suites against the repo's own firestore.rules in the REAL Firestore emulator, on a
+# GitHub runner, so a rules change can be proven without a Mac. The emulator and the tests are offline: the project id
+# is a `demo-` one (firebase-tools then never contacts a real project), no secret is read, the token is read-only.
+# Nothing here publishes rules; publishing stays in publish-firestore-rules.yml.
+#
+# Two groups, because some suites are not "run against the file in the repo":
+#   gating   = suites that run against the repo's file as it is. Any failure fails the job.
+#   informational = suites written to judge a CANDIDATE patch (RULES_FILE / BASE_RULES), or known stale on main.
+#            They run and are printed, but never fail the job (continue-on-error), and none is skipped silently.
+# tests/run.js ("node only") stays in tests.yml, unchanged.
+#
+# Run it on any branch without a PR: Actions > rules-emulator > Run workflow, put the branch name in `ref`
+# (the workflow file comes from the branch you start it from; the rules and tests from `ref`).
+name: rules-emulator
+
+on:
+  push:
+    paths:
+      - 'firestore*.rules'
+      - 'tests/rules-emulator*.js'
+      - 'tests/rules-probe-lib.js'
+      - 'tests/rules-matrix.js'
+      - 'tests/rules-differential.js'
+      - 'tools/rules/**'
+      - 'firebase.json'
+      - '.github/workflows/rules-emulator.yml'
+  pull_request:
+    paths:
+      - 'firestore*.rules'
+      - 'tests/rules-emulator*.js'
+      - 'tests/rules-probe-lib.js'
+      - 'tests/rules-matrix.js'
+      - 'tests/rules-differential.js'
+      - 'tools/rules/**'
+      - 'firebase.json'
+      - '.github/workflows/rules-emulator.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA to test (its firestore*.rules and tests). Empty = the branch the workflow was started from.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rules-emulator-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Same versions the suites' headers name (firebase-tools@13). Installed outside the repo, like the headers say.
+      EMU_DEPS: /tmp/emu/node_modules
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          # rules-emulator-unauth.js and the differential step read origin/main's rules.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install firebase-tools and the rules test libraries (outside the repo)
+        run: |
+          mkdir -p /tmp/emu && cd /tmp/emu && npm init -y >/dev/null
+          npm install --no-audit --no-fund firebase-tools@13 @firebase/rules-unit-testing firebase
+          /tmp/emu/node_modules/.bin/firebase --version
+          java -version
+
+      - name: Gating suites, against the repo's firestore.rules
+        run: |
+          cat > /tmp/gating.sh <<'EOF'
+          #!/usr/bin/env bash
+          cd "$GITHUB_WORKSPACE"
+          fails=()
+          for f in tests/rules-emulator*.js; do
+            b=$(basename "$f" .js)
+            case "$b" in
+              # informational group (next step) and files that are not suites
+              rules-emulator-acct-outside|rules-emulator-loan-terms|rules-emulator-worker-requests|rules-emulator-employee-private) continue;;
+              rules-emulator-hrm-db|rules-emulator-hrm-db-api-shim|rules-emulator-rtdb) continue;;
+            esac
+            echo "::group::$b"
+            if timeout 1500 node "$f"; then rc=0; else rc=$?; fails+=("$b (exit $rc)"); fi
+            echo "::endgroup::"
+            echo "RESULT $b exit=$rc"
+          done
+          echo "::group::rules-matrix"
+          if timeout 1500 node tests/rules-matrix.js; then echo "RESULT rules-matrix exit=0"; else fails+=("rules-matrix (exit $?)"); echo "RESULT rules-matrix FAILED"; fi
+          echo "::endgroup::"
+          if [ ${#fails[@]} -gt 0 ]; then printf 'FAILED: %s\n' "${fails[@]}"; exit 1; fi
+          echo "all gating suites passed"
+          EOF
+          chmod +x /tmp/gating.sh
+          /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ci-rules /tmp/gating.sh 2>&1 | tee /tmp/gating.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Result lines (gating)
+        if: always()
+        run: grep -E "^(RESULT|FAILED|all gating)|[0-9]+ passed" /tmp/gating.log || true
+
+      # Suites that judge a candidate PATCH (they need RULES_FILE = patched text and BASE_RULES = live text) or that
+      # carry a stale splice marker. Run against the repo's file so a failure shows what main does; never gating.
+      - name: Informational suites (patch-candidate or stale on main)
+        if: always()
+        continue-on-error: true
+        run: |
+          cat > /tmp/info.sh <<'EOF'
+          #!/usr/bin/env bash
+          cd "$GITHUB_WORKSPACE"
+          export RULES_FILE="$PWD/firestore.rules" BASE_RULES="$PWD/firestore.rules"
+          for b in rules-emulator-acct-outside rules-emulator-loan-terms rules-emulator-worker-requests rules-emulator-employee-private; do
+            echo "::group::$b"
+            timeout 900 node "tests/$b.js"; echo "RESULT $b exit=$?"
+            echo "::endgroup::"
+          done
+          echo "::group::rules-emulator-hrm-db (firestore.hrm.rules)"
+          env -u RULES_FILE -u BASE_RULES timeout 1500 node tests/rules-emulator-hrm-db.js; echo "RESULT rules-emulator-hrm-db exit=$?"
+          echo "::endgroup::"
+          EOF
+          chmod +x /tmp/info.sh
+          /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-ci-rules-info /tmp/info.sh 2>&1 | tee /tmp/info.log
+          grep -E "^RESULT" /tmp/info.log || true
