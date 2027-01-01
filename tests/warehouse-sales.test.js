@@ -100,7 +100,7 @@ module.exports=async function(){
     const auth=read('js/auth.js');
     const umairEmail=(/\{u:'umair',\s*email:'([^']+)'/.exec(auth)||[])[1];
     s.eq('USER_DEFS gives umair the email the rule names',umairEmail,'umair@groovy.op');
-    s.ok('isWhSales() is the owners plus exactly that email',/function isWhSales\(\) \{ return isOwner\(\) \|\| \(signedIn\(\) && userEmail\(\) == 'umair@groovy\.op'\); \}/.test(rules));
+    s.ok('isWhSales() is the owners plus exactly that email, or the Fulfilment Lead role',/function isWhSales\(\) \{ return isOwner\(\) \|\| \(signedIn\(\) && userEmail\(\) == 'umair@groovy\.op'\) \|\| hasRole\('ffl'\); \}/.test(rules));
     s.eq('the JS list is exactly umair',a.run('JSON.stringify(_WHS_USERS)'),'["umair"]');
   }
 

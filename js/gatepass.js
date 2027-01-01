@@ -34,7 +34,7 @@ const GP_REASON_BY_WILL={
 // App-side only: firestore.rules does not enforce it yet.
 const GP_MANAGE_USERS=['afnan','ammar','mustafa','abbas'];
 function _gpCanManage(){
-  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&GP_MANAGE_USERS.indexOf(u)>=0;}catch(e){return false;}
+  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&(GP_MANAGE_USERS.indexOf(u)>=0||gvHasRole('own','opm'));}catch(e){return false;}
 }
 const GP_RET_TOL={kg:0.02,pcs:0.01,qty:0};   // ±2% wash/dye · ±1% garments · exact items
 let _gpType='garments',_gpReason='',_gpWillBack='',_gpItemIdx=0,_gpRetSelGp=null,_gpRetFind='';
@@ -141,7 +141,7 @@ function _gpTolFor(p){if(p.poId&&p.gpReason==='process'&&p.gpType==='garments')r
 //     either side of the line.
 const GP_OWNER_USERS=['afnan','ammar'];   // edit / void a return: USERNAMES, never a role (Arfat shares Mustafa's role); app-side only until Stage 9
 function _gpIsOwnerUser(){
-  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&GP_OWNER_USERS.indexOf(u)>=0;}catch(e){return false;}
+  try{const u=(typeof session!=='undefined'&&session&&session.u)?String(session.u).trim().toLowerCase():'';return !!u&&(GP_OWNER_USERS.indexOf(u)>=0||gvHasRole('own'));}catch(e){return false;}
 }
 function _gpRound2(n){return +(+n||0).toFixed(2);}
 function _gpRetIsVoid(r){return !!(r&&r.voided);}
@@ -2347,7 +2347,7 @@ window._gpDeleteGatePass=_gpDeleteGatePass;
 //     the original error);
 //   • on yes it retries with tolerateMissing, and the activity log records every
 //     roll that was skipped. Never silent. Result gets forced:true.
-function _gpCanForceDelete(){return !!session&&['afnan','ammar','mustafa'].includes(session.u);}
+function _gpCanForceDelete(){return !!session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm'));}
 async function _gpDeleteGatePassOverride(gpId,opts){
   const g=allPasses.find(p=>p.id===gpId)||(opts&&opts.gp),cut=await _gpIssueCut(g);
   if(cut&&!cut.stop){

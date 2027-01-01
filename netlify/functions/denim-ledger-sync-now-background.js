@@ -4,6 +4,7 @@
  */
 "use strict";
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const { getDb } = require("../lib/postex-core");
 const core = require("../lib/denim-ledger-core");
 
@@ -21,8 +22,8 @@ const handler = async function (event) {
     const db0 = getDb(); void db0; // initialises the admin app
     caller = await admin.auth().verifyIdToken(body.idToken);
   } catch { return json(401, { error: "Could not verify who you are - sign in again and retry." }); }
-  const email = String(caller.email || "").toLowerCase();
-  if (!OWNER_EMAILS.includes(email)) return json(403, { error: "Only an owner can run the Denim ledger sync." });
+  let email = String(caller.email || "").toLowerCase();
+  if (!OWNER_EMAILS.includes(email) && !(email = await byToken(admin, caller, "own"))) return json(403, { error: "Only an owner can run the Denim ledger sync." });
   try {
     const db = getDb();
     const rep = await core.runSync({ db, write: process.env.DENIM_LEDGER_WRITE === "1", log: console.log });

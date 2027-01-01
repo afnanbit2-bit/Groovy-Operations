@@ -1276,8 +1276,8 @@ if(typeof window!=='undefined'){
 
 
 /* ───────────── Phase 2 screens (browser only) ───────────── */
-function hshiftCanExcuse(){return typeof session!=='undefined'&&!!session&&HSHIFT_EXCUSE_USERS.indexOf(session.u)>=0;}
-function hshiftCanUndoExcuse(){return typeof session!=='undefined'&&!!session&&HSHIFT_EXCUSE_UNDO_USERS.indexOf(session.u)>=0;}
+function hshiftCanExcuse(){return typeof session!=='undefined'&&!!session&&(HSHIFT_EXCUSE_USERS.indexOf(session.u)>=0||typeof gvHasRole==='function'&&gvHasRole('own','opm','hra'));}
+function hshiftCanUndoExcuse(){return typeof session!=='undefined'&&!!session&&(HSHIFT_EXCUSE_UNDO_USERS.indexOf(session.u)>=0||typeof gvHasRole==='function'&&gvHasRole('own'));}
 const _hshiftBusy={};
 function _hshiftDayLabel(d){
   if(!_hshiftIsDay(d))return String(d||'');

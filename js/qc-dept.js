@@ -38,7 +38,7 @@ function _qcdWho(u){
 // {tabs, receive, dispRecord} for a username, or null (own-property lookup: a name like "constructor" is nobody).
 function qcdAccess(u){
   const w=_qcdWho(u);
-  return w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:null;
+  return w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:gvUserHasRole(w,'own','opm','qcm','qcc','pkg')?QCD_FULL:null;
 }
 function qcdCanSee(u){return qcdAccess(u)!==null;}
 // 'tab:<id>' | 'receive' | 'disposition-record'

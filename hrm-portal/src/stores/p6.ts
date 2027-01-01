@@ -24,11 +24,13 @@ export function useActor() {
   })
   const name = computed(() => session.name.value)
   const isStaff = computed(() => session.role.value !== 'worker')
-  const isOwner = computed(() => isStaff.value && (OWNERS as readonly string[]).includes(u.value))
-  const isOm = computed(() => isStaff.value && (OM as readonly string[]).includes(u.value))
+  const isOwner = computed(() => isStaff.value && ((OWNERS as readonly string[]).includes(u.value) || session.has('own')))
+  const isOm = computed(() => isStaff.value && ((OM as readonly string[]).includes(u.value) || session.has('own', 'opm')))
+  /** isHrmExcuser() in the rules: HR decisions on attendance and leave. */
+  const isHr = computed(() => isOm.value || (isStaff.value && session.has('hra')))
   const on = (k: FeatureKey) => featureOn(k, { dev: session.isDev.value, readOnly: session.isQa.value })
   const readOnly = computed(() => session.isQa.value)
-  return { session, u, name, isStaff, isOwner, isOm, readOnly, on, actor: computed(() => ({ u: u.value, name: name.value })) }
+  return { session, u, name, isStaff, isOwner, isOm, isHr, codes: session.codes, readOnly, on, actor: computed(() => ({ u: u.value, name: name.value })) }
 }
 
 export const fail = (message: string): Done => ({ ok: false, message })

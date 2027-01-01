@@ -296,11 +296,11 @@ function startPay() {
         <div v-if="unchecked" class="kf" style="grid-column: 1 / -1"><label for="pf-why">Reason for paying without a check</label><textarea id="pf-why" v-model="form.why" class="inp" maxlength="200" rows="2" placeholder="Why is it paid now?" data-testid="nocheck-reason"></textarea></div>
         <div class="krow" style="grid-column: 1 / -1"><button class="btn pri" type="button" data-act="paynow" :disabled="ps.busy || off || (unchecked && !whyOk)" :title="offTip" @click="pay">Pay now</button><button class="btn" type="button" data-act="paycancel" @click="paying = false">Cancel</button></div>
       </div>
-      <DraftBar v-if="ps.canView && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" :approve-why="holidayHold" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
+      <DraftBar v-if="ps.canManage && (state === 'draft' || state === 'approved')" :slip-id="curId" :emp-id="String(s.employeeId)" :period-start="String(s.periodStart)" :input="slipInput" :blocked-why="capBlocked" :approve-why="holidayHold" @approve="approve" @saved="savedAs" @refresh="loadPreview" />
     </div>
     <template #footer>
       <div class="pf-grp">
-        <template v-if="ps.canView">
+        <template v-if="ps.canManage">
           <template v-if="state === 'approved'">
             <button class="btn" type="button" data-act="unapprove" :disabled="ps.busy || off" :title="offTip" @click="unapprove">Unapprove</button>
             <button class="btn pri" type="button" data-act="markpaid" :disabled="ps.busy || off || paying" :title="offTip" @click="startPay">Mark paid</button>

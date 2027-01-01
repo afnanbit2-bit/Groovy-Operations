@@ -17,6 +17,7 @@
 // say whether the account is Personal, misspelled or gone. The message says
 // exactly that much and no more.
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const ig = require("./instagram-token-refresh.js");
 const { MARKETING_EMAILS } = require("./marketing-discounts.js");
 
@@ -136,7 +137,7 @@ const handler = async function (event) {
   let caller;
   try { caller = await admin.auth().verifyIdToken(idToken); }
   catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
-  if (!MARKETING_EMAILS.includes(String(caller.email || "").toLowerCase())) {
+  if (!MARKETING_EMAILS.includes(String(caller.email || "").toLowerCase()) && !(await byToken(admin, caller, "own", "col"))) {
     return json(403, { error: "Your account does not have Marketing access." });
   }
 

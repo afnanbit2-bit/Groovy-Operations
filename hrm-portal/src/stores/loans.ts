@@ -130,7 +130,7 @@ export const useLoansStore = defineStore('loans', () => {
       wishStatus.value = isDenied(e) ? 'denied' : 'error'
     }
   }
-  const canDecide = computed(() => who.isStaff.value && !who.readOnly.value && (who.isOwner.value || who.u.value === 'mustafa'))
+  const canDecide = computed(() => who.isStaff.value && !who.readOnly.value && (who.isOwner.value || who.u.value === 'mustafa' || who.isOm.value))
   function patchWish(id: string, p: Record<string, unknown>) {
     wishRows.value = wishRows.value.map((r) => (r._id === id ? ({ ...r, ...p } as LoanWish) : r))
   }

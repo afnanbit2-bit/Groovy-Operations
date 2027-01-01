@@ -166,6 +166,12 @@ function makeDomParser(){
   };
 }
 
+// The two role checks of js/auth.js as source text, between their markers. Throws if they moved.
+function roleChecks(){
+  const m=/\/\/ ROLE CHECKS\n([\s\S]*?)\/\/ END ROLE CHECKS\n/.exec(fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8').replace(/\r\n/g,'\n'));
+  if(!m)throw new Error('js/auth.js: the ROLE CHECKS block is gone');
+  return m[1];
+}
 /**
  * Build a sandbox and load one or more of the app's classic scripts into it.
  *
@@ -297,6 +303,13 @@ function loadApp(opts){
   // js/gvd-core.js loads before js/store.js and js/product-library-trims.js on the page (index.html); a suite that lists either gets it first.
   const files=(opts.files||[]).slice();
   if(!files.includes('js/gvd-core.js')){const at=files.findIndex(f=>f==='js/store.js'||f==='js/product-library-trims.js');if(at>=0)files.splice(at,0,'js/gvd-core.js');}
+  // js/roles-core.js and js/auth.js load before every other module on the page, and most of them ask gvHasRole / gvUserHasRole beside their old
+  // name list. A suite that does not list auth.js gets the REAL two functions, cut out of it (never a stand-in), so its sandbox answers as the
+  // page does; a session without codes (r) holds no role. A suite's own `globals` win.
+  if(!files.includes('js/auth.js')&&!ctx.gvHasRole){
+    if(!files.includes('js/roles-core.js'))files.unshift('js/roles-core.js');
+    vm.runInContext(roleChecks(),ctx,{filename:'auth.js (role checks)'});
+  }
   files.forEach(f=>{
     const p=path.join(ROOT,f);
     vm.runInContext(fs.readFileSync(p,'utf8'),ctx,{filename:path.basename(p)});
@@ -372,4 +385,4 @@ function suite(name){
   return s;
 }
 
-module.exports={loadApp,suite,ROOT};
+module.exports={loadApp,suite,roleChecks,ROOT};

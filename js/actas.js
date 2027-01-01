@@ -267,6 +267,7 @@ window.aaStart=async function(){
     if(!def&&typeof _gvLoadAccountDef==='function')def=await _gvLoadAccountDef(c.user);
     if(!def){try{await signOut(auth);}catch(_){}throw new Error('that account is not set up in Groovy Ops');}
     session=_gvSessionFrom(def,c.user.uid);
+    _gvTakeRoles(session,c.user);   // the token is the target's, so are the roles
     // NOT remembered on this device: no "keep signed in", no saved-account row, no fingerprint offer, no Login line
     // in the activity feed (owner sign-ins leave no trace for the employee; the server log is the record).
     try{sessionStorage.setItem(_AA_INFO_KEY,JSON.stringify({exp:Number(r.expiresAt)||0,dept:pick.department||''}));}catch(_){}
