@@ -17,6 +17,8 @@ module.exports = async function () {
   for (const { file, text } of G.roleCopies()) s.ok(file + ' is what the generator makes (else: cd hrm-portal && npm run gen:roles)', fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n') === text);
   s.eq('everything js/roles-core.js exports is in the copies', J(G.EXPORTS.slice().sort()), J(Object.keys(R).sort()));
 
+  s.eq('and everything js/roles-give.js exports', J(G.GIVE_EXPORTS.slice().sort()), J(Object.keys(require('../js/roles-give.js')).sort()));
+
   s.section('the ES module copy behaves the same');
   const M = await load('netlify/lib/hrm-roles.mjs');
   s.ok('table and conflicts', J(M.ROL_TABLE) === J(R.ROL_TABLE) && J(M.ROL_CONFLICTS) === J(R.ROL_CONFLICTS) && Object.isFrozen(M.ROL_TABLE[0]));
