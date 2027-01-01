@@ -364,6 +364,8 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     // 8 Dec 2026, Warehouse returns: courier_returns (+ events). Read by the warehouse people only (WRT_READERS; QA through isQaRead, which this differential skips): every
     // other persona gets nothing. create / update / delete are refused to this probe's junk payload.
     'courier_returns',
+    // 30 Dec 2026, Umair's receiving: warehouse_receipts, read by the owners and Umair only (RCPT_READERS); create / update / delete are refused to this probe's junk payload.
+    'warehouse_receipts',
     // 10 Dec 2026, Project Denim stage 5: project_denim_settings/main (the statement constants). Every signed-in persona gets + lists (read is `isQaRead() || signedIn()`); the probe's junk payload cannot create / update / delete.
     'project_denim_settings',
     // 11 Dec 2026, Gate Pass Phase 6: gp_parties and gp_settings. The same expectation as the other new collections: every signed-in persona gets + lists (read is `isQaRead() || signedIn()`);
@@ -378,6 +380,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   const PIECE_READERS=['afnan','ammar','mustafa'];
   // Warehouse returns: courier_returns is read by the owners, Mustafa and Umair (isWhReturns()); Arfat, Raees and the rest get nothing.
   const WRT_READERS=['afnan','ammar','mustafa','umair'];
+  const RCPT_READERS=['afnan','ammar','umair'];
   // Phase D: the ONE intended narrowing of two EXISTING paths. employees and payslips READ is no longer open to the fulfilment account (Umair):
   // get and list were 'ok' under the baseline and are 'no' now; create / update / delete answers are untouched. Any other difference still fails.
   // Phase D narrowed Umair's get and list of employees and payslips; 17 Dec 2026 narrowed everyone who is not an owner or a manager the same way (own record / slip
@@ -398,6 +401,31 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   // a request (afnan, ammar; the seeded probe pass is not a fabric issue so Mustafa's fabric-issue delete does not apply) and nobody's for a return. Reads are unchanged.
   const GP9={'/gatepasses/{doc}':true,'/returns/{doc}':false,'/gatepass_edit_requests/{doc}':true};
   const GP9_OWN=u=>['afnan','ammar'].includes(u);
+  // 30 Dec 2026: what changed on purpose after the baseline and was never written down here. Path: [the answer under the baseline, then who gets which answer now], the first
+  // group with the person in it counts and '*' is every other signed-in person. An answer is get, list, create, update, delete. Each cell must match exactly.
+  // A collection added later was refused to all; an old one only ever lost writes (17 Dec 2026 hardening; Store writes are for isStoreOps).
+  const ALL='ok,ok,ok,ok,ok',NONE='no,no,no,no,no',READ='ok,ok,no,no,no',OWN=['afnan','ammar'],MGR=['mustafa','arfat'],DENIM=['afnan','ammar','mustafa'];
+  const ownersDelete=[NONE,[OWN,'ok,ok,no,no,ok'],[MGR,READ],['*',NONE]],denimOnly=[NONE,[DENIM,READ],['*',NONE]];
+  const LATER={
+    '/activity/{doc}':[ALL,['*','ok,ok,ok,no,no']],
+    '/counters/{doc}':[ALL,['*',READ]],
+    '/fulfillment_reports/{doc}':[ALL,[OWN,ALL],[[...MGR,'umair'],'ok,ok,ok,ok,no'],['*',READ]],
+    '/store_items/{doc}':[ALL,[[...OWN,...MGR,'raees'],ALL],['*',READ]],
+    '/store_transactions/{doc}':[ALL,[OWN,'ok,ok,ok,no,ok'],[[...MGR,'raees'],'ok,ok,ok,no,no'],['*',READ]],
+    '/qc_reports/{doc}':[ALL,[OWN,ALL],[[...MGR,'haris'],'ok,ok,ok,ok,no'],['*',READ]],
+    '/printing_billing/{doc}':[ALL,[OWN,ALL],[MGR,'ok,ok,ok,ok,no'],[['haris'],'ok,ok,no,ok,no'],['*',READ]],
+    '/bridge_parcels/{doc}':[NONE,[[...DENIM,'umair','sami'],READ],['*',NONE]],
+    '/order_holds/{doc}':[NONE,[[...DENIM,'umair'],'ok,ok,ok,ok,no'],['*',READ]],
+    '/hrm_policy_public/{doc}':[NONE,['*',READ]],
+    '/hrm_public/{doc}':[NONE,[[...OWN,...MGR],ALL],['*',READ]],
+    '/po_qc_entries/{id}':[NONE,['*',READ]],
+    '/leave_adjustments/{id}':[NONE,[[...OWN,...MGR],READ],['*',NONE]],
+    '/attendance_requests/{id}':[NONE,[[...OWN,...MGR],READ],['*',NONE]],
+    '/overtime_approvals/{id}':ownersDelete,'/attendance_corrections/{id}':ownersDelete,'/leave_requests/{id}':ownersDelete,'/employee_exits/{id}':ownersDelete,
+    '/project_denim_payments/{pid}':denimOnly,'/project_denim_cost_proposals/{pid}':denimOnly,'/project_denim_cost_proposals/{pid}/events/{ev}':denimOnly,'/project_denim_intake/{iid}':denimOnly,
+    '/project_denim_threads/{tk}':denimOnly,'/project_denim_threads/{tk}/messages/{mid}':denimOnly,'/project_denim_chat/{mid}':denimOnly,'/project_denim_ledger/{lid}':denimOnly,'/project_denim_stock/{sid}':denimOnly
+  };
+  const laterWant=(l,u)=>u==='__anon'?[NONE,NONE]:[LATER[l.full][0],LATER[l.full].slice(1).find(g=>g[0]==='*'||g[0].includes(u))[1]];
   const isNewSinceBase=l=>NEW_SINCE_BASE.some(c=>l.full.startsWith('/'+c+'/'))||/^\/pos\/\{[A-Za-z]+\}\/history\//.test(l.full);
   const cellsDiff=[];let cells=0;
   const reseed=async(env,l)=>raw(env,async db=>{
@@ -426,6 +454,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         if(l.full.startsWith('/staff_directory/')) want=SD_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/employee_purchases/')) want=PUR_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/courier_returns/')) want=WRT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
+        if(l.full.startsWith('/warehouse_receipts/')) want=RCPT_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(l.full.startsWith('/attendance_excuses/')) want=['afnan','ammar','mustafa','arfat'].includes(u)?('ok,ok,no,no,'+(['afnan','ammar'].includes(u)?'ok':'no')):'no,no,no,no,no';
         if(l.full.startsWith('/pay_rates/')||l.full.startsWith('/piece_paid/')) want=PIECE_READERS.includes(u)?'ok,ok,no,no,no':'no,no,no,no,no';
         if(res.old!=='no,no,no,no,no'||res.new!==want) cellsDiff.push(l.full+' as '+u+' (new since baseline): old['+res.old+'] new['+res.new+'] want old[no,no,no,no,no] new['+want+']');
@@ -449,9 +478,15 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,no,no,no') cellsDiff.push(l.full+' as '+u+' (loan create / junk update / delete refused): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,no,no,no]');
       } else if(l.full==='/employees/{doc}'&&EMP_DELETE_NARROWED(u)){
         if(res.old!=='ok,ok,ok,ok,ok'||res.new!=='ok,ok,ok,ok,no') cellsDiff.push(l.full+' as '+u+' (employee delete narrowed to owners): old['+res.old+'] new['+res.new+'] want old[ok,ok,ok,ok,ok] new[ok,ok,ok,ok,no]');
+      } else if(Object.prototype.hasOwnProperty.call(LATER,l.full)){
+        const [o,n]=laterWant(l,u);
+        if(res.old!==o||res.new!==n) cellsDiff.push(l.full+' as '+u+' (changed later on purpose): old['+res.old+'] new['+res.new+'] want old['+o+'] new['+n+']');
       } else if(res.old!==res.new) cellsDiff.push(l.full+' as '+u+': old['+res.old+'] new['+res.new+']');
     }
   }
+  await check('every path in the list of later changes is still in the rules',async()=>{
+    const gone=Object.keys(LATER).filter(p=>!leaves.some(l=>l.full===p));if(gone.length) throw new Error(gone.join(', '));
+  });
   await check('zero differences across '+cells+' (persona × path × operation) cells for '+who.length+' non-QA personas',async()=>{
     if(cellsDiff.length) throw new Error(cellsDiff.length+' differ: '+cellsDiff.slice(0,5).join(' ;; '));
   });

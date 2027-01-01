@@ -129,7 +129,7 @@ function hleaveMirror(p,now){
 /* The public-holiday dates in force right now (templates in force, from their start day), sorted: the worker copy carries them so a worker's own list of automatic days never counts a holiday. */
 function hleaveHolidayDates(p){
   if(typeof hshiftPolicy!=='function'||typeof hshiftHolidayOf!=='function')return[];
-  try{const sp=hshiftPolicy(p||{});return(sp.holidays||[]).map(h=>h.date).filter(d=>hshiftHolidayOf(sp,d)).sort();}catch(e){return[];}
+  try{const sp=hshiftPolicy(p||{});return(sp.holidays||[]).map(h=>h.date).filter((d,i,a)=>a.indexOf(d)===i&&hshiftHolidayOf(sp,d)).sort();}catch(e){return[];}
 }
 /* ───────────── the leave year ─────────────
    leaveYearStart is "MM-DD" (default "01-01" = the calendar year, exactly as before; a missing or bad value is "01-01"). A leave year runs from the most recent

@@ -1,54 +1,51 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Eye, Lock, RefreshCw, Search, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Download, Eye, FileSpreadsheet, FileText, MessageCircle, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleButton, segmentTabClass } from '@/components/ui/toggle-button'
 import { StatusChip, type StatusTone } from '@/components/StatusChip'
-import { ATT_PART, chipMatches, HEALTH_PART, healthTone, kindTone, loadPct, nextShown, qcTone, REPORT_PART, ROWS_PART, stageBars, tileTone, weeks } from '@/logic/prodops.js'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { cn } from '@/lib/utils'
+import { ATT_PART, dayColumns, HEALTH_PART, healthHeadline, healthSplit, kindTone, nextShown, qcTone, REPORT_PART, ROWS_PART, stageBars, summaryTiles, tileTone } from '@/logic/prodops.js'
 
-// Production Ops reads: Overview, Monitor, Calendar, Reports, Data health. A read-only VIEW: js/ph-mod-classic.js ("New look" block) reads everything with
-// today's own models and hands this screen plain data; src/logic/prodops.js decides tones, cuts long lists into parts and filters the calendar with
-// today's rule. Nothing in this file writes. Every button calls the function today's button calls (actions.*). Moving or planning a job (a write)
-// stays today's Calendar ("Move or plan jobs"). Status colours are the plan's N3 set: green cleared, yellow pending, red uncleared.
+// Production Ops reads: Reports ("how did production do between these dates?") and Health ("is anything wrong today?", with today's Monitor figures under
+// it). Look: the mock Ammar approved on 30 Dec 2026. A read-only VIEW: js/ph-mod-classic.js ("New look" block) reads everything with today's own models and
+// hands this screen plain data; src/logic/prodops.js ranks the checks, decides tones and cuts long lists into parts. Nothing in this file writes. Every
+// button calls the function today's button calls (actions.*). Status colours are the plan's N3 set: green cleared, yellow pending, red uncleared.
 type Row = { id: string; fbKey: string; title: string; stage: string; stageKey: string; units: number | null; detail: string; kind: string; kindLabel: string; mark: string }
 type Tile = { id: string; label: string; scope: string; state: string; value: string; sub: string; cap: string; count: number; over: boolean; warn: string; lines: { text: string; flag: string }[]; sum: number | null; sumLabel: string; rows: Row[]; links: { label: string; rows: Row[] }[] }
 type Attention = { unavailable: string[] | null; rows: Row[]; held: Row[]; marked: Row[]; note: string; noStart: number; noStartText?: string; none: string; cap: string }
 type QcLine = { key: string; label: string; count: number | null; lack: string; attention: boolean; rows: Row[] }
 type Qc = { tol: number; lotsVoided: number; notes: { bad: boolean; text: string }[]; canRetry: boolean; lines: QcLine[] }
-type Check = { id: string; label: string; hint: string; note: string; state: string; count: number | null; unavailable: string[]; items: { id: string; text: string; kind: string; fbKey: string }[] }
-type Health = { loading: boolean; bad: string[]; notes: { bad: boolean; text: string }[]; checks: Check[]; total: number; anyUnavailable: boolean }
-type Source = { failed: boolean; title: string; lines: { label: string; name: string; state: string; text: string }[] }
+type Check = { id: string; label: string; hint: string; note: string; state: string; count: number | null; unavailable: string[]; read: string; items: { id: string; text: string; kind: string; fbKey: string }[] }
+type Health = { loading: boolean; bad: string[]; notes: { bad: boolean; text: string }[]; checks: Check[]; total: number; anyUnavailable: boolean; read?: string }
 type PosErr = { title: string; text: string; note: string }
-type Chip = { poId: string; article: string; code: string; units: number | null; master: string; status: string; lock: string; spill: string; workday: boolean; finished: boolean; poCode: string; poName: string; jobMaster: string; requested: string; mark: string }
-type Day = { day: string; label: string; full: string; out: boolean; work: boolean; why: string; planned: number; cap: number | null; over: boolean; overBy: number; unknown: number; chips: Chip[] }
 type Cell = { t: string; bar: number | null; verdict: string; nodata: boolean }
 type Section = { id: string; title: string; state: string; message: string; notes: string[]; columns: { k: string; l: string; n: boolean; bar: boolean }[]; rows: { key: string; flag: boolean; cells: Cell[]; pos: number; poRows: { fb: string; id: string; code: string; name: string; qty: string; stage: string; master: string; cutDay: string; cutUnits: string }[] | null }[]; foot: Cell[] | null; selected: string | null }
 export type ProdVm = {
-  view: 'overview' | 'monitor' | 'calendar' | 'reports' | 'health'
-  title: string
-  blurb: string
-  viewChip: boolean
+  view: 'reports' | 'health'
   tabs: { id: string; label: string }[]
   healthCount: number | null
   loading: boolean
-  error: { title: string; text: string; note: string } | null
   canOpenPO: boolean
   canOpenQc: boolean
+  health?: Health
   posError?: PosErr | null
-  legacy?: { n: number; text: string; btn: string } | null
-  tiles?: Tile[]
+  hold?: Tile
   attention?: Attention
   qc?: Qc
-  health?: Health
   quality?: string
-  sources?: Source
   range?: { preset: string; from: string; to: string; bad: boolean; label: string; error: string; presets: { key: string; label: string }[] }
   asOf?: string
   now?: Tile[]
@@ -56,10 +53,6 @@ export type ProdVm = {
   stages?: { key: string; label: string; n: number }[] | null
   stagesNote?: string
   settings?: { k: string; v: string }[]
-  calendar?: {
-    view: string; phone: boolean; label: string; month: string | null; today: string; todayLabel: string; capKnown: boolean; capNote: string; truncated: boolean; cancelled: number; posLoaded: boolean
-    days: Day[]; todayChips: Chip[]; tray: Chip[]; trayTotal: number; weekdays: string[]
-  }
   reports?: {
     mode: string; day: string; from: string; to: string; master: string; season: string; article: string; rangeText: string; filterText: string
     masters: { key: string; label: string }[]; seasons: { key: string; label: string }[]; sourceFailed: boolean; notices: { level: string; text: string }[]; sections: Section[]
@@ -71,23 +64,15 @@ type Actions = {
   openQc: (k: string) => boolean
   openQcDept: () => boolean
   openPass: (id: string) => boolean
-  openLegacy: () => void
   refresh: () => void
   retryPos: () => void
   retryQc: () => void
   setRange: (p: string) => void
   applyRange: (f: string, t: string) => void
   healthReload: () => void
-  calNav: (d: string) => void
-  calView: (v: string) => void
-  calWeek: (day: string) => void
-  calReload: () => unknown
-  calRetry: () => void
-  openOld: () => void
   rptMode: (m: string) => void
   rptStep: (d: number) => void
   rptFilter: (k: string, v: string) => void
-  rptReset: () => void
   rptReload: () => void
   rptRetry: () => void
   rptSelect: (s: string, k: string) => void
@@ -112,7 +97,7 @@ function ErrorBox({ title, text, note, onRetry, testid }: { title: string; text:
       <AlertDescription className="flex flex-col items-start gap-2">
         <span>{text}</span>
         {note ? <span className="text-xs">{note}</span> : null}
-        {onRetry ? <Button size="sm" variant="outline" className="h-9" disabled={busy} data-testid={testid + '-retry'} onClick={() => { setBusy(true); onRetry() }}><RefreshCw aria-hidden className={busy ? 'animate-spin' : ''} />{busy ? 'Loading' : 'Retry'}</Button> : null}
+        {onRetry ? <Button variant="outline" className="h-10" disabled={busy} data-testid={testid + '-retry'} onClick={() => { setBusy(true); onRetry() }}><RefreshCw aria-hidden className={busy ? 'animate-spin' : ''} />{busy ? 'Loading' : 'Retry'}</Button> : null}
       </AlertDescription>
     </Alert>
   )
@@ -122,7 +107,7 @@ function MoreBar({ shown, total, left, size, onMore, testid }: { shown: number; 
   return (
     <div className="flex items-center justify-between gap-2 pt-2 text-xs text-muted-foreground" data-testid={testid + '-more'}>
       <span>Showing {shown} of {total}</span>
-      {left > 0 ? <Button size="sm" variant="outline" className="h-9" onClick={onMore} data-testid={testid + '-more-btn'}>Show {Math.min(size, left)} more</Button> : null}
+      {left > 0 ? <Button variant="outline" className="h-10" onClick={onMore} data-testid={testid + '-more-btn'}>Show {Math.min(size, left)} more</Button> : null}
     </div>
   )
 }
@@ -132,24 +117,36 @@ function usePart<T>(list: T[], size: number) {
   return { rows: list.slice(0, shown), shown: Math.min(shown, list.length), more: () => setShown(s => nextShown(s, list.length, size)), left: Math.max(0, list.length - shown) }
 }
 
-/* ───────────── the frame: head, view chip, the five views ───────────── */
+/** A list behind a number: from the side on a desk, from the bottom on a phone. */
+function ListSheet({ open, onClose, title, sub, testid, children }: { open: boolean; onClose: () => void; title: string; sub: ReactNode; testid: string; children: ReactNode }) {
+  const phone = useIsMobile()
+  return (
+    <Sheet open={open} onOpenChange={o => { if (!o) onClose() }}>
+      <SheetContent side={phone ? 'bottom' : 'right'} data-testid={testid} className={cn('gap-0', phone ? 'max-h-[85%] rounded-t-xl' : 'w-[min(40rem,100%)] sm:max-w-none')}>
+        <SheetHeader className="pe-14"><SheetTitle>{title}</SheetTitle><SheetDescription>{sub}</SheetDescription></SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/* ───────────── the frame: view chip and the two views ───────────── */
 function Frame({ vm, actions, children }: { vm: ProdVm; actions: Actions; children: ReactNode }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        {vm.viewChip ? <Badge variant="outline" className="h-auto gap-1 py-1"><Eye aria-hidden className="size-3.5" />View only</Badge> : null}
-        <p className="min-w-0 flex-1 text-sm text-muted-foreground">Where production stands. Planning, Today&rsquo;s Cutting, PO Queue and settings stay in the current app for now.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <nav aria-label="Production Ops views" data-testid="po-strip" className="flex w-full gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+          {vm.tabs.map(t => {
+            const sel = t.id === vm.view
+            return (
+              <button key={t.id} type="button" data-view={t.id} aria-current={sel ? 'page' : undefined} className={segmentTabClass(sel) + ' px-4 sm:px-5'} onClick={() => { if (!sel) actions.goTab(t.id) }}>
+                {t.label}{t.id === 'health' && vm.healthCount ? <Badge className="ms-1.5 border-border bg-background text-foreground" data-testid="po-health-count"><span className="sr-only">checks to look at: </span>{vm.healthCount}</Badge> : null}
+              </button>
+            )
+          })}
+        </nav>
+        <Badge variant="outline" className="h-auto gap-1 py-1"><Eye aria-hidden className="size-3.5" />View only</Badge>
       </div>
-      <nav aria-label="Production Ops views" data-testid="po-strip" className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1">
-        {vm.tabs.map(t => {
-          const sel = t.id === vm.view
-          return (
-            <button key={t.id} type="button" data-view={t.id} aria-current={sel ? 'page' : undefined} className={segmentTabClass(sel) + ' shrink-0 px-3'} onClick={() => { if (!sel) actions.goTab(t.id) }}>
-              {t.label}{t.id === 'health' && vm.healthCount ? <Badge variant="secondary" className="ms-1.5" data-testid="po-health-count">{vm.healthCount}</Badge> : null}
-            </button>
-          )
-        })}
-      </nav>
       {children}
     </>
   )
@@ -172,8 +169,8 @@ function PoRows({ rows, actions, vm, qc, testid }: { rows: Row[]; actions: Actio
             {r.title ? <div className="text-sm">{r.title}</div> : null}
             {r.detail ? <div className="text-xs text-muted-foreground">{r.detail}</div> : null}
             {r.mark ? <div className="text-xs text-muted-foreground" data-testid="po-mark">{r.mark}</div> : null}
-            {qc ? (vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-qc" onClick={() => actions.openQc(r.fbKey)}>Open {r.id} in QC Department</Button> : null)
-              : (vm.canOpenPO ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-po" onClick={() => actions.openPO(r.fbKey)}>Open {r.id}</Button> : null)}
+            {qc ? (vm.canOpenQc ? <Button variant="outline" className="h-10 self-start" data-act="open-qc" onClick={() => actions.openQc(r.fbKey)}>Open {r.id} in QC Department</Button> : null)
+              : (vm.canOpenPO ? <Button variant="outline" className="h-10 self-start" data-act="open-po" onClick={() => actions.openPO(r.fbKey)}>Open {r.id}</Button> : null)}
           </li>
         ))}
       </ul>
@@ -182,46 +179,33 @@ function PoRows({ rows, actions, vm, qc, testid }: { rows: Row[]; actions: Actio
   )
 }
 
-/* ───────────── tiles ───────────── */
-function Tiles({ tiles, vm, actions, scope }: { tiles: Tile[]; vm: ProdVm; actions: Actions; scope: string }) {
+/* ───────────── tiles: a number, and the POs behind it ───────────── */
+const TILE_BOX = 'flex min-h-24 w-full min-w-0 flex-col items-start gap-0.5 rounded-lg border border-border bg-card p-3 text-start'
+function Tiles({ tiles, vm, actions, scope, three }: { tiles: Tile[]; vm: ProdVm; actions: Actions; scope: string; three?: boolean }) {
   const [sel, setSel] = useState<string | null>(null)
   const [link, setLink] = useState<number | null>(null)
   const cur = tiles.find(t => t.id === sel) || null
   const rows = cur ? (link !== null && cur.links[link] ? cur.links[link].rows : cur.rows) : []
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid={'po-tiles-' + scope}>
+    <>
+      <div className={cn('grid gap-2 sm:gap-3', three ? 'grid-cols-3' : 'grid-cols-2 lg:grid-cols-3')} data-testid={'po-tiles-' + scope}>
         {tiles.map(t => {
-          const tone = tileTone(t)
-          const clickable = t.state !== 'unavailable'
-          const on = sel === t.id
-          return (
-            <Card key={t.id} size="sm" data-testid="po-tile" data-tile={t.id} data-state={t.state} data-status={tone || undefined} className={(tone === 'uncleared' ? 'bg-destructive-soft ' : '') + (on ? 'ring-2 ring-primary' : '')}>
-              {clickable ? (
-                <button type="button" aria-pressed={on} aria-label={t.label + ': ' + t.value + '. Show the ' + t.rows.length + ' PO' + (t.rows.length === 1 ? '' : 's')} className="flex min-h-11 w-full flex-col gap-0.5 px-3 text-start" onClick={() => { setSel(on ? null : t.id); setLink(null) }}>
-                  <TileBody t={t} tone={tone} />
-                </button>
-              ) : <div className="flex flex-col gap-0.5 px-3"><TileBody t={t} tone={tone} /></div>}
-              {t.links.length && on ? <div className="flex flex-wrap gap-2 px-3 pt-1">{t.links.map((l, i) => <Button key={l.label} size="sm" variant={link === i ? 'default' : 'outline'} className="h-9" aria-pressed={link === i} onClick={() => setLink(link === i ? null : i)}>{l.label} ({l.rows.length})</Button>)}</div> : null}
-              {t.warn ? <div role="alert" className="px-3 pt-1 text-xs font-medium text-destructive-soft-foreground">{t.warn}</div> : null}
-            </Card>
+          const tone = tileTone(t) as StatusTone | null
+          const body = <><TileBody t={t} tone={tone} />{t.warn ? <span role="alert" className="text-xs font-medium text-destructive-soft-foreground">{t.warn}</span> : null}</>
+          const data = { 'data-testid': 'po-tile', 'data-tile': t.id, 'data-state': t.state, 'data-status': tone || undefined }
+          return t.state === 'unavailable' ? <div key={t.id} {...data} className={TILE_BOX}>{body}</div> : (
+            <button key={t.id} type="button" {...data} aria-label={t.label + ': ' + t.value + '. Show the ' + t.rows.length + ' PO' + (t.rows.length === 1 ? '' : 's')} className={cn(TILE_BOX, 'hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')} onClick={() => { setSel(t.id); setLink(null) }}>{body}</button>
           )
         })}
       </div>
-      {cur ? (
-        <Card size="sm" data-testid="po-tile-list" data-tile={cur.id}>
-          <CardHeader>
-            <CardTitle className="text-sm">{cur.label}{link !== null && cur.links[link] ? ': ' + cur.links[link].label : ''} <Badge variant="secondary" className="ms-1" data-testid="po-tile-list-count">{rows.length} PO{rows.length === 1 ? '' : 's'}</Badge></CardTitle>
-            {cur.cap ? <CardDescription>{cur.cap}</CardDescription> : null}
-            {cur.sum !== null && link === null ? <CardDescription>Sum of this list: {fmt(cur.sum)} {cur.sumLabel || 'pieces'}</CardDescription> : null}
-          </CardHeader>
-          <CardContent>
-            <PoRows rows={rows} actions={actions} vm={vm} testid="po-tile-rows" />
-            <div className="pt-2"><Button size="sm" variant="outline" className="h-9" onClick={() => setSel(null)}>Close list</Button></div>
-          </CardContent>
-        </Card>
-      ) : null}
-    </div>
+      <ListSheet open={!!cur} onClose={() => setSel(null)} testid="po-tile-list" title={cur ? 'POs behind ' + cur.label + (link !== null && cur.links[link] ? ': ' + cur.links[link].label : '') : ''}
+        sub={cur ? <><span data-testid="po-tile-list-count">{rows.length} PO{rows.length === 1 ? '' : 's'}</span>. {cur.cap}{cur.sum !== null && link === null ? ' Sum of this list: ' + fmt(cur.sum) + ' ' + (cur.sumLabel || 'pieces') + '.' : ''}</> : ''}>
+        {cur ? <>
+          {cur.links.length ? <div className="flex flex-wrap gap-2 pb-2">{cur.links.map((l, i) => <ToggleButton key={l.label} className="h-10" pressed={link === i} onClick={() => setLink(link === i ? null : i)}>{l.label} ({l.rows.length})</ToggleButton>)}</div> : null}
+          <PoRows key={cur.id + ':' + link} rows={rows} actions={actions} vm={vm} testid="po-tile-rows" />
+        </> : null}
+      </ListSheet>
+    </>
   )
 }
 function TileBody({ t, tone }: { t: Tile; tone: StatusTone | null }) {
@@ -257,11 +241,11 @@ function AttentionCard({ a, vm, actions, limit }: { a: Attention; vm: ProdVm; ac
                   <div className="text-sm">{r.title}</div>
                   <div className="text-xs text-muted-foreground">{r.detail}</div>
                   {r.mark ? <div className="text-xs text-muted-foreground">{r.mark}</div> : null}
-                  {vm.canOpenPO ? <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-po" onClick={() => actions.openPO(r.fbKey)}>Open {r.id}</Button> : null}
+                  {vm.canOpenPO ? <Button variant="outline" className="h-10 self-start" data-act="open-po" onClick={() => actions.openPO(r.fbKey)}>Open {r.id}</Button> : null}
                 </li>
               ))}
             </ul>
-            {rows.length > shown ? <Button size="sm" variant="outline" className="h-9 self-start" data-testid="po-attention-all" onClick={() => setShown(s => nextShown(s, rows.length, limit))}>Show {Math.min(limit, rows.length - shown)} more (of {rows.length})</Button> : null}
+            {rows.length > shown ? <Button variant="outline" className="h-10 self-start" data-testid="po-attention-all" onClick={() => setShown(s => nextShown(s, rows.length, limit))}>Show {Math.min(limit, rows.length - shown)} more (of {rows.length})</Button> : null}
             {([['held', 'On hold', a.held], ['marked', 'Marked', a.marked]] as const).map(([k, h, list]) => list.length ? (
               <section key={k} data-testid="po-att-group" data-group={k}>
                 <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{h} ({list.length})</h4>
@@ -298,7 +282,7 @@ function QcCard({ q, vm, actions, only }: { q: Qc; vm: ProdVm; actions: Actions;
                 <span className="text-sm">{l.label}</span>
                 <span className="flex items-center gap-2">
                   {n === null ? <StatusChip tone="uncleared" label={l.lack} /> : tone ? <StatusChip tone={tone} label={l.key === 'voided' && n > 0 ? n + (n === 1 ? ' PO \u00b7 ' : ' POs \u00b7 ') + q.lotsVoided + (q.lotsVoided === 1 ? ' lot' : ' lots') : String(n)} /> : <Badge variant="secondary" className="tabular-nums">{n}</Badge>}
-                  {n ? <Button size="sm" variant="outline" className="h-9" data-act="qc-list" aria-expanded={open === l.key} onClick={() => setOpen(open === l.key ? null : l.key)}>{open === l.key ? 'Hide' : 'Show the POs'}</Button> : null}
+                  {n ? <Button variant="outline" className="h-10" data-act="qc-list" aria-expanded={open === l.key} onClick={() => setOpen(open === l.key ? null : l.key)}>{open === l.key ? 'Hide' : 'Show the POs'}</Button> : null}
                 </span>
               </li>
             )
@@ -307,376 +291,357 @@ function QcCard({ q, vm, actions, only }: { q: Qc; vm: ProdVm; actions: Actions;
         {cur ? <div data-testid="po-qc-list" data-list={cur.key}><PoRows rows={cur.rows} actions={actions} vm={vm} qc testid="po-qc-rows" /></div> : null}
         {q.notes.map(n => <p key={n.text} role={n.bad ? 'alert' : undefined} className={'text-xs ' + (n.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{n.text}</p>)}
         <div className="flex flex-wrap gap-2">
-          {q.canRetry ? <Button size="sm" variant="outline" className="h-9" data-act="qc-retry" onClick={actions.retryQc}>Retry the QC reads</Button> : null}
-          {vm.canOpenQc ? <Button size="sm" variant="outline" className="h-9" data-act="open-qcd" onClick={actions.openQcDept}>Open QC Department</Button> : null}
+          {q.canRetry ? <Button variant="outline" className="h-10" data-act="qc-retry" onClick={actions.retryQc}>Retry the QC reads</Button> : null}
+          {vm.canOpenQc ? <Button variant="outline" className="h-10" data-act="open-qcd" onClick={actions.openQcDept}>Open QC Department</Button> : null}
         </div>
       </CardContent>
     </Card>
   )
 }
 
-/* ───────────── Data health ───────────── */
-function HealthSummary({ h, actions, monitor }: { h: Health; actions: Actions; monitor?: boolean }) {
-  const withCount = h.checks.filter(c => c.state === 'ok' && (c.count || 0) > 0)
-  const failedN = h.checks.filter(c => c.state === 'unavailable').length
-  return (
-    <Card size="sm" data-testid="po-health-card">
-      <CardContent className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 font-medium"><TriangleAlert aria-hidden className="size-4" />Data health</div>
-        {h.loading ? <p className="text-sm text-muted-foreground" data-testid="po-health-loading">Reading purchase orders and fabric issues{'\u2026'}</p> : h.bad.length ? (
-          <p role="alert" className="text-sm font-medium text-destructive-soft-foreground" data-testid="po-health-na">unavailable - {h.bad.join(', ')}</p>
-        ) : (
-          <>
-            {monitor ? <p className="text-sm" data-testid="po-health-line">{withCount.length} of {h.checks.length} checks have something to look at.{failedN ? ' ' + failedN + ' could not run.' : ''}</p> : (
-              <>
-                <div className="text-2xl font-semibold tabular-nums" data-testid="po-health-total">{h.total}</div>
-                <p className="text-sm text-muted-foreground">{h.total ? h.total + ' records need a look across ' + withCount.length + (withCount.length === 1 ? ' check' : ' checks') + (h.anyUnavailable ? ' (some checks could not run)' : '') + '.' : 'No problems found by the checks that could run' + (h.anyUnavailable ? ' (some checks could not run)' : '') + '.'}</p>
-                <ul className="text-xs text-muted-foreground">{withCount.slice(0, 4).map(c => <li key={c.id}>{c.count} {'\u00b7'} {c.label}</li>)}</ul>
-              </>
-            )}
-          </>
-        )}
-        <Button size="sm" variant="outline" className="h-9 self-start" data-act="open-health" onClick={() => actions.goTab('health')}>Open Data health</Button>
-      </CardContent>
-    </Card>
-  )
-}
-function HealthView({ vm, actions }: { vm: ProdVm; actions: Actions }) {
+/* ───────────── Health ───────────── */
+function ChecksBlock({ vm, actions }: { vm: ProdVm; actions: Actions }) {
   const h = vm.health as Health
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-  const [all, setAll] = useState<Record<string, boolean>>({})
-  if (h.loading) return <Empty testid="po-loading" title="Reading purchase orders and fabric issues">{<Skeleton className="h-20 w-full" />}</Empty>
+  const [open, setOpen] = useState<string | null>(null)
+  const [fine, setFine] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (h.loading) setBusy(false) }, [h.loading])
+  if (h.loading) return (
+    <div role="status" aria-busy="true" data-testid="po-health-loading" className="flex flex-col gap-2">
+      <p className="text-sm font-medium">Reading purchase orders, fabric issues, cut jobs and bundles</p>{[0, 1, 2].map(i => <Skeleton key={i} className="h-16 w-full" />)}
+    </div>
+  )
+  const sp = healthSplit(h.checks) as { notRun: Check[]; look: Check[]; fine: Check[]; total: number }
+  const head = healthHeadline(sp, h.read)
+  const cur = h.checks.find(c => c.id === open) || null
+  const again = () => { setBusy(true); setTimeout(() => setBusy(false), 1500); actions.healthReload() }
+  const Again = <Button variant="outline" className="h-10 bg-background text-foreground" data-act="health-reload" disabled={busy} onClick={again}><RefreshCw aria-hidden className={busy ? 'animate-spin' : ''} />Read again</Button>
+  const count = (c: Check) => c.count + (c.count === 1 ? ' record' : ' records')
   return (
     <div className="flex flex-col gap-3" data-testid="po-health">
-      <p className="text-sm text-muted-foreground">Nine checks over what the books hold today. A check whose data could not load says so. It never shows zero.</p>
-      {h.notes.map(n => <p key={n.text} role={n.bad ? 'alert' : undefined} className={'text-xs ' + (n.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{n.text}</p>)}
-      {h.bad.length ? <ErrorBox testid="po-health-error" title="Data health cannot be shown" text={'unavailable - ' + h.bad.join(', ')} note="A check whose data could not be read never shows zero." onRetry={actions.healthReload} /> : (
+      {head.tone === 'clear' ? (
+        <div data-testid="po-health-clear" className="flex flex-col items-center gap-1 rounded-lg border border-border bg-success-soft px-4 py-6 text-center text-success-soft-foreground">
+          <CircleCheck aria-hidden className="size-8" /><h3 className="text-lg font-semibold" data-testid="po-health-head">{head.title}</h3><p className="pb-2 text-sm">{head.sub}</p>{Again}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
+          <div className="flex min-w-0 items-center gap-3"><TriangleAlert aria-hidden className="size-7 shrink-0 text-warning-soft-foreground" />
+            <div className="min-w-0"><h3 className="text-lg leading-snug font-semibold" data-testid="po-health-head">{head.title}</h3>{head.sub ? <p className="text-sm text-muted-foreground" data-testid="po-health-sub">{head.sub}</p> : null}</div></div>
+          {Again}
+        </div>
+      )}
+      {h.notes.map(n => <p key={n.text} role={n.bad ? 'alert' : undefined} data-testid="po-health-note" className={'text-sm ' + (n.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{n.text}</p>)}
+      {sp.notRun.length + sp.look.length ? (
         <ul className="flex flex-col gap-2" data-testid="po-health-checks">
-          {h.checks.map(c => {
-            const tone = healthTone(c) as StatusTone
-            const o = !!open[c.id] && c.state === 'ok' && (c.count || 0) > 0
-            const items = o ? (all[c.id] ? c.items : c.items.slice(0, HEALTH_PART)) : []
+          {[...sp.notRun, ...sp.look].map(c => {
+            const ok = c.state === 'ok'
             return (
-              <li key={c.id} data-testid="po-check" data-check={c.id} data-state={c.state} data-count={c.count === null ? '' : c.count}>
-                <Card size="sm">
-                  <CardContent className="flex flex-col gap-1">
-                    <div className="flex items-start justify-between gap-2"><span className="text-sm font-medium">{c.label}</span>
-                      <StatusChip tone={tone} label={c.state !== 'ok' ? 'Unavailable' : c.count ? c.count + ' to check' : 'Clear'} /></div>
-                    {c.state === 'unavailable' ? <p className="text-xs text-destructive-soft-foreground">unavailable - {c.unavailable.join(', ')}</p> : null}
-                    <p className="text-xs text-muted-foreground">{c.hint}</p>
-                    {c.note ? <p className="text-xs text-muted-foreground">{c.note}</p> : null}
-                    {c.state === 'ok' && (c.count || 0) > 0 ? <Button size="sm" variant="ghost" className="h-9 self-start" aria-expanded={o} data-act="check-toggle" onClick={() => setOpen(s => ({ ...s, [c.id]: !s[c.id] }))}>{o ? 'Hide the list' : 'Show the list'}{o ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}</Button> : null}
-                    {o ? (
-                      <div>
-                        <ul>{items.map(it => (
-                          <li key={it.id + it.text} data-testid="po-check-item" className="flex flex-col gap-1 border-b border-border py-2 text-sm last:border-b-0">
-                            <span><b>{it.id}</b> {it.text}</span>
-                            {it.kind === 'po' && vm.canOpenPO ? <Button size="sm" variant="outline" className="h-9 self-start" onClick={() => actions.openPO(it.fbKey)}>Open PO {it.id}</Button> : null}
-                            {it.kind === 'pass' ? <Button size="sm" variant="outline" className="h-9 self-start" onClick={() => actions.openPass(it.id)}>Open registry</Button> : null}
-                          </li>))}</ul>
-                        {c.items.length > items.length ? <Button size="sm" variant="outline" className="mt-2 h-9" onClick={() => setAll(s => ({ ...s, [c.id]: true }))}>Show all {c.items.length}</Button> : null}
-                      </div>
-                    ) : null}
-                  </CardContent>
-                </Card>
+              <li key={c.id} data-testid="po-check" data-check={c.id} data-state={c.state} data-count={c.count === null ? '' : c.count} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:gap-x-4">
+                <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1">
+                  <StatusChip tone={ok ? 'pending' : 'uncleared'} label={ok ? 'Needs a look' : 'Could not read'} />
+                  {ok ? <span className="text-sm text-muted-foreground tabular-nums sm:hidden">{count(c)}{c.read ? ', read ' + c.read : ''}</span> : null}
+                </div>
+                <div className="min-w-0">
+                  <p className="font-medium">{c.label}</p>
+                  {ok ? <p className="hidden text-sm text-muted-foreground tabular-nums sm:block">{count(c)}{c.read ? ', read ' + c.read : ''}</p>
+                    : <p className="text-sm font-medium [overflow-wrap:anywhere] text-destructive-soft-foreground">Not checked. The list that failed: {c.unavailable.join(', ')}</p>}
+                </div>
+                {ok ? <Button className="h-10 min-w-24 sm:min-w-32" data-act="check-open" aria-label={'View the ' + count(c) + ': ' + c.label} onClick={() => setOpen(c.id)}>View {c.count}</Button>
+                  : <Button variant="outline" className="h-10 min-w-24 sm:min-w-32" data-act="check-retry" disabled={busy} onClick={again}><RefreshCw aria-hidden />Retry</Button>}
               </li>
             )
           })}
         </ul>
-      )}
-      <div><Button size="sm" variant="outline" className="h-9" data-act="health-reload" onClick={actions.healthReload}><RefreshCw aria-hidden />Read again</Button></div>
+      ) : null}
+      {sp.fine.length ? (
+        <Collapsible open={fine} onOpenChange={setFine}>
+          <CollapsibleTrigger render={<Button variant="outline" className="h-10 w-full justify-between px-3" data-act="fine" />}>
+            <span className="flex items-center gap-2"><CircleCheck aria-hidden className="text-success-soft-foreground" />{sp.fine.length} of {sp.total} checks {sp.fine.length === 1 ? 'is' : 'are'} fine</span><ChevronDown aria-hidden className={cn('transition-transform', fine && 'rotate-180')} />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-2 rounded-lg border border-border bg-card" data-testid="po-health-fine">{sp.fine.map(c => (
+              <li key={c.id} data-testid="po-check" data-check={c.id} data-state={c.state} data-count={c.count === null ? '' : c.count} className="flex flex-col gap-0.5 border-b border-border px-3 py-2 text-sm last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                <span className="flex items-start gap-2"><CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success-soft-foreground" /><span>{c.label}{c.note ? <span className="block text-muted-foreground">{c.note}</span> : null}</span></span>
+                <span className="ps-6 text-muted-foreground sm:ps-0 sm:whitespace-nowrap">Clear{c.read ? ', read ' + c.read : ''}</span></li>))}</ul>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+      <ListSheet open={!!cur && !!cur.count} onClose={() => setOpen(null)} testid="po-check-list" title={cur ? cur.label : ''} sub={cur ? <>{count(cur)}. {cur.hint}{cur.note ? ' ' + cur.note : ''}</> : ''}>
+        {cur ? <CheckItems key={cur.id} c={cur} vm={vm} actions={actions} /> : null}
+      </ListSheet>
     </div>
   )
 }
-
-/* ───────────── Overview ───────────── */
-function SourcesCard({ s }: { s: Source }) {
-  const [open, setOpen] = useState(s.failed)
-  useEffect(() => { if (s.failed) setOpen(true) }, [s.failed])
+function CheckItems({ c, vm, actions }: { c: Check; vm: ProdVm; actions: Actions }) {
+  const part = usePart(c.items, HEALTH_PART)
   return (
-    <Card size="sm" data-testid="po-sources" data-sources={s.failed ? 'failed' : 'ok'} className={s.failed ? 'bg-destructive-soft' : ''}>
-      <CardContent>
-        <button type="button" aria-expanded={open} className="flex min-h-10 w-full items-center justify-between gap-2 text-start text-sm font-medium" onClick={() => setOpen(o => !o)}>{s.title}{open ? <ChevronUp aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}</button>
-        {open ? <ul className="flex flex-col gap-1 pt-2 text-xs">{s.lines.map(l => <li key={l.name} data-testid="po-source-line" data-state={l.state}><b>{l.label}</b> <code>{l.name}</code> {l.state === 'ok' ? 'loaded' : l.state === 'error' ? 'failed' : 'loading'}: {l.text}</li>)}</ul> : null}
-      </CardContent>
-    </Card>
+    <>
+      <ul>{part.rows.map(it => (
+        <li key={it.id + it.text} data-testid="po-check-item" className="flex flex-col gap-1 border-b border-border py-2.5 text-sm last:border-b-0">
+          <span className="[overflow-wrap:anywhere]"><b>{it.id}</b> {it.text}</span>
+          {it.kind === 'po' && vm.canOpenPO ? <Button variant="outline" className="h-10 self-start" data-act="open-po" onClick={() => actions.openPO(it.fbKey)}>Open PO {it.id}</Button> : null}
+          {it.kind === 'pass' ? <Button variant="outline" className="h-10 self-start" data-act="open-pass" onClick={() => actions.openPass(it.id)}>Open registry</Button> : null}
+        </li>))}</ul>
+      <MoreBar shown={part.shown} total={c.items.length} left={part.left} size={HEALTH_PART} onMore={part.more} testid="po-check-items" />
+    </>
   )
 }
 function Loading({ testid }: { testid: string }) {
   return <div role="status" aria-busy="true" data-testid={testid} className="flex flex-col gap-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></div>
 }
-function Refresh({ actions }: { actions: Actions }) {
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setBusy(false), 1500); return () => clearTimeout(t) }, [busy])
-  return <Button size="sm" variant="outline" className="h-9" data-act="refresh" disabled={busy} onClick={() => { setBusy(true); actions.refresh() }}><RefreshCw aria-hidden className={busy ? 'animate-spin' : ''} />Refresh</Button>
-}
-function OverviewView({ vm, actions }: { vm: ProdVm; actions: Actions }) {
-  if (vm.loading) return <><Loading testid="po-loading" />{vm.sources ? <SourcesCard s={vm.sources} /> : null}</>
-  return (
-    <div className="flex flex-col gap-4" data-testid="po-overview">
-      <p className="text-sm text-muted-foreground">Where production stands right now. Every number opens the list of POs behind it.</p>
-      {vm.posError ? <ErrorBox testid="po-pos-error" title={vm.posError.title} text={vm.posError.text} note={vm.posError.note} onRetry={actions.retryPos} /> : null}
-      {vm.legacy ? <Alert data-testid="po-legacy"><AlertDescription className="flex flex-col items-start gap-2"><span>{vm.legacy.text}</span><Button size="sm" variant="outline" className="h-9" onClick={actions.openLegacy}>{vm.legacy.btn}</Button></AlertDescription></Alert> : null}
-      <Tiles tiles={vm.tiles || []} vm={vm} actions={actions} scope="overview" />
-      <AttentionCard a={vm.attention as Attention} vm={vm} actions={actions} limit={5} />
-      <QcCard q={vm.qc as Qc} vm={vm} actions={actions} />
-      <HealthSummary h={vm.health as Health} actions={actions} />
-      <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="h-9" data-act="open-monitor" onClick={() => actions.goTab('monitor')}>Open Monitor</Button><Refresh actions={actions} /></div>
-      {vm.quality ? <p className="text-xs text-muted-foreground" data-testid="po-quality">{vm.quality}</p> : null}
-      {vm.sources ? <SourcesCard s={vm.sources} /> : null}
-    </div>
-  )
-}
-
-/* ───────────── Monitor ───────────── */
-function MonitorView({ vm, actions }: { vm: ProdVm; actions: Actions }) {
+const H4 = 'text-xs font-semibold tracking-wide text-muted-foreground uppercase'
+const TOP_NOW = ['stuck', 'inProduction']   // on top of Health with On hold; the other tiles are under Details
+function MonitorBlock({ vm, actions }: { vm: ProdVm; actions: Actions }) {
   const rg = vm.range
+  const [det, setDet] = useState(false)
   const [f, setF] = useState(rg ? rg.from : '')
   const [t, setT] = useState(rg ? rg.to : '')
+  const [busy, setBusy] = useState(false)
   if (vm.loading || !rg) return <Loading testid="po-loading" />
+  const now = vm.now || [], top = [now.find(x => x.id === 'stuck'), vm.hold, now.find(x => x.id === 'inProduction')].filter(Boolean) as Tile[]
   const bars = vm.stages ? stageBars(vm.stages) : null
   return (
-    <div className="flex flex-col gap-4" data-testid="po-monitor">
-      <div className="flex items-start justify-between gap-2"><p className="text-sm text-muted-foreground">Pipeline, units afloat, delays and what needs attention. Every number opens the list of POs behind it.</p><Refresh actions={actions} /></div>
-      <Card size="sm" data-testid="po-range"><CardContent className="flex flex-col gap-2">
-        <div role="group" aria-label="Date range" className="flex flex-wrap gap-2">{rg.presets.map(p => <ToggleButton key={p.key} size="sm" className="h-9" pressed={rg.preset === p.key} data-range={p.key} onClick={() => actions.setRange(p.key)}>{p.label}</ToggleButton>)}</div>
-        {rg.preset === 'custom' ? (
-          <div className="flex flex-wrap items-center gap-2"><Input type="date" aria-label="From" className="h-9 w-40" value={f} onChange={e => setF(e.target.value)} /><span aria-hidden>{'\u2013'}</span><Input type="date" aria-label="To" className="h-9 w-40" value={t} onChange={e => setT(e.target.value)} /><Button size="sm" className="h-9" onClick={() => actions.applyRange(f, t)}>Apply</Button></div>
-        ) : null}
-        <p className={'text-xs ' + (rg.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')} data-testid="po-range-cap">{rg.bad ? rg.error : 'Showing: ' + rg.label + '.'} The &ldquo;In range&rdquo; tiles follow this; the &ldquo;Now&rdquo; tiles are snapshots and do not.</p>
-      </CardContent></Card>
-      {vm.posError ? <ErrorBox testid="po-pos-error" title={vm.posError.title} text={vm.posError.text} note={vm.posError.note} onRetry={actions.retryPos} /> : vm.asOf ? <p className="text-xs text-muted-foreground" data-testid="po-asof">{vm.asOf}</p> : null}
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Right now</h3>
-      <Tiles tiles={vm.now || []} vm={vm} actions={actions} scope="now" />
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">In range</h3>
-      <Tiles tiles={vm.inRange || []} vm={vm} actions={actions} scope="range" />
-      <Card size="sm" data-testid="po-stages"><CardHeader><CardTitle className="text-base">Pipeline by stage</CardTitle><CardDescription>Open POs at each stage, right now</CardDescription></CardHeader><CardContent>
-        {bars ? <ul className="flex flex-col gap-2">{bars.map((b: { key: string; label: string; n: number; pct: number }) => (
-          <li key={b.key} data-testid="po-stage" data-stage={b.key} data-n={b.n} className="grid grid-cols-[5.5rem_1fr_2rem] items-center gap-3 text-sm"><span>{b.label}</span>
-            <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: b.pct + '%' }} /></span><span className="text-end tabular-nums">{b.n}</span></li>))}</ul>
-          : <p className="text-sm text-muted-foreground">{vm.stagesNote}</p>}
-      </CardContent></Card>
-      <AttentionCard a={vm.attention as Attention} vm={vm} actions={actions} limit={ATT_PART} />
-      <QcCard q={vm.qc as Qc} vm={vm} actions={actions} only />
-      <HealthSummary h={vm.health as Health} actions={actions} monitor />
-      <Card size="sm" data-testid="po-settings"><CardHeader><CardTitle className="text-base">Settings in use</CardTitle></CardHeader><CardContent><dl className="flex flex-col gap-1 text-sm">{(vm.settings || []).map(s => <div key={s.k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{s.k}</dt><dd className="text-end">{s.v}</dd></div>)}</dl></CardContent></Card>
-      {vm.quality ? <p className="text-xs text-muted-foreground" data-testid="po-quality">{vm.quality}</p> : null}
-    </div>
-  )
-}
-
-/* ───────────── Calendar (read-only) ───────────── */
-function ChipCard({ c, tray }: { c: Chip; tray?: boolean }) {
-  return (
-    <div data-testid="po-chip" data-po={c.poId} className="flex flex-col gap-0.5 rounded-md bg-muted px-2 py-1 text-xs">
-      <span className="flex justify-between gap-2"><b>{c.poId}</b><span className="tabular-nums">{c.units !== null ? c.units + ' pcs' : 'qty ?'}</span></span>
-      <span className="truncate">{c.article}</span>
-      {!tray ? <span className="truncate text-muted-foreground">{c.master || 'No master'}</span> : null}
-      <span className="flex flex-wrap gap-1">
-        {c.lock ? <Badge variant="outline" className="h-auto gap-1 py-0"><Lock aria-hidden className="size-3" />Locked</Badge> : null}
-        {c.spill ? <StatusChip tone="pending" label="Spills" /> : null}
-        {!tray && !c.workday ? <StatusChip tone="pending" label="Non-working day" /> : null}
-        {tray && c.requested ? <Badge variant="outline" className="h-auto py-0">Wanted {c.requested}</Badge> : null}
-      </span>
-      {c.mark ? <span className="text-muted-foreground">{c.mark}</span> : null}
-    </div>
-  )
-}
-function CalendarView({ vm, actions }: { vm: ProdVm; actions: Actions }) {
-  const cal = vm.calendar
-  const [q, setQ] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
-  if (vm.error || !cal) return <ErrorBox testid="po-cal-error" title={vm.error ? vm.error.title : 'The calendar cannot be drawn'} text={vm.error ? vm.error.text : ''} note={vm.error ? vm.error.note : ''} onRetry={actions.calRetry} />
-  const match = (c: Chip) => chipMatches(c, q)
-  const total = cal.days.reduce((a, d) => a + d.chips.length, 0) + cal.tray.length
-  const hit = cal.days.reduce((a, d) => a + d.chips.filter(match).length, 0) + cal.tray.filter(match).length
-  const todayList = cal.todayChips.filter(match)
-  const tray = cal.tray.filter(match)
-  const limit = cal.view === 'month' ? 3 : 99
-  return (
-    <div className="flex flex-col gap-4" data-testid="po-calendar" data-cal-view={cal.view}>
-      <Alert data-testid="po-cal-viewonly"><Eye aria-hidden /><AlertTitle>View only here</AlertTitle><AlertDescription className="flex flex-col items-start gap-2"><span>Moving or planning a job (drag, or Move to) is a write and stays in today&rsquo;s Calendar.</span><Button size="sm" variant="outline" className="h-9" data-act="open-old" onClick={actions.openOld}>Move or plan jobs</Button></AlertDescription></Alert>
-      {!cal.capKnown ? <ErrorBox testid="po-cal-cap" title="Capacity and skip days unknown" text={cal.capNote} onRetry={actions.calRetry} /> : null}
-      {cal.truncated ? <p className="text-xs text-muted-foreground">The list of cutting jobs was cut at its limit, so the oldest jobs may be missing.</p> : null}
-      {cal.cancelled ? <p className="text-xs text-muted-foreground">{cal.cancelled} planned job{cal.cancelled === 1 ? ' belongs' : 's belong'} to cancelled POs and {cal.cancelled === 1 ? 'is' : 'are'} not shown.</p> : null}
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card size="sm" data-testid="po-cal-today"><CardHeader><CardTitle className="text-sm">Today in cutting {'\u00b7'} {cal.todayLabel}</CardTitle></CardHeader><CardContent className="flex flex-col gap-2">
-          {!cal.todayChips.length ? <p className="text-sm text-muted-foreground">Nothing is planned for today.</p> : !todayList.length ? <p className="text-sm text-muted-foreground">No job planned for today matches the search.</p> : todayList.map(c => <ChipCard key={c.poId} c={c} />)}
-          <Button size="sm" variant="outline" className="h-9 self-start" onClick={() => actions.goTab('cutting')}>Open Today&rsquo;s Cutting</Button>
-        </CardContent></Card>
-        <Card size="sm" data-testid="po-cal-tray"><CardHeader><CardTitle className="text-sm">Not planned yet ({cal.posLoaded ? cal.trayTotal : '?'})</CardTitle><CardDescription>Released POs still waiting to be cut, with no planned date. Reserved POs are not listed.</CardDescription></CardHeader><CardContent className="flex flex-col gap-2">
-          {!cal.posLoaded ? <><p className="text-sm text-muted-foreground">No POs are loaded on this device, so this list cannot be built. It is not &ldquo;nothing to plan&rdquo;.</p><Button size="sm" variant="outline" className="h-9 self-start" onClick={() => actions.calReload()}>Reload POs</Button></>
-            : !cal.trayTotal ? <p className="text-sm text-muted-foreground">Every released PO waiting to be cut has a planned date.</p> : !tray.length ? <p className="text-sm text-muted-foreground">No unplanned PO matches the search.</p>
-              : <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{tray.slice(0, 40).map(c => <ChipCard key={c.poId} c={c} tray />)}</div>}
-          {tray.length > 40 ? <p className="text-xs text-muted-foreground">and {tray.length - 40} more (the first 40 are shown).</p> : null}
-        </CardContent></Card>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="icon" variant="outline" className="size-9" aria-label={cal.view === 'week' ? 'Previous week' : 'Previous month'} onClick={() => actions.calNav('prev')}><ChevronLeft aria-hidden /></Button>
-        <Button size="sm" variant="outline" className="h-9" onClick={() => actions.calNav('today')}>Today</Button>
-        <Button size="icon" variant="outline" className="size-9" aria-label={cal.view === 'week' ? 'Next week' : 'Next month'} onClick={() => actions.calNav('next')}><ChevronRight aria-hidden /></Button>
-        <h3 className="text-base font-semibold" data-testid="po-cal-label">{cal.label}</h3>
-        {!cal.phone ? <div role="group" aria-label="Calendar view" className="ms-auto flex gap-2">{['month', 'week'].map(v => <ToggleButton key={v} size="sm" className="h-9" pressed={cal.view === v} data-cal={v} onClick={() => actions.calView(v)}>{v === 'month' ? 'Month' : 'Week'}</ToggleButton>)}</div> : null}
-      </div>
-      <div className="relative" role="search"><Search aria-hidden className="pointer-events-none absolute start-2.5 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search the calendar by PO number, article or master" placeholder="Search PO, article or master" className="h-9 ps-8" value={q} onChange={e => setQ(e.target.value)} />
-        {q ? <span role="status" className="absolute end-2.5 top-2 text-xs text-muted-foreground" data-testid="po-cal-count">{hit} of {total} match</span> : null}</div>
-      <div data-testid="po-cal-grid" className="flex flex-col gap-1.5">
-        <div aria-hidden className="hidden grid-cols-7 gap-1.5 text-xs font-medium text-muted-foreground sm:grid">{cal.weekdays.map(w => <span key={w} className="px-1">{w}</span>)}</div>
-        {(weeks(cal.days) as Day[][]).map(wk => (
-          <div key={wk[0].day} className="grid grid-cols-1 gap-1.5 sm:grid-cols-7">
-            {wk.map((d: Day) => {
-              const shown = d.chips.filter(match)
-              const isToday = d.day === cal.today
-              const pct = loadPct(d.planned, d.cap)
-              return (
-                <div key={d.day} data-testid="po-cal-day" data-day={d.day} data-over={d.over ? '1' : undefined} aria-label={d.full + (isToday ? ', today' : '') + (d.why ? ', ' + d.why : '') + ', ' + d.planned + ' pieces planned' + (d.cap !== null ? ' of ' + d.cap : '') + (d.over ? ', over capacity by ' + d.overBy : '')}
-                  className={'flex min-h-16 flex-col gap-1 rounded-lg border p-1.5 ' + (d.out ? 'opacity-60 ' : '') + (d.work ? 'bg-card ' : 'bg-muted ') + (isToday ? 'ring-2 ring-primary ' : '') + (d.over ? 'border-destructive' : 'border-border')}>
-                  <div className="flex items-center justify-between gap-1 text-xs"><span className="font-semibold">{d.label}{isToday ? ' \u00b7 Today' : ''}{d.why ? ' \u2014 ' + d.why : ''}</span></div>
-                  {d.chips.length || d.planned ? (
-                    <div className="flex flex-col gap-0.5 text-[11px]">
-                      <span className={d.over ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground'}>{d.cap === null ? d.planned + ' pcs planned (capacity unknown)' : d.planned + ' / ' + d.cap + ' pcs'}</span>
-                      {d.cap !== null ? <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted"><span className={'block h-full rounded-full ' + (d.over ? 'bg-destructive' : 'bg-primary')} style={{ width: pct + '%' }} /></span> : null}
-                      {d.over ? <StatusChip tone="uncleared" label={'Over capacity by ' + d.overBy} /> : null}
-                      {d.unknown ? <span className="text-muted-foreground">{d.unknown} job{d.unknown === 1 ? '' : 's'} with quantity not known</span> : null}
-                    </div>
-                  ) : null}
-                  {shown.slice(0, open === d.day ? 99 : limit).map(c => <ChipCard key={c.poId} c={c} />)}
-                  {shown.length > limit && open !== d.day ? <Button size="sm" variant="ghost" className="h-9" aria-label={(shown.length - limit) + ' more jobs on ' + d.full + ': open the week'} onClick={() => { setOpen(d.day); actions.calWeek(d.day) }}>+{shown.length - limit} more</Button> : null}
-                </div>
-              )
-            })}
+    <section className="flex flex-col gap-3" aria-label="Production right now" data-testid="po-monitor">
+      <h3 className={H4}>Production right now</h3>
+      {vm.posError ? <ErrorBox testid="po-pos-error" title={vm.posError.title} text={vm.posError.text} note={vm.posError.note} onRetry={actions.retryPos} /> : null}
+      <Tiles tiles={top} vm={vm} actions={actions} scope="top" three />
+      <Collapsible open={det} onOpenChange={setDet}>
+        <CollapsibleTrigger render={<Button variant="outline" className="h-10 px-4" data-act="details" />}>Details<ChevronDown aria-hidden className={cn('transition-transform', det && 'rotate-180')} /></CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="mt-3 flex flex-col gap-4" data-testid="po-details">
+            <div className="flex flex-wrap items-center justify-between gap-2">{vm.asOf ? <p className="text-sm text-muted-foreground" data-testid="po-asof">{vm.asOf}</p> : <span />}
+              <Button variant="outline" className="h-10" data-act="refresh" disabled={busy} onClick={() => { setBusy(true); setTimeout(() => setBusy(false), 1500); actions.refresh() }}><RefreshCw aria-hidden className={busy ? 'animate-spin' : ''} />Refresh</Button></div>
+            <h4 className={H4}>Right now</h4>
+            <Tiles tiles={now.filter(x => TOP_NOW.indexOf(x.id) < 0)} vm={vm} actions={actions} scope="now" />
+            <h4 className={H4}>Between dates</h4>
+            <div className="flex flex-col gap-2" data-testid="po-range">
+              <div role="group" aria-label="Date range" className="flex flex-wrap gap-2">{rg.presets.map(p => <ToggleButton key={p.key} className="h-10" pressed={rg.preset === p.key} data-range={p.key} onClick={() => actions.setRange(p.key)}>{p.label}</ToggleButton>)}</div>
+              {rg.preset === 'custom' ? (
+                <div className="flex flex-wrap items-center gap-2"><Input type="date" aria-label="From" className="h-10 w-40" value={f} onChange={e => setF(e.target.value)} /><span className="text-sm text-muted-foreground">to</span><Input type="date" aria-label="To" className="h-10 w-40" value={t} onChange={e => setT(e.target.value)} /><Button className="h-10" onClick={() => actions.applyRange(f, t)}>Apply</Button></div>
+              ) : null}
+              <p className={'text-sm ' + (rg.bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')} data-testid="po-range-cap">{rg.bad ? rg.error : 'Showing: ' + rg.label + '.'} Only the numbers below this line follow the dates.</p>
+            </div>
+            <Tiles tiles={vm.inRange || []} vm={vm} actions={actions} scope="range" />
+            <Card size="sm" data-testid="po-stages"><CardHeader><CardTitle className="text-base">Pipeline by stage</CardTitle><CardDescription>Open POs at each stage, right now</CardDescription></CardHeader><CardContent>
+              {bars ? <ul className="flex flex-col gap-2">{bars.map((b: { key: string; label: string; n: number; pct: number }) => (
+                <li key={b.key} data-testid="po-stage" data-stage={b.key} data-n={b.n} className="grid grid-cols-[5.5rem_1fr_2rem] items-center gap-3 text-sm"><span>{b.label}</span>
+                  <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: b.pct + '%' }} /></span><span className="text-end tabular-nums">{b.n}</span></li>))}</ul>
+                : <p className="text-sm text-muted-foreground">{vm.stagesNote}</p>}
+            </CardContent></Card>
+            <AttentionCard a={vm.attention as Attention} vm={vm} actions={actions} limit={ATT_PART} />
+            <QcCard q={vm.qc as Qc} vm={vm} actions={actions} only />
+            <Card size="sm" data-testid="po-settings"><CardHeader><CardTitle className="text-base">Settings in use</CardTitle></CardHeader><CardContent><dl className="flex flex-col gap-1 text-sm">{(vm.settings || []).map(s => <div key={s.k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{s.k}</dt><dd className="text-end">{s.v}</dd></div>)}</dl></CardContent></Card>
+            {vm.quality ? <p className="text-sm text-muted-foreground" data-testid="po-quality">{vm.quality}</p> : null}
           </div>
-        ))}
-      </div>
-    </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </section>
   )
 }
 
 /* ───────────── Reports ───────────── */
-/** A text field that applies its value when the person pauses, presses Enter or leaves it, and keeps the cursor when the page repaints. */
-function DraftInput({ value, onCommit, label, placeholder, className }: { value: string; onCommit: (v: string) => void; label: string; placeholder?: string; className?: string }) {
-  const [d, setD] = useState(value)
-  const ref = useRef<HTMLInputElement>(null)
-  const typing = useRef(0)
-  useEffect(() => { setD(value) }, [value])
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (el && Date.now() - typing.current < 1500 && document.activeElement !== el && el.isConnected) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n) } catch (e) { /* not a text input */ } }
-  })
-  useEffect(() => {
-    if (d === value) return
-    const t = setTimeout(() => onCommit(d), 600)
-    return () => clearTimeout(t)
-  }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <Input ref={ref} aria-label={label} placeholder={placeholder} className={className} value={d} onChange={e => { typing.current = Date.now(); setD(e.target.value) }} onBlur={() => { if (d !== value) onCommit(d) }} onKeyDown={e => { if (e.key === 'Enter' && d !== value) onCommit(d) }} />
-}
+type Rpt = NonNullable<ProdVm['reports']>
 function CellView({ c }: { c: Cell }) {
   if (c.bar !== null) return <span aria-hidden className="block h-2 w-24 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: c.bar + '%' }} /></span>
   if (c.verdict === 'within') return <StatusChip tone="cleared" label={c.t.replace(/^\S+\s/, '')} />
   if (c.verdict === 'over' || c.verdict === 'under') return <StatusChip tone="pending" label={c.t.replace(/^\S+\s/, '')} />
   return <span className={c.nodata ? 'text-muted-foreground' : ''}>{c.t}</span>
 }
-function ReportSection({ s, actions }: { s: Section; actions: Actions }) {
+function PosButton({ s, r, actions }: { s: Section; r: Section['rows'][number]; actions: Actions }) {
+  if (!r.pos) return <span className="text-muted-foreground">{'\u2014'}</span>
+  return <Button variant="outline" className="h-10" data-act="pos" aria-label={'Show the ' + r.pos + ' PO' + (r.pos === 1 ? '' : 's') + ' behind ' + (r.cells[0] ? r.cells[0].t.trim() : '')} onClick={() => actions.rptSelect(s.id, r.key)}>POs ({r.pos})</Button>
+}
+function SectionBody({ s, actions, empty }: { s: Section; actions: Actions; empty: ReactNode }) {
+  const phone = useIsMobile()
   const part = usePart(s.rows, REPORT_PART)
+  if (s.state !== 'ok') {
+    const bad = s.state === 'unavailable'
+    return <div className="flex flex-col items-start gap-3 py-2"><p role={bad ? 'alert' : 'status'} data-testid="po-report-msg" className={'flex items-start gap-2 text-sm ' + (bad ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{bad ? <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" /> : null}<span>{s.message || 'no data yet'}</span></p>{bad ? <Button variant="outline" className="h-10" data-act="sec-retry" onClick={actions.rptRetry}><RefreshCw aria-hidden />Retry</Button> : empty}</div>
+  }
+  const bars = s.id === 'cutDay' ? dayColumns(s, phone ? 10 : 21) as { key: string; n: number; pct: number }[] : []
   return (
-    <Card size="sm" data-testid="po-report-sec" data-sec={s.id} data-state={s.state}>
-      <CardHeader><CardTitle className="text-base">{s.title}</CardTitle></CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {s.state !== 'ok' ? <p role={s.state === 'unavailable' ? 'alert' : undefined} className={'text-sm ' + (s.state === 'unavailable' ? 'font-medium text-destructive-soft-foreground' : 'text-muted-foreground')}>{s.message || 'no data yet'}</p> : (
-          <>
-            <Table>
-              <TableHeader><TableRow>{s.columns.map(c => <TableHead key={c.k} className={c.n ? 'text-end' : ''}>{c.l}</TableHead>)}<TableHead>POs</TableHead></TableRow></TableHeader>
-              <TableBody>
-                {part.rows.map(r => (
-                  <TableRow key={r.key} data-testid="po-report-row" data-key={r.key} data-selected={s.selected === r.key ? '1' : undefined} className={r.flag ? 'bg-destructive-soft' : ''}>
-                    {r.cells.map((c, i) => <TableCell key={i} className={'whitespace-normal ' + (s.columns[i].n ? 'text-end tabular-nums' : '')}><CellView c={c} /></TableCell>)}
-                    <TableCell>{r.pos ? <Button size="sm" variant="outline" className="h-9" aria-expanded={s.selected === r.key} aria-label={'Show the ' + r.pos + ' PO(s) behind ' + (r.cells[0] ? r.cells[0].t : '')} onClick={() => actions.rptSelect(s.id, r.key)}>POs ({r.pos})</Button> : <span className="text-muted-foreground">{'\u2014'}</span>}</TableCell>
-                  </TableRow>
-                ))}
-                {s.foot ? <TableRow data-testid="po-report-foot" className="font-semibold">{s.foot.map((c, i) => <TableCell key={i} className={s.columns[i].n ? 'text-end tabular-nums' : ''}><CellView c={c} /></TableCell>)}<TableCell /></TableRow> : null}
-              </TableBody>
-            </Table>
-            <MoreBar shown={part.shown} total={s.rows.length} left={part.left} size={REPORT_PART} onMore={part.more} testid={'po-report-' + s.id} />
-            {s.notes.map(n => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
-            {s.selected ? (() => {
-              const row = s.rows.find(r => r.key === s.selected)
-              if (!row || !row.poRows) return null
-              return (
-                <div data-testid="po-report-pos" className="rounded-lg border border-border p-2">
-                  <div className="flex items-center justify-between gap-2"><h4 className="text-sm font-semibold">POs behind: {row.cells[0] ? row.cells[0].t : ''} ({row.poRows.length})</h4><Button size="sm" variant="outline" className="h-9" data-act="close-pos" onClick={() => actions.rptSelect(s.id, row.key)}>Close</Button></div>
-                  <Table>
-                    <TableHeader><TableRow>{['PO', 'Article', 'Name', 'Ordered', 'Stage', 'Master', 'Cut day', 'Cut pieces', ''].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
-                    <TableBody>{row.poRows.map(p => <TableRow key={p.fb}><TableCell className="font-semibold">{p.id}</TableCell><TableCell>{p.code}</TableCell><TableCell className="whitespace-normal">{p.name}</TableCell><TableCell className="text-end tabular-nums">{p.qty}</TableCell><TableCell>{p.stage}</TableCell><TableCell>{p.master}</TableCell><TableCell>{p.cutDay}</TableCell><TableCell className="text-end tabular-nums">{p.cutUnits}</TableCell><TableCell><Button size="sm" variant="outline" className="h-9" aria-label={'Open ' + p.id} onClick={() => actions.rptOpenPo(p.fb)}>Open PO</Button></TableCell></TableRow>)}</TableBody>
-                  </Table>
-                </div>
-              )
-            })() : null}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <>
+      {bars.length ? (
+        <figure data-testid="po-day-chart" role="img" aria-label={'Units cut a day, the last ' + bars.length + ' days with a cut. The table below has every figure.'} className="flex flex-col gap-1">
+          <figcaption aria-hidden className="text-sm text-muted-foreground">Units cut a day, last {bars.length} days with a cut</figcaption>
+          <div aria-hidden className="flex h-36 items-end gap-0.5 border-b border-border">{bars.map(b => (
+            <div key={b.key} title={b.key + ': ' + b.n.toLocaleString('en-US') + ' units'} className="group flex h-full max-w-12 min-w-0 flex-1 flex-col items-center justify-end gap-0.5">
+              <span className="text-[11px] text-muted-foreground tabular-nums">{b.n.toLocaleString('en-US')}</span><span className="w-full max-w-6 rounded-t-[4px] bg-primary group-hover:opacity-80" style={{ height: Math.max(1, b.pct * 0.8) + '%' }} /></div>))}</div>
+          <div aria-hidden className="flex gap-0.5">{bars.map(b => <span key={b.key} className="max-w-12 min-w-0 flex-1 text-center text-[11px] text-muted-foreground tabular-nums">{b.key.slice(8)}</span>)}</div>
+        </figure>
+      ) : null}
+      {phone ? (
+        <ul className="flex flex-col gap-2">
+          {part.rows.map(r => (
+            <li key={r.key} data-testid="po-report-row" data-key={r.key} className={cn('rounded-lg border border-border p-3', r.flag && 'bg-destructive-soft')}>
+              <div className="flex items-start justify-between gap-2"><span className="min-w-0 pt-2 font-semibold"><CellView c={r.cells[0]} /></span><PosButton s={s} r={r} actions={actions} /></div>
+              <dl className="mt-1 flex flex-col gap-1 text-sm">{s.columns.map((c, i) => i === 0 || c.bar || !r.cells[i].t ? null : <div key={c.k} className="flex items-start justify-between gap-3"><dt className="shrink-0 text-muted-foreground">{c.l}</dt><dd className="min-w-0 text-end tabular-nums"><CellView c={r.cells[i]} /></dd></div>)}</dl>
+            </li>))}
+          {s.foot ? <li data-testid="po-report-foot" className="rounded-lg border border-border bg-muted p-3 text-sm"><p className="font-semibold">{s.foot[0].t}</p><dl className="mt-1 flex flex-col gap-1">{s.columns.map((c, i) => i === 0 || c.bar || !s.foot || !s.foot[i].t ? null : <div key={c.k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{c.l}</dt><dd className="text-end font-semibold tabular-nums">{s.foot[i].t}</dd></div>)}</dl></li> : null}
+        </ul>
+      ) : (
+        <Table>
+          <TableHeader><TableRow>{s.columns.map(c => <TableHead key={c.k} className={cn('whitespace-normal', c.n && 'text-end')}>{c.l}</TableHead>)}<TableHead>POs</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {part.rows.map(r => (
+              <TableRow key={r.key} data-testid="po-report-row" data-key={r.key} className={r.flag ? 'bg-destructive-soft hover:bg-destructive-soft' : ''}>
+                {r.cells.map((c, i) => <TableCell key={i} className={cn('whitespace-normal', s.columns[i].n && 'text-end tabular-nums')}><CellView c={c} /></TableCell>)}
+                <TableCell><PosButton s={s} r={r} actions={actions} /></TableCell>
+              </TableRow>
+            ))}
+            {s.foot ? <TableRow data-testid="po-report-foot" className="font-semibold">{s.foot.map((c, i) => <TableCell key={i} className={s.columns[i].n ? 'text-end tabular-nums' : ''}><CellView c={c} /></TableCell>)}<TableCell /></TableRow> : null}
+          </TableBody>
+        </Table>
+      )}
+      <MoreBar shown={part.shown} total={s.rows.length} left={part.left} size={REPORT_PART} onMore={part.more} testid={'po-report-' + s.id} />
+      {s.notes.map(n => <p key={n} className="text-sm text-muted-foreground">{n}</p>)}
+    </>
+  )
+}
+/** Master, season and article behind one button. Nothing is applied until "Show results". */
+function Filters({ r, actions }: { r: Rpt; actions: Actions }) {
+  const phone = useIsMobile()
+  const NONE = '__all'
+  const now = { master: r.master, season: r.season, article: r.article }
+  const [open, setOpen] = useState(false)
+  const [d, setD] = useState(now)
+  const n = [r.master, r.season, r.article].filter(Boolean).length
+  const toggle = (o: boolean) => { if (o) setD(now); setOpen(o) }
+  const apply = (v: typeof now) => { (['master', 'season', 'article'] as const).forEach(k => { if (v[k] !== now[k]) actions.rptFilter(k, v[k]) }); setD(v); setOpen(false) }
+  const pick = (label: string, k: 'master' | 'season', items: { key: string; label: string }[]) => (
+    <label className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground">{label}
+      <Select value={d[k] || NONE} onValueChange={v => setD(x => ({ ...x, [k]: !v || v === NONE ? '' : String(v) }))} items={items.map(m => ({ value: m.key || NONE, label: m.label }))}>
+        <SelectTrigger className="w-full data-[size=default]:h-10" aria-label={label}><SelectValue /></SelectTrigger>
+        <SelectContent alignItemWithTrigger={false}>{items.map(m => <SelectItem key={m.key || NONE} value={m.key || NONE} className="min-h-10">{m.label}</SelectItem>)}</SelectContent>
+      </Select></label>
+  )
+  const form = (
+    <form className="flex flex-col gap-3" data-testid="po-filter-form" onSubmit={e => { e.preventDefault(); apply(d) }}>
+      {pick('Master', 'master', r.masters)}{pick('Season', 'season', r.seasons)}
+      <label className="flex flex-col gap-1 text-sm text-muted-foreground">Article code (starts with)<Input className="h-10" autoCapitalize="characters" value={d.article} onChange={e => setD(x => ({ ...x, article: e.target.value }))} /></label>
+      <div className="flex gap-2 pt-1"><Button type="submit" className="h-10 flex-1" data-act="apply">Show results</Button><Button type="button" variant="outline" className="h-10" data-act="reset" disabled={!n && !d.master && !d.season && !d.article} onClick={() => apply({ master: '', season: '', article: '' })}>Reset</Button></div>
+    </form>
+  )
+  const btn = (onClick?: () => void): ReactElement => <Button variant="outline" className="h-10" data-act="filters" onClick={onClick}><SlidersHorizontal aria-hidden />Filters{n ? <Badge className="ms-1" data-testid="po-filter-count"><span className="sr-only">in use: </span>{n}</Badge> : null}</Button>
+  return phone ? <>{btn(() => toggle(true))}<ListSheet open={open} onClose={() => setOpen(false)} testid="po-filter-sheet" title="Filters" sub="Master, season and article code.">{form}</ListSheet></>
+    : <Popover open={open} onOpenChange={toggle}><PopoverTrigger render={btn()} /><PopoverContent align="end" className="w-80">{form}</PopoverContent></Popover>
+}
+function Dates({ r, actions }: { r: Rpt; actions: Actions }) {
+  const modes: [string, string][] = [['day', 'Day'], ['week', 'Week'], ['custom', 'Custom'], ['all', 'All']]
+  const step = r.mode === 'day' || r.mode === 'week'
+  return (
+    <div className="flex w-full flex-wrap items-center gap-3 lg:w-auto">
+      <div role="group" aria-label="Dates" className="flex w-full overflow-hidden rounded-lg border border-input sm:w-fit">
+        {modes.map(([k, l]) => <button key={k} type="button" data-mode={k} aria-pressed={r.mode === k} onClick={() => actions.rptMode(k)} className={cn('h-10 flex-1 border-e border-input px-4 text-sm last:border-e-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', r.mode === k ? 'bg-primary font-semibold text-primary-foreground' : 'bg-card hover:bg-muted')}>{l}</button>)}
+      </div>
+      {step ? (
+        <div className="flex min-w-0 items-center gap-1">
+          <Button size="icon" variant="outline" className="size-10" aria-label={'Previous ' + r.mode} data-step="-1" onClick={() => actions.rptStep(-1)}><ChevronLeft aria-hidden /></Button>
+          <Input type="date" className="h-10 w-40" aria-label={r.mode === 'day' ? 'Day' : 'A day in the week'} value={r.day} onChange={e => actions.rptFilter('day', e.target.value)} />
+          <Button size="icon" variant="outline" className="size-10" aria-label={'Next ' + r.mode} data-step="1" onClick={() => actions.rptStep(1)}><ChevronRight aria-hidden /></Button>
+        </div>
+      ) : r.mode === 'custom' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="date" className="h-10 w-36 sm:w-40" aria-label="From" value={r.from} onChange={e => actions.rptFilter('from', e.target.value)} /><span className="text-sm text-muted-foreground">to</span>
+          <Input type="date" className="h-10 w-36 sm:w-40" aria-label="To" value={r.to} onChange={e => actions.rptFilter('to', e.target.value)} />
+        </div>
+      ) : null}
+    </div>
   )
 }
 function ReportsView({ vm, actions }: { vm: ProdVm; actions: Actions }) {
+  const phone = useIsMobile()
   const r = vm.reports
+  const [sec, setSec] = useState('cutMaster')
   if (vm.loading || !r) return <Loading testid="po-loading" />
-  const NONE = '__all'
-  const modes: [string, string][] = [['day', 'Day'], ['week', 'Week'], ['custom', 'Custom'], ['all', 'All dates']]
-  const bad = r.notices.some(n => n.level === 'bad')
+  const s = r.sections.find(x => x.id === sec) || r.sections[0]
+  const bad = r.notices.filter(n => n.level === 'bad'), info = r.notices.filter(n => n.level !== 'bad')
+  const nF = [r.master, r.season, r.article].filter(Boolean).length
+  const tiles = summaryTiles(r.sections) as { key: string; label: string; sub: string; value: string | null; nodata: boolean; pos: number; why: string }[]
+  const selSec = r.sections.find(x => x.selected), selRow = selSec ? selSec.rows.find(x => x.key === selSec.selected) : undefined
+  const pos = selRow && selRow.poRows ? selRow.poRows : null
+  const close = () => { if (selSec && selSec.selected) actions.rptSelect(selSec.id, selSec.selected) }
+  const empty = (
+    <div className="flex flex-wrap gap-2">
+      {nF ? <Button variant="outline" className="h-10" onClick={() => { (['master', 'season', 'article'] as const).forEach(k => { if (r[k]) actions.rptFilter(k, '') }) }}>Reset filters</Button> : null}
+      {r.mode !== 'all' ? <Button variant="outline" className="h-10" data-act="all-dates" onClick={() => actions.rptMode('all')}>Show all dates</Button> : null}
+    </div>
+  )
   return (
     <div className="flex flex-col gap-4" data-testid="po-reports">
-      <p className="text-sm text-muted-foreground">Cutting by day, week and master; consumption against the standard; season, lead time and delay. Read-only {'\u2013'} nothing here changes a PO.</p>
-      <Card size="sm" data-testid="po-report-filters"><CardContent className="flex flex-col gap-3">
-        <div role="group" aria-label="Range" className="flex flex-wrap gap-2">{modes.map(([k, l]) => <ToggleButton key={k} size="sm" className="h-9" pressed={r.mode === k} data-mode={k} onClick={() => actions.rptMode(k)}>{l}</ToggleButton>)}</div>
-        <div className="flex flex-wrap items-end gap-2">
-          {r.mode === 'day' || r.mode === 'week' ? (
-            <>
-              <Button size="icon" variant="outline" className="size-9" aria-label={'Previous ' + r.mode} data-step="-1" onClick={() => actions.rptStep(-1)}><ChevronLeft aria-hidden /></Button>
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">{r.mode === 'day' ? 'Day' : 'Week containing'}<Input type="date" className="h-9 w-40" aria-label={r.mode === 'day' ? 'Day' : 'A day in the week'} value={r.day} onChange={e => actions.rptFilter('day', e.target.value)} /></label>
-              <Button size="icon" variant="outline" className="size-9" aria-label={'Next ' + r.mode} data-step="1" onClick={() => actions.rptStep(1)}><ChevronRight aria-hidden /></Button>
-            </>
-          ) : null}
-          {r.mode === 'custom' ? (
-            <>
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">From<Input type="date" className="h-9 w-40" aria-label="From" value={r.from} onChange={e => actions.rptFilter('from', e.target.value)} /></label>
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">To<Input type="date" className="h-9 w-40" aria-label="To" value={r.to} onChange={e => actions.rptFilter('to', e.target.value)} /></label>
-            </>
-          ) : null}
-          <Select value={r.master || NONE} onValueChange={v => actions.rptFilter('master', !v || v === NONE ? '' : String(v))} items={r.masters.map(m => ({ value: m.key || NONE, label: m.label }))}>
-            <SelectTrigger className="h-9 w-44" aria-label="Master"><SelectValue /></SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>{r.masters.map(m => <SelectItem key={m.key || NONE} value={m.key || NONE}>{m.label}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={r.season || NONE} onValueChange={v => actions.rptFilter('season', !v || v === NONE ? '' : String(v))} items={r.seasons.map(m => ({ value: m.key || NONE, label: m.label }))}>
-            <SelectTrigger className="h-9 w-40" aria-label="Season"><SelectValue /></SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>{r.seasons.map(m => <SelectItem key={m.key || NONE} value={m.key || NONE}>{m.label}</SelectItem>)}</SelectContent>
-          </Select>
-          <DraftInput label="Article code (starts with)" placeholder="Article code" className="h-9 w-40" value={r.article} onCommit={v => actions.rptFilter('article', v)} />
+      <h3 className="text-lg leading-snug font-semibold">How did production do between these dates?</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3" data-testid="po-report-filters">
+        <Dates r={r} actions={actions} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Filters r={r} actions={actions} />
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" className="h-10" data-act="export" />}><Download aria-hidden />Export</DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuItem className="min-h-10" data-act="xlsx" onClick={() => { actions.rptXlsx() }}><FileSpreadsheet aria-hidden />Excel</DropdownMenuItem>
+              <DropdownMenuItem className="min-h-10" data-act="pdf" onClick={() => { actions.rptPdf() }}><FileText aria-hidden />PDF</DropdownMenuItem>
+              <DropdownMenuItem className="min-h-10" data-act="wa" onClick={() => { actions.rptWa() }}><MessageCircle aria-hidden />Share PDF to WhatsApp</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button size="icon" variant="outline" className="size-10" aria-label="Reload from server" title="Reload from server" data-act="reload" onClick={actions.rptReload}><RefreshCw aria-hidden /></Button>
         </div>
-        <p className="text-xs text-muted-foreground" data-testid="po-report-range">Showing: {r.rangeText} {'\u00b7'} {r.filterText}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" className="h-9" data-act="reset" onClick={actions.rptReset}>Reset filters</Button>
-          <Button size="sm" variant="outline" className="h-9" data-act="reload" onClick={actions.rptReload}><RefreshCw aria-hidden />Reload from server</Button>
-          <Button size="sm" className="h-9" data-act="xlsx" onClick={() => actions.rptXlsx()}><Download aria-hidden />Export Excel</Button>
-          <Button size="sm" className="h-9" data-act="pdf" onClick={() => actions.rptPdf()}><Download aria-hidden />Export PDF</Button>
-          <Button size="sm" variant="outline" className="h-9" data-act="wa" onClick={() => actions.rptWa()}>Share to WhatsApp</Button>
-        </div>
-      </CardContent></Card>
-      {r.notices.length ? (
-        <Alert variant={bad ? 'destructive' : 'default'} data-testid="po-report-notices"><TriangleAlert aria-hidden /><AlertTitle>{bad ? 'Some data could not be read' : 'Notes on these figures'}</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-1"><ul>{r.notices.map(n => <li key={n.text}>{n.level === 'bad' ? 'Unavailable: ' : ''}{n.text}</li>)}</ul>
-            {r.sourceFailed ? <Button size="sm" variant="outline" className="h-9" data-act="retry" onClick={actions.rptRetry}>Retry</Button> : null}</AlertDescription></Alert>
+      </div>
+      <p className="text-sm text-muted-foreground" data-testid="po-report-range">Showing: {r.rangeText}{nF ? '. ' + r.filterText : ''}</p>
+      {bad.length ? (
+        <Alert variant="destructive" data-testid="po-report-notices"><TriangleAlert aria-hidden /><AlertTitle>Some data could not be read</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2"><ul>{bad.map(n => <li key={n.text}>{n.text}</li>)}</ul><span>What needs it says so below. It is never shown as zero.</span>
+            {r.sourceFailed ? <Button variant="outline" className="h-10" data-act="retry" onClick={actions.rptRetry}><RefreshCw aria-hidden />Retry</Button> : null}</AlertDescription></Alert>
       ) : null}
-      {r.sections.map(s => <ReportSection key={s.id} s={s} actions={actions} />)}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4" data-testid="po-headline">
+        {tiles.map(t => {
+          const body = <><span className="text-sm text-muted-foreground">{t.label}</span>{t.value === null ? <span className="text-sm font-medium [overflow-wrap:anywhere] text-destructive-soft-foreground">{t.why}</span> : <span data-testid="po-headline-value" className={t.nodata ? 'text-base text-muted-foreground' : 'text-2xl font-semibold tabular-nums sm:text-3xl'}>{t.value}</span>}{t.sub ? <span className="text-sm text-muted-foreground">{t.sub}</span> : null}</>
+          return t.pos ? <button key={t.key} type="button" data-testid="po-headline-tile" data-key={t.key} aria-label={t.label + ': ' + t.value + '. Show the ' + t.pos + ' PO' + (t.pos === 1 ? '' : 's')} onClick={() => actions.rptSelect('summary', t.key)} className={cn(TILE_BOX, 'hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')}>{body}</button>
+            : <div key={t.key} data-testid="po-headline-tile" data-key={t.key} className={TILE_BOX}>{body}</div>
+        })}
+      </div>
+      <Card size="sm" data-testid="po-report-sec" data-sec={s.id} data-state={s.state}>
+        <CardContent className="flex flex-col gap-3">
+          {phone ? (
+            <label className="flex flex-col gap-1 text-sm text-muted-foreground">Section
+              <Select value={s.id} onValueChange={v => { if (v) setSec(String(v)) }} items={r.sections.map(x => ({ value: x.id, label: x.title }))}>
+                <SelectTrigger className="w-full data-[size=default]:h-10" aria-label="Section" data-testid="po-sec-pick"><SelectValue /></SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>{r.sections.map(x => <SelectItem key={x.id} value={x.id} className="min-h-10">{x.title}</SelectItem>)}</SelectContent>
+              </Select></label>
+          ) : (
+            <div role="group" aria-label="Section" className="grid grid-cols-3 gap-2 lg:grid-cols-5">{r.sections.map(x => <Button key={x.id} variant={x.id === s.id ? 'default' : 'outline'} aria-pressed={x.id === s.id} data-sec-btn={x.id} className={cn('h-10', x.id === s.id && 'font-semibold hover:bg-primary')} onClick={() => setSec(x.id)}>{x.title}</Button>)}</div>
+          )}
+          <SectionBody key={s.id} s={s} actions={actions} empty={empty} />
+        </CardContent>
+      </Card>
+      {info.map(n => <p key={n.text} className="text-sm text-muted-foreground" data-testid="po-report-info">{n.text}</p>)}
+      <p className="text-sm text-muted-foreground">A figure looks off? <button type="button" data-act="to-health" className="inline-flex min-h-10 items-center font-medium text-foreground underline underline-offset-2" onClick={() => actions.goTab('health')}>Check Health</button> for the records that skew these numbers.</p>
+      <ListSheet open={!!pos} onClose={close} testid="po-report-pos" title={selRow ? 'POs behind ' + (selRow.cells[0] ? selRow.cells[0].t.trim() : '') : ''} sub={pos ? pos.length + (pos.length === 1 ? ' PO' : ' POs') + '. Nothing here changes a PO.' : ''}>
+        {pos ? <ReportPos key={(selSec ? selSec.id : '') + ':' + (selRow ? selRow.key : '')} rows={pos} onOpen={fb => { close(); actions.rptOpenPo(fb) }} /> : null}
+      </ListSheet>
     </div>
+  )
+}
+function ReportPos({ rows, onOpen }: { rows: NonNullable<Section['rows'][number]['poRows']>; onOpen: (fb: string) => void }) {
+  const part = usePart(rows, ROWS_PART)
+  return (
+    <>
+      <ul className="flex flex-col gap-2">{part.rows.map(p => (
+        <li key={p.fb} data-testid="po-report-po" data-po={p.id} className="flex flex-col gap-0.5 rounded-lg border border-border p-3 text-sm">
+          <div className="flex items-center justify-between gap-2"><b>{p.id}</b><Badge variant="secondary">{p.stage}</Badge></div>
+          <div>{p.code}{p.name ? ', ' + p.name : ''}</div>
+          <div className="text-muted-foreground">Ordered {p.qty}, master {p.master}</div>
+          <div className="text-muted-foreground">{p.cutUnits === '\u2014' && p.cutDay === '\u2014' ? 'Cut not recorded' : 'Cut ' + p.cutUnits + ' on ' + p.cutDay}</div>
+          <Button variant="outline" className="mt-1 h-10 self-start" data-act="open-po" onClick={() => onOpen(p.fb)}>Open {p.id}</Button>
+        </li>))}</ul>
+      <MoreBar shown={part.shown} total={rows.length} left={part.left} size={ROWS_PART} onMore={part.more} testid="po-report-pos" />
+    </>
   )
 }
 
 export default function ProdOps({ vm, actions }: { vm: ProdVm; actions: Actions }) {
-  const body = useMemo(() => vm.view, [vm.view])
   return (
-    <div data-testid="kit-prodops" data-view={body} className="mx-auto flex max-w-6xl flex-col gap-4 p-1 pb-32 text-foreground sm:pb-24">
+    <div data-testid="kit-prodops" data-view={vm.view} className="mx-auto flex max-w-6xl flex-col gap-4 p-1 pb-32 text-foreground sm:pb-24">
       <Frame vm={vm} actions={actions}>
-        {vm.view === 'overview' ? <OverviewView vm={vm} actions={actions} /> : vm.view === 'monitor' ? <MonitorView vm={vm} actions={actions} /> : vm.view === 'calendar' ? <CalendarView vm={vm} actions={actions} /> : vm.view === 'reports' ? <ReportsView vm={vm} actions={actions} /> : <HealthView vm={vm} actions={actions} />}
+        {vm.view === 'reports' ? <ReportsView vm={vm} actions={actions} /> : <><ChecksBlock vm={vm} actions={actions} /><MonitorBlock vm={vm} actions={actions} /></>}
       </Frame>
     </div>
   )

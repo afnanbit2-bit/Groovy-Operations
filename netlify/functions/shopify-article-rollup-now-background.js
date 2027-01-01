@@ -8,7 +8,8 @@
  * token in `Authorization: Bearer …`, verified server-side by ma-server's
  * verifyOwner (afnan and ammar — MA_OWNER_EMAILS, the owners list). Body
  * {"mode":"full"} rebuilds every article from the first synced day (51k+ line
- * items, 128+ snapshots; a few minutes); anything else is the nightly
+ * items, 128+ snapshots; it stops reading at 11 minutes and carries on from its
+ * checkpoint on the next run); anything else is the nightly
  * trailing-60-day recompute. A BACKGROUND function: Netlify answers 202 at
  * once and ignores the return, so the page polls shopify_rollup_meta/status
  * (`state`, `finished_at`); a refusal is visible only to a direct caller — the
@@ -27,7 +28,7 @@ const handler = async function (event) {
   let mode = 'nightly';
   try { const b = JSON.parse((event && event.body) || '{}'); if (b && b.mode === 'full') mode = 'full'; } catch (e) { return lib.fail(400, 'json', 'The request body is not JSON.'); }
   try {
-    const report = await rollup.runRollup({ db: started.app.firestore(), nowMs: Date.now(), mode, triggeredBy: who.owner.email });
+    const report = await rollup.runRollup({ db: started.app.firestore(), nowMs: Date.now(), mode, force: true, triggeredBy: who.owner.email });
     console.log('[article-rollup-now]', report.state, JSON.stringify({ mode: report.mode, counts: report.counts, error: report.error }));
     const ok = report.state !== 'failed';
     return lib.json(ok ? 200 : 500, { ok, state: report.state, mode: report.mode });

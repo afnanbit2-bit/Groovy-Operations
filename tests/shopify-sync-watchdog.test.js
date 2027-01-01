@@ -91,7 +91,20 @@ module.exports=async function(){
   s.section('the contract is exported');
   s.ok('decideRetry, backoffMs and run are functions',typeof D==='function'&&typeof B==='function'&&typeof run==='function');
   s.eq('three sources: the two syncs and the article rollup',J(Object.keys(W.SOURCES)),J(['catalog_sync','inventory_sync','article_rollup']));
-  s.eq('the rollup source: 24 h, own module, own status doc',J([W.SOURCES.article_rollup.intervalMs,W.SOURCES.article_rollup.module,W.SOURCES.article_rollup.path]),J([24*HOUR,'./shopify-article-rollup-background.js',['shopify_rollup_meta','status']]));
+  s.eq('the rollup source: 24 h, own status doc',J([W.SOURCES.article_rollup.intervalMs,W.SOURCES.article_rollup.path]),J([24*HOUR,['shopify_rollup_meta','status']]));
+  s.section('every source loads its module with a literal require (bundler-visible)');
+  for(const k of Object.keys(W.SOURCES)){
+    // load() itself needs firebase-admin etc. (not always installed where tests run): prove the literal path resolves
+    // against the function's own directory and that the file exports a handler.
+    const lit=typeof W.SOURCES[k].load==='function'?(W.SOURCES[k].load.toString().match(/require\((["'])(\.\/[^"']+)\1\)/)||[])[2]:null;
+    let file=null;try{file=lit?require.resolve(path.join(path.dirname(FILE),lit)):null;}catch(e){}
+    s.ok(k+': load() has a literal require that resolves and exports a handler',!!file&&/\bexports\.handler\s*=|\bhandler\b[^\n]*=\s*(async|function|\()/.test(fs.readFileSync(file,'utf8')),String(lit));
+  }
+  {
+    const src=fs.readFileSync(FILE,'utf8');
+    const bad=(src.match(/\brequire\(\s*[^)\s'"]/g)||[]);
+    s.eq('the watchdog has no require() with a non-literal argument',J(bad),J([]));
+  }
   s.eq('catalog interval 24 h',W.SOURCES.catalog_sync.intervalMs,24*HOUR);
   s.eq('stock snapshot interval 12 h',W.SOURCES.inventory_sync.intervalMs,12*HOUR);
   s.eq('daily cap is 8',C.MAX_ATTEMPTS_PER_DAY,8);
@@ -441,6 +454,23 @@ module.exports=async function(){
     s.ok('both recovering: at most 6 reads',st.reads<=6,'reads='+st.reads);
     s.eq('no scans',st.scans,0);
     s.eq('writes only watchdog doc (handlers write their own meta directly in this fake)',st.writes.filter(p=>p.indexOf('hrm_notifications/')===0).length,0);
+  }
+
+  s.section('run(): a retry that kills the whole function still counts (out of memory runs no code after the handler)');
+  {
+    const {db,st}=makeDb();
+    st.docs[META+'catalog_sync']=okMeta(NOW-3*HOUR);
+    st.docs[META+'inventory_sync']=okMeta(NOW-3*HOUR);
+    const at=ms=>new Date(ms).toISOString(),RM='shopify_rollup_meta/status';
+    st.docs[RM]={state:'failed',error:'x',started_at:at(NOW-26*HOUR),last_success_at:at(NOW-60*HOUR),coverage_from:'2025-01-01'};
+    let during=null;
+    await run(db,{article_rollup:async()=>{during=JSON.parse(J(st.docs[META+'watchdog']||{}));}},NOW);
+    const w=(during&&during.article_rollup)||{};
+    s.eq('the attempt, the day count and the back-off are on the watchdog doc BEFORE the handler runs',J([w.attempts,w.dayAttempts,w.lastAttemptAt,w.nextAttemptAt>NOW]),J([1,1,NOW,true]));
+    s.eq('and are not counted twice when the handler returns',J([st.docs[META+'watchdog'].article_rollup.attempts,st.docs[META+'watchdog'].article_rollup.dayAttempts]),J([1,1]));
+    const m=W.SOURCES.article_rollup.toSyncMeta,run1=hb=>({state:'running',started_at:at(NOW-HOUR),heartbeat_at:at(hb),last_success_at:at(NOW-25*HOUR),progress:{phase:'writes'}});
+    s.eq('a run with no heartbeat for over 20 minutes is an error for the watchdog, with its last step',J([m(run1(NOW-21*MIN),NOW).last_status,/writes/.test(m(run1(NOW-21*MIN),NOW).last_error)]),J(['error',true]));
+    s.eq('one with a fresh heartbeat is not',m(run1(NOW-5*MIN),NOW).last_status,'running');
   }
 
   s.section('run(): the article rollup as a third source (quota failure -> one bell row per user per day)');

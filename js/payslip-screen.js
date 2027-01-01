@@ -753,9 +753,19 @@ function _pslipPaintNet(st,v){
       n.appendChild(o);
     }else{
       n.appendChild(_pslipEl('div','pslip-paidinfo','Paid on '+(sl.paidOn||'—')+' by '+(sl.paidBy||'—')+(sl.handedOverBy?' · handed over by '+sl.handedOverBy:'')));
+      if(sl.paidWithoutCheck===true&&typeof _canManagePayslips==='function'&&_canManagePayslips()){      // owners and Mustafa only (this screen is theirs; never a worker view)
+        const w=_pslipEl('div','pslip-paidinfo pslip-nocheck');w.id='ps-nocheck';
+        w.appendChild(_pslipEl('span','pslip-tag pslip-tag-amber','Paid without check'));
+        w.appendChild(_pslipEl('div','',(sl.paidWithoutCheckReason||'')+' · by '+(sl.paidWithoutCheckByName||sl.paidWithoutCheckBy||'—')+(sl.paidWithoutCheckAt?' on '+new Date(sl.paidWithoutCheckAt).toLocaleDateString('en-GB'):'')));
+        n.appendChild(w);
+      }
     }
   }else if(st.kind==='approved'&&sl.approvedByName){
     n.appendChild(_pslipEl('div','pslip-paidinfo','Approved by '+sl.approvedByName+(sl.approvedAt?' on '+new Date(sl.approvedAt).toLocaleDateString('en-GB'):'')));
+  }
+  if(st.kind==='approved'){      // second check: who checked it, or that it is waiting (plain text, no new colour)
+    const ck=_pslipEl('div','pslip-paidinfo',sl.checkedBy?'Checked by '+(sl.checkedByName||sl.checkedBy)+(sl.checkedAt?' on '+new Date(sl.checkedAt).toLocaleDateString('en-GB'):''):'Waiting for check');
+    ck.id='ps-check-info';n.appendChild(ck);
   }
 }
 
@@ -799,6 +809,8 @@ function _pslipPaintNotes(st,v){
     const t=st.kind==='approved'?'Balances changed since this payslip was made. Unapprove it, then Recalculate.':'Balances changed since this payslip was made. Recalculate.';
     const w=_pslipEl('div','pslip-warn',t);w.id='ps-stale';w.setAttribute('role','alert');n.appendChild(w);
   }
+  const hold=_pslipHolidayHold(st);
+  if(hold){const w=_pslipEl('div','pslip-warn',hold);w.id='ps-holiday-hold';w.setAttribute('role','alert');n.appendChild(w);}
   const due=_pslipDueNote(st);
   if(due){const w=_pslipEl('div','pslip-warn',due);w.id='ps-due-note';n.appendChild(w);}
   // Phase E (plan 5.3): the stored reference income is not what the paid weeks give now (an owner updates it on the profile; never automatic)
@@ -814,6 +826,11 @@ function _pslipPaintNotes(st,v){
   }
 }
 
+// Why Approve is off because of a holiday date nobody has confirmed yet, or ''. The approval itself checks it again on the server.
+function _pslipHolidayHold(st){
+  if(!st.can||!st.period||(st.kind!=='preview'&&st.kind!=='draft')||typeof hshiftPayHoldText!=='function')return'';
+  return hshiftPayHoldText(typeof hrmPolicies!=='undefined'&&hrmPolicies?hrmPolicies.holidays:null,st.period.periodStart,st.period.periodEnd);
+}
 // enable / disable the inputs and the buttons from the state (called after every change)
 function _pslipApplyEnabled(st){
   const r=st.refs,edit=_pslipEditable(st);
@@ -822,12 +839,14 @@ function _pslipApplyEnabled(st){
   const b=r.btn||{};
   const capBad=_pslipCapBlocked(st);       // a ticked override with no reason blocks Save draft, Approve and Recalculate
   if(b.save){b.save.disabled=st.busy||stale||!st.emp||capBad;b.save.title=capBad?'Type the reason for lifting the cap first.':'';}
-  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad;b.approve.title=capBad?'Type the reason for lifting the cap first.':'';}
+  const hold=_pslipHolidayHold(st);         // a holiday of this period is still expected
+  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad||!!hold;b.approve.title=capBad?'Type the reason for lifting the cap first.':hold;}
   if(b.recalc){b.recalc.disabled=st.busy||!st.emp||capBad;b.recalc.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.unapprove)b.unapprove.disabled=st.busy;
-  if(b.markpaid)b.markpaid.disabled=st.busy;
+  if(b.check){const why=_pslipCheckWhy(st);b.check.disabled=st.busy||!!why;b.check.title=why;}
+  if(b.markpaid){b.markpaid.disabled=st.busy;b.markpaid.title=(st.slip&&_payUnchecked(st.slip))?'Not checked: a reason is needed to pay it anyway':'';}
   if(b.print)b.print.disabled=false;
-  if(r.paidConfirm)r.paidConfirm.disabled=st.busy;
+  if(r.paidConfirm)r.paidConfirm.disabled=st.busy||(!!st.slip&&_payUnchecked(st.slip)&&!(r.noCheckReason&&_payNoCheckReason(r.noCheckReason.value)));
 }
 function _pslipPaint(st){
   const v=_pslipView(st);
@@ -966,7 +985,9 @@ function _pslipBuildActions(st){
     }else if(st.kind==='approved'){
       r.btn.unapprove=_pslipBtn('Unapprove','unapprove',false,()=>_pslipUnapprove(st));
       r.btn.markpaid=_pslipBtn('Mark paid','markpaid',true,()=>_pslipOpenPaid(st));
-      a.appendChild(r.btn.unapprove);a.appendChild(r.btn.markpaid);
+      a.appendChild(r.btn.unapprove);
+      if(st.slip&&!st.slip.checkedBy){r.btn.check=_pslipBtn('Check slip','check',false,()=>_pslipCheck(st));a.appendChild(r.btn.check);}
+      a.appendChild(r.btn.markpaid);
     }
   }else if(st.can&&st.kind==='approved'&&!st.outside){
     // the employee record is gone from this page's list: the payment can still be judged by the writer
@@ -998,6 +1019,13 @@ function _pslipBuildPaidForm(st){
   if(st.doc&&st.doc.loanVariable&&!(_pslipNum(st.doc.loanDeduction)>0))
     f.appendChild(_pslipNote('No loan installment was entered: nothing will be taken from the loan.','pslip-warn'));
   f.appendChild(_pslipNote('The loan and advance balances are reduced by this payslip when it is marked paid.'));
+  r.noCheckReason=null;
+  if(st.slip&&_payUnchecked(st.slip)){      // not checked (or the net moved since): paid only with a typed reason, which is kept on the slip
+    const nt=_pslipNote('This slip has not been checked by Afnan or Ammar.','pslip-warn');nt.id='pslip-nocheck-note';f.appendChild(nt);
+    const ri=_pslipInput('pslip-nocheck-reason','text','',{maxlength:'200',placeholder:'Why it is paid now'});
+    ri.addEventListener('input',()=>_pslipApplyEnabled(st));
+    r.noCheckReason=ri;f.appendChild(_pslipField('Reason for paying without a check',ri));
+  }
   r.paidErr=_pslipEl('div','pslip-paid-err','');r.paidErr.id='pslip-paid-err';r.paidErr.setAttribute('role','alert');f.appendChild(r.paidErr);
   const row=_pslipEl('div','pslip-actions');
   r.paidConfirm=_pslipBtn('Confirm and mark paid','paid-confirm',true,()=>_pslipConfirmPaid(st));
@@ -1083,9 +1111,21 @@ async function _pslipUnapprove(st){
   if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;
   return _pslipRun(st,'pindUnapprove',w=>w(st.slip._id,{expectedRev:Number(st.slip.rev)||0}),'Back to a draft.');
 }
+// Second check: why the Check slip button is off ('' = it may be pressed). Only afnan and ammar check, never the person who approved it.
+function _pslipCheckWhy(st){
+  if(!st.slip||st.slip.checkedBy)return'';
+  if(typeof _canCheckPayslips!=='function'||!_canCheckPayslips())return'Someone else must check this.';
+  if(st.slip.approvedBy&&typeof session!=='undefined'&&session&&st.slip.approvedBy===session.u)return'Someone else must check this.';
+  return'';
+}
+async function _pslipCheck(st){
+  if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip||_pslipCheckWhy(st))return;
+  return _pslipRun(st,'pindCheck',w=>w(st.slip._id,{expectedRev:Number(st.slip.rev)||0,seen:{netPayable:st.slip.netPayable}}),'Checked.');
+}
 async function _pslipConfirmPaid(st){
   if(st.busy||st.closed||!st.can||st.kind!=='approved'||!st.slip)return;
   const r=st.refs;
+  if(_payUnchecked(st.slip)&&!(r.noCheckReason&&_payNoCheckReason(r.noCheckReason.value))){if(r.paidErr)r.paidErr.textContent='Not checked. Add a reason to pay it anyway.';return;}
   const v=pcoreValidatePaid({paidOn:r.paidOn?r.paidOn.value:'',handedOverBy:r.handedBy?r.handedBy.value:''},st.slip,_pslipToday());
   if(!v.ok){if(r.paidErr)r.paidErr.textContent=v.message;return;}
   if(r.paidErr)r.paidErr.textContent='';
@@ -1093,7 +1133,7 @@ async function _pslipConfirmPaid(st){
   _pslipSay(st,'',false);
   _pslipSetBusy(st,true);
   let res;
-  try{res=await _pslipWriter('pindMarkPaid')(st.slip._id,{paidOn:v.paidOn,handedOverBy:v.handedOverBy});}
+  try{res=await _pslipWriter('pindMarkPaid')(st.slip._id,{paidOn:v.paidOn,handedOverBy:v.handedOverBy,paidWithoutCheckReason:(r.noCheckReason&&_payUnchecked(st.slip))?r.noCheckReason.value:undefined});}
   catch(e){res={ok:false,code:'failed',message:(e&&e.message)||'It could not be marked paid.'};}
   if(st.closed)return;
   _pslipSetBusy(st,false);

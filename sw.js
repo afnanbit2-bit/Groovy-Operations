@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v585';
+const CACHE_VERSION = 'v611';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -67,6 +67,7 @@ const PRECACHE_URLS = [
   '/js/trims.js',
   '/js/store-stock-core.js',
   '/js/store.js',
+  '/js/acct-view.js',
   '/js/store-accounts.js',
   '/js/gatepass.js',
   '/js/gp-core.js',
@@ -140,6 +141,7 @@ const PRECACHE_URLS = [
   '/js/qc-datacheck.js',
   '/js/order-lookup.js',
   '/js/parcel-stage.js',
+  '/js/bridge.js',
   '/js/pdv2-roles.js',
   '/js/pdv2-partner.js',
   '/js/pdv2-ui.js',
@@ -160,14 +162,21 @@ const PRECACHE_URLS = [
   '/js/product-library-load.js',
   '/js/product-library-fill.js',
   '/js/stock-calc.js',
+  '/js/receive-core.js',
+  '/js/receive-stock.js',
+  '/js/receive-compare.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',
   '/js/stock-money-calc.js',
   '/js/stock-money.js',
+  '/js/gvd-core.js',
+  '/js/gvd-io.js',
   '/js/po-work-core.js',
   '/js/po-new.js',
+  '/js/po-outside.js',
   '/js/po-suggest.js',
   '/js/kit-mount.js',
+  '/js/app-shell.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',

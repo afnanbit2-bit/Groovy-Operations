@@ -68,7 +68,10 @@ describe('Leave (worker)', () => {
     const w = W(f)
     expect(w).toHaveLength(1)
     expect(w[0].collection).toBe('leave_requests')
-    expect(w[0].data).toMatchObject({ employeeId: 'EMP-0042', employeeUsername: 'dev-worker', status: 'pending', onBehalf: false, rev: 1 })
+    expect(w[0].data).toMatchObject({ employeeId: 'EMP-0042', employeeUsername: 'dev-worker', status: 'pending', onBehalf: false, rev: 1, decidedBy: '', decidedAt: 0, note: '', edits: [] })
+    expect(document.body.textContent).toContain('Sent to HR. It is pending until HR decides.')
+    expect(document.querySelectorAll('[data-leave]')).toHaveLength(3)
+    expect(document.querySelectorAll('[data-leave] button, [data-leave] a')).toHaveLength(0) // a sent request has no edit or cancel for the worker
   })
   it('does not send an invalid request (no reason), and says why', async () => {
     const f = devFixtureAdapter()

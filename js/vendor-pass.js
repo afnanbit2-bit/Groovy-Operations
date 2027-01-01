@@ -35,8 +35,17 @@ function vgpKindOf(p){
 /* The passes of one job of a PO that count (not removed, not cancelled), the first one made first. More than one when pieces came late. */
 function vgpPassesOf(po,kind,passes){return(passes||[]).filter(p=>p&&p.poId===po.id&&!p.voided&&!p.cancelled&&vgpKindOf(p)===kind).sort((a,b)=>(a.ts||0)-(b.ts||0)||String(a.id).localeCompare(String(b.id),'en',{numeric:true}));}
 function vgpPassOf(po,kind,passes){return vgpPassesOf(po,kind,passes)[0]||null;}
+/* A job of an older PO that went to its vendor before this app made the pass (po.jobsBefore, written by js/po-outside.js): {was:'out'|'back', pass, p}, or null. pass: the number of a gate pass typed by hand,
+   or ''; p: that pass, when it is in passes. Nobody has to say "back" a second time when that pass itself came back. No other pass is ever made for such a job. */
+function vgpBefore(po,kind,passes){
+  const b=po&&po.jobsBefore&&po.jobsBefore[kind];if(!b||b.was!=='out'&&b.was!=='back')return null;
+  const p=b.pass&&(passes||[]).find(x=>x&&x.id===b.pass&&!x.voided&&!x.cancelled)||null;
+  return{was:p&&vgpCameBack(p)?'back':b.was,pass:b.pass||'',p,at:b.at};
+}
+const vgpCameBack=p=>p.expectReturn!==true&&!!(p.closedAt||p.closedShort||p.returnStatus==='Complete');
+const vgpBeforeText=b=>(b.was==='back'?'Sent before, back':'Sent before, not back yet')+(b.pass?', '+b.pass:'');
 /* The next job without a pass, or null. */
-function vgpNext(po,passes){return vgpJobs(po).find(j=>!vgpPassOf(po,j.kind,passes))||null;}
+function vgpNext(po,passes){return vgpUndone(po,passes)[0]||null;}
 
 /* One garments pass, without its number. rows: [{size,bundles:[..],units}] of pieces that really leave; no units: the bundles say it. Bundles that are not known stay empty, only the count is
    written. o: {now,name,partyId,days,note} */
@@ -80,13 +89,15 @@ const vgpOutText=o=>o.open.map(x=>`${x.id}: ${x.left} ${x.left===1?'piece is':'p
 /* Why QC cannot close a new-style PO (add null), or cannot receive add more pieces on top of recv: '' = it can. Pieces at the garment dye were received before, so they never stop a receipt. */
 function vgpQcWhy(po,passes,add,recv){
   const o=vgpOutside(po,passes);if(add!=null)o.open=o.open.filter(x=>!x.late);
+  const gone=add==null?vgpJobs(po).filter(j=>(vgpBefore(po,j.kind,passes)||{}).was==='out'):[];   // how many pieces is not known, so only the close waits for them
+  if(gone.length)return gone.map(j=>`${j.label} at ${j.vendor}: sent before, not back yet${vgpBefore(po,j.kind,passes).pass?', '+vgpBefore(po,j.kind,passes).pass:''}.`).join(' ')+' Afnan, Ammar or Mustafa says that it is back first: PO Registry, More, Outside work.';
   if(po.flow!==2||!o.open.length)return'';
   if(add==null)return vgpOutText(o)+' Record their return, or close the gate pass short, first.';
   const cut=_vgpCutSum(po),free=Math.max(0,cut-o.open.reduce((n,x)=>n+x.left,0)-o.lost-recv);
   return add<=free?'':`${vgpOutText(o)} ${free?'Only '+free+(free===1?' more piece':' more pieces')+' can be received now.':'No more pieces can be received now.'}`;
 }
 /* The outside jobs of a PO that have no gate pass (never made, removed or cancelled), in order. While there is one, only a manager closes the PO, with a reason. */
-const vgpUndone=(po,passes)=>vgpJobs(po).filter(j=>!vgpPassOf(po,j.kind,passes));
+const vgpUndone=(po,passes)=>vgpJobs(po).filter(j=>!vgpPassOf(po,j.kind,passes)&&!vgpBefore(po,j.kind,passes));
 const vgpNames=l=>l.map(j=>j.label).join(' and ');
 /* Which job is not done and what to do next, or ''. */
 function vgpUndoneWhy(po,passes){
@@ -97,12 +108,13 @@ function vgpUndoneWhy(po,passes){
 const _vgpCutSum=po=>Object.values(po.cutQty||{}).reduce((a,v)=>a+(Number(v)||0),0);
 // Pieces of a new-style PO confirmed lost at its vendors before QC counted, by the passes in memory: QC does not expect them any more.
 const vgpLost=po=>po&&po.flow===2?vgpOutside(po,typeof allPasses==='undefined'?[]:allPasses).lost:0;
-/* Every gate pass of a PO as the server has it, read inside a transaction. The number counter is read first: every new pass moves it, so a pass made meanwhile runs the transaction again and is seen. */
-async function vgpTxPasses(tx,poId){
+/* Every gate pass of a PO as the server has it, with those typed by hand that it names (po.jobsBefore), read inside a transaction. The number counter is read first: every new pass moves it, so a pass made meanwhile runs the transaction again and is seen. */
+async function vgpTxPasses(tx,poId,po){
   await tx.get(doc(db,'counters','main'));
   const s=await getDocs(query(collection(db,'gatepasses'),where('poId','==',poId))),all=[];
   if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error(`No connection, so the gate passes of ${poId} could not be checked. Nothing was saved.`),{vgp:true});
-  for(const d of s.docs){const x=(await tx.get(doc(db,'gatepasses',d.id))).data();if(x)all.push(x);}
+  const old=Object.values(po&&po.jobsBefore||{}).map(b=>b&&b.pass).filter(id=>id&&!s.docs.some(d=>d.id===id));   // the passes typed by hand that this PO names
+  for(const id of s.docs.map(d=>d.id).concat(old)){const x=(await tx.get(doc(db,'gatepasses',id))).data();if(x)all.push(x);}
   return all;
 }
 const _vgpSent=l=>l.reduce((a,p)=>a+(Number(p.totalUnits)||0),0),_vgpBack=l=>l.reduce((a,p)=>a+Math.min(Number(p.returnedQty)||0,Number(p.totalUnits)||0),0);
@@ -127,15 +139,18 @@ function _vgpQcGot(po){
    the person writes the sizes. The first pass of a later job waits until the passes before it are finished (all back, or closed short); pieces that come after that can follow at once.
    The garment dye has one pass for the whole PO, never a second lot; short: pieces QC still expects and that would not be on it. all: count every returned piece, finished or not. */
 function vgpDue(po,kind,passes,all){
-  const jobs=vgpJobs(po),i=jobs.findIndex(j=>j.kind===kind),dye=kind==='dye',first=i===0&&!dye;
-  if(i<0||po.poStatus==='cancelled'||po.currentStage==='completed')return null;
+  const jobs=vgpJobs(po),i=jobs.findIndex(j=>j.kind===kind),dye=kind==='dye';
+  if(i<0||po.poStatus==='cancelled'||po.currentStage==='completed'||vgpBefore(po,kind,passes))return null;
+  let k=i-1,b=null;while(!dye&&k>=0&&(b=vgpBefore(po,jobs[k].kind,passes))&&b.was==='back'&&jobs[k].kind!=='dye')k--;   // a job done before the app made passes left no count: the pieces are those of the step before it
+  if(b&&b.was==='out')return null;
+  const qc=dye||!!b&&k>=0,first=!qc&&k<0;                                      // qc: the pieces QC received (for the garment dye, or after one that came back before)
   const own=vgpPassesOf(po,kind,passes);if(dye&&own.length)return null;
-  const before=first||dye?[]:vgpPassesOf(po,jobs[i-1].kind,passes),from=dye?_vgpQcGot(po):first?_vgpCut(po):_vgpSizes(before),gone=_vgpSizes(own);
+  const before=first||qc?[]:vgpPassesOf(po,jobs[k].kind,passes),from=qc?_vgpQcGot(po):first?_vgpCut(po):_vgpSizes(before),gone=_vgpSizes(own);
   const rows=Object.keys(from).map(z=>({size:z,units:from[z].units-(gone[z]?gone[z].units:0),bundles:gone[z]?[]:from[z].bundles})).filter(r=>r.units>0);
   let max=rows.reduce((a,r)=>a+r.units,0),short=0;
   if(dye){const want=_vgpCutSum(po)-vgpOutside(po,passes).lost;max=Math.min(max,want);short=want-max;}
-  else if(!first)max=Math.min(max,_vgpBack(before.filter(p=>all||own.length||!p.expectReturn))-_vgpSent(own));
-  return max>0?{job:jobs[i],max,more:own.length>0,first,short,rows}:null;
+  else if(!first&&!qc)max=Math.min(max,_vgpBack(before.filter(p=>all||own.length||!p.expectReturn))-_vgpSent(own));
+  return max>0?{job:jobs[i],max,more:own.length>0,first:first||qc&&!dye,short,rows}:null;
 }
 /* What to make now for a PO: the first job without a pass, else pieces that came late. */
 function vgpDueNow(po,passes,kinds){
@@ -256,7 +271,7 @@ async function vgpMake(poId,job,q,tries){
       const po=(await tx.get(doc(db,'pos',poId))).data();
       if(!po)stop('The PO of this pass was not found.');
       if(!vgpCanMake(po,job.kind))stop('Only Afnan, Ammar, Mustafa and QC can make this gate pass.');
-      const all=await vgpTxPasses(tx,poId);
+      const all=await vgpTxPasses(tx,poId,po);
       if(saved(all))stop('It is made already.');   // by an earlier press of this form: found again below
       const a=vgpDue(po,job.kind,all);
       if(!a||a.job.vendor!==job.vendor){const was=vgpPassesOf(po,job.kind,all).pop();stop(was&&!a?`${was.id} is already made for ${was.dest}.`:'This pass or its PO was changed a moment ago. Reload the page.');}
@@ -313,4 +328,4 @@ if(typeof window!=='undefined'){
   };
   if(typeof gplWrapWrites==='function')gplWrapWrites();
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpUndone,vgpNames,vgpUndoneWhy,vgpLostText};
+if(typeof module!=='undefined'&&module.exports)module.exports={VGP_JOBS,vgpBefore,vgpBeforeText,vgpCameBack,vgpJobs,vgpKindOf,vgpPassesOf,vgpPassOf,vgpNext,vgpPassFields,vgpDue,vgpDueNow,vgpAfter,vgpRows,vgpReturnBlock,vgpEditBlock,vgpSplit,vgpShort,vgpShortText,vgpOutside,vgpQcWhy,vgpFirst,vgpUndone,vgpNames,vgpUndoneWhy,vgpLostText};

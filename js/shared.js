@@ -543,7 +543,7 @@ const IL_PER=15,IL_MAX_PAGES=1000;   // effectively uncapped — page through al
 // to 9s), and a new toast cancels the old one's timer — otherwise an earlier
 // toast's timeout hides the newer one early.
 let _toastTimer=null;
-function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
+function showToast(msg,isErr=false){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(isErr==='warn'?' warn':isErr?' err':'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>t.className='toast',Math.min(9000,Math.max(3200,String(msg==null?'':msg).length*60)));}
 
 // ── Silent version swap (no bar, no banner, no button) ──
 // Netlify serves /version.json = {"build":"<id>","min":"<id|number>"}, written at build time by scripts/write-version.mjs
@@ -641,7 +641,7 @@ _gvUpdStart();
 //  Auto-wired to every Firestore op in __bootApp so any slow action shows
 //  feedback with NO per-callsite changes; also exposed for explicit use.
 // ════════════════════════════════════════════════════════════════════════
-let _gvBufCount=0,_gvBufTimer=null,_gvOpCount=0,_gvBarTimer=null;
+let _gvBufCount=0,_gvBufTimer=null,_gvEscTimer=null,_gvEscOk=false,_gvOpCount=0,_gvBarTimer=null;
 // The G wing loader as HTML: the bare animated WebP plus a visually hidden label (role=status) for screen readers.
 // px = rendered width (the WebP is 480x300, 8:5); inline=true sizes by HEIGHT instead, for beside-a-label use.
 function gvLoaderHtml(px,srLabel,inline){
@@ -657,23 +657,29 @@ function _gvEnsureNodes(){
   }
   if(!document.getElementById('gv-overlay')){
     const o=document.createElement('div');o.id='gv-overlay';
-    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div>';
+    o.innerHTML='<div class="gv-buffer">'+gvLoaderHtml(96,'Working…').replace('<span class="gv-sr">','<span class="gv-sr" id="gv-buffer-lbl">')+'</div><button type="button" class="gv-esc" onclick="gvLoaderDismiss()">Still working, tap to close</button>';
     document.body.appendChild(o);
   }
 }
-// Blocking buffer overlay (ref-counted; 25s safety auto-clear).
-function showLoader(label){
-  _gvEnsureNodes();_gvBufCount++;
+// Blocking buffer overlay (ref-counted; 25s safety auto-clear). OPT-IN escape: showLoader(label,{escape:true}) / withLoader(fn,label,{escape:true})
+// shows a "tap to close" button after 4s. Only for loads where a repeat tap is harmless (libraries, reads, navigation). The default has NO
+// escape and so do the automatic "Saving…" overlays of every Firestore write: closing the overlay would free the Save button while the write
+// still runs, and a second tap could save money, stock or a number twice. The escape is offered only while every loader on screen opted in.
+// Closing only hides the overlay, it never cancels the work.
+function gvLoaderDismiss(){hideLoader(true);}
+function showLoader(label,opts){
+  _gvEnsureNodes();_gvBufCount++;_gvEscOk=(_gvBufCount>1?_gvEscOk:true)&&!!(opts&&opts.escape);
   const l=document.getElementById('gv-buffer-lbl');if(l)l.textContent=label||'Working…';  // hidden label only: the logo is shown bare
   document.getElementById('gv-overlay')?.classList.add('on');
-  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;document.getElementById('gv-overlay')?.classList.remove('on');},25000);
+  clearTimeout(_gvBufTimer);_gvBufTimer=setTimeout(()=>{_gvBufCount=0;clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');},25000);
+  clearTimeout(_gvEscTimer);_gvEscTimer=setTimeout(()=>{if(_gvEscOk)document.getElementById('gv-overlay')?.classList.add('esc');},4000);
 }
 function hideLoader(force){
   _gvBufCount=force?0:Math.max(0,_gvBufCount-1);
-  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);document.getElementById('gv-overlay')?.classList.remove('on');}
+  if(_gvBufCount<=0){_gvBufCount=0;clearTimeout(_gvBufTimer);clearTimeout(_gvEscTimer);document.getElementById('gv-overlay')?.classList.remove('on','esc');}
 }
-async function withLoader(fn,label){
-  showLoader(label);
+async function withLoader(fn,label,opts){
+  showLoader(label,opts);
   try{return await(typeof fn==='function'?fn():fn);}
   finally{hideLoader();}
 }
@@ -699,7 +705,7 @@ function gvLib(name){
       }
       throw new Error('A part of the app did not load. Check the internet and try again.');
     }finally{clearTimeout(slow);delete _gvLibLoading[name];}
-  },'Preparing the file…');
+  },'Preparing the file…',{escape:true});
 }
 // Non-blocking top progress bar (ref-counted).
 function _gvProgStart(){
@@ -1164,6 +1170,7 @@ function buildNav(){
       +(acc?`<div class="nav-item" id="nav-fulfillment-accounts" onclick="window.showFulfillTab('accounts')">Accounts</div>`:'')
       +(pur?`<div class="nav-item" id="nav-fulfillment-purchases" onclick="window.showFulfillTab('purchases')">Purchases</div>`:'')
       +(ret?`<div class="nav-item" id="nav-fulfillment-returns" onclick="window.showFulfillTab('returns')">Returns</div>`:'')
+      +(typeof whrCanSave==='function'&&whrCanSave()?`<div class="nav-item" id="nav-fulfillment-receive" onclick="window.showFulfillTab('receive')">Receive stock</div>`:'')
       +`<div class="nav-item" id="nav-shopify-intel" onclick="window.showPage('shopify-intel')">Inventory</div>`
       +(typeof olkCanSee==='function'&&olkCanSee()?`<div class="nav-item" id="nav-order-lookup" onclick="window.showPage('order-lookup')">Order Lookup</div>`:'')
       +(_canSeeGatePass()?_gpNavItemHTML():'');
@@ -1547,6 +1554,7 @@ window.openFulfillMoreSheet=function(){
   const items=[];
   // Returns (js/warehouse-returns.js) sits first: it is the daily scan job, and the five-button phone bar has no room for a sixth entry.
   if(typeof wrtCanSee==='function'&&wrtCanSee())items.push({iconName:'box',label:'Returns',onClick:"window.showFulfillTab('returns');window.closeMobSheet()"});
+  if(typeof whrCanSave==='function'&&whrCanSave())items.push({iconName:'box',label:'Receive stock',onClick:"window.showFulfillTab('receive');window.closeMobSheet()"});
   items.push({iconName:'list',label:'Log',onClick:"window.showFulfillTab('log');window.closeMobSheet()"});
   items.push({iconName:'shop',label:'Inventory',pageId:'shopify-intel'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});

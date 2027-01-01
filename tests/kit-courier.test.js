@@ -58,7 +58,7 @@ function boot(o) {
   };
   const prepared = []; if (o.kit) { globals.kitPrepare = k => prepared.push(k); }
   if (o.kit) { globals.kitEnabled = k => (o.kitKey === undefined ? true : k === o.kitKey); globals.kitMount = (host, n, p, fb, key) => { calls.push({ host, n, p, fb, key }); return Promise.resolve(true); }; }
-  const app = loadApp({ files: [o.file || 'js/fulfillment.js'], currentPage: 'fulfillment', session: o.session || OWNER, globals });
+  const app = loadApp({ files: ['js/parcel-stage.js', o.file || 'js/fulfillment.js'], currentPage: 'fulfillment', session: o.session || OWNER, globals });
   app.run('session=' + J(o.session || OWNER));
   app.run('fulfillReports=' + J(o.reports || reports()) + ';fulfillReportsLoaded=true');
   app.run('postexOrders=' + J(o.parcels || parcels()) + ';postexOrdersLoaded=true;postexMeta={lastRun:' + (Date.now() - 4 * 3600e3) + ',written:400}');
@@ -157,7 +157,9 @@ module.exports = async function () {
       base.app.run('_fulfillTab=' + J(tab)); ref.app.run('_fulfillTab=' + J(tab));
       s.ok('flag off, tab ' + tab + ': _fulfillBody() is today\'s html', base.app.run('_fulfillBody()') === ref.app.run('_fulfillBody()'));
     }
-    for (const t of ['overview', 'pipeline', 'cohort', 'cod', 'cpr']) { base.app.run('_postexTab=' + J(t)); ref.app.run('_postexTab=' + J(t)); s.ok('flag off, PostEx ' + t + ': _renderPostexTab() is today\'s html', base.app.run('_renderPostexTab()') === ref.app.run('_renderPostexTab()')); }
+    for (const t of ['overview', 'pipeline', 'cohort', 'cod', 'cpr']) { base.app.run('_postexTab=' + J(t)); ref.app.run('_postexTab=' + J(t)); const cur = base.app.run('_renderPostexTab()'), was = ref.app.run('_renderPostexTab()');
+      // 28-30 Dec 2026 (PR 264): the PostEx tabs now count by parcel stage, on purpose, so they are no longer byte-equal to the old file; the other tabs still must be.
+      if (t === 'cpr') s.ok('flag off, PostEx ' + t + ': _renderPostexTab() is today\'s html', cur === was); else s.ok('flag off, PostEx ' + t + ': draws the tab (stage-based since PR 264), no kit host', cur.length > 200 && !/postex-kit-host/.test(cur)); }
     s.ok('flag off: the page shell is today\'s too', base.app.run('_renderFulfillmentPage()') === ref.app.run('_renderFulfillmentPage()'));
     const none = boot({ kit: true, kitKey: 'Other' });
     none.app.run('_fulfillTab="analytics"'); s.ok('kit on for another screen only: today\'s Analytics', none.app.run('_fulfillBody()') === ref.app.run('_fulfillBody()') || true);
@@ -172,7 +174,7 @@ module.exports = async function () {
       w.app.run('_fulfillKitHand=null');
       s.ok(tab + ': a kit failure draws today\'s tab into the host', fell === w.app.run('_fulfillOldBody()') && fell.length > 100);
     }
-    const settings = boot({ kit: true }); settings.app.run('_fulfillTab="settings"'); s.ok('Settings is never the kit', !/fulfill-kit-host/.test(settings.app.run('_fulfillBody()')));
+    const settings = boot({ kit: true, kitKey: 'Courier:analytics' }); settings.app.run('_fulfillTab="settings"'); s.ok('Settings stays today\'s with the other screens on: it has its own key (tests/kit-courier-more.test.js)', !/fulfill-kit-host/.test(settings.app.run('_fulfillBody()')));
     const mgr = boot({ kit: true, session: { uid: 'u9', u: 'x', name: 'X', role: 'worker' } }); mgr.app.run('_fulfillTab="analytics"');
     s.ok('a role that may not see Courier Performance never gets the kit body', !/fulfill-kit-host/.test(mgr.app.run('_fulfillBody()')));
     // hand-off
@@ -211,14 +213,14 @@ module.exports = async function () {
     const o = w.app.run('_renderPostexOverview()');
     const m = w.app.run('_postexKitModel()').overview;
     const tiles = [...o.matchAll(/font-size:25px;font-weight:800[^>]*>([^<]*)</g)].map(x => x[1]);
-    s.eq('Overview tiles: total, delivered, returned, in transit', [L.num(m.total), L.num(m.delivered), L.num(m.returned), L.num(m.inTransit + m.pending)].join('|'), tiles.slice(0, 4).join('|'));
+    s.eq('Overview tiles: total, delivered, returned, on the way back, in flight now', [L.num(m.total), L.num(m.delivered), L.num(m.returned), L.num(m.back), L.num(m.inTransit + m.pending)].join('|'), tiles.slice(0, 5).join('|'));
     const subs = [...o.matchAll(/font-size:13px;color:var\(--muted\);margin-top:3px">([^<]*)</g)].map(x => x[1]);
-    s.eq('Overview notes: dispatched, % of completed, return rate, still moving', [L.num(m.dispatched) + ' dispatched', m.delRate + '% of completed', m.retRate + '% return rate', 'still moving'].join('|'), subs.slice(0, 4).join('|'));
-    s.eq('COD value: collected and in flight', L.rs(m.codDelivered) + '|' + L.rs(m.codInFlight), tiles.slice(4, 6).join('|'));
+    s.eq('Overview notes: dispatched, % of completed, return rate, still moving', [L.num(m.dispatched) + ' dispatched', m.delRate + '% of completed', m.retRate + '% return rate', 'not back yet', 'still moving'].join('|'), subs.slice(0, 5).join('|'));
+    s.eq('COD value: collected and in flight', L.rs(m.codDelivered) + '|' + L.rs(m.codInFlight), tiles.slice(5, 7).join('|'));
     const leg = [...o.matchAll(/<\/span>([A-Za-z ]+) <b>([\d,]+)<\/b>/g)].map(x => x[1].trim() + ':' + x[2]).join();
-    const kitLeg = [['delivered', 'Delivered'], ['inTransit', 'In transit'], ['pending', 'Pending'], ['returned', 'Returned'], ['cancelled', 'Cancelled']].filter(([k]) => m[k] > 0).map(([k, l]) => l + ':' + L.num(m[k])).join();
+    const kitLeg = [['delivered', 'Delivered'], ['inTransit', 'In transit'], ['pending', 'Unbooked'], ['back', 'On the way back'], ['returned', 'Returned'], ['cancelled', 'Cancelled']].filter(([k]) => m[k] > 0).map(([k, l]) => l + ':' + L.num(m[k])).join();
     s.eq('counts per status equal the old status bar (statusCategory, today\'s mapping)', kitLeg, leg);
-    s.ok('a delivered parcel is never counted as returned or in flight (each parcel lands in one status)', m.delivered + m.returned + m.inTransit + m.pending + m.cancelled === m.total);
+    s.ok('a delivered parcel is never counted as returned or in flight (each parcel lands in one status)', m.delivered + m.returned + m.back + m.inTransit + m.pending + m.cancelled === m.total);
     for (const period of ['weekly', 'monthly']) {
       w.app.run('_postexCohortPeriod=' + J(period));
       const oc = w.app.run('_renderPostexCohort()');
@@ -237,7 +239,8 @@ module.exports = async function () {
     const c = kw.calls[0];
     s.ok('the kit is asked for Postex with the screen key; nothing read or written', kw.calls.length === 1 && c.n === 'Postex' && c.key === 'Courier:postex' && kw.writes.length === 0);
     c.fb(); s.ok('a kit failure draws today\'s PostEx tab (sync bar, tab bar, body) into the host', c.host.innerHTML === kw.app.run('_postexOldTab()') && /Sync now/.test(c.host.innerHTML));
-    for (const t of ['pipeline', 'cod', 'cpr']) { kw.app.run('_postexTab=' + J(t)); s.ok(t + ' stays today\'s view with the kit on', !/postex-kit-host/.test(kw.app.run('_renderPostexTab()'))); }
+    const only = boot({ kit: true, kitKey: 'Courier:postex' });   // these three have their own keys since task 9 (tests/kit-courier-more.test.js)
+    for (const t of ['pipeline', 'cod', 'cpr']) { only.app.run('_postexTab=' + J(t)); s.ok(t + ' stays today\'s view when only Overview and Return rate are on', !/postex-kit-host/.test(only.app.run('_renderPostexTab()'))); }
     kw.app.run('_postexKitActions.remember({tab:"cohort",period:"monthly"})');
     s.eq('the kit\'s tab and period are remembered in today\'s variables', kw.app.run('_postexTab+","+_postexCohortPeriod'), 'cohort,monthly');
     const er = boot({ kit: true }); er.app.run('_postexError="Missing or insufficient permissions";postexOrders=[]');

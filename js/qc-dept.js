@@ -96,6 +96,8 @@ function _qcdOutside(po,recv){
     const by={},away=o.open.reduce(function(n,x){by[x.dest]=(by[x.dest]||0)+x.left;return n+(x.late?0:x.left);},0);
     return{open:true,job:null,free:Math.max(0,left-away),text:'At '+Object.keys(by).map(function(d){return d+': '+by[d];}).join(', ')};
   }
+  const gone=vgpJobs(po).find(x=>(vgpBefore(po,x.kind,allPasses)||{}).was==='out');
+  if(gone)return{open:true,job:null,free:Math.max(0,left),text:'At '+gone.vendor+', sent before'};
   const j=vgpUndone(po,allPasses)[0];
   if(!j||j.at!=='cut'&&left>0)return null;   // garment dye and what follows wait until QC has the pieces
   return{open:false,job:j,free:left,text:j.label+' at '+j.vendor+(vgpDue(po,j.kind,allPasses)?': make the gate pass':': not sent yet')};
@@ -298,6 +300,7 @@ function qcdPaintTabs(){
 function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
   _qcd.tab=id;_qcd.detail='';
+  if(id==='bstock'&&typeof window.bstockTab==='function')window.bstockTab('unassigned',true);  // opening B-Stock always starts on Unassigned, never on the sub-tab left last time
   _qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
   qcdPaintTabs();qcdPaintBody();
@@ -718,7 +721,7 @@ function _qcdVendorCard(po){
   l.forEach(function(x){
     const r=_qcdEl('div','qcd-vrow'),t=_qcdEl('div'),p=x.pass;
     t.appendChild(_qcdEl('b','',x.job.label+', '+(p?p.dest:x.job.vendor)));
-    t.appendChild(_qcdEl('span','qcd-note',p?[p.id,p.totalUnits+' pcs',gpnStatus(p).label].join(' · '):po.currentStage==='completed'?'Not done':x.due?(x.job.kind==='dye'?'QC received '+x.due.max+' pieces':x.due.max+' pieces can go'):x.after?'After '+x.after.label.toLowerCase()+' is back':x.job.kind==='dye'?'After QC received the pieces':'Not made yet'));
+    t.appendChild(_qcdEl('span','qcd-note',p?[p.id,p.totalUnits+' pcs',gpnStatus(p).label].join(' · '):x.before?vgpBeforeText(x.before):po.currentStage==='completed'?'Not done':x.due?(x.job.kind==='dye'?'QC received '+x.due.max+' pieces':x.due.max+' pieces can go'):x.after?'After '+x.after.label.toLowerCase()+' is back':x.job.kind==='dye'?'After QC received the pieces':'Not made yet'));
     r.appendChild(t);
     if(x.due&&x.mine&&(p===undefined)){const b=_qcdEl('button','qcd-btn qcd-primary','Make gate pass for '+x.job.vendor);b.type='button';b.setAttribute('data-qcd-act','pass-'+x.job.kind);
       b.addEventListener('click',function(){window.vgpOpenMake(po.id||po.fbKey,{onDone:function(){_qcdRepaintDetail();}});});r.appendChild(b);}

@@ -63,9 +63,9 @@ function _hrmOwnSlipsQuery(){
    days, deduction order, cap), so no amount is ever worked out from it (_hrmPolicyFull). */
 async function _hrmReadStaffPolicy(){
   const read=(c,id)=>getDoc(doc(db,c,id)).then(sn=>sn.exists()?sn.data():null).catch(()=>null);
-  const[shifts,leave]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave')]);
+  const[shifts,leave,hols]=await Promise.all([read('hrm_public','shifts'),read('hrm_policy_public','leave'),read('hrm_public','holidays')]);
   const p={...HRM_DEFAULT_POLICIES,...(shifts||{}),...(leave||{}),staffCopy:true};
-  if(leave&&Array.isArray(leave.leaveHolidays))p.holidays=leave.leaveHolidays.map(d=>({date:d,name:'Public holiday'}));
+  if(leave&&Array.isArray(leave.leaveHolidays)){const named=hols&&Array.isArray(hols.holidays)?hols.holidays:[];p.holidays=leave.leaveHolidays.map(d=>named.find(h=>h&&h.date===d)||{date:d,name:'Public holiday'});}
   return p;
 }
 function _hrmPolicyFull(){return !!hrmPolicies&&hrmPolicies.staffCopy!==true;}
@@ -250,6 +250,25 @@ function _hrmFmtPKR(n){return'PKR '+(Number(n)||0).toLocaleString('en-PK');}
 function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
 function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
 function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+// Second check on a payslip (January payroll, Ammar's rule): Mustafa prepares and clears, Afnan or Ammar checks in between.
+// ONE place says who may check (the portal mirrors it in stores/payrollWriter.ts, PayEnv.canCheck). A status GATE only: no money is touched.
+function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&['afnan','ammar'].includes(u.u); }
+// Is this APPROVED payslip without a valid check? (no check, or the net moved since the checker saw it). A draft, paid or legacy slip is never judged.
+function _payUnchecked(slip){
+  return !!slip&&slip.status==='approved'&&(!slip.checkedBy||Number(slip.checkedNet)!==Number(slip.netPayable));
+}
+// The reason typed to pay an unchecked slip: trimmed, 5 to 200 characters, else null.
+function _payNoCheckReason(raw){
+  const r=typeof raw==='string'?raw.trim():'';
+  return(r.length>=5&&r.length<=200)?r:null;
+}
+// Why an APPROVED payslip may not be paid yet (null = fine). A slip with a valid check pays as always. A slip WITHOUT one pays only when the
+// call carries a reason (5 to 200 characters) AND the payer may manage payslips (Mustafa, Afnan, Ammar): the owner check stays the normal route.
+function _payCheckGate(slip,reason){
+  if(!_payUnchecked(slip))return null;
+  if(_payNoCheckReason(reason)&&_canManagePayslips())return null;
+  return{code:'not-checked',message:'Not checked. Add a reason to pay it anyway.',short:'not checked yet'};
+}
 // Session 4 — Advances / Loans / Policy: same view tier as Payroll.
 // Advance approve/reject/mark-paid is _canApproveAdvances (afnan, ammar,
 // mustafa — Afnan's explicit grant, Dec 2026; by username, so Arfat, who
@@ -339,7 +358,7 @@ function renderHRMDashboardWidget(){
       <div class="greeting-sub">${_hrmEsc(designation)}${pgBadge?' · '+pgBadge:''}</div>
     </div>
     <div class="greeting-time" id="hrm-clock">${nowStr}</div>
-  </div>`;
+  </div>${typeof hshiftHolidayReminderHTML==='function'?hshiftHolidayReminderHTML():''}`;
 
   // Owner KPI strip — populated async
   if(isOwner){
@@ -2795,7 +2814,7 @@ window.payrollSetView=function(v){
 
 function renderPayrollPage(){
   if(!_canViewPayroll())return'<div class="empty">Payroll is restricted to Afnan, Ammar and Mustafa.</div>';
-  const tabs=_hrmAPayrollTabsHTML();
+  const tabs=(typeof hshiftHolidayReminderHTML==='function'?hshiftHolidayReminderHTML():'')+_hrmAPayrollTabsHTML();
   if(_payrollView==='history')return tabs+'<div id="payroll-history-host">'+gvLoaderSection('Loading history')+'</div>';
   if(_payrollView==='due')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-due-host">'+gvLoaderSection('Loading')+'</div>';
   if(_payrollView==='staff')return _payPaidThroughStripHTML()+tabs+'<div id="payroll-staff-host">'+gvLoaderSection('Loading')+'</div>';
@@ -3497,6 +3516,7 @@ async function _payMarkPaidTx(slipId,opts){
   // may be paid (the individual flow); paidOn = the day the money was handed over (a real YYYY-MM-DD, validated by the caller;
   // default today in Pakistan); handedOverBy = who handed it over (written on the payslip only when given).
   if(opts.requireApproved&&mem.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved yet. Approve it first.');
+  {const g=_payCheckGate(mem,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}   // second check: an approved payslip is paid once checked, or with a typed reason (also re-judged inside the transaction below)
   // A payslip made one person at a time (createdVia 'individual') is paid only once approved, by whichever path asks (the old
   // "Mark Paid" button, the console, the deprecated batch): the lifecycle must not have a side door (Phase B review B6). A slip
   // with no createdVia (older payslips, batch runs, outside payments) behaves exactly as before.
@@ -3546,6 +3566,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(live.status==='paid')throw _payMarkErr('already-paid','Already paid.');
     if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
+    {const g=_payCheckGate(live,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);
@@ -3619,6 +3640,12 @@ async function _payMarkPaidTx(slipId,opts){
       appliedAdvances:aa.parts.map(p=>({requestId:p.doc._id,amount:p.amount})),
       applied:{at:now,by:session.u,advance,loan}};
     if(handedOverBy!==null)slipPatch.handedOverBy=handedOverBy;
+    // Paid with no valid check (reason typed, judged on the LIVE slip): the slip says so, with who, when and why, and the history gets a line
+    if(_payUnchecked(live)){
+      slipPatch.paidWithoutCheck=true;slipPatch.paidWithoutCheckReason=_payNoCheckReason(opts.paidWithoutCheckReason);
+      slipPatch.paidWithoutCheckBy=session.u;slipPatch.paidWithoutCheckByName=session.name;slipPatch.paidWithoutCheckAt=now;
+      slipPatch.manualAdjustments=(Array.isArray(live.manualAdjustments)?live.manualAdjustments:[]).concat([{by:session.name,at:now,reason:'paid without check',changes:{}}]);
+    }
     // ── then write ──
     tx.update(slipRef,slipPatch);
     let empPatch=null;
@@ -5566,6 +5593,11 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
     try{await setDoc(doc(db,'hrm_public','shifts'),hshiftMirror(hrmPolicies,Date.now(),session.name));}
     catch(e){showToast('Saved, but the copy workers read for their own attendance could not be updated ('+(e&&e.message?e.message:'refused')+').',true);}
   }
+  // Worker copy of the holiday list (hrm_public/holidays). Best effort, same as the copies above.
+  if(key==='holidays'){
+    try{await setDoc(doc(db,'hrm_public','holidays'),{holidays:newValue,updatedAt:Date.now(),updatedBy:session.name});}
+    catch(e){showToast('Saved, but the holiday list workers read could not be updated ('+(e&&e.message?e.message:'refused')+').',true);}
+  }
   // Log
   const logRef=doc(collection(db,'policy_change_log'));
   const logData={id:logRef.id,policyKey:key,oldValue,newValue,changedBy:session.name,changedAt:Date.now(),reason:reason||'',affectedEmployees:affected,notificationsSent:[]};
@@ -5574,7 +5606,7 @@ async function _persistPolicyChange(key,oldValue,newValue,reason,opts){
   // Notify all affected
   // opts.summary: a short sentence for the notification and the activity row, for a value too big to print (shift timings)
   const summary=opts&&opts.summary?String(opts.summary):'';
-  await _hrmNotify({type:'policy_change',title:'Policy updated',message:(summary?`${summary}. ${reason||''}`:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`).trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
+  if(!(opts&&opts.quiet))await _hrmNotify({type:'policy_change',title:'Policy updated',message:(summary?`${summary}. ${reason||''}`:`${key} changed from ${JSON.stringify(oldValue)} to ${JSON.stringify(newValue)}. ${reason||''}`).trim(),forRole:'all',relatedTo:logRef.id,priority:'normal'});
   await logActivity('Policy changed',summary?`${key}: ${summary}`:`${key}: ${JSON.stringify(oldValue)} → ${JSON.stringify(newValue)}`);
 }
 

@@ -671,7 +671,7 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .wb .phk-list h2{padding:20px 20px 8px;font-size:18px}
 .phk-list>p{padding:0 20px!important}
 .wb .phk-list ul{list-style:none;background:var(--wb-panel);border:solid var(--wb-line);border-width:1px 0}
-.phk-row{display:grid;grid-template-columns:52px 130px minmax(170px,1.6fr) 80px minmax(150px,1fr) minmax(130px,.9fr) 150px;gap:0 18px;align-items:center;min-height:76px;padding:8px 20px}
+.phk-row{display:grid;grid-template-columns:52px 160px minmax(170px,1.6fr) 80px minmax(150px,1fr) minmax(130px,.9fr) 150px;gap:0 18px;align-items:center;min-height:76px;padding:8px 20px}
 .phk-row+.phk-row{border-top:1px solid var(--wb-line)}
 .phk-row:hover{background:var(--wb-soft)}
 .phk-row.urgent{box-shadow:inset 5px 0 var(--wb-urg)}
@@ -679,8 +679,10 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .phk-c{display:grid;gap:3px;overflow-wrap:anywhere}
 .wb .phk-no{justify-self:start;min-height:28px;font-size:17px;font-weight:750;text-align:left}
 .wb .phk-no:hover{text-decoration:underline;text-underline-offset:3px}
+.phk-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
 .phk-tags{display:flex;flex-wrap:wrap;gap:4px}
 .phk-tags:empty{display:none}
+.wb-tag.line{padding-block:1px;border:1px solid var(--wb-edge);background:none;color:var(--wb-mute)}
 .wb-tag.urg{background:var(--wb-urg);color:var(--wb-onurg)}
 .phk-pcs b{font-size:19px;line-height:1.1}
 .phk-pcs .wb-mute{font-size:13px}
@@ -690,7 +692,7 @@ html[data-theme="dark"] .prs{--prs-bg:#1c1f22;--prs-panel:#24282c;--prs-soft:#30
 .phk-hold{font-weight:600}.phk-typed{color:var(--wb-onhigh);font-weight:600}
 .phk-row .wb-btn{width:100%;padding:0 10px}
 .wb .phk-more{margin:14px 20px}
-@media(max-width:1100px){.phk-row{grid-template-columns:52px 110px minmax(130px,1fr) 64px minmax(110px,.8fr) 140px;row-gap:6px}.phk-jobs{grid-column:3}.phk-row>.wb-btn{grid-area:1/6}.phk-state{grid-area:1/5}}
+@media(max-width:1100px){.phk-row{grid-template-columns:52px 148px minmax(130px,1fr) 64px minmax(110px,.8fr) 140px;row-gap:6px}.phk-jobs{grid-column:3}.phk-row>.wb-btn{grid-area:1/6}.phk-state{grid-area:1/5}}
 @media(max-width:700px){
   .phk-top{padding:10px 12px}.phk-list h2,.phk-list>p,.phk-said{padding-inline:12px!important}
   .phk-row{grid-template-columns:52px minmax(0,1fr) auto;gap:4px 12px;padding:10px 12px}
