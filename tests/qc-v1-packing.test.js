@@ -34,6 +34,10 @@ function load(user,o){
   const R=c=>app.run(c);
   ctx.__pos=PO();
   R('allPOs=__pos;_posLoadAt='+(o.pos?'1':'null')+';_posLoadFailed='+(o.posFail?"['pos']":'[]')+';');
+  // what the SERVER holds (o.srv, by path; the page's copy may be older). o.down: no answer
+  o.srv=Object.assign({'pos/K9':PO()[2],'pos/K10':PO()[0]},o.srv);o.asked=[];
+  ctx.getDoc=async r=>{o.asked.push(r.path);if(o.down)throw new Error('net');const x=o.srv[r.path];return{exists:()=>!!x,data:()=>x,metadata:{fromCache:!!o.cacheOnly}};};
+  ctx.getDocs=async()=>{o.asked.push('items');if(o.down)throw new Error('net');return{docs:(o.srv.items||[]).map((x,i)=>({id:'s'+i,data:()=>x})),metadata:{fromCache:false}};};
   const wants=[];ctx.__wants=wants;
   const sub="{first:true,server:"+!o.cache+",err:"+(o.stockErr?"{code:'x'}":'null')+",extra:{got:"+!!(o.stock&&!o.stockErr)+"}}";
   R("var _qcl={gen:1,subs:{bitems:"+sub+",bcartons:"+sub+"}};var qclWant=function(g){__wants.push(g);return "+(o.noLive?'null':'Promise.resolve(true)')+";};");
@@ -50,7 +54,7 @@ function load(user,o){
   w.bstockPrintCarton=async id=>{prints.push(['carton',id]);};w.printDocument=async d=>{prints.push(d);if(o.printFails)throw new Error('no paper');};
   w.poAsk=()=>{calls.push(['THE WRITER ASKED']);return Promise.resolve({ok:false});};
   const btns=t=>dom.all(dom.body,n=>n.tagName==='BUTTON'&&(n.getAttribute('aria-label')===t||n.textContent===t||n.textContent.indexOf(t+' ')===0));
-  const a={ctx,dom,R,toasts,calls,posts,prints,wants,btns,text:()=>dom.body.textContent,
+  const a={ctx,o,dom,R,toasts,calls,posts,prints,wants,btns,text:()=>dom.body.textContent,
     press(t,n){const b=btns(t)[n||0];if(!b)throw new Error('no button "'+t+'" in: '+a.text().slice(0,400));if(!b.disabled)dom.click(b);return b;},
     set(label,v){const n=dom.all(dom.body,x=>/^(INPUT|SELECT)$/.test(x.tagName)&&x.getAttribute('aria-label')===label)[0];if(!n)throw new Error('no input '+label);n.value=v;dom.dispatch(n,n.tagName==='SELECT'?'change':'input');},
     go(id,arg){dom.main.textContent='';ctx.qcdRenderPage(dom.main);R('qcsGo('+J(id)+(arg?','+J(arg):'')+')');},
@@ -137,7 +141,7 @@ module.exports=async function(){
     const q=load('packing',{askMore:true});q.go('pk-bstock');q.press('Transfer CTN-0001 out');q.press('Transfer out',q.btns('Transfer out').length-1);await q.pin();await q.idle();s.eq('any other question still reaches the person',q.calls.map(c=>c[0]),['THE WRITER ASKED','bstockTransferCarton']);
     s.ok('a transferred carton can be printed, not transferred',a.btns('Print the sheet of CTN-0000').length===1&&a.btns('Transfer CTN-0000 out').length===0);
     a.press('Print the sheet of CTN-0001');s.eq('print',a.prints,[['carton','C1']]);
-    const b=load('packing',{say:[['CTN-0001 was already transferred out by Basit.']]});b.go('pk-bstock');b.press('Transfer CTN-0001 out');b.press('Transfer out',b.btns('Transfer out').length-1);await b.pin();await b.idle();
+    const b=load('packing',{say:[['CTN-0001 was already transferred out by Basit.']],srv:{'bstock_cartons/C1':{status:'transferred'}}});b.go('pk-bstock');b.press('Transfer CTN-0001 out');b.press('Transfer out',b.btns('Transfer out').length-1);await b.pin();await b.idle();
     s.ok('already out on another PC: said so',b.toasts.some(t=>/was already transferred out/.test(t.m)));
   }
 
@@ -152,6 +156,39 @@ module.exports=async function(){
     s.ok('no close is offered, and no writer id is left on the page',!a.btns('Close').length&&!a.ctx.document.getElementById('pack-in-M'));
     const m=load('shahmeer');m.go('older');s.ok('the manager is told there is no close',/no close button in the app today/.test(m.text()));
     const p=load('packing');p.go('older');s.ok('the Packing Team does not get it',/not part of your work/.test(p.text()));
+  }
+
+  s.section('a lost answer');
+  {
+    const ERR=[['Error: The network dropped.',true]],iso=ms=>new Date(ms).toISOString(),emp=load('packing').R('qcsPeople()[0].employeeId');
+    const rows=(list,x)=>{const po=PO()[0];po[list]=po[list].concat(x);return po;};
+    const stn=(x)=>({transferId:'STN-0010',size:'M',qty:5,ts:iso(NOW),by:'Basit',emp,...x});
+    const go=async(o)=>{const a=load('packing',Object.assign({say:ERR},o));a.go('pk-stn','PO-10');a.set('Size M in this note','5');a.press('Book stock transfer');await a.pin();await a.idle();return a;};
+    let a=await go({srv:{'pos/K10':rows('stockTransfers',[stn()])}});
+    s.ok('STN: it is on the server: told as booked, with its number, boxes empty, one call',/STN-0010 is booked/.test(a.text())&&!/Not saved|not known/.test(a.text())&&a.calls.length===1&&!a.R("qcsDraft('pk-stn-PO-10').n.M"));
+    for(const [n,x] of [['another person\'s',{emp:'other'}],['an older one',{ts:iso(NOW-60000)}],['other pieces',{qty:6}]]){a=await go({srv:{'pos/K10':rows('stockTransfers',[stn(x)])}});s.ok('STN: '+n+' is not taken for ours',/The server was asked and it is not there/.test(a.text())&&a.R("qcsDraft('pk-stn-PO-10').n.M")==='5');}
+    const o={down:true};a=await go(o);s.ok('STN: the server cannot be asked: not known, never "Not saved"',/It is not known if this was saved/.test(a.text())&&!/Not saved/.test(a.text()));
+    a.press('Book stock transfer');await tick(5);s.ok('and no second booking, no PIN asked',a.calls.length===1&&!a.box());
+    a=await go({cacheOnly:true});s.ok('STN: the device\'s own copy proves nothing',/It is not known/.test(a.text()));
+    a=await go({say:[['STN-0010 was already booked ✓ — nothing more was booked and no new transfer number was used.']],srv:{'pos/K10':rows('stockTransfers',[stn()])}});
+    s.ok('STN: "was already booked" is a success in plain words',a.toasts.some(t=>/STN-0010 was already booked\. Nothing was booked twice/.test(t.m))&&/STN-0010 is booked/.test(a.text()));
+    a=load('packing',{say:ERR,srv:{'pos/K10':rows('stockTransfers',[stn({ts:iso(NOW-60000)})])}});a.R("_qcIdem['transfer:K10:[{\"size\":\"M\",\"qty\":5}]']={now:"+(NOW-60000)+",rnd:'a1b2'}");a.go('pk-stn','PO-10');a.set('Size M in this note','5');a.press('Book stock transfer');await a.pin();await a.idle();
+    s.ok('STN: a second press looks from the time of the first',/STN-0010 is booked/.test(a.text()));
+
+    const item={poId:'PO-10',size:'L',qty:1,cartonId:'CTN-0002',assignedBy:'packing',ts:NOW};
+    const box=async o=>{const a=load('packing',Object.assign({say:ERR},o));a.go('pk-bstock');a.press('Box PO-10 size L');a.set('Pieces into the carton','1');a.set('Carton','__new__');a.press('Box',a.btns('Box').length-1);await a.pin();await a.idle();return a;};
+    a=await box({srv:{items:[item]}});s.ok('box: it is there: told with its carton, sheet closed',a.toasts.some(t=>/boxed already, into CTN-0002/.test(t.m))&&!/Pieces into the carton/.test(a.text()));
+    a=await box({srv:{items:[Object.assign({},item,{ts:NOW-60000})]}});s.ok('box: an older line is not ours',/it is not there/.test(a.text())&&/Pieces into the carton/.test(a.text()));
+    a=await box({down:true});s.ok('box: not known, and closing and opening the sheet again does not lose that',/It is not known/.test(a.text()));
+    a.press('Close');a.press('Box PO-10 size L');s.ok('box: still said, still locked',/It is not known/.test(a.text())&&a.btns('Check again').length===1);a.o.down=false;a.o.srv.items=[item];a.press('Check again');await a.idle();await tick(5);s.ok('box: checked from the new sheet: told, and that sheet closes',a.toasts.some(t=>/CTN-0002/.test(t.m))&&!/Pieces into the carton/.test(a.text()));
+
+    const old=async o=>{const a=load('qcteam',Object.assign({say:ERR},o));a.go('older');a.set('Receive now PO-9 M','7');a.press('Record receipt');await a.pin();await a.idle();return a;};
+    const k9=(x)=>{const p=PO()[2];p.packingReceipts=p.packingReceipts.concat(x||[]);return p;},e9=load('qcteam').R('qcsPeople()[0].employeeId');
+    let n=0;
+    a=load('qcteam',{say:ERR});a.go('older');a.set('Receive now PO-9 M','7');const orig=a.ctx.getDoc;a.ctx.getDoc=async r=>{if(++n===2)a.o.srv['pos/K9']=k9([{receiptId:'RCV-1-aaaa',size:'M',qty:7,ts:iso(NOW),by:'X',emp:e9}]);return orig(r);};a.press('Record receipt');await a.pin();await a.idle();
+    s.ok('older receipt: it is there: told once, box empty',a.toasts.some(t=>/recorded already\. Nothing was added twice/.test(t.m))&&!a.R("qcsDraft('older-PO-9').n.M"));
+    a=await old({srv:{'pos/K9':k9([e('M',15,{receiptId:'R2'})])}});s.ok('older receipt: a colleague received meanwhile: refused with the new number, the writer is not called',/only 5 pending now, you typed 7/.test(a.text())&&!a.calls.length);
+    a=await old({down:true});s.ok('older receipt: the PO cannot be read: nothing saved, said so',/Nothing was saved/.test(a.text())&&!a.calls.length);
   }
 
   s.section('switch off');

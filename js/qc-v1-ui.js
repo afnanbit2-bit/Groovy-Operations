@@ -23,11 +23,17 @@
    qcsEntries(id)                  {state, error, rows}: the entry log (sort, rework, asks) of ONE PO, oldest first. Ask for one PO per screen only.
    qcsDataGate(host, d)            draws loading / error + Retry for a d that is not ok and answers false; true = go on. NEVER show an unread figure as 0.
    qcsDueText(due)                 'Due Thu 7 Jan.' | 'Late: was due Thu 7 Jan.' | 'No due date until the first lot arrives.'
-   qcsSave({btn, key, label, run(pin), done(res)?, fail(res)?, toast?})   THE ONLY WAY A SCREEN SAVES. -> Promise<res>
+   qcsSave({btn, key, label, run(pin), check, lock?, saved(res)?, done(res)?, fail(res)?, toast?})   THE ONLY WAY A SCREEN SAVES. -> Promise<res>
         run    calls the writer and returns its {ok:true,...} | {ok:false, error, code}; pass `pin` on as opts.pin (undefined for a manager's own login).
         label  what the PIN box says it is for, e.g. 'To save bundle 5 of PO-1042'.   toast  text | (res)=>text, default 'Saved.'
         One save at a time in the whole app; refused offline and for the test login; the PIN is asked at EVERY save (rule: never reused).
-        The refusal is written beside the button; what was typed stays. After a good save: data re-read, done(res), then a forced repaint.
+        check  {kind, ...what to look for}: how to ask the server whether this save is there. Kinds are made with qcsCheck(kind, fn). Left out only when saving twice is harmless.
+        Three ends. Saved: toast, saved(res) at once (empty the boxes here), data re-read, done(res), a forced repaint. Refused: the sentence stands beside the button, what was typed stays.
+        NOT KNOWN (answer lost, or no answer within QCS_LIMIT_MS): the server is asked; while that gives no answer the save is locked (lock, default key) with a "Check again" button.
+        An answer {already:true} is checked the same way. res.checked = the server was asked; res.gone = it was saved before and taken back.
+   qcsCheck(kind, fn(data)->Promise)   fn answers {saved:true, res?} | {saved:false, text?} and THROWS when the server cannot be read. data = check + {since, local, u, name, emp}.
+   qcsFresh(...path)               one document from the server, or null; throws on the device's own copy.   qcsOp(draft, contents) the id {now, rand} of a save, new when the contents change.
+   qcsEar(call, {ok, already?, agreed?, after?})   runs a writer that only answers with a toast.
    qcsSaveRow(btn, key)            the row to put a Save button in: the button, "Saving as Haris. Not you?" when a PIN is needed, and the place for the refusal.
    qcsWho()                        {employeeId, name} working now on this login, or null.  qcsPeople() who may save on this login.
    qcsCanSave()                    false for the test login (draw the button disabled or leave it: qcsSave refuses anyway).
@@ -67,9 +73,11 @@ const QCS_FAULT_LABELS=Object.freeze({count:'Piece count wrong',size_article:'Wr
 const QCS_WHO_KEY='grvy_qcs_who';
 const QCS_PARK_MS=1000;
 const QCS_SLOW_MS=15000;
+const QCS_LIMIT_MS=30000,QCS_CHECK_MS=15000,QCS_GONE_MS=120000;   // a save; the question to the server; after this a try that never answered is given up
+const QCS_UNSURE_KEY='grvy_qcs_unsure';
 
 const _qcsDefs={};
-let _qcs={login:'',id:'',arg:'',next:null,stack:[],drafts:{},errs:{},saving:false,pend:false,parkT:0,ptr:false,who:null,whoEls:[],dlg:null,seq:0};
+let _qcs={login:'',id:'',arg:'',next:null,stack:[],drafts:{},errs:{},saving:false,pend:false,parkT:0,ptr:false,who:null,whoEls:[],dlg:null,seq:0,unsure:{},ending:false};
 let _qcsPin=null;   // the open PIN box
 // a reload starts on the login's landing page, which wipes the address: what it said is kept here for the first page shown
 let _qcsBoot=(function(){try{const h=String(location.hash||'');return/^#qc\/./.test(h)?h:'';}catch(e){return'';}})();
@@ -102,7 +110,7 @@ function _qcsPinNeeded(){return typeof qcv1PinNeeded==='function'&&qcv1PinNeeded
 function _qcsFresh(){   // another login on this page: nothing of the last one stays
   const u=_qcsUser();
   if(_qcs.login===u)return;
-  _qcs.login=u;_qcs.id='';_qcs.arg='';_qcs.stack=[];_qcs.drafts={};_qcs.errs={};_qcs.who=null;_qcs.pend=false;
+  _qcs.login=u;_qcs.id='';_qcs.arg='';_qcs.stack=[];_qcs.drafts={};_qcs.errs={};_qcs.who=null;_qcs.pend=false;_qcs.unsure={};Object.keys(_qcsLive).forEach(function(k){delete _qcsLive[k];});
 }
 function _qcsStore(){try{return typeof sessionStorage!=='undefined'?sessionStorage:null;}catch(e){return null;}}
 function qcsWho(){
@@ -376,7 +384,7 @@ function qcsHere(id){return typeof currentPage!=='undefined'&&currentPage==='qc-
 function qcsGo(id,arg){
   if(!qcsOn())return false;
   const a=arg===undefined||arg===null?'':String(arg);
-  if(_qcs.saving&&!_qcsPin){if(typeof showToast==='function')showToast('Still saving. Wait a moment.','warn');return false;}
+  if(_qcs.saving&&!_qcs.ending&&!_qcsPin){if(typeof showToast==='function')showToast('Still saving. Wait a moment.','warn');return false;}
   _qcsFresh();
   if(typeof currentPage==='undefined'||currentPage!=='qc-dept'){_qcs.next={id:id,arg:a};window.showPage('qc-dept');return true;}
   if(_qcs.id&&(_qcs.id!==id||_qcs.arg!==a)){_qcs.stack.push({id:_qcs.id,arg:_qcs.arg});if(_qcs.stack.length>30)_qcs.stack.shift();}
@@ -525,7 +533,7 @@ function qcsDialog(o){
   const from=document.activeElement;
   const box=qcsEl('div','qcs-dlg'+(o.wide?' qcs-wide':''));
   const d={el:box,close:function(){
-    if(_qcs.dlg!==d||_qcs.saving)return;
+    if(_qcs.dlg!==d||(_qcs.saving&&!_qcs.ending))return;
     _qcs.dlg=null;document.removeEventListener('keydown',key,true);
     if(ov.parentNode)ov.parentNode.removeChild(ov);
     _qcsFocusBack(from);
@@ -681,7 +689,8 @@ function _qcsSay(slot,key,text,role){
   if(!text)return;
   slot.appendChild(role==='alert'?qcsAlert('bad','',text):qcsEl('p','qcs-ro',text));
 }
-function qcsSaveRow(btn,key){
+// lock: the save this row belongs to, when two buttons share one (the default is the key)
+function qcsSaveRow(btn,key,lock){
   const row=qcsEl('div','qcs-act qcs-saverow',btn);
   if(_qcsPinNeeded()&&qcsCanSave()){
     const el=qcsEl('span','qcs-saveas');
@@ -693,22 +702,119 @@ function qcsSaveRow(btn,key){
     paint();_qcs.whoEls.push({el:el,paint:paint});row.appendChild(el);
   }
   const slot=btn._qcsSlot=qcsEl('div','qcs-say');slot.hidden=true;row.appendChild(slot);
-  if(key&&_qcs.errs[key])_qcsSay(slot,key,_qcs.errs[key],'alert');
+  if(key&&_qcsUnsure(lock||key))_qcsSayUnsure(slot,key,lock||key);
+  else if(key&&_qcs.errs[key])_qcsSay(slot,key,_qcs.errs[key],'alert');
   return row;
 }
 function _qcsOffline(){return typeof navigator!=='undefined'&&!!navigator&&navigator.onLine===false;}
+
+/* A save ends in one of three ways: saved, refused (nothing saved), or NOT KNOWN (the answer was lost). Not known is never told as "Not saved": the server is asked, and until it has answered
+   that save is locked. What the question needs is kept in this tab's storage (no PIN, no stamp), so a reload in the middle still asks it. */
+const _qcsChecks={},_qcsLive={};   // kind -> the question to the server; lock -> {o, job}: the save whose answer is missing, as long as the page lives
+function qcsCheck(kind,fn){_qcsChecks[kind]=fn;}
+// One document from the SERVER: its data, or null when it is not there. Throws when only the device's own copy answers.
+async function qcsFresh(){
+  const s=await getDoc(doc.apply(null,[db].concat(Array.prototype.slice.call(arguments))));
+  if(!s||typeof s.exists!=='function'||(s.metadata&&s.metadata.fromCache))throw new Error('not read from the server');
+  return s.exists()?s.data()||{}:null;
+}
+// The id of one save, fixed while its contents (sig) stay the same: a retry finds the first save, a changed form is a new save.
+function qcsOp(d,sig){
+  const t=JSON.stringify(sig);
+  if(!d.op||d.op.sig!==t){let r='';while(r.length<4)r+='0123456789abcdefghijklmnopqrstuvwxyz'.charAt(Math.floor(Math.random()*36));d.op={sig:t,now:_qcsNow(),rand:r};}
+  return d.op;
+}
+function _qcsUnsureAll(){try{const j=JSON.parse(_qcsStore().getItem(QCS_UNSURE_KEY)||'{}');return j&&j.u===_qcsUser()&&j.m?j.m:{};}catch(e){return{};}}
+function _qcsUnsure(lock){const m=_qcs.unsure[lock]||_qcsUnsureAll()[lock];return m&&_qcsChecks[m.kind]?m:null;}
+function _qcsUnsureSet(lock,m){
+  const all=_qcsUnsureAll();
+  if(m){all[lock]=m;_qcs.unsure[lock]=m;}else{delete all[lock];delete _qcs.unsure[lock];delete _qcsLive[lock];}
+  try{_qcsStore().setItem(QCS_UNSURE_KEY,JSON.stringify({u:_qcsUser(),m:all}));}catch(e){}
+}
+const QCS_UNSURE_TEXT='The answer got lost on the way. Do not save it again yet. When the network is back, press Check again.';
+function _qcsSayUnsure(slot,key,lock){
+  _qcsClear(slot);slot.hidden=false;
+  const b=qcsBtn('Check again',{kind:'outline',big:true,on:function(){_qcsCheckAgain(slot,key,lock,b);}});
+  const a=qcsAlert('warn','It is not known if this was saved',QCS_UNSURE_TEXT);a.setAttribute('role','alert');
+  slot.appendChild(a);slot.appendChild(qcsAct(b));
+}
+// fn against a time limit. -> its answer, or null when the limit came first
+function _qcsWithin(p,ms){
+  let t=0;
+  return Promise.race([p,new Promise(function(ok){t=setTimeout(function(){ok(null);},ms);})]).finally(function(){clearTimeout(t);});
+}
+// may this answer still have been saved?
+function _qcsMaybe(r){return!r.ok&&['failed','offline','unclear'].indexOf(r.code)>-1&&!/nothing (was|is) (saved|changed|checked|booked)|nobody was asked/i.test(String(r.error||''));}
+// Ask the server about a save whose answer is missing. -> {ok:true, already, checked} | {ok:false, code:'failed'} (it is not there) | {ok:false, code:'unknown'}
+async function _qcsAsk(lock,why){
+  const m=_qcsUnsure(lock),L=_qcsLive[lock],u=_qcsUser();
+  let r=null;
+  try{r=m?await _qcsWithin(_qcsChecks[m.kind](m),QCS_CHECK_MS):null;}catch(e){r=null;}
+  if(_qcsUser()!==u)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};
+  if(r&&r.saved){_qcsUnsureSet(lock,null);return Object.assign({ok:true,already:true,checked:true},r.res);}
+  const late=!!L&&!!L.job&&!L.job.over&&Date.now()-m.local<QCS_GONE_MS;   // the first try is still running: it may arrive yet
+  if(!r||late)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};
+  _qcsUnsureSet(lock,null);
+  if(r.text)return{ok:false,code:'refused',gone:true,error:'Nothing was saved now. '+r.text};
+  return{ok:false,code:'failed',error:'Not saved. The server was asked and it is not there. What you typed is kept: save again.'+(why?' ('+why+')':'')};
+}
+function _qcsFail(slot,key,r){
+  const e=String(r.error||'No reason was given.').trim();
+  _qcsSay(slot,key,/nothing (was|is) (saved|changed|checked)|^not saved/i.test(e)?e:'Not saved. '+e,'alert');
+  return r;
+}
+// It is saved: the toast, the emptied boxes, the fresh read, then done. `saving` is held until done() has run.
+async function _qcsGood(o,res,slot,key){
+  const Q=_qcs,u=_qcsUser();
+  delete Q.errs[key];if(slot)_qcsSay(slot,key,'');
+  if(typeof showToast==='function')showToast(typeof o.toast==='function'?o.toast(res):o.toast||(res.checked?'The server was asked: it is saved.':'Saved.'));
+  if(o.saved)o.saved(res);
+  try{if(typeof _qcdAfterSave==='function'&&typeof currentPage!=='undefined'&&currentPage==='qc-dept'){await _qcsWithin(Promise.resolve(_qcdAfterSave()),QCS_CHECK_MS);if(typeof _qcdReloadQc==='function')_qcdReloadQc();}}catch(e){if(typeof console!=='undefined')console.warn('[qcs] re-read after a save',e);}
+  if(_qcsUser()!==u)return;
+  Q.ending=true;   // done may close its dialog and open another screen; nobody can start a save yet
+  try{
+    if(o.done)o.done(res);
+    for(let n=slot;n&&Q.dlg;n=n.parentNode)if(n===Q.dlg.el){Q.dlg.close();break;}   // a dialog opened again after its save got lost
+  }finally{Q.ending=false;}
+}
+async function _qcsCheckAgain(slot,key,lock,b){
+  if(_qcs.saving)return;
+  if(_qcsOffline()){if(typeof showToast==='function')showToast('No connection yet. Check again when the network is back.','warn');return;}
+  const Q=_qcs,u=_qcsUser(),o=_qcsLive[lock]&&_qcsLive[lock].o||{};
+  Q.saving=true;b.disabled=true;
+  let r;
+  try{
+    r=await _qcsAsk(lock,'');
+    if(_qcsUser()!==u)return;
+    if(r.ok)await _qcsGood(o,r,slot,key);
+  }finally{Q.saving=false;b.disabled=false;}
+  if(!r.ok&&o.fail)o.fail(r);
+  if(r.ok)qcsRepaint(true);
+  else if(r.code==='unknown'){_qcsSayUnsure(slot,key,lock);if(typeof showToast==='function')showToast('Still not known. Check again in a minute.','warn');}
+  else _qcsFail(slot,key,r);
+}
+// The first try answered after its time was up.
+function _qcsLate(lock,key,job){
+  job.then(async function(r){
+    const L=_qcsLive[lock];
+    if(!L||L.job!==job||!_qcsUnsure(lock))return;   // checked meanwhile
+    if(_qcs.saving){setTimeout(function(){_qcsLate(lock,key,job);},500);return;}
+    if(r.ok||_qcsMaybe(r)){if(r.ok)_qcsUnsureSet(lock,null);else r=await _qcsAsk(lock,'');}else _qcsUnsureSet(lock,null);
+    if(r.code==='unknown')return;
+    if(r.ok){if(typeof showToast==='function')showToast(typeof L.o.toast==='function'?L.o.toast(r):L.o.toast||'Saved.');if(L.o.saved)L.o.saved(r);if(L.o.done)L.o.done(r);}
+    else _qcs.errs[key]='Not saved. '+String(r.error||'').replace(/^not saved\.? */i,'');
+    qcsRepaint();
+  });
+}
 async function qcsSave(o){
   if(_qcs.saving)return{ok:false,code:'busy',error:'Another save is still running.'};
-  const btn=o.btn,key=o.key||o.label||'save',slot=_qcsSlot(btn,key),u=_qcsUser();
-  const fail=function(r){
-    const e=String(r.error||'No reason was given.').trim();
-    _qcsSay(slot,key,/nothing (was|is) (saved|changed|checked)|^not saved/i.test(e)?e:'Not saved. '+e,'alert');
-    return r;
-  };
+  const btn=o.btn,key=o.key||o.label||'save',lock=o.lock||key,slot=_qcsSlot(btn,key),u=_qcsUser(),Q=_qcs;
+  const fail=function(r){return _qcsFail(slot,key,r);};
+  if(_qcsUnsure(lock)){_qcsSayUnsure(slot,key,lock);return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};}
   _qcsSay(slot,key,'','alert');
   if(!qcsCanSave())return fail({ok:false,code:'forbidden',error:'This login looks only. Nothing was saved.'});
   if(_qcsOffline())return fail({ok:false,code:'offline',error:'No connection. Nothing was saved. What you typed is kept: save again when the network is back.'});
-  _qcs.saving=true;
+  Q.saving=true;
   const kids=Array.prototype.slice.call(btn.childNodes);
   btn.disabled=true;
   let res,slow=0;
@@ -722,26 +828,84 @@ async function qcsSave(o){
     if(_qcsUser()!==u)return fail({ok:false,code:'cancelled',error:'The login changed. Nothing was saved.'});
     _qcsClear(btn);btn.appendChild(document.createTextNode('Saving…'));
     slow=setTimeout(function(){_qcsSay(slot,key,'Still saving. Keep this page open.','status');},QCS_SLOW_MS);
-    try{res=await o.run(pin);}catch(e){res={ok:false,code:'failed',error:'The save stopped: '+String(e&&e.message||e)};}
-    if(!res||typeof res!=='object'||typeof res.ok!=='boolean')res={ok:false,code:'unclear',error:'The save gave no clear answer. Look at the PO before you save again.'};
+    let begun=false,dead=false;
+    const job=(async function(){
+      try{
+        const c=typeof qcv1ClockReady==='function'?qcv1ClockReady(u):null;if(c)await c;
+        if(dead)return{ok:false,code:'cancelled',error:'Nothing was saved.'};
+        begun=true;
+        if(o.check){
+          const k=o.check,i=k.idem&&typeof _qcIdem!=='undefined'?_qcIdem[k.idem]:null;   // pressed again after an error: the writer keeps the time of the first press
+          _qcsUnsureSet(lock,Object.assign({since:i?i.now:_qcsNow(),local:Date.now(),u:u,name:session.name||'',emp:pin?pin.employeeId:''},k));
+        }
+        const r=await o.run(pin);
+        return r&&typeof r==='object'&&typeof r.ok==='boolean'?r:{ok:false,code:'unclear',error:'The save gave no clear answer.'};
+      }catch(e){return{ok:false,code:'unclear',error:'The save stopped: '+String(e&&e.message||e)};}
+    })();
+    job.over=false;job.then(function(){job.over=true;});
+    if(o.check)_qcsLive[lock]={o:o,job:job};
+    res=await _qcsWithin(job,QCS_LIMIT_MS);
+    const late=!res;
+    if(late){
+      dead=true;if(_qcsEar)_qcsEar.off();   // the page is the person's again
+      res=begun?{ok:false,code:'unclear',error:'The save gave no answer.'}:{ok:false,code:'offline',error:'The server does not answer. Nothing was saved. Try again when the network is better.'};
+    }
+    if(_qcsUser()!==u)return res;   // another login now: nothing of this save is shown there
+    clearTimeout(slow);
+    if(_qcsMaybe(res)){
+      if(!o.check)res={ok:false,code:'unknown',error:'It is not known if this was saved. '+String(res.error||'').replace(/([^.])$/,'$1.')+' Saving it again is safe.'};
+      else{
+        _qcsClear(btn);btn.appendChild(document.createTextNode('Asking the server…'));
+        res=await _qcsAsk(lock,res.error);
+        if(res.code==='unknown'&&late)_qcsLate(lock,key,job);
+      }
+    }else if(res.ok&&res.already&&o.check){   // "already saved" counts only when that save still stands and is what was typed
+      const r=await _qcsAsk(lock,'');
+      res=r.ok?Object.assign(r,res):r.code==='unknown'?r:Object.assign(r,{code:'refused',gone:true});
+    }else if(o.check)_qcsUnsureSet(lock,null);
+    if(_qcsUser()!==u)return res;
+    if(res.ok)await _qcsGood(o,res,slot,key);
   }finally{
     clearTimeout(slow);
     if(typeof qcv1ForgetPins==='function')qcv1ForgetPins();
-    _qcs.saving=false;
+    Q.saving=false;
     btn.disabled=false;_qcsClear(btn);kids.forEach(function(k){btn.appendChild(k);});
   }
+  if(_qcsUser()!==u)return res;
   if(!res.ok){
-    fail(res);
+    if(res.code==='unknown'&&o.check)_qcsSayUnsure(slot,key,lock);
+    else if(res.code==='unknown')_qcsSay(slot,key,res.error,'alert');
+    else fail(res);
     if(res.code==='stale'&&typeof _qcdReloadQc==='function')_qcdReloadQc();
     if(o.fail)o.fail(res);
     return res;
   }
-  _qcsSay(slot,key,'');
-  if(typeof showToast==='function')showToast(typeof o.toast==='function'?o.toast(res):o.toast||'Saved.');
-  try{if(typeof _qcdAfterSave==='function'&&typeof currentPage!=='undefined'&&currentPage==='qc-dept'){await _qcdAfterSave();if(typeof _qcdReloadQc==='function')_qcdReloadQc();}}catch(e){if(typeof console!=='undefined')console.warn('[qcs] re-read after a save',e);}
-  if(o.done)o.done(res);
   qcsRepaint(true);
   return res;
+}
+
+/* ── the classic writers of js/production.js ─────────────────────────── */
+/* They say what happened in a toast and return nothing. qcsEar(call, x) runs one and turns its toast into {ok:true, m, already} | {ok:false, code, error}.
+   x.ok: the pattern of its success toast. x.already: the pattern of "it was saved before". x.agreed: its own question, answered yes already in our dialog. x.after: puts the page back.
+   "Error: ..." is not a refusal: the save may have arrived (code failed). When an earlier writer is still running, a toast may be that one's, so nothing heard is trusted. */
+let _qcsEar=null,_qcsRunning=0;
+async function qcsEar(call,x){
+  const say=showToast,ask=typeof poAsk==='function'?poAsk:null,errs=[],mixed=_qcsRunning>0;
+  let ok=null;
+  const E={off:function(){if(_qcsEar!==E)return;_qcsEar=null;showToast=say;if(ask)poAsk=ask;if(x.after)x.after();}};
+  _qcsEar=E;_qcsRunning++;
+  showToast=function(m,e){
+    const t=String(m),k=e===true?null:x.ok.exec(t);
+    if(e===true)errs.push(t);else if(k&&!ok)ok=k;else say(m,e);
+  };
+  if(x.agreed&&ask)poAsk=function(q,a){return x.agreed.test(String(q))?Promise.resolve({ok:true,value:''}):ask(q,a);};
+  try{await call();}finally{_qcsRunning--;E.off();}
+  if(mixed)return{ok:false,code:'unclear',error:'Two saves ran at the same time.'};
+  if(ok){errs.forEach(function(t){say(t,true);});return{ok:true,m:ok,already:!!x.already&&x.already.test(ok.input)};}   // saved: anything else that went wrong (the PDF) is still told
+  if(typeof qclConflictClear==='function')qclConflictClear();   // the refusal is written beside the button
+  const lost=errs.filter(function(t){return/^Error: /.test(t);})[0];
+  if(lost)return{ok:false,code:'failed',error:lost.slice(7)};
+  return errs.length?{ok:false,code:/^Not allowed/.test(errs[errs.length-1])?'permission':'refused',error:errs[errs.length-1]}:{ok:false,code:'unclear',error:'The save gave no clear answer.'};
 }
 
 /* ── Station sign-in: who is working now. It opens no right and keeps no stamp: every save asks again ──────────────────────────────── */

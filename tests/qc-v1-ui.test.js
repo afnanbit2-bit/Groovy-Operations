@@ -18,7 +18,7 @@ function load(user,o){
   const rnd=Math.random;let sd=0;Math.random=()=>(sd=(sd+0.1234567)%1);let fx;try{fx=fixture();}finally{Math.random=rnd;}   // the same lot ids in every page
   const st=makeStore(fx),toasts=[],posts=[],shown=[],hist=[],ss=STORE();
   const app=harness.loadApp({files:['js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-i18n.js'],session:L(user),globals:Object.assign({},st.api,{
-    Date:FixedDate,currentPage:'qc-dept',allPOs:[],localStorage:STORE(),sessionStorage:ss,location:{hash:o.hash||''},history:{replaceState(a,b,u){hist.push(u);}},setInterval,clearInterval,setTimeout,clearTimeout,
+    Date:FixedDate,currentPage:'qc-dept',allPOs:[],localStorage:STORE(),sessionStorage:o.ss||ss,location:{hash:o.hash||''},history:{replaceState(a,b,u){hist.push(u);}},setInterval,clearInterval,setTimeout,clearTimeout,
     navigator:{onLine:true},auth:{currentUser:{getIdToken:async()=>'tok'}},USER_DEFS:[],showToast:(m,e)=>{toasts.push({m:String(m),e:e});}})});
   const ctx=app.ctx,dom=domkit.install(ctx);
   const mk=ctx.document.createElement;
@@ -35,8 +35,10 @@ function load(user,o){
     if(a)return{ok:false,status:a.status,json:async()=>a.body};
     return b.pin&&b.pin===o.pins[b.employeeId]?{ok:true,status:200,json:async()=>({ok:true,stamp:'stamp-'+posts.length,expiresAt:NOW+300000})}:{ok:false,status:401,json:async()=>({code:'wrong'})};
   };
-  const run=f=>{let s=read(f);if(f==='js/qc-v1-write.js'&&o.on){if(!s.includes('const QCV1_ALL=false;'))throw new Error('the switch moved');s=s.replace('const QCV1_ALL=false;','const QCV1_ALL=true;');}
+  let f0=false;const run=f=>{let s=read(f);if(f==='js/qc-v1-write.js'&&o.on){if(!s.includes('const QCV1_ALL=false;'))throw new Error('the switch moved');s=s.replace('const QCV1_ALL=false;','const QCV1_ALL=true;');}
     if(f==='js/qc-dept.js'&&o.strip)s=s.split('\n').filter(l=>!/qcsOn==='function'&&qcsOn\(\)/.test(l)).join('\n');
+    if(f==='js/qc-v1-ui.js'&&o.limits)s=s.replace('const QCS_LIMIT_MS=30000,QCS_CHECK_MS=15000,QCS_GONE_MS=120000;',()=>{f0=true;return'const QCS_LIMIT_MS='+o.limits[0]+',QCS_CHECK_MS='+o.limits[1]+',QCS_GONE_MS='+o.limits[2]+';';});
+    if(f==='js/qc-v1-ui.js'&&o.limits&&!f0)throw new Error('the time limits moved');
     vm.runInContext(s,ctx,{filename:f});};
   ['js/qc-shared.js','js/qc-confirms.js','js/vendor-pass.js','js/ph-qc-write.js','js/qc-write.js','js/qc-flow.js','js/qc-v1-write.js','js/qc-v1-pin.js'].forEach(run);
   ctx.window.showPage=function(id){shown.push(id);ctx.currentPage=id;if(id==='qc-dept')ctx.qcdRenderPage(dom.main);return'shown';};
@@ -194,11 +196,69 @@ module.exports=async function(){
     const m=load('shahmeer');m.open();const g=m.saver();m.dom.click(g.btn);await until(()=>g.done,'manager save');
     s.eq('a manager\'s own login: no PIN, pin is undefined',[g.runs,m.posts.length],[['no pin'],0]);
     const t=m.saver({throws:true});m.dom.click(t.btn);await until(()=>t.fails.length,'throw');
-    s.ok('a writer that throws is a failure in words, and the button works again',/Not saved\. The save stopped: boom/.test(m.text())&&t.btn.disabled===false&&t.done===0);
+    s.ok('a writer that throws: not known, never "Not saved", and the button works again',/It is not known if this was saved\. The save stopped: boom\. Saving it again is safe\./.test(m.text())&&!/Not saved\. The save/.test(m.text())&&t.btn.disabled===false&&t.done===0);
     const f=m.saver({res:{ok:false,code:'refused',error:'The count is over the cut.'}});m.dom.click(f.btn);await until(()=>f.fails.length,'refusal');
     s.ok('a refusal shows its sentence and no success',/Not saved\. The count is over the cut\./.test(m.text())&&f.done===0);
     let go;const d=m.saver({wait:new Promise(r=>{go=r;})}),e=m.saver();   // two buttons, one save at a time
     d.btn&&m.dom.click(e.btn);await until(()=>e.done,'e');go();
+  }
+
+  s.section('saving: saved, refused, or not known');
+  {
+    // a manager's login (no PIN). srv.a: what the server answers to the question; res: what the writer answers
+    const mk=(o)=>{const a=load('shahmeer',Object.assign({limits:[40,40,120000]},o));a.open();const c=a.ctx;c.__srv=o&&o.srv||{asked:[]};c.__srv.asked=[];c.__w={runs:0,done:0,saved:0,held:[],res:{ok:false,code:'failed',error:'Could not save (net).'}};
+      a.R("qcsCheck('t',async function(d){__srv.asked.push(d);if(__srv.wait)await __srv.wait;if(__srv.a==='down')throw new Error('net');return __srv.a;});"
+        +"function __row(){__b=qcsBtn('Save it',{big:true});document.getElementById('main-content').appendChild(qcsSaveRow(__b,'k'));__b.addEventListener('click',function(){qcsSave({btn:__b,key:'k',label:'x',check:{kind:'t',id:7},run:function(){__w.runs++;return __w.run?__w.run():Promise.resolve(__w.res);},saved:function(){__w.saved++;},done:function(){__w.held.push(_qcs.saving);__w.done++;},toast:function(r){return r.already?'It was there.':'New.';}});});}var __b;__row();");
+      a.w=c.__w;a.srv=c.__srv;a.save=()=>a.dom.click(a.R('__b'));a.idle=()=>until(()=>!a.R('_qcs.saving'),'the save to end');return a;};
+    let a=mk();a.srv.a={saved:true};a.save();await until(()=>a.w.done,'done');await a.idle();
+    s.ok('the answer is lost but it is there: told as saved, run once',a.w.runs===1&&a.w.saved===1&&a.toasts.some(t=>t.m==='It was there.')&&!/not known|Not saved/.test(a.text()));
+    s.eq('the question carries the start of the save and the login, no PIN',Object.keys(a.srv.asked[0]).sort(),['emp','id','kind','local','name','since','u']);
+    s.eq('saving is held until done has run',a.w.held,[true]);
+
+    a=mk();a.srv.a={saved:false};a.save();await until(()=>/Not saved/.test(a.text()),'the refusal');await a.idle();
+    s.ok('the server does not have it: Not saved, and it may be saved again',/The server was asked and it is not there/.test(a.text())&&!a.btns('Check again').length);
+    a.w.res={ok:true};a.save();await until(()=>a.w.done,'the second save');s.eq('the second press runs',a.w.runs,2);
+
+    a=mk();a.srv.a='down';a.save();await until(()=>a.btns('Check again').length,'not known');await a.idle();
+    s.ok('not known: said so, never "Not saved"',/It is not known if this was saved/.test(a.text())&&!/Not saved/.test(a.text()));
+    a.save();await tick(5);await a.idle();s.eq('a second press does not run the writer',a.w.runs,1);
+    const ss=a.ss,keep=J(ss.m);s.ok('kept for a reload, without a PIN or stamp',/"kind":"t"/.test(ss.m.grvy_qcs_unsure)&&!/stamp|pin/i.test(ss.m.grvy_qcs_unsure),keep);
+    a.ctx.navigator.onLine=false;a.press('Check again');await tick(5);s.eq('offline: it does not ask',a.srv.asked.length,1);a.ctx.navigator.onLine=true;
+    a.press('Check again');await tick(5);await a.idle();s.ok('still down: still not known, still locked',a.srv.asked.length===2&&a.btns('Check again').length===1);
+    a.srv.a={saved:true};a.press('Check again');await until(()=>a.w.done,'done');await a.idle();s.ok('then it is there: done, once, and the lock is gone',a.w.runs===1&&!a.R("_qcsUnsure('k')"));
+
+    const b=mk({ss});ss.m.grvy_qcs_unsure=JSON.parse(keep).grvy_qcs_unsure;b.R('__row()');
+    s.ok('after a reload the row still says it, with the way out',b.btns('Check again').length===1);b.save();await tick(5);s.eq('and is still locked',b.w.runs,0);
+    b.srv.a={saved:false};b.press('Check again');await until(()=>/Not saved/.test(b.text()),'the answer');await b.idle();b.w.res={ok:true};b.save();await until(()=>b.w.runs===1,'the save');s.ok('the check opens it',true);
+    await b.idle();
+
+    let go;a=mk();a.w.run=()=>new Promise(r=>{go=r;});a.srv.a={saved:false};a.save();await until(()=>a.btns('Check again').length,'the limit');await a.idle();
+    s.ok('no answer in time: the page is free, the save stays locked while the first try may still arrive',!a.R('_qcs.saving')&&a.R("qcsGo('mg-home')")===true&&!!a.R("_qcsUnsure('k')"));
+    go({ok:true});await until(()=>a.w.done,'the late answer');s.ok('the late answer is told as saved and unlocks',a.toasts.some(t=>t.m==='New.')&&!a.R("_qcsUnsure('k')"));
+    a=mk();a.w.run=()=>new Promise(r=>{go=r;});a.srv.a={saved:false};a.save();await until(()=>a.btns('Check again').length,'the limit');await a.idle();go({ok:false,code:'refused',error:'Over the cut.'});await until(()=>!a.R("_qcsUnsure('k')"),'the late refusal');s.eq('a late refusal is kept for the row',a.R('_qcs.errs.k'),'Not saved. Over the cut.');
+    a=mk({limits:[20,40,0]});a.w.run=()=>new Promise(()=>{});a.srv.a={saved:false};a.save();await until(()=>/Not saved/.test(a.text()),'the end');s.ok('a try that never ends is given up once the server says it is not there',!a.R("_qcsUnsure('k')"));
+    a=mk();a.w.run=()=>new Promise(()=>{});a.srv.wait=new Promise(()=>{});a.save();await until(()=>a.btns('Check again').length,'both limits');await a.idle();s.ok('a question that hangs has a limit too',true);
+    a=mk();a.R('qcv1ClockReady=function(){return new Promise(function(r){__tick=r;});};');a.save();await until(()=>/Nothing was saved/.test(a.text()),'the clock limit');a.R('__tick()');await tick(5);
+    s.eq('the clock never came: nothing ran, also not later',a.w.runs,0);
+
+    a=mk();a.w.res={ok:true,already:true};a.srv.a={saved:false,text:'It was taken back.'};a.save();await until(()=>/It was taken back/.test(a.text()),'gone');await a.idle();
+    s.ok('"already saved" of a save that was taken back is not a success',a.w.done===0&&/Nothing was saved now/.test(a.text()));
+    a.srv.a={saved:true};a.save();await until(()=>a.w.done,'done');s.ok('and one that stands is',a.toasts.some(t=>t.m==='It was there.'));
+    a=mk();a.w.res={ok:false,code:'refused',error:'Over the cut.'};a.save();await until(()=>/Not saved\. Over the cut/.test(a.text()),'refused');s.eq('a refusal asks nothing',a.srv.asked.length,0);
+
+    a=mk();a.R("var D={};__o1=qcsOp(D,[1]);__o2=qcsOp(D,[1]);__o3=qcsOp(D,[2])");s.ok('the id of a save: kept for the same contents, new for others',a.R('__o1===__o2&&__o3!==__o1&&__o3.rand!==__o1.rand'));
+
+    // the ear on the toast writers
+    const ear=async(code,x)=>{const e=load('shahmeer');e.open();e.ctx.__r=null;e.R("qcsEar(async function(){"+code+"},{ok:/^(STN-\\d+) (was already )?booked/,already:/already/}).then(function(r){__r=r;})");await until(()=>e.ctx.__r,'the ear');return[e.ctx.__r,e];};
+    let [r,e]=await ear("showToast('STN-7 booked ok');");s.ok('booked',r.ok&&!r.already&&r.m[1]==='STN-7');
+    [r]=await ear("showToast('STN-7 was already booked, nothing more');");s.ok('already booked counts as saved',r.ok&&r.already&&r.m[1]==='STN-7');
+    [r]=await ear("showToast('Error: net',true);");s.eq('an Error is not a refusal',[r.ok,r.code],[false,'failed']);
+    [r]=await ear("showToast('Only 3 are ready.',true);");s.eq('a refusal is',[r.ok,r.code,r.error],[false,'refused','Only 3 are ready.']);
+    [r,e]=await ear("showToast('hello');");s.ok('silence is unclear, other toasts pass, and the toast is put back',r.code==='unclear'&&e.toasts.some(t=>t.m==='hello')&&e.R('_qcsEar')===null);
+    e=load('shahmeer');e.open();e.ctx.__r=null;e.R("qcsEar(function(){return new Promise(function(){});},{ok:/^a/});_qcsEar.off();qcsEar(async function(){showToast('a');},{ok:/^a/}).then(function(r){__r=r;})");await until(()=>e.ctx.__r,'two');s.eq('while an older writer still runs, a toast proves nothing',e.ctx.__r.code,'unclear');
+
+    for(const f of ['checker','manager','po','packing','receive']){const t=read('js/qc-v1-'+f+'.js');let i=-1;const bad=[];while((i=t.indexOf('qcsSave({',i+1))>-1||false){let d=0,j=i+8;for(;j<t.length;j++){if(t[j]==='{')d++;if(t[j]==='}'&&--d===0)break;}const c=t.slice(i,j);if(!/\bcheck:/.test(c)&&!/PinAdmin|qcv1RecvCount/.test(c))bad.push(c.slice(0,80));}
+      s.eq(f+': every save says how to ask the server about it',bad,[]);}
   }
 
   s.section('station sign-in, faults, drafts, repaint');

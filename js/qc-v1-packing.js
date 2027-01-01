@@ -4,32 +4,31 @@
      bstockAssign(fbKey,size)       reads #bs-qty-<fbKey>-<size>, #bs-carton-<fbKey>-<size>   NO stamp: the record shows the login, and the screen says so.
      bstockTransferCarton(id)       asks poAsk first, NO stamp (same).
      packRecord(fbKey,{pin})        reads #pack-in-<size>; older POs only.
-   They answer with a toast and return nothing, so _qcsPkCall listens to the toast for the length of the call and turns it into {ok, ...}. When they return a result
-   themselves (asked for), _qcsPkCall goes. Urdu: from the approved design, NOT checked by a reader of Urdu. */
+   They answer with a toast and return nothing: qcsEar (js/qc-v1-ui.js) turns it into {ok, ...}, and the qcsCheck kinds below ask the server when the answer got lost.
+   A booking of a new-style PO has its own id while the page lives (js/production.js _qcIdem), so a second press finds the first; after a reload only the question to the server does. Urdu: from the approved design, NOT checked by a reader of Urdu. */
 
 const QCS_PK_LATELY=8,QCS_PK_OLDER_STEP=10,QCS_PK_CARTON_STEP=12;
 const QCS_PK_NO_NAME='Your PIN is checked, but the carton record cannot keep your name yet: it shows the login.';
 
-/* ── calling a classic writer ────────────────────────────────────────── */
-// okRe: the success toast of that writer. agreed: the writer's own question the person already said yes to in our dialog; any other question is still asked.
-async function _qcsPkCall(call,okRe,agreed){
-  const real=window.showToast;
-  const ask=window.poAsk;
-  const errs=[];
-  let ok=null;
-  window.showToast=function(m,e){
-    const t=String(m);
-    if(e===true){errs.push(t);return;}
-    const x=okRe.exec(t);
-    if(x&&!ok)ok=x;else real(m,e);
-  };
-  if(agreed)window.poAsk=function(q,o){return agreed.test(String(q))?Promise.resolve({ok:true,value:''}):ask(q,o);};   // that one question only
-  try{await call();}
-  finally{Object.assign(window,{showToast:real,poAsk:ask});}   // both originals go back, whatever happened
-  if(ok){errs.forEach(function(t){real(t,true);});return{ok:true,m:ok};}   // saved: anything else that went wrong (the PDF) is still told
-  if(typeof qclConflictClear==='function')qclConflictClear();   // the refusal is written beside the button
-  return errs.length?{ok:false,code:'refused',error:errs[errs.length-1]}:{ok:false,code:'unclear',error:'The save gave no clear answer. Look at the list before you save again.'};
+/* ── is that save on the server? (the kinds of qcsCheck) ─────────────── */
+// pieces per size as one text, whatever the order
+function _qcsPkSig(items){return items.map(function(i){return i.size+':'+(Number(i.qty)||0);}).sort().join(',');}
+// saved by this person since the save began: a new-style PO keeps the employee, an older one the name of the login
+function _qcsPkMine(e,d){return Date.parse(e.ts)>=d.since-2000&&(e.emp?e.emp===d.emp:e.by===d.name);}
+async function _qcsPkFind(d,list,key){
+  const po=await qcsFresh('pos',d.po),rows=po&&Array.isArray(po[list])?po[list]:[];
+  const g=_qcsPkGroups(rows.filter(function(e){return e&&_qcsPkMine(e,d);}),key).filter(function(x){return _qcsPkSig(x.items)===_qcsPkSig(d.items);})[0];
+  return g?{saved:true,res:{id:g.id}}:{saved:false};
 }
+qcsCheck('stn',function(d){return _qcsPkFind(d,'stockTransfers','transferId');});
+qcsCheck('receipt',function(d){return _qcsPkFind(d,'packingReceipts','receiptId');});
+qcsCheck('box',async function(d){
+  const rows=await _bstockFreshItems('poId',d.po);
+  if(!rows)throw new Error('not read from the server');
+  const i=rows.filter(function(x){return x.assignedBy===d.name&&x.size===d.size&&Number(x.qty)===d.qty&&x.ts>=d.local-1000&&(d.carton==='__new__'||x.cartonId===d.carton);})[0];   // the writer stamps the clock of this PC
+  return i?{saved:true,res:{id:i.cartonId}}:{saved:false};
+});
+qcsCheck('cartonout',async function(d){const c=await qcsFresh('bstock_cartons',d.id);return{saved:!!c&&c.status==='transferred'};});
 
 /* ── the data ────────────────────────────────────────────────────────── */
 // allPOs: one full read at sign-in (js/pos.js), then kept live by the page. An unread list is never an empty list.
@@ -184,9 +183,11 @@ function _qcsPkStn(host,arg){
       _qcsPkSay(msg,r.error);if(r.error)return;
       const total=r.items.reduce(function(a,x){return a+x.qty;},0);
       qcsSave({btn:b,key:key,label:'To book '+_qcsPkPcs(total)+' of '+po.id,
-        run:async function(pin){const x=await _qcsPkCall(function(){return window.bookTransfer(po.fbKey,{pin:pin});},/^(STN-\d+) booked/);if(!x.ok)return x;d.n={};d.last=x.m[1];return{ok:true,id:x.m[1]};},
-        toast:function(x){return x.id+' booked. The note is printing.';}
-        });   // the boxes are emptied inside run: after it the page is read again, and what is typed meanwhile must stay
+        check:{kind:'stn',po:po.fbKey,items:r.items,idem:'transfer:'+po.fbKey+':'+JSON.stringify(r.items)},
+        run:async function(pin){const x=await qcsEar(function(){return window.bookTransfer(po.fbKey,{pin:pin});},{ok:/^(STN-\d+) (?:was already )?booked/,already:/already booked/});return x.ok?{ok:true,already:x.already,id:x.m[1]}:x;},
+        saved:function(x){d.n={};d.last=x.id;},   // emptied at once: after it the page is read again, and what is typed meanwhile must stay
+        toast:function(x){return x.already?x.id+' was already booked. Nothing was booked twice. Print it below.':x.id+' booked. The note is printing.';}
+        });
     });
     host.appendChild(qcsSaveRow(b,key));
     if(po.flow!==2&&_qcsPinNeeded())host.appendChild(qcsEl('p','qcs-ro','This is an older PO: your PIN is checked, but the note shows the login, not your name.'));
@@ -208,8 +209,9 @@ function _qcsPkBoxDlg(po,z,n){
     const e=k===null?'Type a whole number.':!k?'Type how many pieces go in.':k>n?'Only '+n+' waiting, you typed '+k+'.':!d.c?'Choose a carton, or a new one.':'';
     _qcsPkSay(msg,e);if(e)return;
     qcsSave({btn:b,key:key,label:'To box '+_qcsPkPcs(k)+' of '+po.id+', size '+z,
-      run:async function(){const x=await _qcsPkCall(function(){return window.bstockAssign(po.fbKey,z);},/→ (CTN-\d+)/);return x.ok?{ok:true,id:x.m[1]}:x;},
-      toast:function(x){return'Boxed into '+x.id+'.';},done:function(){dlg.close();}});
+      check:{kind:'box',po:po.id,size:z,qty:k,carton:d.c},
+      run:async function(){const x=await qcsEar(function(){return window.bstockAssign(po.fbKey,z);},{ok:/→ (CTN-\d+)/});return x.ok?{ok:true,id:x.m[1]}:x;},
+      toast:function(x){return(x.already?'It was boxed already, into ':'Boxed into ')+x.id+'.';},done:function(){dlg.close();}});
   });
 }
 function _qcsPkOutDlg(c,items,tot){
@@ -218,7 +220,8 @@ function _qcsPkOutDlg(c,items,tot){
     body:[qcsTable([{k:'p',label:'PO'},{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'q',label:'Pieces',num:true}],items.map(function(i){return{p:i.poId||'',a:i.productCode||i.article||'',z:i.size||'',q:i.qty||0};})),qcsSaveRow(b,key),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_PK_NO_NAME):null]});
   b.addEventListener('click',function(){
     qcsSave({btn:b,key:key,label:'To transfer '+c.id+' out',
-      run:async function(){const x=await _qcsPkCall(function(){return window.bstockTransferCarton(c._id);},/^\S+ (transferred ✓|was already transferred out.*)/,/^Mark this carton as transferred out\?/);return x.ok?{ok:true,already:/already/.test(x.m[1])}:x;},
+      check:{kind:'cartonout',id:c._id},
+      run:async function(){const x=await qcsEar(function(){return window.bstockTransferCarton(c._id);},{ok:/^\S+ (transferred ✓|was already transferred out.*)/,already:/already/,agreed:/^Mark this carton as transferred out\?/});return x.ok?{ok:true,already:x.already}:x;},
       toast:function(x){return x.already?c.id+' was already transferred out.':c.id+' is transferred out.';},done:function(){dlg.close();}});
   });
 }
@@ -260,12 +263,19 @@ function _qcsPkOlderCard(po){
     _qcsPkSay(msg,r.error);if(r.error)return;
     const total=r.items.reduce(function(a,x){return a+x.qty;},0);
     qcsSave({btn:b,key:key,label:'To record '+_qcsPkPcs(total)+' of '+po.id,
+      check:{kind:'receipt',po:po.fbKey,items:r.items},
       run:async function(pin){
+        let now=null;try{now=await qcsFresh('pos',po.fbKey);}catch(e){}
+        if(!now)return{ok:false,code:'unread',error:'The PO could not be read from the server. Nothing was saved. Try again.'};
+        const c=poCutBySize(now),g=poReceivedBySize(now),lim={};   // somebody else may have received while the PIN box was open
+        sizes.forEach(function(z){lim[z]=Math.max(0,(c[z]||0)-(g[z]||0));});
+        const again=_qcsPkRead(d.n,lim,'',function(z,n,m){return'Size '+z+': only '+m+' pending now, you typed '+n+'. Somebody received pieces meanwhile. Nothing was saved.';});
+        if(again.error)return{ok:false,code:'stale',error:again.error};
         ins.forEach(function(x){x.el.id='pack-in-'+x.z;});   // the writer reads these ids; only this card has them, and only now
-        try{const x=await _qcsPkCall(function(){return window.packRecord(po.fbKey,{pin:pin});},/^Receipt recorded/);if(x.ok)d.n={};return x;}
-        finally{ins.forEach(function(x){x.el.removeAttribute('id');});}
+        return qcsEar(function(){return window.packRecord(po.fbKey,{pin:pin});},{ok:/^Receipt recorded/,after:function(){ins.forEach(function(x){x.el.removeAttribute('id');});}});
       },
-      toast:_qcsPkPcs(total)+' of '+po.id+' recorded.'});
+      saved:function(){d.n={};},
+      toast:function(x){return _qcsPkPcs(total)+' of '+po.id+(x.already?' were recorded already. Nothing was added twice.':' recorded.');}});
   });
   const got=_qcsPkGroups(po.packingReceipts,'receiptId').slice(0,3);
   return qcsCard({title:[_qcsPkName(po),' ',qcsBadge('warn','Receiving')],desc:'Older PO, made before the new flow.',body:[
