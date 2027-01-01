@@ -134,6 +134,35 @@ function laterExpected(full,w){
     if(['mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
   }
   if(full==='/returns/{doc}'&&['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  // 1 Jan 2027: collections added to firestore.rules after the 7 Dec 2026 baseline (default deny there), each traced to a repo commit. Exact per persona, cell order get, list, create, update, delete;
+  // a persona not listed keeps old = new (no diff). Only these 24 paths are covered; a new opening, or any other cell on these paths, still fails the differential.
+  const _NEWCOLL={
+    '/attendance_corrections/{id}':{'afnan,ammar':'ok,ok,no,no,ok','mustafa,arfat,claude':'ok,ok,no,no,no'},   // attendance corrections
+    '/attendance_requests/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // attendance requests
+    '/bridge_parcels/{doc}':{'afnan,ammar,mustafa,umair,claude':'ok,ok,no,no,no'},   // bridge parcels (courier)
+    '/employee_exits/{id}':{'afnan,ammar':'ok,ok,no,no,ok','mustafa,arfat,claude':'ok,ok,no,no,no'},   // employee exits
+    '/hrm_policy_public/{doc}':{'afnan,ammar,mustafa,arfat,umair,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // worker-readable leave rules copy
+    '/hrm_public/{doc}':{'afnan,ammar,mustafa,arfat':'ok,ok,ok,ok,ok','umair,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // public HRM leave data
+    '/leave_adjustments/{id}':{'afnan,ammar,mustafa,arfat,claude':'ok,ok,no,no,no'},   // leave adjustments
+    '/leave_requests/{id}':{'afnan,ammar':'ok,ok,no,no,ok','mustafa,arfat,claude':'ok,ok,no,no,no'},   // leave requests
+    '/ma_std_base/{id}':{'afnan,ammar':'ok,ok,no,no,no'},   // master accounts standard base
+    '/ma_std_costs/{id}':{'afnan,ammar':'ok,ok,no,no,no'},   // master accounts standard costs
+    '/order_holds/{doc}':{'afnan,ammar,mustafa,umair':'ok,ok,ok,ok,no','arfat,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // support order holds
+    '/overtime_approvals/{id}':{'afnan,ammar':'ok,ok,no,no,ok','mustafa,arfat,claude':'ok,ok,no,no,no'},   // overtime approvals
+    '/po_qc_entries/{id}':{'afnan,ammar,mustafa,arfat,umair,uzaib,raees,emp-a,claude':'ok,ok,no,no,no'},   // PO QC entries
+    '/project_denim_chat/{mid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim chat
+    '/project_denim_cost_proposals/{pid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim cost proposals
+    '/project_denim_cost_proposals/{pid}/events/{ev}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim cost proposal events
+    '/project_denim_intake/{iid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim intake
+    '/project_denim_ledger/{lid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim ledger
+    '/project_denim_payments/{pid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim payments
+    '/project_denim_stock/{sid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim stock
+    '/project_denim_threads/{tk}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim threads
+    '/project_denim_threads/{tk}/messages/{mid}':{'afnan,ammar,mustafa,claude':'ok,ok,no,no,no'},   // Project Denim thread messages
+    '/user_accounts/{uid}':{'claude':'ok,ok,no,no,no'},   // user accounts (QA look-only read)
+    '/warehouse_receipts/{doc}':{'afnan,ammar,umair,claude':'ok,ok,no,no,no'}    // warehouse receipts
+  };
+  if(_NEWCOLL[full]){for(const k of Object.keys(_NEWCOLL[full]))if(k.split(',').indexOf(u)>-1)return{old:_LT_NONE,new:_NEWCOLL[full][k]};}
   return null;
 }
 const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];

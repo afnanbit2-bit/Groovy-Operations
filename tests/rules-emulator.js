@@ -338,8 +338,16 @@ async function t(name,fn){
     const built=async(who,code,choice)=>{const c=cap(who);await c.a.run('window._siIgApply('+JSON.stringify(code)+','+JSON.stringify(choice)+')');return c.calls[0].data;};
     const seedMeta=async(id,d)=>env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'inventory_article_meta',id),d);});
     await t('meta: any signed-in user can ignore an article (the document the app builds: a week, a month, forever)',async()=>{await reset();
-      for(const [who,k] of [[AFNAN,'1w'],[RAEES2,'1m'],[UMAIR,'never']]){const d=await built(who,'GST073',k);await assertSucceeds(put(who,'GST073',d,true));}
-      const d=await built(MUSTAFA,'GD007','6m');await assertSucceeds(put(MUSTAFA,'GD007',d,true));});
+      for(const [who,k] of [[AFNAN,'1w'],[RAEES2,'1m']]){const d=await built(who,'GST073',k);await assertSucceeds(put(who,'GST073',d,true));}
+      const d=await built(MUSTAFA,'GD007','6m');await assertSucceeds(put(MUSTAFA,'GD007',d,true));
+      // The fulfilment role (umair) has NO Ignore button and _siIgWrite refuses for it ('This view is read only', _siMoneyHidden),
+      // so the app never builds a write for that user. The RULE itself stays open to every signed-in user by design: a payload the app
+      // builds for an allowed user, written directly as the fulfilment user, must still be accepted.
+      const du=Object.assign(await built(RAEES2,'GST074','never'),{updatedBy:'umair',ignoredBy:'umair'});   // same payload shape, the two identity fields are the caller's (the rule binds them)
+      await assertSucceeds(put(UMAIR,'GST074',du,true));});
+    await t('meta: the app itself refuses the Ignore write for the fulfilment role (view only), before any Firestore call',async()=>{
+      const c=cap(UMAIR);await c.a.run('window._siIgApply("GST073","1w")');
+      if(c.calls.length!==0)throw new Error('the fulfilment session reached setDoc: '+JSON.stringify(c.calls));});
     await t('meta: Restore (the app\'s own payload) is an update that clears the ignore fields',async()=>{await reset();
       const c=cap(AFNAN);await c.a.run('window._siIgRestore("GST073")');
       await assertSucceeds(put(AFNAN,'GST073',c.calls[0].data,true));});
