@@ -115,6 +115,7 @@ const _PRINT_DOC_LABELS = {
   'mood-board': 'Mood Board',
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
+  'returns-tu': 'Returns',
   'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
@@ -155,6 +156,7 @@ const _PRINT_URDU_DEFAULTS = {
   'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
+  'returns-tu': 'none',   // English only
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -2364,6 +2366,39 @@ function _renderDailyPerformance(doc, data) {
     retKnown ? 'Returns:  ' + _dpNum(rS) + ' shipments  ·  Rs ' + _dpNum(rA) : 'Returns:  not recorded',
     retKnown ? 'Return rate:  ' + rate + '     ·     Net value:  Rs ' + _dpNum(dA - rA) : 'Return rate:  not recorded'
   ].forEach((l) => { doc.text(l, PRINT_LAYOUT.marginLeft, y); y += 15; });
+  doc.__groovyY = y;
+}
+
+/* ── Returns, what to add in Tradeunleashed (js/returns-desk.js). One A4 table with a box to tick. English only.
+   data: { rows:[{title, sku, size, n}], minus:[the same, n below 0], documentNumber, issuedBy, issuedDate } */
+function _renderReturnsTu(doc, data) {
+  data = data || {};
+  const L = PRINT_LAYOUT.marginLeft, W = PRINT_LAYOUT.contentWidth, maxY = PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom - 24, rowH = 24;
+  const line = _pc(PRINT_COLORS.greyLine), shade = _pc(PRINT_COLORS.greyShade), plus = data.rows || [], minus = data.minus || [];
+  const sum = (l) => l.reduce((a, r) => a + Math.abs(r.n), 0);
+  _renderHeader(doc, { documentType: 'Returns', documentNumber: data.documentNumber || '', issuedDate: data.issuedDate || new Date().toLocaleDateString('en-GB'), issuedBy: data.issuedBy || 'system' });
+  _renderTitleBlock(doc, { title: 'RETURNS: FOR TU', subtitle: sum(plus) + ' to add' + (minus.length ? '  ·  ' + sum(minus) + ' to take off' : ''), startY: doc.__groovyY });
+  const cols = [{ x: 0, w: 236, h: 'Product' }, { x: 236, w: 100, h: 'Label' }, { x: 336, w: 62, h: 'Size' }, { x: 398, w: 62, h: 'Pieces' }, { x: 460, w: W - 460, h: 'Done' }];
+  let y = doc.__groovyY + 6;
+  const row = (cells, head) => {
+    if (head) { doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(L, y, W, rowH, 'F'); }
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25); doc.rect(L, y, W, rowH, 'S');
+    cells.forEach((t, i) => {
+      _setFont(doc, PRINT_FONTS.bodyRegular, head || i === 2 || i === 3 ? 'bold' : 'normal', head ? PRINT_SIZES.bodySmall : PRINT_SIZES.body, PRINT_COLORS.text);
+      let s = String(t); if (doc.getTextWidth(s) > cols[i].w - 12) { while (s.length > 3 && doc.getTextWidth(s + '...') > cols[i].w - 12) s = s.slice(0, -1); s += '...'; }
+      if (s) doc.text(s, L + cols[i].x + 6, y + 16);
+    });
+    if (!head) { doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.8); doc.rect(L + cols[4].x + (cols[4].w - 12) / 2, y + 6, 12, 12, 'S'); }   // a box to tick
+    y += rowH;
+  };
+  [['Add in TU', plus], ['Take off in TU', minus]].forEach((g) => {
+    if (!g[1].length) return;
+    if (y + 90 > maxY) { doc.addPage(); y = PRINT_LAYOUT.marginTop; }
+    doc.__groovyY = y; _renderSectionHeader(doc, { titleEn: g[0] + ': ' + sum(g[1]) }); y = doc.__groovyY + 4;
+    row(cols.map((c) => c.h), true);
+    g[1].forEach((r) => { if (y + rowH > maxY) { doc.addPage(); y = PRINT_LAYOUT.marginTop; row(cols.map((c) => c.h), true); } row([r.title, r.sku, r.size, (r.n > 0 ? '+' : '') + r.n, '']); });
+    y += 10;
+  });
   doc.__groovyY = y;
 }
 
@@ -4896,7 +4931,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'po-draft', 'bstock-carton', 'returns-tu', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -4912,6 +4947,7 @@ window.printDocument = async function (opts) {
     'mood-board': _renderMoodBoard,
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
+    'returns-tu': _renderReturnsTu,
     'ma-ledger': _renderMaLedger,
     'ma-statement-party': _renderMaStatementParty,
     'ma-statement-holder': _renderMaStatementHolder,

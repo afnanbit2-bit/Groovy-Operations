@@ -105,3 +105,18 @@ Owner (via Afnan): the Returns scan was slow ("after one scan it waits"), should
 - **No parcel is called late.** The app has no such limit, so ages are plain groups (0 to 2, 3 to 5, 6 to 10, 11 to 20, 21 or more days).
 - **Receipts** are Open or Cleared: cleared = PostEx marked every shipment on it as settled (`settle`). There is no "unmatched".
 - **Settings** shows the rows and hands every change to today's form, with its own save and checks. "Used on N days" is counted from the reports the page has already read (400 at most): no new read.
+
+## Returns by scan (1 Jan 2027, on a branch, `RTD_ON = false`, rules not published)
+- **What:** the Returns section, rebuilt: a scan receives the box, then every piece is checked Good, Damaged (with a reason) or Missing. Good pieces make the list For TU, damaged ones go to QC. js/rtd-core.js holds the rules (pure), js/returns-desk.js the screen and its saves, css/returns-desk.css the look (colours from css/grvy-studio.css).
+- **Receiving is today's engine**, called and not copied: `wrtScan`, `wrtSave`, `wrtVoid`, `wrtOrderLines`. `courier_returns` keeps its exact fields. A Bridge box gets the same receipt: its number or order number is looked up in `bridge_parcels`.
+- **One new record: `return_checks/{CN}`** (`RTD_FIELDS`). No customer name, phone, address, city or money. `undone`, `tuLog` and `qcLog` only grow: taking back adds an entry. `sid` makes a double send save once, `rev` refuses a stale one.
+- **What is due in TU is always worked out** (`rtdDue`): good pieces of a standing check, plus what QC repaired, less what was marked. Below 0 means: take off. A plus and a minus of one size stay two rows. The app changes no stock.
+- **Expected pieces** are the ordered quantity of the line items, never the current one: a voided order has 0 left and its box is still full.
+- **Exchange:** the screen asks which pieces are in the box. "The old piece" lists the first order, and the rest of that order is not missing.
+- **Babar denim** is counted on today's receipt and left out of the check, so it never reaches the TU list.
+- **Who:** no new list of names. `wrtCanSee` (who receives today) checks and marks TU; `qcdCan('disposition-record')` decides about damaged pieces, also in the QC department's B-stock tab (`rtdQcMount`). The test login looks only. In the rules: `isFulfil` or `isProdOpsManager`, and `isQcOps`.
+- **No internet:** a pressed Save waits on the device (`groovy-rtd-wait:<login>`) and goes by itself. Receiving, TU and QC need the internet and say so. An unfinished check is kept in `groovy-rtd-draft:<login>`.
+- **Reads:** opening reads the denim registry and the newest 200 receipts, as before, the checks of those receipts, and two lists of at most 300. "On the way back" reads PostEx (600) and Bridge (300) only when it is opened; a limit that is reached is said on the page.
+- **Gap:** the app refuses to remove a receipt while its check stands; the database rules do not.
+- **To switch on:** publish the `return_checks` rules block, set `RTD_FROM` in js/rtd-core.js to the release day, then `RTD_ON = true`. Later, delete the old page drawing of js/warehouse-returns.js (its engine stays).
+- **Tests:** tests/rtd-core.test.js, tests/returns-desk.test.js; rules by hand: tests/rules-emulator-rtd.js.

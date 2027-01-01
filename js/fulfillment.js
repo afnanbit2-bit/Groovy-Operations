@@ -1580,6 +1580,8 @@ function _renderFulfillmentPage(){
 
   // ── Returns section (courier returns received at the warehouse — js/warehouse-returns.js) ──
   if(_fulfillSection==='returns'){
+    // Returns by scan (js/returns-desk.js), off until RTD_ON is true. The full window, so no page head; Umair changes section in his menu, everybody else needs the bar to leave it
+    if(_fulfillCanReturns()&&typeof rtdOn==='function'&&rtdOn())return`${session.role==='fulfillment'?'':`<div style="padding:14px 20px 0">${_fulfillSectionBar()}</div>`}${rtdSectionHTML()}`;
     if(_fulfillCanReturns()&&typeof wrtSectionHTML==='function')
       return `${head('Returns from the courier — scan each box PostEx sent back to record that it reached the warehouse','Returns')}
         ${_fulfillSectionBar()}

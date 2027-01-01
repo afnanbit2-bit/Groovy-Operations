@@ -169,6 +169,7 @@ module.exports=async function(){
   t('may not create a PO (pure list)',"poCanCreate('claude')",false);
   t('may not save Courier settings',"_fulfillCanSettings()",false);
   t('may not receive / record a return',"wrtCanSee()",false);
+  t('opens Returns by scan, look-only',"rtdCanSee()&&!rtdCanSave()&&!rtdCanQc()",true);
   t('may not record or void a purchase',"pbuyCanSee()",false);
   t('may not edit Gate Pass settings',"gppCanSettings()",false);
   t('may not raise the Gate Pass digest',"gprCanSee('claude')",false);

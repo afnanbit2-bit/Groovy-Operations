@@ -354,6 +354,7 @@ function _qcdPaintHosted(tab){
     html=fn?fn():'';
   }catch(e){html='';_qcdHostEl().appendChild(_qcdEl('div','qcd-note','\u2715 Could not draw this screen: '+String(e&&e.message||e)));return;}
   _qcdHostEl().innerHTML=html;
+  if(tab==='bstock'&&typeof rtdQcMount==='function')rtdQcMount(_qcdHostEl());   // damaged returns from the warehouse (js/returns-desk.js). Nothing while RTD_ON is false
 }
 
 /* ── QC M1: a live update repaints only what is safe to repaint ─────────────────────────────────────────────────────────────────

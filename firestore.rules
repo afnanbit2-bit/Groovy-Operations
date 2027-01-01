@@ -1743,6 +1743,43 @@ service cloud.firestore {
       }
     }
     // END courier_returns
+    // return_checks/{cn} (Returns by scan, js/rtd-core.js + js/returns-desk.js): what was in a returned box, piece by piece; what is due in Tradeunleashed; what QC decided about a damaged piece.
+    // DRAFT of 1 Jan 2027: NOT published, and the screen is off. No customer field. Who checks: isRtdUser. Who decides about damaged pieces: isQcOps.
+    // Lists only grow, one entry at a time, signed by the caller. What is due is worked out by the app: the rules cannot add up a list.
+    match /return_checks/{cn} {
+      function isRtdUser() { return isFulfil() || isProdOpsManager(); }
+      function rtdGrew(a, b) { return a.size() == b.size() + 1 && a == b.concat([a[b.size()]]) && phBy(a[b.size()].by); }
+      function rtdOk(d) {
+        return d.keys().hasOnly(['cn','courier','order','exchangeOf','holds','listed','denim','status','lines','note','checkedAt','checkedDay','checkedBy','checkedByName','sid','undone','tuDue','tuAt','tuLog','qcDue','qcAt','qcLog','rev','updatedAt','updatedBy'])
+          && d.keys().hasAll(['cn','holds','status','lines','checkedAt','checkedDay','checkedBy','sid','undone','tuDue','tuLog','qcDue','qcLog','rev','updatedAt','updatedBy'])
+          && d.cn == cn && cn.matches('^[A-Z0-9-]{6,40}$')
+          && d.status in ['checked','undone'] && d.holds in ['parcel','old']
+          && d.lines is list && d.lines.size() <= 60 && d.undone.size() <= 20 && d.tuLog.size() <= 60 && d.qcLog.size() <= 60
+          && d.tuDue is bool && d.qcDue is bool && phIsDayStr(d.checkedDay)
+          && phBy(d.updatedBy) && pdrAtOk(d.updatedAt);
+      }
+      allow read: if isQaRead() || isRtdUser() || isQcOps();
+      allow create: if isRtdUser() && rtdOk(request.resource.data)
+        && request.resource.data.rev == 1 && request.resource.data.status == 'checked'
+        && phBy(request.resource.data.checkedBy) && pdrAtOk(request.resource.data.checkedAt)
+        && request.resource.data.undone.size() == 0 && request.resource.data.tuLog.size() == 0 && request.resource.data.qcLog.size() == 0;
+      allow update: if rtdOk(request.resource.data) && request.resource.data.rev == resource.data.rev + 1 && (
+        ( isRtdUser() && resource.data.status == 'undone' && request.resource.data.status == 'checked'
+          && phBy(request.resource.data.checkedBy) && pdrAtOk(request.resource.data.checkedAt)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['undone','tuLog','tuAt','qcLog','qcAt']) )
+        ||
+        ( isRtdUser() && resource.data.status == 'checked' && request.resource.data.status == 'undone'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','undone','tuDue','qcDue','rev','updatedAt','updatedBy'])
+          && rtdGrew(request.resource.data.undone, resource.data.undone) )
+        ||
+        ( isRtdUser() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tuLog','tuAt','tuDue','rev','updatedAt','updatedBy'])
+          && rtdGrew(request.resource.data.tuLog, resource.data.tuLog) )
+        ||
+        ( isQcOps() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qcLog','qcAt','qcDue','tuDue','rev','updatedAt','updatedBy'])
+          && rtdGrew(request.resource.data.qcLog, resource.data.qcLog) ) );
+      allow delete: if false;
+    }
+    // END return_checks
 
     match /project_denim_settings/{sid} {
       // project_denim_settings/main (Project Denim stage 5, Dec 2026): the constants of the Babar revenue-share STATEMENT (manufacturing, trims, RTO freight, marketing, courier polybag, the two

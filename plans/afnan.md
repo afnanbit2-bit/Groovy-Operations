@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-29
+updated: 2027-01-01
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -17,6 +17,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
+- **Returns by scan (Built on a branch, not live).** A scan receives the returned box, each piece is checked Good, Damaged or Missing, good pieces make a list for TU and damaged ones go to QC. Switched off; its database rule is a draft and not published.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
@@ -88,6 +89,7 @@ Answers to Ammar's asks:
 - **Clean up old .md files on Afnan's side:** waiting for Afnan's yes, not started.
 
 For Ammar:
+- **Ask: the kit's `ReturnsScan` and the new piece check.** Returns by scan (branch, switched off) adds a check of every piece after the scan, in `js/returns-desk.js` with its rules in `js/rtd-core.js`. Should the kit's `ReturnsScan` take over this check later, and until then which of the two screens is the one to switch on?
 - `main` is at cache version v585. Every open branch needs a number above that when it merges, and should take in `main` before editing `index.html`, `sw.js`, `css/main.css`, `css/workbench.css` or the files named above.
 - The new-look Overview and Calendar in `js/ph-mod-classic.js` went away together with the tabs Afnan removed (Decided, 28 Dec). `ui-kit/src/screens/ProdOps.tsx` still holds the old views, and `dev/emulator/prodops-screen.js` still tests them, so both need trimming on your side.
 - Pull request 224 repairs Today's Cutting, a tab that is gone now. Please check whether it can be closed.

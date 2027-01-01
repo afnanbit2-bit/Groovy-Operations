@@ -1955,3 +1955,11 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
+# Returns by scan (separate programme; branch claude/project-thread-abwc3u, 1 Jan 2027)
+- Goal: every returned box is checked piece by piece; good pieces listed for TU, damaged go to QC. Not live: `RTD_ON = false`, no rules published, no pull request.
+- Files: js/rtd-core.js, js/returns-desk.js, css/returns-desk.css (new); js/fulfillment.js, js/qc-dept.js, js/print-engine.js (`returns-tu`), index.html, sw.js v612, firestore.rules (draft block `return_checks`).
+- Decision: a new record `return_checks/{CN}`; `courier_returns` is unchanged. TU sums are always worked out from the lines.
+- Gotcha: rules lists cannot be compared with `a[0:0]` in the emulator; `rtdGrew` uses `concat`.
+- Gotcha: js/rtd-core.js and js/returns-desk.js share one scope: a name used in both stops the second file.
+- Next: owner looks at the test copy; then rules, `RTD_FROM`, switch. Details: docs/claude/warehouse-fulfilment.md, "Returns by scan".
