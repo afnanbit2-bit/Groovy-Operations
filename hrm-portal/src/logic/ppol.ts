@@ -305,6 +305,7 @@ export function ppolGradeBasis(emp){
     const r=_ppolWholeMoney(e.referenceIncome);
     return r>0?{kind:'reference',amount:r}:{kind:'stored',amount:0};
   }
+  if(e.payType==='piecesimple')return{kind:'stored',amount:0};     // simple piece pay has no basic and no reference income: the stored grade is kept (an average of paid slips is a follow-up)
   const b=_ppolWholeMoney(e.basicSalary);
   return b>0?{kind:'salary',amount:b}:{kind:'stored',amount:0};
 }

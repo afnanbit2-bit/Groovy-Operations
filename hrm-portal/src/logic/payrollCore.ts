@@ -130,6 +130,8 @@ export function pcorePayable(emp,ctx){
     if(ctx&&_pcoreKeyIn(ctx.aliasConflicts,key))return{ok:false,reason:'alias-conflict'};
     return{ok:true,reason:''};
   }
+  // Simple piece pay (pieces cut x price, typed at payslip time): any cycle, no basic salary, no cutting master name, no reference income
+  if(emp.payType==='piecesimple')return{ok:true,reason:''};
   if(!(Number(emp.basicSalary)>0))return{ok:false,reason:'no-basic'};
   return{ok:true,reason:''};
 }

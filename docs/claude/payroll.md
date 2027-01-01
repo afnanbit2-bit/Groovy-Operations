@@ -543,3 +543,39 @@ A row of `hrm_policies/main.holidays` is `{date,name,status?}`, `status` = `'exp
 - The workers' copy `hrm_public/holidays` carries the mark, and is written by both apps. No rule change was needed: the rules do not list the fields of either document. Only owners can save.
 - The pure helpers exist twice, js/hrm-shifts.js and hrm-portal/src/logic/holidays.ts; `hrm-portal/tests/holidays.parity.test.ts` holds them equal.
 - Limit: 60 rows for all years together, about three full years. Remove old years when it says so.
+
+## Simple piece-rate pay, payType `piecesimple` (1 Jan 2027, sw v613)
+
+**Goal**
+- A piece-rate person's payslip = lines of (variant, pieces cut, price each) typed by the preparer; line = pieces x price, gross = sum of lines. "Add another variant" / remove button. Works on any pay cycle. Normal deductions and the 50% cap come after the gross.
+
+**Decisions**
+- New employee and payslip `payType` value `piecesimple`; the old engine (`piece`: piece-core.js, piece-weekly.js, piece-rates.js, Phase E, pay_rates / piece_paid, PIND_PIECE_ENGINE_ON) is untouched and still the only thing that uses `piece`. Cleaning it up is a separate later change.
+- Why a new value and not a branch on `piece`: every `piece` check (weekly only, cutting master name, gate passes) would have had to be bypassed; a distinct value leaves all of them as they are.
+- Money: price is integer paisa (`pricePaisa`), line amount is whole rupees, `floor((qty x pricePaisa + 50) / 100)`, one rounding per line (same convention as the old engine). Pieces are whole numbers 0 to 1,000,000; price up to 2 decimals; at most 30 lines; a blank variant name only on a 0 line; a fully blank row is skipped; bad input is a problem that blocks save, never a guess.
+- Attendance block is `treatment:'piece'` (reuses "Paid by piece, not paid for time" on the screen, the print and the portal). No overtime (`hshiftOtEligible` says no).
+- Grade basis of a `piecesimple` person is `stored` (grade kept, no policy loan). The "average of the last 3 to 6 paid slips, at least 3" basis was NOT built: it needs the slip list inside `ppolGradeBasis` and a stored value on the employee (follow-up).
+- The portal never makes or approves one (`piece-in-main`, same as `piece`); it shows the lines read-only in PayslipDialog. The portal Employees form now keeps `piecesimple` on save (it used to turn any unknown value into `fixed`).
+- No Firestore rules change: `payslips` has no field allow-list and `employees` has no allow-list of `payType` values (firestore.rules `match /payslips`, `match /employees`).
+
+**Files touched**
+- js/payroll-core.js: `pcoreSimplePieceLines` (pure), `pcorePayable`, the `piecesimple` branch of `pcoreComputeSlip` (keys `pieceSimpleLines`, `pieceSimpleGross`; read from `input.pieceSimpleLines`).
+- js/payroll-individual.js: `_pindSave` (no attendance, no overtime), `_pindApprove` (stored lines must still add up), `pindSimplePiecePdfData`, Due list label.
+- js/payslip-screen.js (+ css/main.css block `payroll-simple-piece`): the line editor, read-only lines, Piece pay row.
+- js/hrm.js (pay type option, labels, PDF hook), js/hrm-shifts.js (no overtime), js/payroll-policy.js (`ppolGradeBasis`), js/print-engine.js (simple lines in the piece block, 8 then "+N more").
+- hrm-portal: payrollCore.ts, ppol.ts, shifts.ts, payroll.ts, payslip.ts, payslipDoc.ts, registry.ts, stores/employees.ts, stores/payrollWriter.ts, views/Employees.vue, views/Payroll.vue, components/PayslipDialog.vue.
+- Tests: tests/piece-simple.test.js (new); hrm-portal/tests/pieceSimple.test.ts (new), payroll.draft.test.ts, payroll.writes.test.ts (one case each). sw.js to v613 (main was v612); `?v=` on the seven changed scripts and main.css.
+
+**Gotchas**
+- Every place that says `payType==='piece'` is the OLD engine; a `piecesimple` person falls through to "fixed" in any place not listed above (that is why pcorePayable, OT, grade basis and the forms were touched).
+- The portal keeps a second copy of payroll-core / ppol / shifts in TypeScript; its parity tests run random people, none of them `piecesimple`, so the copies must be edited by hand (done).
+- The portal's Payslip Record and Salary Slip field lists are an allow-list: new payslip keys must be added there or they vanish on read (done for the two new keys).
+- A `piecesimple` person in the Period sheet / salary estimates reads as "not certain" (the pay is typed on the payslip, not known in advance).
+
+**Done**
+- Core, writer, screen, print, portal display, employee form, tests, two-part browser test (see the PR).
+
+**Next**
+- Follow-up: grade / loan basis from the average of the last 3 to 6 paid `piecesimple` slips (at least 3).
+- Follow-up: delete the old piece engine and its tests in one go (separate PR).
+- Real phone, Safari, and a live write are not tested.

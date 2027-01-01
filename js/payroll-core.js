@@ -122,6 +122,8 @@ function pcorePayable(emp,ctx){
     if(ctx&&_pcoreKeyIn(ctx.aliasConflicts,key))return{ok:false,reason:'alias-conflict'};
     return{ok:true,reason:''};
   }
+  // Simple piece pay (pieces cut x price, typed at payslip time): any cycle, no basic salary, no cutting master name, no reference income
+  if(emp.payType==='piecesimple')return{ok:true,reason:''};
   if(!(Number(emp.basicSalary)>0))return{ok:false,reason:'no-basic'};
   return{ok:true,reason:''};
 }
@@ -663,6 +665,62 @@ function _pcorePieceIn(emp,ctx){
     ref:Math.max(0,Math.round(Number(emp.referenceIncome))||0)};
 }
 
+// ── Simple piece pay ('piecesimple'): variant lines of pieces cut x price ────────────────────────────────────
+/* A person with payType 'piecesimple' is paid for what the preparer types on the payslip: one or more lines, each a variant label, the pieces cut
+   (a whole number) and the price of one piece in rupees (up to 2 decimals). Line amount = pieces x price, rounded ONCE to a whole rupee (half up,
+   in integer paisa: floor((qty x pricePaisa + 50) / 100)); gross = the sum of the lines. Nothing about time (no attendance, late, unpaid days or
+   overtime), no gate passes, no rate card: the old piece engine (payType 'piece', js/piece-core.js) is a separate path and is not touched.
+   pcoreSimplePieceLines(raw) -> {ok, lines:[{variant,qty,pricePaisa,amount}], gross, problems:[{code,field,message}]}. `raw` is the typed list
+   [{variant,qty,price}] (price = rupees, a number or text); a STORED line ({variant,qty,pricePaisa}) is read back the same way, so a stored draft can be
+   checked against its own figures. A row with nothing typed is skipped. Bad input is a problem, never a guess; a line's figures are then left out. */
+const PCORE_SIMPLE_MAX_LINES=30,PCORE_SIMPLE_MAX_QTY=1000000,PCORE_SIMPLE_MAX_PAISA=100000000,PCORE_SIMPLE_MAX_LABEL=60;
+function _pcoreSimpleBlank(v){return v===undefined||v===null||(typeof v==='string'&&v.trim()==='');}
+function _pcoreSimpleQty(v){
+  if(typeof v==='number')return Number.isSafeInteger(v)&&v>=0&&v<=PCORE_SIMPLE_MAX_QTY?v:null;
+  const t=String(v).trim();
+  if(!/^[0-9]{1,7}$/.test(t))return null;
+  const n=Number(t);
+  return n<=PCORE_SIMPLE_MAX_QTY?n:null;
+}
+function _pcoreSimplePaisa(v){                                    // rupees (number or text) to integer paisa by text arithmetic; null when not a price
+  let t;
+  if(typeof v==='number'){if(!isFinite(v)||v<0)return null;t=String(Math.round(v*1e6)/1e6);if(/e/i.test(t))return null;}
+  else t=String(v).trim();
+  const m=/^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/.exec(t);
+  if(!m)return null;
+  const p=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')||0);
+  return p<=PCORE_SIMPLE_MAX_PAISA?p:null;
+}
+function pcoreSimplePieceLines(raw){
+  const out={ok:true,lines:[],gross:0,problems:[]};
+  const bad=(code,field,message)=>{out.ok=false;out.problems.push({code,field,message});};
+  if(!Array.isArray(raw)){bad('piecesimple-no-lines','pieceSimpleLines','Add at least one variant with the pieces cut and the price.');return out;}
+  if(raw.length>PCORE_SIMPLE_MAX_LINES){bad('piecesimple-too-many','pieceSimpleLines','A payslip can have at most '+PCORE_SIMPLE_MAX_LINES+' variants.');return out;}
+  let gross=0;
+  raw.forEach((l,i)=>{
+    const n=i+1,f='pieceSimpleLines.'+i;
+    if(!l||typeof l!=='object'||Array.isArray(l)){bad('piecesimple-line','pieceSimpleLines','Variant '+n+' is not a line.');return;}
+    const label=String(l.variant==null?'':l.variant).replace(/\s+/g,' ').trim();
+    const priceIn=l.price;
+    const hasPaisa=l.pricePaisa!==undefined&&l.pricePaisa!==null&&l.price===undefined;
+    if(label===''&&_pcoreSimpleBlank(l.qty)&&(hasPaisa?false:_pcoreSimpleBlank(priceIn)))return;        // nothing typed on this row
+    if(label.length>PCORE_SIMPLE_MAX_LABEL){bad('piecesimple-label','pieceSimpleLines','Variant '+n+': the name is longer than '+PCORE_SIMPLE_MAX_LABEL+' characters.');return;}
+    const qty=_pcoreSimpleBlank(l.qty)?null:_pcoreSimpleQty(l.qty);
+    if(qty===null){bad('piecesimple-qty',f,'Variant '+n+': pieces cut must be a whole number, 0 or more.');return;}
+    let paisa=null;
+    if(hasPaisa)paisa=(typeof l.pricePaisa==='number'&&Number.isSafeInteger(l.pricePaisa)&&l.pricePaisa>=0&&l.pricePaisa<=PCORE_SIMPLE_MAX_PAISA)?l.pricePaisa:null;
+    else paisa=_pcoreSimpleBlank(priceIn)?null:_pcoreSimplePaisa(priceIn);
+    if(paisa===null){bad('piecesimple-price',f,'Variant '+n+': the price must be an amount of 0 or more, with at most 2 decimals.');return;}
+    const amount=Math.floor((qty*paisa+50)/100);
+    if(amount>0&&label===''){bad('piecesimple-label',f,'Variant '+n+': name the variant (a line with an amount needs a name).');return;}
+    out.lines.push({variant:label,qty,pricePaisa:paisa,amount});
+    gross+=amount;
+  });
+  if(!out.lines.length&&out.ok)bad('piecesimple-no-lines','pieceSimpleLines','Add at least one variant with the pieces cut and the price.');
+  out.gross=out.ok?gross:0;
+  return out;
+}
+
 /* The payslip document fields for one person and one period. `att` = {present,late,absent[,failedDays]} counted over the
    COUNTED window only (null = none); it is ignored when the window says 'ignored'. `pol` = hrm_policies (normalised here).
    `period` = {cycle,periodStart,periodEnd[,month,label]}.
@@ -723,7 +781,8 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   const cycle=_payCycleOf(P.cycle);
   const win=pcoreAttendanceWindow(P,ctx.today,pol);
   const pcIn=_pcorePieceIn(emp,ctx);                       // Phase E: null for everyone but a piece person made with ctx.piece (then nothing below differs)
-  const row=_computeOneRow(pcIn?Object.assign({},emp,{basicSalary:0}):emp,pcIn||win.treatment==='ignored'?null:(att||null),pol,P);
+  const spIn=emp.payType==='piecesimple'?pcoreSimplePieceLines(pick('pieceSimpleLines')):null;   // simple piece pay: null for everyone else (then nothing below differs)
+  const row=_computeOneRow((pcIn||spIn)?Object.assign({},emp,{basicSalary:0}):emp,pcIn||spIn||win.treatment==='ignored'?null:(att||null),pol,P);
   const problems=[];
   const bad=(code,field,message)=>problems.push({code,field,message});
   const empId=emp._id||emp.id||'';
@@ -737,7 +796,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   // unpaid days typed by hand, for the days attendance does not count
   let manualDays=0;
   const rawDays=pick('manualDays');
-  if(pcIn){
+  if(pcIn||spIn){
     // Phase E: a piece payslip is not paid for time, so there are no unpaid days to type (a typed value is refused, never dropped silently)
     if(rawDays!==undefined&&rawDays!==null&&rawDays!==''&&Number(rawDays)!==0)bad('piece-no-time','manualDays','Unpaid days do not apply to piece pay.');
   }else
@@ -754,9 +813,9 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   if(manualDays>0&&!manualNote)bad('manual-note-required','manualNote','Say why these days are unpaid.');
   const manualDeduction=Math.min(Math.round(manualDays*rate),Math.max(0,basePay-absentDeduction));
 
-  const otIn=(pcIn||emp.payType==='piece')?null:_pcoreOtIn(ctx.overtime);            // Shift timings Phase 3: null for everyone but an eligible person made with ctx.overtime (then nothing below differs)
+  const otIn=(pcIn||spIn||emp.payType==='piece')?null:_pcoreOtIn(ctx.overtime);            // Shift timings Phase 3: null for everyone but an eligible person made with ctx.overtime (then nothing below differs)
   const otPay=otIn?otIn.pay:0;
-  const grossSalary=(pcIn?pcIn.gross:Math.max(0,Math.round(basePay-absentDeduction-manualDeduction)))+otPay;
+  const grossSalary=(pcIn?pcIn.gross:spIn?spIn.gross:Math.max(0,Math.round(basePay-absentDeduction-manualDeduction)))+otPay;
   const dpol=_pcoreDedPolicy(ctx);                         // Phase C: null = the Phase B arithmetic below, untouched
   let purchasingDeduction=row.purchasingDeduction;
 
@@ -897,7 +956,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     if(_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo&&failed.indexOf(d)<0)failed.push(d);
   });
   failed.sort();
-  const attendance=pcIn?{      // Phase E: a piece payslip is not paid for time; the same keys, nothing counted
+  const attendance=(pcIn||spIn)?{      // Phase E: a piece payslip is not paid for time; the same keys, nothing counted
     treatment:'piece',countsFrom:'',countedFrom:'',countedTo:'',uncountedFrom:'',uncountedTo:'',tracked:false,
     manualDays:0,manualNote:'',manualDeduction:0,failedDays:[]
   }:{
@@ -907,10 +966,10 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     manualDays,manualNote:manualDays>0?manualNote:'',manualDeduction,failedDays:failed
   };
   // Manual attendance correction: the days of this payslip's period that were corrected by hand (the key exists only when there are some)
-  if(!pcIn&&att&&Array.isArray(att.corrDays)&&att.corrDays.length)attendance.correctedDays=att.corrDays.map(x=>x.d).filter(d=>_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo);
+  if(!pcIn&&!spIn&&att&&Array.isArray(att.corrDays)&&att.corrDays.length)attendance.correctedDays=att.corrDays.map(x=>x.d).filter(d=>_pcoreOk(d)&&win.countedFrom&&d>=win.countedFrom&&d<=win.countedTo);
   // Leave management: the days of this payslip's period on approved leave (the key exists only when there are some). Leave (requested, or taken automatically for an absence with no request: auto) is already out of att.absent, so it is
   // not deducted. Stored so the payslip can say why the absent count is lower.
-  if(!pcIn&&att&&Array.isArray(att.leaveDays)&&att.leaveDays.length){
+  if(!pcIn&&!spIn&&att&&Array.isArray(att.leaveDays)&&att.leaveDays.length){
     const ld=att.leaveDays.filter(x=>x&&_pcoreOk(x.d)&&win.countedFrom&&x.d>=win.countedFrom&&x.d<=win.countedTo).map(x=>({d:x.d,t:String(x.t||''),paid:!!x.paid,half:!!x.half,worked:!!x.worked,...(x.auto?{auto:true}:{})}));
     if(ld.length)attendance.leaveDays=ld;
   }
@@ -976,7 +1035,7 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
     createdVia:'individual',
     createdBy:(ex&&ex.createdBy)||user.u||'',createdAt:(ex&&ex.createdAt)||ctx.now||0,
     updatedBy:user.u||'',updatedAt:ctx.now||0,
-    payDay:pcorePayDay(P,pol),payType:pcIn?'piece':'fixed',
+    payDay:pcorePayDay(P,pol),payType:pcIn?'piece':spIn?'piecesimple':'fixed',
     approvedBy:null,approvedByName:null,approvedAt:null,
     otherNote:otherDeductions>0?otherNote:'',
     attendance,deductionDetail
@@ -1011,6 +1070,11 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
       pr.refuse.forEach(c=>bad(c,'piece',PCORE_PIECE_TEXT[c]||('Piece pay: '+c)));
       doc.pieceFlags=pr.warn.slice();
     }
+  }
+  // Simple piece pay: the typed lines and their sum (only a piecesimple payslip carries these keys); a bad line is a problem, so nothing is saved
+  if(spIn){
+    doc.pieceSimpleLines=spIn.lines;doc.pieceSimpleGross=spIn.gross;
+    spIn.problems.forEach(q=>bad(q.code,q.field,q.message));
   }
   Object.defineProperty(doc,'problems',{value:problems,enumerable:false,writable:true,configurable:true});
   return doc;

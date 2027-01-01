@@ -35,6 +35,8 @@ export interface SlipRecord {
   paid_via?: string
   paid_by?: string
   piece_pay?: number
+  /** simple piece pay (payType 'piecesimple'): the sum of its typed variant lines */
+  piece_simple_gross?: number
   overtime_pay?: number
   /** stored pieceAdjustment (an owner's signed correction on a piece payslip; gross = piece earnings + amount) */
   piece_adjustment?: { amount?: number; reason?: string } | null
@@ -88,10 +90,11 @@ export function slipCapNote(r: SlipRecord): { en: string; ur: string } | null {
 /** The stored figures, arranged like the mock's slip: earnings, time, deductions, net. */
 export function slipView(r: SlipRecord): SlipView {
   const lines: SlipView['lines'] = []
-  const piece = r.pay_type === 'piece'
+  const piece = r.pay_type === 'piece' || r.pay_type === 'piecesimple'
   lines.push({ label: 'Basic salary', sub: piece ? 'Paid by piece' : undefined, amount: piece ? 0 : n(r.basic_salary) })
   if (n(r.overtime_pay)) lines.push({ label: 'Overtime', amount: n(r.overtime_pay) })
   if (n(r.piece_pay)) lines.push({ label: 'Piece earnings', amount: n(r.piece_pay) })
+  if (n(r.piece_simple_gross)) lines.push({ label: 'Piece pay', amount: n(r.piece_simple_gross) })
   const adj = slipPieceAdj(r)
   if (adj) lines.push({ label: 'Piece adjustment', sub: r.piece_adjustment?.reason || undefined, amount: Math.abs(adj), neg: adj < 0 })
   const ded: SlipView['lines'] = []

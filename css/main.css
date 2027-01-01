@@ -8243,6 +8243,24 @@ html[data-theme=dark] .whr{--w-card:oklch(0.205 0 0);--w-foreground:oklch(0.95 0
 .pslip-piece-total .pslip-amt{font-weight:800}
 .pind-ref{color:var(--accent-warning);font-weight:600;overflow-wrap:anywhere}
 /* payroll-phase-e END */
+/* payroll-simple-piece START */
+.pslip-sp-box{margin:0 0 8px}
+.pslip-sp-head,.pslip-sp-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,.9fr) 40px;gap:8px;align-items:center}
+.pslip-sp-head{font-size:11px;color:var(--muted);text-transform:uppercase;margin:6px 0 2px}
+.pslip-sp-row{margin-top:8px}
+.pslip-sp-amt{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.pslip-sp-x{min-width:40px;min-height:40px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--surface-2);color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.pslip-sp-x:disabled{opacity:.5;cursor:not-allowed}
+.pslip-sp-add{margin:12px 0 4px}
+.pslip-sp-empty{padding:12px;text-align:center;border:1px dashed var(--border);border-radius:var(--radius-card);color:var(--muted)}
+@media (max-width:480px){
+  .pslip-sp-head{display:none}
+  .pslip-sp-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 0;border-bottom:1px solid var(--border)}
+  .pslip-sp-row .pslip-input:first-child{grid-column:1 / -1}
+  .pslip-sp-amt{text-align:left}
+  .pslip-sp-x{justify-self:end}
+}
+/* payroll-simple-piece END */
 
 /* gate-pass-stage5 START */
 /* The freshness line under the Gate Pass title (js/gp-load.js). Tokens only; text + a button, never colour alone. */

@@ -763,7 +763,7 @@ function hshiftOtActiveOn(pol,dateStr){
 function hshiftOtEligible(emp,policies){
   const pol=_hshiftNormPol(policies);
   const e=emp||{};
-  if(e.payType==='piece')return{eligible:false,reason:'piece'};
+  if(e.payType==='piece'||e.payType==='piecesimple')return{eligible:false,reason:'piece'};
   const r=hshiftGradeRank(e.paygrade);
   if(!r)return{eligible:false,reason:'no_grade'};
   if(r>=hshiftGradeRank(pol.ot.minGrade))return{eligible:false,reason:'grade'};
@@ -780,7 +780,7 @@ function hshiftExemptFromDeductions(emp,policies,dateStr){
 function hshiftOtNoGrade(employees){
   const out=[];
   (employees||[]).forEach(e=>{
-    if(!e||e.status==='inactive'||e.payType==='piece')return;
+    if(!e||e.status==='inactive'||e.payType==='piece'||e.payType==='piecesimple')return;
     if(hshiftGradeRank(e.paygrade))return;
     out.push({id:e._id||e.id||'',name:e.name||'',department:String(e.department==null?'':e.department).trim(),grade:String(e.paygrade==null?'':e.paygrade).trim()});
   });
