@@ -243,6 +243,11 @@ function isUiKit(url) {
   return url.origin === self.location.origin && (url.pathname === '/kit' || url.pathname.startsWith('/kit/'));
 }
 
+// The Operating Brain shell (brain/) holds no data and is fetched live: never cached here.
+function isBrain(url) {
+  return url.origin === self.location.origin && (url.pathname === '/brain' || url.pathname.startsWith('/brain/'));
+}
+
 // The owners' stock page (stock/) has its own small worker, /stock/sw.js, and keeps its own files.
 function isStockPage(url) {
   return url.origin === self.location.origin && (url.pathname === '/stock' || url.pathname.startsWith('/stock/'));
@@ -428,6 +433,7 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin && url.pathname === '/version.json') return; // the deploy marker: always the network, never cached (js/shared.js, silent version swap)
   if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
   if (isUiKit(url)) return; // the UI kit at /kit/: the same
+  if (isBrain(url)) return; // the Operating Brain shell at /brain/: the same
   if (isStockPage(url)) return; // the stock page at /stock/: the same
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 
