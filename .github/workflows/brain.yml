@@ -1,0 +1,64 @@
+# GRVY's Operating Brain: rebuild the map after every push to main and store it for the signed-in page at /brain/.
+# Deliberately separate from the deploy and from tests.yml: it is not a required check, and a failure here never
+# blocks a merge. It rebuilds on every push to main and once a day, so the stored map is never more than a day old
+# while this works; if the build or the upload fails, THIS RUN TURNS RED on the Actions tab (and the page itself shows
+# a "behind the live app" banner when main has moved on). Needs the repository secret BRAIN_UPLOAD_TOKEN (and the same value in Netlify). See tools/brain/README.md.
+name: operating-brain
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'   # a daily catch-up and freshness check, 08:17 Karachi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: operating-brain
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install graphify and numpy (versions pinned in tools/brain/requirements.txt)
+        run: pip install -r tools/brain/requirements.txt
+      - name: Build the page
+        run: node tools/brain/make.mjs --repo . --out brain-out
+      - name: Keep the built page for the smoke checks
+        uses: actions/upload-artifact@v4
+        with: { name: brain-html, path: brain-out/brain.html, retention-days: 3 }
+      - name: Store it behind the sign-in (skipped on a manual dry run without the secret)
+        env:
+          BRAIN_UPLOAD_TOKEN: ${{ secrets.BRAIN_UPLOAD_TOKEN }}
+          BRAIN_UPLOAD_URL: ${{ vars.BRAIN_UPLOAD_URL || 'https://groovyoperations.netlify.app/.netlify/functions/brain-upload' }}
+        run: |
+          if [ -z "$BRAIN_UPLOAD_TOKEN" ]; then echo "BRAIN_UPLOAD_TOKEN is not set: the page was built but NOT stored." >&2; exit 1; fi
+          node tools/brain/upload.mjs brain-out
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/download-artifact@v4
+        with: { name: brain-html, path: brain-out }
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+      - name: Open the page in Chrome (title, build line, no console errors, frame rate floor; CI has no real GPU)
+        run: node tools/brain/smoke.mjs brain-out/brain.html --min-fps 30

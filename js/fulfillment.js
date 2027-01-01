@@ -851,33 +851,27 @@ let _postexCohortPeriod='weekly'; // cohort bucket: 'weekly' | 'monthly'
 let _postexCprFetching=false;   // a manual "Fetch CPR now" is in flight
 let _postexProgressTimer=null;  // loading-bar animation interval
 let _postexProgressPct=0;       // displayed loading %
-let _postexLoadDone=0;          // month queries resolved so far
-let _postexLoadTotal=1;         // month queries in flight
+let _postexLoadDone=0;          // parcels read so far (loading bar)
+let _postexLoadTotal=1;         // about how many a full read brings
 
-// The whole collection can exceed Firestore's 10k single-query limit, and the
-// cursor helpers (startAfter) aren't bridged to window. So page by calendar
-// month instead — each month is well under 10k — querying on transactionDate
-// (a string like "2026-07-16T…", so lexical >= / < range compare works). Runs
-// the month queries in parallel. Rolling window from the integration start
-// (2026-06) through next month covers all data with headroom for backfills.
-function _postexMonths(){
-  const out=[];
-  const now=new Date();
-  let y=2026,mo=6;                              // PostEx data starts 2026-06
-  const endY=now.getFullYear(),endMo=now.getMonth()+2; // include current + next
-  while(y<endY||(y===endY&&mo<=endMo)){
-    out.push([y,mo]);
-    mo++;if(mo>12){mo=1;y++;}
-  }
-  return out;
-}
+// ── What the PostEx tab reads ───────────────────────────────────
+// ONLY these fields of a parcel are used by the tab (Overview, Pipeline, Return rate, COD, Receipts, the new-look lists) and by psStage. They are the
+// whole field list of the read, so the other half of each document (SKU text, merchant, sync stamps ...) never travels. A field a screen starts to read
+// must be added to `_postexFields()`: tests/postex-load.test.js runs every screen on parcels that record what is read and fails on a field that is not listed.
+function _postexFields(){return PS_FIELDS.concat(['balancePayment','cityName','cod','cpr1Date','cpr2Date','cprNumber_1','cprNumber_2','dispatched','orderDeliveryDate','orderPickupDate','orderRefNumber',
+  'reservePayment','reversalFee','reversalTax','settle','settlementDate','trackingNumber','transactionDate','transactionFee','transactionTax','upfrontPayment']);}   // PS_FIELDS (js/parcel-stage.js) = status, statusCategory
+const _POSTEX_FROM='2026-06-01';      // PostEx data starts 2026-06
+const _POSTEX_CEILING=200000;         // safety stop of the paging, far above today's size (about 33,000 on 31 Dec 2026)
+const _POSTEX_EXPECT=40000;           // only for the loading bar: about how many parcels a full read brings
+function _postexSlim(d){const o={};for(const f of _postexFields())if(d[f]!==undefined)o[f]=d[f];return o;}
 // ── Local cache (browser) ──────────────────────────────────────
-// The project's Firestore is US-hosted; pulling ~8k full parcel docs from
-// Pakistan is slow. Cache the loaded parcels in localStorage so re-opening the
-// tab is instant, and refresh in the background when the cache is getting old.
+// Cache the loaded parcels in localStorage so re-opening the tab is instant, and refresh in the background when the cache is getting old. The browser
+// keeps about 5 MB per site: a copy of all parcels (about 18 MB with 33,000 of them) can never be saved, and the old code tried, failed silently and read
+// everything again each time. Above _POSTEX_CACHE_MAX_ROWS no copy is written (and an old one is removed); the read itself is the fast one (below).
 const _POSTEX_CACHE_KEY='groovy_postex_cache_v1';
 const _POSTEX_CACHE_TTL=45*60*1000;   // trust cache without refetch (45 min)
 const _POSTEX_CACHE_STALE=10*60*1000; // silently refresh if older than this
+const _POSTEX_CACHE_MAX_ROWS=5000;    // about 2.8 MB of text: fits next to the app's other saved data
 function _postexReadCache(){
   try{
     const raw=localStorage.getItem(_POSTEX_CACHE_KEY);
@@ -887,35 +881,38 @@ function _postexReadCache(){
   }catch(e){return null;}
 }
 function _postexWriteCache(){
-  try{localStorage.setItem(_POSTEX_CACHE_KEY,JSON.stringify({ts:Date.now(),parcels:postexOrders,meta:postexMeta}));}
+  try{
+    if(postexOrders.length>_POSTEX_CACHE_MAX_ROWS){localStorage.removeItem(_POSTEX_CACHE_KEY);return;}
+    localStorage.setItem(_POSTEX_CACHE_KEY,JSON.stringify({ts:Date.now(),parcels:postexOrders,meta:postexMeta}));
+  }
   catch(e){/* quota exceeded / disabled — caching is best-effort */}
+}
+
+// The read: every parcel booked from _POSTEX_FROM on, only the fields above. Same read as the support late list (olkLoadWindow, js/order-lookup.js):
+// REST first, 3-day slices in parallel, a page of 1,000 at a time; the Firestore SDK (whole documents, one page after another) only when REST is not
+// available or fails. A read that stopped at the ceiling is an error, never a quietly short list.
+async function _postexReadParcels(onCount){
+  const w=await olkLoadWindow('postex_orders','transactionDate',_POSTEX_FROM,Date.now(),_postexFields(),_POSTEX_CEILING,onCount);
+  if(w.truncated)throw new Error('The PostEx read stopped early (too many parcels for one read). Tap Retry, and tell Ammar if it happens again.');
+  return w.items.map(it=>_postexSlim(it.d));
 }
 
 async function loadPostexData(){
   _postexError=null;
   try{
     // Race against a timeout so a hung read surfaces an error + retry rather
-    // than leaving the tab on "Loading…" forever. Each month query bumps a
-    // counter so the loading bar reflects real progress.
-    const months=_postexMonths();
-    _postexLoadTotal=months.length;_postexLoadDone=0;
-    const load=Promise.all(months.map(([y,mo])=>{
-      const lo=`${y}-${String(mo).padStart(2,'0')}-01`;
-      const hi=mo===12?`${y+1}-01-01`:`${y}-${String(mo+1).padStart(2,'0')}-01`;
-      return getDocs(query(collection(db,'postex_orders'),where('transactionDate','>=',lo),where('transactionDate','<',hi),limit(10000)))
-        .then(s=>{_postexLoadDone++;return s;});
-    }));
+    // than leaving the tab on "Loading…" forever. The loading bar follows the
+    // number of parcels read so far.
+    _postexLoadTotal=_POSTEX_EXPECT;_postexLoadDone=0;
+    const load=_postexReadParcels(n=>{_postexLoadDone=Math.min(n,_POSTEX_EXPECT);});
     const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('Timed out reading courier data — network may be slow. Tap Retry.')),45000));
-    const snaps=await Promise.race([load,timeout]);
-    const all=[];
-    snaps.forEach(s=>s.docs.forEach(d=>all.push(d.data())));
-    postexOrders=all;
+    postexOrders=await Promise.race([load,timeout]);
     postexOrdersLoaded=true;_postexIdxCache=null;
     try{
       const m=await getDoc(doc(db,'postex_sync_meta','last_run'));
       postexMeta=(m&&typeof m.exists==='function'?m.exists():m&&m.exists)?m.data():null;
     }catch(e){/* keep whatever meta we have */}
-    _postexWriteCache();   // persist the fresh pull for instant next open
+    _postexWriteCache();   // persist the fresh pull for instant next open (small data only)
   }catch(e){console.warn('[fulfillment] postex load failed',e);postexOrders=[];postexOrdersLoaded=true;_postexIdxCache=null;_postexError=(e&&e.message)?e.message:String(e);}
 }
 // Ensure data is ready. Instant from cache when fresh; refreshes in background
@@ -1444,7 +1441,7 @@ window.fulfillFetchCPR=async function(){
   },75000);
 };
 
-// Animate the loading bar toward real progress (month queries completing),
+// Animate the loading bar toward real progress (parcels read so far),
 // creeping smoothly so it never looks stuck; stops when the DOM is gone.
 function _postexStartProgress(){
   _postexStopProgress();
