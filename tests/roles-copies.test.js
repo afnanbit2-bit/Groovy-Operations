@@ -33,6 +33,9 @@ module.exports = async function () {
   s.eq('every policy role is mapped', J(Object.keys(MEANS)), J(P.ROLES));
   s.ok('to codes that exist', Object.values(MEANS).every(v => v === null || v.every(c => R.rolByCode(c))));
   s.ok('the two that share a name are the same role', R.rolByCode('own').id === 'owner' && R.rolByCode('hra').id === 'hr_approver');
+  const fromTable = {}; Object.keys(MEANS).forEach(k => (MEANS[k] || []).forEach(c => { fromTable[c] = k; }));
+  s.eq('the code to name map of the live assignment reading is the same list', J(P.CODE_TO_ROLE), J(fromTable));
+  s.ok('Operations Manager has no policy name (it never implies loan approval)', !('opm' in P.CODE_TO_ROLE));
   s.eq('a document that carries only role codes grants nothing there', P.resolveRole({ status: 'active', r: ['own'] }), null);
   return s;
 };

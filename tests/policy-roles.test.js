@@ -6,7 +6,7 @@ const path = require('path');
 const { suite } = require('./harness');
 const P = require('../design/policy/policy.js');
 
-const ACTIVE = (extra) => Object.assign({ status: 'active', username: 'user-x', displayName: 'User X' }, extra);
+const ACTIVE = (extra) => Object.assign({ status: 'active', username: 'user-x', displayName: 'User X', employeeIds: [] }, extra);
 
 module.exports = function () {
   const s = suite('policy-roles');
@@ -32,13 +32,15 @@ module.exports = function () {
 
   // ── canApprove, today's rules
   const loan = { status: 'pending', eligibility: { ok: true } };
-  const emp = { username: 'someone-else' };
-  const hr = ACTIVE({ username: 'hr-one', role: 'manager', roles: ['hr_approver'] });
-  const owner = ACTIVE({ username: 'owner-one', role: 'owner' });
+  const emp = { _id: 'e-other' };
+  const hr = ACTIVE({ username: 'hr-one', employeeIds: ['e-hr'], role: 'manager', roles: ['hr_approver'] });
+  const owner = ACTIVE({ username: 'owner-one', employeeIds: ['e-own'], role: 'owner' });
   s.ok('hr_approver approves an eligible pending loan', P.canApprove(hr, loan, emp).ok);
   s.ok('owner approves it too', P.canApprove(owner, loan, emp).ok);
-  s.eq('hr_approver refused on their own loan', P.canApprove(hr, loan, { username: ' HR-One ' }).code, 'SELF_APPROVAL');
-  s.ok('an owner keeps today\'s right (no own-loan block for owners)', P.canApprove(owner, loan, { username: 'owner-one' }).ok);
+  s.eq('hr_approver refused on their own loan', P.canApprove(hr, loan, { _id: 'e-hr' }).code, 'SELF_APPROVAL');
+  s.ok('an owner keeps today\'s right (no own-loan block for owners)', P.canApprove(owner, loan, { _id: 'e-own' }).ok);
+  s.ok('the own-loan block ignores usernames: a borrower record that only shares the username is not "self"', P.canApprove(hr, loan, { _id: 'e-other', username: 'hr-one' }).ok);
+  s.eq('the own-loan block falls back to loan.employeeId', P.canApprove(hr, Object.assign({ employeeId: 'e-hr' }, loan), null).code, 'SELF_APPROVAL');
   s.eq('hr_approver refused on a request they edited themselves', P.canApprove(hr, Object.assign({ editedBy: 'hr-one' }, loan), emp).code, 'SELF_APPROVAL');
   s.ok('another approver may approve a request someone else edited', P.canApprove(hr, Object.assign({ editedBy: 'owner-one' }, loan), emp).ok);
   const notElig = { status: 'pending', eligibility: { ok: false } };
@@ -48,6 +50,18 @@ module.exports = function () {
   s.eq('a worker is refused', P.canApprove(ACTIVE({ role: 'worker' }), loan, emp).code, 'NOT_ALLOWED');
   s.eq('a disabled owner is refused', P.canApprove(ACTIVE({ role: 'owner', status: 'disabled' }), loan, emp).code, 'NOT_ALLOWED');
   s.eq('no document is refused', P.canApprove(null, loan, emp).code, 'NOT_ALLOWED');
+
+  // ── from the assignment table (codes of js/roles-core.js)
+  const live = (codes, extra) => P.fromAssignments(Object.assign({ disabled: false, codes, employeeIds: ['e-hr'], username: 'x', displayName: 'X' }, extra));
+  s.ok('own is owner, hra is hr_approver, mgr manager, str store, qcm and qcc qc', P.resolveRoles(live(['own', 'hra', 'mgr', 'str', 'qcm', 'qcc'])).join() === 'owner,manager,hr_approver,store,qc');
+  s.ok('HR Approver may approve loans', P.mayApproveLoans(live(['hra'])));
+  s.ok('Owner may approve loans', P.mayApproveLoans(live(['own'])));
+  s.ok('Operations Manager alone may not', !P.mayApproveLoans(live(['opm'])));
+  s.ok('Manager (legacy), Store Manager, QC and every other code alone may not', ['mgr', 'str', 'qcm', 'qcc', 'ppr', 'pck', 'acl', 'bnd'].every((c) => !P.mayApproveLoans(live([c]))));
+  s.ok('a disabled login holds nothing', !P.mayApproveLoans(P.fromAssignments({ disabled: true, codes: ['own'], employeeIds: [], username: '', displayName: '' })));
+  s.ok('nothing or junk holds nothing', !P.mayApproveLoans(P.fromAssignments(null)) && !P.mayApproveLoans(P.fromAssignments({ codes: ['own'] })));
+  s.eq('own-loan block by employee id on the assignment', P.canApprove(live(['hra']), loan, { _id: 'e-hr' }).code, 'SELF_APPROVAL');
+  s.ok('the same HR Approver may approve somebody else\'s loan', P.canApprove(live(['hra']), loan, { _id: 'e-2' }).ok);
 
   // ── the table copies today's loan shape
   const L = P.policy.loans;

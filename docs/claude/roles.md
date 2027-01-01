@@ -210,6 +210,9 @@ node tools/roles/compare.js --people <file> [--accounts <file>] --roles-only    
   `session.role`; whether a page behind an opened check works for a login with another base role; overlapping `match` blocks taken together.
 - `tests/roles-compare.test.js` runs it on made-up people and plants a wrong role in a copy of each side to see it found. There the rules are compared by never /
   depends / always; run the command before a rules change goes out, it compares the whole condition.
+## First reader of the table: the `loan.approve` command
+
+`netlify/functions/cmd-loan-approve.js` no longer reads `staff_roles` (that collection never existed live and must not be created). It calls `liveRolesOf` in `netlify/lib/roles-server.js` on EVERY request: the open `role_assignments` of the caller's uid that are active now (`isActive`: started, not ended, not closing, not past `to`), refused outright when the login is disabled, missing or not `active` in `user_accounts`. Never the token claim, never a cache. `design/policy/policy.js` `fromAssignments` maps codes to its own names (`CODE_TO_ROLE`: own=owner, hra=hr_approver, mgr=manager, str=store, qcm and qcc=qc); Operations Manager has no name there and never implies loan approval, which stays Owner and HR Approver only. The own-loan block compares the borrower's employee id with the employee ids on the caller's assignments (the `editedBy` block still compares the login name, as old loans store a name). The command stays OFF (`CMD_LOAN_APPROVE`).
 
 ## How to retire an old name list
 
