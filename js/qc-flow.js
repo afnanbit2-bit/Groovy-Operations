@@ -16,7 +16,7 @@
    The close rule here (qcfCloseAuthority) only ever speaks for flow:2 POs; an old PO (no flow) gets {legacy:true} and keeps its own code. */
 
 // ── 1. Roles, in one place ───────────────────────────────────────────────
-const QCF_ROLES=Object.freeze(['qc_checker','qc_manager','ops_manager','owner','viewer']);
+const QCF_ROLES=Object.freeze(['qc_checker','qc_manager','ops_manager','owner','viewer','qc_station','packing_station']);
 // Who may close, in the order they are asked (QC manager first, then the Operations Manager, then the owners).
 const QCF_CLOSE_CHAIN=Object.freeze(['qc_manager','ops_manager','owner']);
 // username -> {roles, printingQc}. printingQc = on today's printing QC report list (embellishments.js isQCWorker: haris, shahmeer). It is a flag
@@ -28,8 +28,13 @@ const QCF_PEOPLE=Object.freeze({
   mustafa: Object.freeze({roles:Object.freeze(['ops_manager']), printingQc:false}),
   afnan:   Object.freeze({roles:Object.freeze(['owner']),       printingQc:false}),
   ammar:   Object.freeze({roles:Object.freeze(['owner']),       printingQc:false}),
-  claude:  Object.freeze({roles:Object.freeze(['viewer']),      printingQc:false})
+  claude:  Object.freeze({roles:Object.freeze(['viewer']),      printingQc:false}),
+  // The two shared department logins (decision 1 Jan 2027). Inert until an owner creates the Firebase Auth users (docs: qc-rules/GO-LIVE-ACCOUNTS.md).
+  // A station is not a person: every save on it carries a per-person PIN stamp (qcfStampRequired).
+  qcteam:  Object.freeze({roles:Object.freeze(['qc_station']),      printingQc:false}),
+  packing: Object.freeze({roles:Object.freeze(['packing_station']), printingQc:false})
 });
+const QCF_STATION_LABELS=Object.freeze({qcteam:'QC Team',packing:'Packing Team'});
 // "haris", "Haris", "haris@groovy.op" -> "haris"; anything else -> ''. Own-property lookups only ('constructor' is nobody).
 function qcfUserKey(user){
   if(typeof user!=='string')return'';
@@ -39,9 +44,9 @@ function qcfUserKey(user){
 }
 function qcfRolesOf(user){const k=qcfUserKey(user);return k?QCF_PEOPLE[k].roles.slice():[];}
 function qcfHasRole(user,role){return qcfRolesOf(user).indexOf(role)>-1;}
-// The strongest role (owner > ops_manager > qc_manager > qc_checker > viewer), or null for nobody.
+// The strongest role (owner > ops_manager > qc_manager > qc_checker > qc_station > packing_station > viewer), or null for nobody.
 function qcfRoleOf(user){
-  const r=qcfRolesOf(user),order=['owner','ops_manager','qc_manager','qc_checker','viewer'];
+  const r=qcfRolesOf(user),order=['owner','ops_manager','qc_manager','qc_checker','qc_station','packing_station','viewer'];
   for(let i=0;i<order.length;i++)if(r.indexOf(order[i])>-1)return order[i];
   return null;
 }
@@ -54,7 +59,7 @@ function qcfCanCloseFull(user){return QCF_CLOSE_CHAIN.some(function(r){return qc
 // PIN reset and the missing-bundle decision follow the same chain.
 function qcfCanReset(user){return qcfCanCloseFull(user);}
 // The same person as today's _PH_QC_USERS (phCanQc): a checker or the QC manager. phCanQcOps = that + the managers (ops_manager, owner).
-function qcfIsQcFloor(user){return qcfHasRole(user,'qc_checker')||qcfHasRole(user,'qc_manager');}
+function qcfIsQcFloor(user){return qcfHasRole(user,'qc_checker')||qcfHasRole(user,'qc_manager')||qcfHasRole(user,'qc_station')||qcfHasRole(user,'packing_station');}   // = isQcFloor in the v2 rules (the two stations included)
 function qcfIsQcOps(user){return qcfIsQcFloor(user)||qcfHasRole(user,'ops_manager')||qcfHasRole(user,'owner');}
 function qcfIsManage(user){return qcfHasRole(user,'ops_manager')||qcfHasRole(user,'owner');}
 function qcfPrintingQcReport(user){const k=qcfUserKey(user);return k!==''&&QCF_PEOPLE[k].printingQc===true;}
@@ -303,9 +308,38 @@ function qcfMissingBundles(tickets,received){
   return out.sort(function(x,y){return x<y?-1:x>y?1:0;});
 }
 
+// A NEW lot (flow 2) must name its bundles: one entry per bundle, {id, size, qty}, at most 60 (the v2 rules' lsM(bundles, 60)), no repeated id, every size
+// in the lot's sizes. Older POs (no flow, or flow 1) keep the by-size path: {ok:true, legacy:true}. sizes = the lot's {size:qty} map (optional).
+// -> {ok, legacy, error}. The by-size lot form (js/qc-dept.js, the "No bundle number (by size)" choice) is NOT changed here.
+function qcfLotBundlesOk(flow,bundles,sizes){
+  if(flow!==2)return{ok:true,legacy:true,error:''};
+  const bad=function(e){return{ok:false,legacy:false,error:e};};
+  if(!Array.isArray(bundles)||!bundles.length)return bad('A lot needs its bundle numbers: enter the bundle number of every bundle you count.');
+  if(bundles.length>60)return bad('A lot lists at most 60 bundles.');
+  const seen={},sz=sizes!==null&&typeof sizes==='object'&&!Array.isArray(sizes)?sizes:null;
+  for(let i=0;i<bundles.length;i++){
+    const b=bundles[i];
+    if(b===null||typeof b!=='object'||Array.isArray(b))return bad('Bundle '+(i+1)+' is not a bundle.');
+    const id=typeof b.id==='string'?b.id.trim():(_qcfWhole(b.id)&&b.id>=1?String(b.id):'');
+    if(!id)return bad('Bundle '+(i+1)+' needs a bundle number.');
+    if(Object.prototype.hasOwnProperty.call(seen,id))return bad('Bundle number '+id+' is in this lot twice.');
+    seen[id]=true;
+    if(typeof b.size!=='string'||!b.size.trim())return bad('Bundle '+id+' needs a size.');
+    if(sz&&!Object.prototype.hasOwnProperty.call(sz,b.size))return bad('Bundle '+id+' is size '+b.size+', which is not in this lot.');
+    if(!_qcfWhole(b.qty)||b.qty<1)return bad('Bundle '+id+': the quantity must be a whole number of at least 1.');
+  }
+  return{ok:true,legacy:false,error:''};
+}
+// The people who get the bell when a PO is closed at QC (by ROLE, not by name): the QC manager, the Operations Manager and the owners, in the order of
+// QCF_PEOPLE. The v2 rules' qcBellOk allows exactly these four logins and four bells in one batch. `except` (a login) is left out.
+function qcfBellRecipients(except){
+  const ex=qcfUserKey(except);
+  return Object.keys(QCF_PEOPLE).filter(function(k){return k!==ex&&(qcfHasRole(k,'qc_manager')||qcfHasRole(k,'ops_manager')||qcfHasRole(k,'owner'));});
+}
+
 // ── 6. QC due date (derived, read-only) ──────────────────────────────────
 const QCF_CAL=Object.freeze({offWeekdays:Object.freeze([0])});   // Mon-Sat work; Sunday is off (no public holidays)
-// live day + n working days (default the delay target, 3). Needs ph-core.js. Out: 'YYYY-MM-DD' or null.
+// day + n working days (default the delay target, 3). Needs ph-core.js. Out: 'YYYY-MM-DD' or null.
 function qcfAddWorkdays(liveDay,n){
   const k=n===undefined?QCF_POLICY_DEFAULTS.delayTargetDays:n;
   let d=phDay(liveDay);
@@ -313,20 +347,93 @@ function qcfAddWorkdays(liveDay,n){
   for(let i=0;i<k;i++){d=phWorkdayNext(phDayAdd(d,1),QCF_CAL);if(d===null)return null;}
   return d;
 }
-function qcfDueDate(liveDay,policy){const p=qcfPolicyValidate(policy);return qcfAddWorkdays(liveDay,p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays);}
+// The QC due date counts from the FIRST LOT date + the delay target in working days (1 Jan 2027, Ammar). No lot yet (firstLotDay missing or not a day)
+// -> it counts from the live date, as before. No dispatch date yet (it follows later). Third argument is optional: old callers are unchanged.
+function qcfDueBase(liveDay,firstLotDay){const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);return f||phDay(liveDay);}
+function qcfDueDate(liveDay,policy,firstLotDay){const p=qcfPolicyValidate(policy);return qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays);}
 // status: 'ok' | 'amber' (working days since live >= the delay target) | 'red' (calendar days since live >= stuckDays, as ph-core's stuck rule).
-function qcfDueStatus(liveDay,today,policy){
+// Amber and red are unchanged (they still count from the live day); only `due` counts from the first lot when firstLotDay is given.
+function qcfDueStatus(liveDay,today,policy,firstLotDay){
   const p=qcfPolicyValidate(policy),pol=p.ok?p.value:QCF_POLICY_DEFAULTS;
   const wd=phWorkdaysBetween(liveDay,today,QCF_CAL),cd=phDaysBetween(phDay(liveDay),phDay(today));
   if(wd===null||cd===null)return{status:null,workdays:null,days:null,due:null};
   const status=cd>=pol.stuckDays?'red':(wd>=pol.delayTargetDays?'amber':'ok');
-  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(liveDay,pol.delayTargetDays)};
+  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),pol.delayTargetDays)};
 }
 
-// ── 7. PIN (logic only) ──────────────────────────────────────────────────
+// ── 7. The roster and the PIN (logic only) ────────────────────────────────
+// PINs belong to a PERSON (an employee id), not to a login: the two department accounts are shared by several people and each save is
+// stamped with the person who did it. A station account (QCF_PEOPLE qcteam / packing) is where a person signs in; the roster says who may act under which.
+
+/* ===== QC ROSTER: PLACEHOLDER DATA (one block; tests/name-guard-allow.json counts its names) ============================================
+   employee id -> {name, role:'qc_checker'|'packing'|'qc_manager', stations:[login the person may act under]}.
+   THE IDS BELOW ARE PLACEHOLDERS (EMP-PLACEHOLDER-<name>): no real employee id is in this repository's code or fixtures (read: js/hrm.js keeps the
+   id in employees/{id}._id; tests use 'EMP-017'-style fixtures only). Before go-live an owner replaces each id with the person's real employees id
+   (GO-LIVE-ACCOUNTS.md). The roles and stations are read from the owner's notes (roles-not-names-plan) and are UNVERIFIED for Fawad.
+   netlify/lib/qc-pin-core.js holds the same block (a drift test compares them). ================================================================ */
+const QCF_ROSTER=Object.freeze({
+  'EMP-PLACEHOLDER-haris':   Object.freeze({name:'Haris',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  'EMP-PLACEHOLDER-rida':    Object.freeze({name:'Rida',    role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  'EMP-PLACEHOLDER-usman':   Object.freeze({name:'Usman',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  'EMP-PLACEHOLDER-shahmeer':Object.freeze({name:'Shahmeer',role:'qc_manager',stations:Object.freeze(['qcteam','shahmeer'])}),
+  'EMP-PLACEHOLDER-faizan':  Object.freeze({name:'Faizan',  role:'packing',   stations:Object.freeze(['packing'])}),
+  'EMP-PLACEHOLDER-basit':   Object.freeze({name:'Basit',   role:'packing',   stations:Object.freeze(['packing'])}),
+  'EMP-PLACEHOLDER-fawad':   Object.freeze({name:'Fawad',   role:'packing',   stations:Object.freeze(['packing'])})
+});
+/* ===== end of the roster ==================================================================================================================== */
+const QCF_ROSTER_ROLES=Object.freeze(['qc_checker','packing','qc_manager']);
+const QCF_EMP_ID_RE=/^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;
+function qcfEmployeeOk(id){return typeof id==='string'&&QCF_EMP_ID_RE.test(id)&&Object.prototype.hasOwnProperty.call(QCF_ROSTER,id);}
+// -> a copy {employeeId, name, role, stations} or null. Own-property lookups only.
+function qcfPerson(id){
+  if(!qcfEmployeeOk(id))return null;
+  const r=QCF_ROSTER[id];
+  return{employeeId:id,name:r.name,role:r.role,stations:r.stations.slice()};
+}
+function qcfEmployeeIds(){return Object.keys(QCF_ROSTER);}
+// May this person act under this login (a station, or their own login for the manager)?
+function qcfMayActUnder(id,station){const p=qcfPerson(id),k=qcfUserKey(station);return!!p&&k!==''&&p.stations.indexOf(k)>-1;}
+// Who may set or reset the PIN of this person: a manager of the chain (QC manager, Operations Manager, owner) for anybody on the floor; the
+// QC manager's OWN PIN only the Operations Manager or an owner (a QC manager cannot reset themself back in). (Coordinator's pick, 1 Jan.)
+function qcfCanManagePin(caller,employeeId){
+  const p=qcfPerson(employeeId);
+  if(!p||!qcfCanReset(caller))return false;
+  if(p.role!=='qc_manager')return true;
+  return qcfHasRole(caller,'ops_manager')||qcfHasRole(caller,'owner');
+}
+// Where the PIN is required: on a shared station and for a personal checker login. A manager's own login (QC manager, Operations Manager, owner) names the person
+// already; a stamp they do bring is still checked and kept.
+function qcfStampRequired(user){const r=qcfRoleOf(user);return r==='qc_station'||r==='packing_station'||r==='qc_checker';}
+// "Haris (QC Team)": what goes in every byName (the rules allow 60 characters there).
+function qcfStampByName(person,station){
+  const k=qcfUserKey(station),lab=Object.prototype.hasOwnProperty.call(QCF_STATION_LABELS,k)?QCF_STATION_LABELS[k]:'';
+  const n=person&&typeof person.name==='string'?person.name:'';
+  return(lab?n+' ('+lab+')':n).slice(0,60);
+}
+// "[emp EMP-...]": the person's id at the end of a note (entries keep it there: the rules have no other field for it).
+function qcfStampTag(employeeId){return'[emp '+employeeId+']';}
+// The payload of a stamp the server signed (netlify/functions/qc-pin.js): {employeeId, name, role, station, iat, exp}. The SIGNATURE cannot be checked in the
+// browser, so this checks SHAPE, PERSON, STATION and WINDOW only ("recorded, not proven": the server-verified proof is a later step).
+// o = {station (the login that is saving), now (ms), required (true: a missing stamp is refused)}. -> {ok, none, person, byName, tag} | {ok:false, error}
+function qcfStampCheck(payload,o){
+  const a=o!==null&&typeof o==='object'?o:{};
+  const bad=function(e){return{ok:false,error:e};};
+  if(payload===undefined||payload===null){
+    return a.required===true?bad('Enter your PIN first: every save is recorded under the name of the person who does it.'):{ok:true,none:true,person:null,byName:'',tag:''};
+  }
+  const again='Your PIN check has run out (it lasts 5 minutes) or does not fit. Enter your PIN again.';
+  if(typeof payload!=='object'||Array.isArray(payload))return bad(again);
+  const p=qcfPerson(payload.employeeId);
+  if(!p||payload.name!==p.name||payload.role!==p.role)return bad('This PIN check does not belong to anyone on the QC list. Enter your PIN again.');
+  if(qcfUserKey(payload.station)===''||qcfUserKey(payload.station)!==qcfUserKey(a.station))return bad('This PIN check was made on another login ('+String(payload.station).slice(0,40)+'). Enter your PIN again on this one.');
+  if(!qcfMayActUnder(p.employeeId,a.station))return bad(p.name+' does not work under this login.');
+  if(!_qcfStamp(payload.iat)||!_qcfStamp(payload.exp)||!_qcfStamp(a.now)||!(payload.exp>a.now)||payload.iat>a.now+60000)return bad(again);
+  return{ok:true,none:false,person:p,byName:qcfStampByName(p,a.station),tag:qcfStampTag(p.employeeId)};
+}
+
 const QCF_PIN_ITER=100000;
 function qcfPinFormatOk(pin){return typeof pin==='string'&&/^\d{4,6}$/.test(pin);}   // 4 to 6 digits (PROPOSAL)
-// kdf(pin, salt, iterations) -> Promise<hex string>. The screen passes WebCrypto PBKDF2; a test passes node crypto. The salt is per user.
+// kdf(pin, salt, iterations) -> Promise<hex string>. The screen passes WebCrypto PBKDF2; a test passes node crypto. The salt is per person.
 async function qcfPinHash(pin,salt,kdf,iter){
   if(!qcfPinFormatOk(pin))throw new Error('A PIN is 4 to 6 digits.');
   if(typeof salt!=='string'||salt.length<16)throw new Error('The salt must be at least 16 characters.');
@@ -341,18 +448,17 @@ function _qcfSame(a,b){   // compares every character, whatever the first differ
   for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);
   return d===0;
 }
-// A new record: {user, salt, hash, iter, fails:0, lockedAt:null}.
-async function qcfPinSet(user,pin,salt,kdf){
-  const u=qcfUserKey(user);
-  if(!u||!qcfCanRecord(u))throw new Error('This account cannot hold a QC PIN.');
-  return{user:u,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null};
+// A new record: {employeeId, salt, hash, iter, fails:0, lockedAt:null}.
+async function qcfPinSet(employeeId,pin,salt,kdf){
+  if(!qcfEmployeeOk(employeeId))throw new Error('This person is not on the QC list, so cannot hold a QC PIN.');
+  return{employeeId:employeeId,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null};
 }
-// -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record:<new record>, log:{user,at,result,fails}}. The record is never changed in place.
+// -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record:<new record>, log:{employeeId,at,result,fails}}. The record is never changed in place.
 // A locked record refuses even the right PIN (and does not count another try). pinLockAfter: the policy number, default 5.
 async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
   const lim=pinLockAfter===undefined?QCF_POLICY_DEFAULTS.pinLockAfter:pinLockAfter;
   const r=record!==null&&typeof record==='object'?record:null;
-  const out=function(result,rec,ok){return{ok:ok===true,result:result,record:rec,log:{user:rec?rec.user:'',at:at,result:result,fails:rec?rec.fails:0}};};
+  const out=function(result,rec,ok){return{ok:ok===true,result:result,record:rec,log:{employeeId:rec?rec.employeeId:'',at:at,result:result,fails:rec?rec.fails:0}};};
   if(!r||typeof r.hash!=='string'||!r.hash)return out('no_pin',r);
   if(r.lockedAt!==null&&r.lockedAt!==undefined)return out('locked',r);
   let h='';
@@ -362,12 +468,12 @@ async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
   if(fails>=lim)return out('locked',Object.assign({},r,{fails:fails,lockedAt:at}));
   return out('wrong',Object.assign({},r,{fails:fails}));
 }
-// Reset: only the QC manager (or the chain after them). The lock and the count clear and the PIN is blanked: the person sets a new one.
-// -> {ok, record, log:{user,at,result:'reset',by}} or {ok:false, error}.
+// Reset: only a manager of the chain, and the QC manager's own PIN only the Operations Manager or an owner. The lock and the count clear and the PIN is
+// blanked: the person sets a new one. -> {ok, record, log:{employeeId,at,result:'reset',by}} or {ok:false, error}.
 function qcfPinReset(record,by,at){
   const r=record!==null&&typeof record==='object'?record:null;
   if(!r)return{ok:false,error:'There is no PIN record to reset.'};
-  if(!qcfCanReset(by))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner when there is none, resets a PIN.'};
+  if(!qcfCanManagePin(by,r.employeeId))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner, resets a PIN; the QC manager\'s own PIN only the Operations Manager or an owner.'};
   if(!_qcfStamp(at))return{ok:false,error:'When it was reset is needed.'};
-  return{ok:true,record:Object.assign({},r,{hash:'',fails:0,lockedAt:null}),log:{user:r.user,at:at,result:'reset',by:qcfUserKey(by)}};
+  return{ok:true,record:Object.assign({},r,{hash:'',fails:0,lockedAt:null}),log:{employeeId:r.employeeId,at:at,result:'reset',by:qcfUserKey(by)}};
 }

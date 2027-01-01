@@ -230,6 +230,9 @@ async function _phQcwAddLotOnce(poId,input,opts){
         // QC M0: a lot with THIS id already exists (a double press, or a retry of a save that did commit): answer "already saved", write nothing
         const fixedId=phQcLotId(poId,now,o.rand);
         if(fixedId){const ex=await tx.get(doc(db,'po_qc_lots',fixedId));if(ex&&typeof ex.exists==='function'&&ex.exists()){out={already:true,lotId:fixedId,lot:ex.data()||{},rev:r&&typeof r.rev==='number'?r.rev:0,recon:r};return;}}
+        // QC flow v1 (switch off or an older PO = null, nothing changes): the count is stamped with the person who did it
+        const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+        if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
         if(r){
           if(r.status==='closed')throw _phRefuse('refused','The QC reconciliation of '+poId+' is closed. An owner can reopen it.');
           if(!_phQcwOpenStatus(r))throw _phRefuse('refused','The QC reconciliation of '+poId+' is '+r.status+'.');
@@ -249,11 +252,12 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
+        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
-        const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:{lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r}},ctx);
+        const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:Object.assign({lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r},sg&&sg.employeeId?{employeeId:sg.employeeId}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         let rec;
         if(r){
@@ -271,7 +275,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         // QC M3: a flow:2 save by QC ops also writes ONE entry document (js/qc-write.js), bound to qcEntryCount + 1 on the PO; its id is the lot's (same ms + rand)
         if(typeof qcwLogs==='function'&&qcwLogs(po,a.u)){
           const eid=qcwLotEntryId(lot.id);
-          const eb=eid?qcwBuild(poId,po,{u:a.u,name:a.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total}):{error:'bad lot id'};
+          const eb=eid?qcwBuild(poId,po,{u:a.u,name:ctx.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total,bundles:sg&&!sg.error?bc.bundles:undefined,note:sg&&sg.tag?sg.tag:undefined}):{error:'bad lot id'};
           if(eb.error)throw _phRefuse('invalid',eb.error);
           ppatch.qcEntryCount=qcwNextCount(po);
           tx.set(doc(db,'po_qc_entries',eid),eb.data);
@@ -434,8 +438,8 @@ async function phQcClose(poId,opts){
         }
         const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
         if(!rc.ok)throw _phRefuse('refused','The reconciliation of '+poId+' cannot be judged: '+rc.why+'.');
-        let action;const v1=typeof qcv1CloseOn==='function'&&qcv1CloseOn(po,r,a.u)&&(rc.phase==='ready'||rc.phase==='short'||rc.phase==='receiving');
-        if(v1){const d=qcv1CloseDecide(po,rc,a.u,o,lostWhy);if(d.error)throw _phRefuse(d.code,d.error);action=d.action;}   // QC flow v1: qcfCloseAuthority decides
+        let action,closeWho=null;const v1=typeof qcv1CloseOn==='function'&&qcv1CloseOn(po,r,a.u)&&(rc.phase==='ready'||rc.phase==='short'||rc.phase==='receiving');
+        if(v1){const d=qcv1CloseDecide(po,rc,a.u,o,lostWhy);if(d.error)throw _phRefuse(d.code,d.error);action=d.action;const sgc=qcv1Who(a.u,o.pin,now);if(sgc.error)throw _phRefuse('pin',sgc.error);closeWho=sgc.employeeId?sgc:null;}   // QC flow v1: qcfCloseAuthority decides; a manager's own login need not bring a PIN stamp, one that is brought is kept
         else if(rc.lossClose){   // everything that can come is in, but the rules count the lost pieces as missing
           action='close_short';
           if(!phCanManage(a.u))throw _phRefuse('forbidden',lostWhy+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.');
@@ -471,8 +475,8 @@ async function phQcClose(poId,opts){
         if(without&&pp['stages.qc.notes'])pp['stages.qc.notes']+='; closed without '+without+': '+reason;
         const classic={written:cls.write===true&&'currentStage' in pp,why:cls.why};
         const h=phBuildHistoryRow({type:action==='close'||(v1&&!phCanManage(a.u))?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
-          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
-            classicWritten:classic.written,classicWhy:_phStr(classic.why,120)}},ctx);
+          data:Object.assign({state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
+            classicWritten:classic.written,classicWhy:_phStr(classic.why,120)},closeWho?{employeeId:closeWho.employeeId,person:closeWho.byName}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         const bells=v1?qcv1BellRows(poId,snap,action,cause,reason,ctx):action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
           :without?phQcBellRows('close',poId,'Closed without '+without+': '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
@@ -511,6 +515,7 @@ async function phQcAsk(poId,n,opts){
         const old=phQcAsked(po);already=!!old;if(old){q=old;return;}
         if(_phQcwAskRecv(po)!==n.recv)throw _phRefuse('stale','Somebody received more pieces of '+poId+'. Look at the count again.');
         q={at:_phNowOf(o),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
+        {const aw=typeof qcv1AskWho==='function'?qcv1AskWho(a.u,o.pin,_phNowOf(o)):null;if(aw){q.byName=_phStr(aw.byName,60);q.employeeId=aw.employeeId;}}   // QC flow v1: the person who asked
         tx.update(pref,{qcAsk:q});
       });
       _phQcwPatchPo(poId,{qcAsk:q});

@@ -1968,3 +1968,11 @@
 - Why: QC roles are seeded by username (the PIN/close chain needs a role per login). These two are the ONLY places in QC code holding names; everything else uses roles (qcfRolesOf, QCF_ROLES, session.role).
 - Why two: Netlify cannot load browser scripts, so qc-pin-core.js mirrors the table; tests/qc-pin-fn.test.js ("same people, strongest role...") fails if they drift.
 - Rule: a new QC login is added to both tables AND to these counts by hand; never add a name elsewhere in QC code.
+
+## QC flow v1, 1 Jan 2027 decisions (employee PIN, stamp on every save, bundles, bells, due date) — branch claude/project-thread-ivken1, switch qcFlowV1 still OFF
+- PINs keyed by EMPLOYEE id: QCF_ROSTER (js/qc-flow.js) = ROSTER (netlify/lib/qc-pin-core.js), placeholder ids EMP-PLACEHOLDER-<name>; stamp {employeeId,name,role,station,iat,exp}. QC manager's own PIN: ops manager/owner only.
+- Station logins qcteam/packing are in QCF_PEOPLE + PEOPLE (roles qc_station/packing_station) but NOT in ph-data _PH_QC_USERS / USER_DEFS / rules-mirrored lists: go-live step (qc-rules/GO-LIVE-ACCOUNTS.md).
+- Stamp is RECORDED, NOT PROVEN by the rules: byName "Haris (QC Team)" + note "[emp <id>]"; history rows data.employeeId; rework rows on the PO carry emp + fault. Server-verified proof = later.
+- Stamp required for stations + personal checker logins on lot, sort (qcRecord opts.pin), rework, undo, ask; optional for manager/owner logins. New lot of a flow 2 PO needs bundles (qcfLotBundlesOk); receive entry stores `bundles`.
+- window.qcRecordBundleDecision writes pos history qc_bundle_decision {decision,bundles,note}. Bells by role: qcfBellRecipients (shahmeer, mustafa, afnan, ammar). qcfDueDate(live,policy,firstLotDay).
+- Screen call sites still to pass the stamp / bundles: see the thread report. sw.js v616. Gotcha: name-guard counts for js/qc-flow.js + qc-pin-core.js raised (roster names).

@@ -16,16 +16,23 @@
               tolPct and closes the old way.
      rework   qcv1Rework / qcv1ReworkDoc (window.qcResolveRework writes ONE 'rework' entry per save; failed needs a fault type) and window.qcUndoRework
               (one 'rework_undo' entry, the rework pieces taken back with negative rows, once per original).
-     who      qcv1PinCheck: a checker's action (rework, undo, ask) needs a PIN stamp {personId, stamp} from netlify/functions/qc-pin.js; the personId is kept
-              in the entry's note ("[by haris]"): the rules allow no other field for it (`by` is the signed-in account, bound to the caller).
-   KNOWN GAP: a stamp is signed on the server; nothing in the browser can check the signature. qcv1PinCheck checks its shape, its person and its 5-minute
-   window only, so a hand-made stamp passes here. The server-side check (rules or a function that writes the entry) is not built. */
+     who      qcv1Who: EVERY save by a station login (qcteam, packing) or a personal checker needs the stamp {employeeId, stamp} that netlify/functions/qc-pin.js
+              signs for the person who typed their PIN; a manager's own login (QC manager, Operations Manager, owner) need not bring one. The save is refused when
+              the stamp is missing, older than 5 minutes, for a person who does not work under this login, or made on another login. The person is recorded as
+              byName "Haris (QC Team)" (60 characters, the rules allow that) and the employee id at the end of the entry note "[emp EMP-...]" (200 characters); history
+              rows keep {employeeId, person} in `data`. Saves: lot count (phQcAddLot), sort (window.qcRecord), rework, undo, ask, close, missing-bundle decision.
+     lots     qcv1LotProblem: a NEW lot of a flow:2 PO needs its bundle numbers (qcfLotBundlesOk); the receive entry carries them as `bundles`.
+     bundles  window.qcRecordBundleDecision: the QC manager (or ops manager / owner) records what to do about bundles that were ticketed and never received.
+     bells    qcv1BellRows: one bell per recipient by ROLE (qcfBellRecipients: QC manager, Operations Manager, owners), all in the close transaction.
+   KNOWN GAP: a stamp is signed on the server; nothing in the browser can check the signature. qcv1Who checks its shape, its person, its login and its 5-minute
+   window only, so a hand-made stamp passes here: the person is RECORDED, NOT PROVEN by the rules in v1. The server-verified proof (a stamp document the rules
+   read, or a function that writes the entry) is a later step. */
 
 const QCV1_ALL=false;
 const QCV1_USERS=Object.freeze([]);
 const QCV1_DEVICE_KEY='grvy_qcv1_on';
-// the bell goes to the QC manager and the owners (qcfCloseAuthority notify); the drafted rules' forUser list (qcBellOk) is exactly those three people
-const _qcv1BellUsers=function(){return Object.keys(QCF_PEOPLE).filter(function(k){return qcfHasRole(k,'qc_manager')||qcfHasRole(k,'owner');});};
+// the bell goes to the QC manager, the Operations Manager and the owners, by ROLE (qcfBellRecipients); the v2 rules' forUser list (qcBellOk) is exactly those four logins
+const _qcv1BellUsers=function(){return qcfBellRecipients('');};
 const QCV1_ESC_MAX=300;
 
 function qcv1On(u){
@@ -60,7 +67,7 @@ function _qcv1Fit(text,max){
   while(s&&_phQcwEsc(s).length>max)s=s.slice(0,Math.max(0,s.length-Math.max(1,Math.ceil((_phQcwEsc(s).length-max)/5))));
   return _phQcwEsc(s);
 }
-// The bell rows of a v1 close: the QC manager and the owners except the person who closed. id qcclose-PO-nnn-<user>-<13 digit ms>, source 'qc',
+// The bell rows of a v1 close: the QC manager, the Operations Manager and the owners except the login that closed. id qcclose-PO-nnn-<user>-<13 digit ms>, source 'qc',
 // link qc-dept:<PO>, readBy empty (exactly qcBellOk in the drafted rules). -> [{id,data}]
 function qcv1BellRows(poId,snap,action,cause,reason,ctx){
   const now=_phNowOf(ctx),t=snap.total,kind=t.recv===t.cut?'exact':(t.recv<t.cut?'short by '+(t.cut-t.recv):'over by '+(t.recv-t.cut));
@@ -84,39 +91,109 @@ function _qcv1B64urlJson(part){
   }
   try{return JSON.parse(decodeURIComponent(bytes.map(function(b){return'%'+('0'+b.toString(16)).slice(-2);}).join('')));}catch(e){return null;}
 }
-// A checker (qc_checker only) must bring a stamp; a manager need not, but a stamp that is given is still kept. pin = {personId, stamp} | undefined.
-// SHAPE, PERSON and 5-MINUTE WINDOW only: the signature cannot be checked in the browser (see KNOWN GAP above). -> {personId} ('' = none) | {error}
-function qcv1PinCheck(u,pin,now){
-  const w=qcfUserKey(u),needs=qcfRoleOf(w)==='qc_checker';
+// pin = {employeeId?, stamp} | undefined. u = the login that is saving. -> {employeeId, byName, tag} ('' = no stamp, allowed for a manager's own login) | {error}.
+// SHAPE, PERSON, LOGIN and 5-MINUTE WINDOW only: the signature cannot be checked in the browser (see KNOWN GAP above). Call it only when qcv1On(u).
+function qcv1Who(u,pin,now){
+  const none={employeeId:'',byName:'',tag:''};
+  const required=qcfStampRequired(u);
   if(pin===undefined||pin===null){
-    return needs?{error:'Enter your PIN first: this check is recorded under the name of the person who does it.'}:{personId:''};
+    const r=qcfStampCheck(undefined,{station:u,now:now,required:required});
+    return r.ok?none:{error:r.error};
   }
-  const bad={error:'Your PIN check is missing or has run out (it lasts 5 minutes). Enter your PIN again.'};
-  if(typeof pin!=='object'||typeof pin.stamp!=='string'||typeof pin.personId!=='string'||pin.stamp.length>1024)return bad;
-  const i=pin.stamp.indexOf('.');if(i<1)return bad;
+  const gone='Your PIN check is missing or has run out (it lasts 5 minutes). Enter your PIN again.';
+  if(typeof pin!=='object'||typeof pin.stamp!=='string'||pin.stamp.length>1024)return{error:gone};
+  const i=pin.stamp.indexOf('.');if(i<1)return{error:gone};
   const p=_qcv1B64urlJson(pin.stamp.slice(0,i));
-  if(!p||typeof p!=='object'||p.personId!==pin.personId||!qcfCanRecord(p.personId)||qcfUserKey(p.personId)!==p.personId)return bad;
-  if(!(Number.isInteger(p.iat)&&Number.isInteger(p.exp))||!(p.exp>now)||p.iat>now+60000)return bad;
-  return{personId:p.personId};
+  if(!p||typeof p!=='object'||(pin.employeeId!==undefined&&p.employeeId!==pin.employeeId))return{error:gone};
+  const r=qcfStampCheck(p,{station:u,now:now,required:required});
+  return r.ok?{employeeId:r.person.employeeId,byName:r.byName,tag:r.tag}:{error:r.error};
 }
-// the entry note with the person at the end, inside the rules' 200 characters
-function _qcv1Note(note,personId){
-  const tag=personId?'[by '+personId+']':'';
+// the entry note with the person's tag at the end, inside the rules' 200 characters
+function _qcv1Note(note,tag){
+  const t=typeof tag==='string'?tag:'';
   const n=typeof note==='string'?note.trim():'';
-  return((n?n.slice(0,200-(tag?tag.length+1:0)):'')+(n&&tag?' ':'')+tag).slice(0,200);
+  return((n?n.slice(0,200-(t?t.length+1:0)):'')+(n&&t?' ':'')+t).slice(0,200);
 }
+// The fields a save by a stamped person adds to the ROWS kept on the PO (qcDispositions: no rules on them): the employee id and, for rework, the fault.
+function qcv1RowExtra(v1){
+  const x={};
+  if(v1&&v1.employeeId)x.emp=v1.employeeId;
+  if(v1&&v1.fault)x.fault=v1.fault;
+  return x;
+}
+// The one check every writer calls when the switch may be on: null = nothing to do (switch off or an older PO), else {employeeId, byName, tag} or {error}.
+function qcv1StampFor(po,u,pin,now){
+  if(!_qcv1Flow2(po)||!qcv1On(u))return null;
+  return qcv1Who(u,pin,now);
+}
+
+/* ── lots: the bundle numbers ─────────────────────────────────────────────────────────────────────────────── */
+// A NEW lot of a flow:2 PO needs its bundle numbers when the switch is on. null = fine or not applicable, else the sentence. bundles = the cleaned list ([{id,size,qty}]).
+function qcv1LotProblem(po,u,bundles,sizes){
+  if(!_qcv1Flow2(po)||!qcv1On(u))return null;
+  const r=qcfLotBundlesOk(po.flow,bundles,sizes);
+  return r.ok?null:r.error;
+}
+
+/* ── the missing-bundle decision ──────────────────────────────────────────────────────────────────────────── */
+const QCV1_BUNDLE_DECISIONS=Object.freeze(['hold','ask_production','close_short']);
+// po = the PO (its id is po.id or po.fbKey), missing = the bundle numbers that were ticketed and never received (qcv1MissingFor gives them), decision,
+// note (5+ characters), stamp = {employeeId, stamp} like every save. Writes ONE pos history row type qc_bundle_decision, data {decision, bundles, note}:
+// exactly what the v2 rules accept (isQcFloor + isQcManager, or the PO managers' own history rule). Only the QC manager, the Operations Manager or an owner.
+// opts {now, rand, tickets, received} (tickets + received: the list is checked against qcfMissingBundles). -> {ok, id, ...} | {ok:false, code, error}
+window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts){
+  const o=opts||{},fail=function(code,error){return{ok:false,code:code,error:error};};
+  const u=typeof session!=='undefined'&&session?session.u:'';
+  if(!qcv1On(u))return fail('off','QC flow v1 is not switched on for this account.');
+  if(!qcfCanCloseFull(u))return fail('forbidden','Only the QC manager, or the Operations Manager or an owner, decides on a missing bundle.');
+  const poId=po&&typeof po==='object'?String(po.id||po.fbKey||''):'';
+  if(!/^PO-\d{3,}$/.test(poId)||!_qcv1Flow2(po))return fail('invalid','A new-style PO is needed.');
+  if(QCV1_BUNDLE_DECISIONS.indexOf(decision)<0)return fail('invalid','Choose what to do: '+QCV1_BUNDLE_DECISIONS.join(', ')+'.');
+  const why=typeof note==='string'?note.trim():'';
+  if(why.length<QCF_REASON_MIN)return fail('invalid','A note of at least '+QCF_REASON_MIN+' characters is needed.');
+  if(why.length>500)return fail('invalid','The note is too long (500 characters at most).');
+  const list=Array.isArray(missing)?missing.slice():[];
+  if(!list.length||list.length>60)return fail('invalid','Name the missing bundles (1 to 60).');
+  if(Array.isArray(o.tickets)&&Array.isArray(o.received)&&_qcv1J(qcfMissingBundles(o.tickets,o.received))!==_qcv1J(qcfMissingBundles(list,[])))return fail('stale','The missing bundles changed. Look at the list again.');
+  const now=_phNowOf(o),who=qcv1Who(u,stamp,now);if(who.error)return fail('pin',who.error);
+  if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was saved.');
+  const ctx={u:u,name:who.byName||session.name,now:now,rand:o.rand};
+  const data={decision:decision,bundles:list.map(function(b){return typeof b==='number'?b:String(b).slice(0,40);}),note:why};
+  if(who.employeeId){data.employeeId=who.employeeId;}
+  const h=phBuildHistoryRow({type:'qc_bundle_decision',from:'',to:decision,reason:why,data:data},ctx);
+  if(h.error)return fail('invalid',h.error);
+  try{
+    const pref=doc(db,'pos',poId);
+    await _qcTx(async tx=>{
+      const ps=await tx.get(pref);
+      if(!ps||!ps.exists())throw _qcRefusal('PO '+poId+' does not exist.');
+      if(!_qcv1Flow2(ps.data()))throw _qcRefusal(poId+' is not a new-style PO any more. Reload the page.');
+      tx.set(doc(db,'pos',poId,'history',h.id),h.data);
+    });
+    if(typeof phHistoryForget==='function')phHistoryForget(poId);
+    if(typeof logActivity==='function'){try{Promise.resolve(logActivity('QC bundle decision',poId+' '+decision+' ('+list.length+' bundles) by '+ctx.name+' - '+why)).catch(function(){});}catch(e){}}
+    return{ok:true,id:h.id,decision:decision,bundles:data.bundles};
+  }catch(e){
+    if(e&&e.qcRefuse)return fail('refused',e.message);
+    if(e&&e.code==='permission-denied')return fail('permission','Refused by the database rules. Nothing was saved.');
+    return fail('failed','Could not save ('+String(e&&e.message||e)+').');
+  }
+};
+function _qcv1J(v){return JSON.stringify(v);}
+// The bundle numbers that were ticketed and not received (qcfMissingBundles, so the screen and the writer use one rule).
+function qcv1MissingFor(tickets,received){return qcfMissingBundles(tickets,received);}
 
 /* ── rework ─────────────────────────────────────────────────────────────────────────────────────────────────── */
 // Before the transaction (window.qcResolveRework). null = not the new way. in {fixed, failed, fault, pin, note, opId}.
-// -> {outcome, fault, personId, note} | {error}
+// -> {outcome, fault, employeeId, byName, note} | {error}
 function qcv1Rework(po,u,o){
   if(!_qcv1Flow2(po)||!qcv1On(u)||typeof qcwLogs!=='function'||!qcwLogs(po,u))return null;
   if(o.fixed>0&&o.failed>0)return{error:'Save the fixed pieces and the failed pieces one after the other: each is its own entry.'};
   const outcome=o.failed>0?'failed':'fixed';
   if(outcome==='failed'&&QCF_FAULT_TYPES.indexOf(o.fault)<0)return{error:'A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.'};
   if(o.opId&&!/^RWR-\d{13}-[A-Za-z0-9]{4}$/.test(String(o.opId)))return{error:'The entry id must look like RWR-<13 digits>-<4 letters or digits>.'};
-  const pin=qcv1PinCheck(u,o.pin,Date.now());if(pin.error)return{error:pin.error};
-  return{outcome:outcome,fault:outcome==='failed'?o.fault:'',personId:pin.personId,note:_qcv1Note(o.note,pin.personId)};
+  const pin=qcv1Who(u,o.pin,Date.now());if(pin.error)return{error:pin.error};
+  return{outcome:outcome,fault:outcome==='failed'?o.fault:'',employeeId:pin.employeeId,byName:pin.byName,note:_qcv1Note(o.note,pin.tag)};
 }
 // RWR-<ms>-<rand> -> PO-nnn-W-<ms>-<rand>, the id the rules want (the same ms and rand keep the entry and the PO rows findable from each other)
 function qcv1WorkId(poId,dispId){const m=/^RWR-(\d{13})-([A-Za-z0-9]{4})$/.exec(String(dispId));return m?poId+'-W-'+m[1]+'-'+m[2]:'';}
@@ -126,7 +203,7 @@ function qcv1ReworkDoc(poId,live,dispId,v1,now,size,qty){
   if(!_qcv1Flow2(live))return{error:poId+' is not a new-style PO any more. Reload the page.'};
   const id=qcv1WorkId(poId,dispId);
   if(!id)return{error:'An entry id could not be made from '+dispId+'.'};
-  const r=qcfReworkEntry({poId:poId,size:size,total:qty,outcome:v1.outcome,fault:v1.fault||undefined,note:v1.note,rand:id.slice(-4),by:session.u,byName:session.name,
+  const r=qcfReworkEntry({poId:poId,size:size,total:qty,outcome:v1.outcome,fault:v1.fault||undefined,note:v1.note,rand:id.slice(-4),by:session.u,byName:v1.byName||session.name,
     byUid:_qcwUid(),at:now,dev:_qcwDev(),po:{code:live.code,name:live.name,cutMaster:live.cutMaster||(live.cutEntry&&live.cutEntry.master)||'',qcStartedAt:live.qcStartedAt}});
   if(!r.ok)return{error:r.error};
   return{id:id,data:r.entry};
@@ -140,7 +217,7 @@ window.qcUndoRework=async function(entryId,reason,opts){
   if(typeof qcfCanRecord!=='function'||!qcfCanRecord(u))return fail('forbidden','View only: your account cannot record QC.');
   const disp=qcv1DispId(entryId),poId=String(entryId).replace(/-W-\d{13}-[A-Za-z0-9]{4}$/,'');
   if(!disp||!/-W-/.test(String(entryId)))return fail('invalid','Not a rework entry id: '+entryId);
-  const now=_phNowOf(o),pin=qcv1PinCheck(u,o.pin,now);if(pin.error)return fail('pin',pin.error);
+  const now=_phNowOf(o),pin=qcv1Who(u,o.pin,now);if(pin.error)return fail('pin',pin.error);
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was changed.');
   const uid=_qcwUid();
   try{
@@ -157,15 +234,15 @@ window.qcUndoRework=async function(entryId,reason,opts){
       const live=ps.data()||{},orig=Object.assign({},es.data()||{},{id:entryId});
       if(!_qcv1Flow2(live)||orig.poId!==poId)throw _qcRefusal('That entry does not belong to a new-style '+poId+'.');
       const who=typeof qcwVoidWho==='function'?qcwVoidWho(orig,u,now):'';if(who)throw _qcRefusal(who.replace('void','undo'));
-      const r=qcfReworkUndo([orig],{target:entryId,reason:reason,by:u,byName:session.name,byUid:uid,at:now,dev:_qcwDev(),
+      const r=qcfReworkUndo([orig],{target:entryId,reason:reason,by:u,byName:pin.byName||session.name,byUid:uid,at:now,dev:_qcwDev(),
         po:{code:live.code,name:live.name,cutMaster:live.cutMaster||(live.cutEntry&&live.cutEntry.master)||'',qcStartedAt:live.qcStartedAt}});
       if(!r.ok)throw _qcRefusal(r.error);
-      if(pin.personId)r.entry.note=_qcv1Note('',pin.personId);
+      if(pin.tag)r.entry.note=_qcv1Note('',pin.tag);
       const stamp=_qcRowStamp(live,now),ts=new Date(now).toISOString();
       const rows=[];
       (Array.isArray(live.qcDispositions)?live.qcDispositions:[]).forEach(e=>{
         if(!e||e.dispId!==disp||e.voidOf||!(Number(e.qty)>0))return;
-        const x=Object.assign({id:'QCV-'+e.id,dispId:disp,voidOf:disp,size:e.size,kind:e.kind,qty:-Number(e.qty),ts:ts,by:session.name},stamp);
+        const x=Object.assign({id:'QCV-'+e.id,dispId:disp,voidOf:disp,size:e.size,kind:e.kind,qty:-Number(e.qty),ts:ts,by:pin.byName||session.name},stamp,qcv1RowExtra(pin));
         if(e.src!==undefined)x.src=e.src;if(e.from!==undefined)x.from=e.from;
         rows.push(x);
       });
@@ -185,4 +262,6 @@ window.qcUndoRework=async function(entryId,reason,opts){
   }
 };
 // phQcAsk (js/ph-qc-write.js): the question a checker asks needs the PIN stamp too. null = fine (or the switch is off), else the sentence.
-function qcv1AskPin(u,pin,now){return qcv1On(u)?(qcv1PinCheck(u,pin,now).error||null):null;}
+function qcv1AskPin(u,pin,now){return qcv1On(u)?(qcv1Who(u,pin,now).error||null):null;}
+// who asked, for po.qcAsk: {byName, employeeId} when a person stamped it, else null (the ask keeps its old fields).
+function qcv1AskWho(u,pin,now){if(!qcv1On(u))return null;const w=qcv1Who(u,pin,now);return w.error||!w.employeeId?null:{byName:w.byName,employeeId:w.employeeId};}

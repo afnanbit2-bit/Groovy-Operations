@@ -21,7 +21,9 @@ const USERS={
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',stages:['qc'],email:'haris@groovy.op'},
   shahmeer:{uid:'u6',u:'shahmeer',name:'Shahmeer',role:'worker',stages:['qc'],email:'shahmeer@groovy.op'},
-  arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'}
+  arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
+  qcteam:{uid:'u7',u:'qcteam',name:'QC Team',role:'worker',stages:['qc'],email:'qcteam@groovy.op'},          // the two shared department logins (QC flow v1; only used with the switch mutation)
+  packing:{uid:'u8',u:'packing',name:'Packing Team',role:'packing',email:'packing@groovy.op'}
 };
 const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
 /* one clock for the whole simulated factory: Date.now() moves 1 s per call unless frozen (the same-millisecond scenarios) */
@@ -43,7 +45,7 @@ function makeDevice(S,user,label,opts){
   installMint(app);
   // production.js asks qcdCan('disposition-record') for who may write Packing / B-Stock (24 Dec 2026). The kit does not load js/qc-dept.js (suites that need the
   // department load it themselves, which replaces this stand-in: a function declaration); this one answers like QCD_USERS for the five department people.
-  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris','shahmeer'].indexOf(w)>-1;}");
+  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris','shahmeer','qcteam','packing'].indexOf(w)>-1;}");
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');
@@ -85,7 +87,7 @@ function makeDevice(S,user,label,opts){
     async receive(poId,sizes,o){
       o=o||{};
       const rev=o.rev!==undefined?o.rev:(dev.view.rev[poId]||0);
-      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
+      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.pin?{pin:o.pin}:{},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
       const out={ok:!!r.ok,kind:'receive',by:dev.user,dev:dev.label,msg:r.ok?('lot #'+r.seq+' '+r.total+' pcs'):(r.code+': '+r.error),detail:{poId,sizes,lotId:r.lotId},code:r.code};
       if(r.ok){dev.acks.push(out);dev.view.rev[poId]=r.rev;}
       return out;
@@ -111,10 +113,10 @@ function makeDevice(S,user,label,opts){
       return out;
     },
     /* ---- classic chain (js/production.js) ---- */
-    async dispose(fbKey,size,buckets){
+    async dispose(fbKey,size,buckets,o){
       app.run('_qcSel='+J(fbKey)+';_qcSize='+J(size)+';');
       ['passed','rafu','washing','alteration','bstock'].forEach(k=>dev.el('qc-in-'+k,buckets[k]||''));
-      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+')',{poId:fbKey,size,buckets});
+      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,size,buckets});
       return r;
     },
     async rework(fbKey,size,qty,dest){

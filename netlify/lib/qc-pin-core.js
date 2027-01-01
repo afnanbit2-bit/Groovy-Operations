@@ -1,6 +1,8 @@
 // ── QC PIN: shared server logic (Jan 2027) ───────────────────────────────
 // Used by netlify/functions/qc-pin.js. Bundled into the function (not an endpoint).
-// This MIRRORS the pure browser module js/qc-flow.js (section 1 roles, section 7 PIN): same role map, same salted PBKDF2
+// PINs belong to an EMPLOYEE (roster below, mirror of QCF_ROSTER), not to a login: the two shared department logins (qcteam, packing) are where a
+// person signs in, and the stamp names the person: {employeeId, name, role, station, iat, exp}.
+// This MIRRORS the pure browser module js/qc-flow.js (section 1 roles, section 7 roster + PIN): same role map, same salted PBKDF2
 // (sha256, 32 bytes, hex, 100000 iterations, salt >= 16 chars), same 5-wrong-tries lock (QCF_POLICY_DEFAULTS.pinLockAfter), same
 // record {user,salt,hash,iter,fails,lockedAt} and the same log entry {user,at,result,fails}. js/qc-flow.js is a classic browser
 // script that Netlify does not bundle, so this is the minimal mirror; tests/qc-pin-fn.test.js loads both and fails on any drift.
@@ -16,9 +18,25 @@ const MIN_SECRET = 32;
 // username -> strongest role. Same people and roles as QCF_PEOPLE in js/qc-flow.js (drift test).
 const PEOPLE = Object.freeze({
   haris: 'qc_checker', faizan: 'qc_checker', shahmeer: 'qc_manager', mustafa: 'ops_manager',
-  afnan: 'owner', ammar: 'owner', claude: 'viewer'
+  afnan: 'owner', ammar: 'owner', claude: 'viewer', qcteam: 'qc_station', packing: 'packing_station'
 });
 const MANAGERS = Object.freeze(['qc_manager', 'ops_manager', 'owner']);      // QCF_CLOSE_CHAIN: who resets a PIN
+/* ===== QC ROSTER: PLACEHOLDER DATA (same block as QCF_ROSTER in js/qc-flow.js; tests/qc-pin-fn.test.js fails on any difference) ============
+   employee id -> {name, role, stations}. The ids are PLACEHOLDERS (EMP-PLACEHOLDER-<name>): an owner swaps in the real employees ids at go-live. */
+const ROSTER = Object.freeze({
+  'EMP-PLACEHOLDER-haris':   Object.freeze({ name: 'Haris',    role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
+  'EMP-PLACEHOLDER-rida':    Object.freeze({ name: 'Rida',     role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
+  'EMP-PLACEHOLDER-usman':   Object.freeze({ name: 'Usman',    role: 'qc_checker', stations: Object.freeze(['qcteam']) }),
+  'EMP-PLACEHOLDER-shahmeer':Object.freeze({ name: 'Shahmeer', role: 'qc_manager', stations: Object.freeze(['qcteam', 'shahmeer']) }),
+  'EMP-PLACEHOLDER-faizan':  Object.freeze({ name: 'Faizan',   role: 'packing',    stations: Object.freeze(['packing']) }),
+  'EMP-PLACEHOLDER-basit':   Object.freeze({ name: 'Basit',    role: 'packing',    stations: Object.freeze(['packing']) }),
+  'EMP-PLACEHOLDER-fawad':   Object.freeze({ name: 'Fawad',    role: 'packing',    stations: Object.freeze(['packing']) })
+});
+/* ===== end of the roster ===== */
+const EMP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;
+function employeeOk(id) { return typeof id === 'string' && EMP_ID_RE.test(id) && Object.prototype.hasOwnProperty.call(ROSTER, id); }
+function person(id) { return employeeOk(id) ? Object.assign({ employeeId: id }, ROSTER[id]) : null; }
+function mayActUnder(id, station) { const p = person(id), k = userKey(station); return !!p && k !== '' && p.stations.indexOf(k) > -1; }
 
 // "haris", "Haris", "haris@groovy.op" -> "haris"; anything else -> ''.
 function userKey(user) {
@@ -30,11 +48,12 @@ function userKey(user) {
 function roleOf(user) { const k = userKey(user); return k ? PEOPLE[k] : null; }
 function canRecord(user) { const r = roleOf(user); return r !== null && r !== 'viewer'; }   // may hold a PIN / be a station
 function isManager(user) { return MANAGERS.indexOf(roleOf(user)) > -1; }
-// Who may set or reset the PIN of `target`. Any manager for a checker. A QC manager's own PIN (and an ops manager's or owner's)
-// only by the Operations Manager or an owner: a QC manager cannot reset themself back in. (Claude's pick, not decided by Ammar.)
-function canManagePinOf(caller, target) {
-  if (!isManager(caller) || !canRecord(target)) return false;
-  if (roleOf(target) === 'qc_checker') return true;
+// Who may set or reset the PIN of the person `employeeId`. Any manager for a checker or a packer. The QC manager's own PIN only the Operations
+// Manager or an owner: a QC manager cannot reset themself back in. (Coordinator's pick, 1 Jan 2027.)
+function canManagePinOf(caller, employeeId) {
+  const p = person(employeeId);
+  if (!p || !isManager(caller)) return false;
+  if (p.role !== 'qc_manager') return true;
   const r = roleOf(caller);
   return r === 'ops_manager' || r === 'owner';
 }
@@ -54,11 +73,10 @@ function same(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
-async function newRecord(user, pin) {
-  const u = userKey(user);
-  if (!u || !canRecord(u)) throw new Error('This account cannot hold a QC PIN.');
+async function newRecord(employeeId, pin) {
+  if (!employeeOk(employeeId)) throw new Error('This person is not on the QC list, so cannot hold a QC PIN.');
   const salt = crypto.randomBytes(16).toString('hex');
-  return { user: u, salt, hash: await hashPin(pin, salt), iter: ITER, fails: 0, lockedAt: null };
+  return { employeeId, salt, hash: await hashPin(pin, salt), iter: ITER, fails: 0, lockedAt: null };
 }
 const whole = v => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
@@ -66,7 +84,7 @@ const whole = v => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 async function checkPin(record, pin, at, lim) {
   const limit = lim === undefined ? LOCK_AFTER : lim;
   const r = record !== null && typeof record === 'object' ? record : null;
-  const out = (result, rec, ok) => ({ ok: ok === true, result, record: rec, log: { user: rec ? rec.user : '', at, result, fails: rec ? rec.fails : 0 } });
+  const out = (result, rec, ok) => ({ ok: ok === true, result, record: rec, log: { employeeId: rec ? rec.employeeId : '', at, result, fails: rec ? rec.fails : 0 } });
   if (!r || typeof r.hash !== 'string' || !r.hash) return out('no_pin', r);
   if (r.lockedAt !== null && r.lockedAt !== undefined) return out('locked', r);
   let h = '';
@@ -93,10 +111,10 @@ function stampKey(pepper, override) {
 }
 function secretOk(secret) { return typeof secret === 'string' && secret.length >= MIN_SECRET; }
 function mac(part, secret) { return crypto.createHmac('sha256', secret).update(part).digest(); }
-// payload: {personId, role, by, iat, exp} (epoch ms). Throws if the secret is missing or short (the function answers 500, no detail).
+// payload: {employeeId, name, role, station, iat, exp} (epoch ms). Throws if the secret is missing or short (the function answers 500, no detail).
 function signStamp(payload, secret) {
   if (!secretOk(secret)) throw new Error('stamp secret');
-  const part = b64(JSON.stringify({ personId: payload.personId, role: payload.role, by: payload.by, iat: payload.iat, exp: payload.exp }));
+  const part = b64(JSON.stringify({ employeeId: payload.employeeId, name: payload.name, role: payload.role, station: payload.station, iat: payload.iat, exp: payload.exp }));
   return part + '.' + b64(mac(part, secret));
 }
 // -> the payload, or null (malformed, wrong signature, expired, or not yet valid). Constant-time signature compare.
@@ -109,10 +127,10 @@ function verifyStamp(stamp, secret, nowMs) {
   if (!same(sig, want)) return null;
   let p;
   try { p = JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); } catch (_) { return null; }
-  if (!p || typeof p !== 'object' || typeof p.personId !== 'string' || !whole(p.iat) || !whole(p.exp)) return null;
+  if (!p || typeof p !== 'object' || typeof p.employeeId !== 'string' || !whole(p.iat) || !whole(p.exp)) return null;
   if (!(p.exp > nowMs) || p.iat > nowMs + 60000) return null;
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, userKey, roleOf, canRecord, isManager, canManagePinOf, formatOk,
+module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };

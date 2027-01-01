@@ -650,7 +650,8 @@ window.qcCalcRemain=function(pending){
   if(el){el.textContent=rem;el.style.color=rem<0?'#dc2626':rem===0?'#16a34a':'#b45309';}
   if(btn){btn.disabled=(sum<=0||rem<0);btn.style.opacity=(sum<=0||rem<0)?'.5':'1';}
 };
-window.qcRecord=async function(fbKey){
+window.qcRecord=async function(fbKey,opts){
+  opts=opts||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} from netlify/functions/qc-pin.js; the screen passes it once it asks for the PIN
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
@@ -672,17 +673,19 @@ window.qcRecord=async function(fbKey){
     await _qcTx(async tx=>{
       merged=null;already=false;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
+      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(live,session.u,opts.pin,now):null;   // QC flow v1: the sort is stamped with the person who did it
+      if(sg&&sg.error)throw _qcRefusal(sg.error);
       const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp));
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
       const patch={qcDispositions:merged};
       if(eref){
         const buckets={};entries.forEach(e=>{buckets[e.kind]=e.qty;});
-        const eb=qcwBuild(fbKey,live,{u:session.u,name:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum});
+        const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum,note:sg&&sg.tag?sg.tag:undefined});
         if(eb.error)throw _qcRefusal(eb.error);
         entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;
         tx.set(eref,eb.data);
@@ -767,7 +770,7 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
       const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);
       if(qty>avail)throw _qcRefusal(`Only ${avail} pcs of size ${size}${from?' ('+from+')':''} are in rework now (you entered ${qty}).${_qcLastBy(live.qcDispositions)}`);
-      const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,session.name,_qcRowStamp(live,now));
+      const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,v1&&v1.byName?v1.byName:session.name,Object.assign(_qcRowStamp(live,now),v1?qcv1RowExtra(v1):{}));
       if(rows.reduce((a,r)=>a+r.qty,0)!==qty)throw _qcRefusal(`Only part of those ${qty} pcs of size ${size} can be traced to a rework batch. Nothing was saved. Reload and try again.`);
       merged=have.concat(rows);
       const patch={qcDispositions:merged};
