@@ -1,6 +1,6 @@
 /* QC flow v1, the Packing Team screens and Older POs (js/qc-v1-packing.js). Made-up data, a fake PIN server, and writers that answer with a toast as js/production.js does.
    Holds: the exact call and inputs of each save, each refusal, cancel, double click, offline, a wrong PIN, no answer, an unread list is never zero, and nothing drawn with the switch off.
-   The real writers are driven in tests/e2e-qc/screens-walk-packing.js. */
+   The real writers are pressed in tests/qc-v1-real-saves.test.js and tests/e2e-qc/screens-walk-packing.js. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const harness=require('./harness.js'),domkit=require('./ph-dom.js');
@@ -49,7 +49,7 @@ function load(user,o){
   const w=ctx.window;
   w.bookTransfer=async(k,x)=>{calls.push(['bookTransfer',k,x&&x.pin&&x.pin.stamp,{M:val('bc-in-M'),L:val('bc-in-L')}]);await answer();};
   w.packRecord=async(k,x)=>{calls.push(['packRecord',k,x&&x.pin&&x.pin.stamp,{M:val('pack-in-M'),L:val('pack-in-L')}]);await answer();};
-  w.bstockAssign=async(k,z)=>{calls.push(['bstockAssign',k,z,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();};
+  w.bstockAssign=async(k,z,x)=>{calls.push(['bstockAssign',k,z,x&&x.pin&&x.pin.stamp,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();};
   w.bstockTransferCarton=async id=>{const a=await ctx.window.poAsk('Mark this carton as transferred out? This closes it.');if(o.askMore)await ctx.window.poAsk('Something else?');calls.push(['bstockTransferCarton',id,a&&a.ok]);await answer();};
   w.bstockPrintCarton=async id=>{prints.push(['carton',id]);};w.printDocument=async d=>{prints.push(d);if(o.printFails)throw new Error('no paper');};
   w.poAsk=()=>{calls.push(['THE WRITER ASKED']);return Promise.resolve({ok:false});};
@@ -127,12 +127,12 @@ module.exports=async function(){
   {
     const o={say:[['1 L → CTN-0001 ✓']]},a=load('packing',o);a.go('pk-bstock');
     a.press('Box PO-10 size L');
-    s.ok('says the name is not kept yet',/cannot keep your name yet/.test(a.text()));
+    s.ok('a new-style PO keeps the name: no word about the login',!/shows the login/.test(a.text()));
     const box=()=>a.press('Box',a.btns('Box').length-1),no=(re,name)=>{box();s.ok(name,re.test(a.text())&&!a.box()&&!a.calls.length,a.text().slice(-300));};
     no(/Type how many pieces go in/,'nothing typed');a.set('Pieces into the carton','9');no(/Only \d waiting, you typed 9/,'more than waiting');
     a.set('Pieces into the carton','1');no(/Choose a carton, or a new one/,'no carton');
     a.set('Carton','C1');box();await a.pin();await a.idle();
-    s.eq('the PIN is checked, then the writer reads its own inputs',[a.posts.length,a.calls],[1,[['bstockAssign','K10','L','1','C1']]]);
+    s.eq('the PIN is checked, then the writer reads its own inputs',[a.posts.length,a.calls],[1,[['bstockAssign','K10','L','stamp-1','1','C1']]]);
     s.ok('told, and the sheet is closed',a.toasts.some(t=>t.m==='Boxed into CTN-0001.')&&!/Pieces into the carton/.test(a.text()));
     o.say=[['CTN-0001 transferred ✓']];a.calls.length=0;
     a.press('Transfer CTN-0001 out');s.eq('asks first',a.calls.length,0);a.press('Transfer out',a.btns('Transfer out').length-1);await a.pin();await a.idle();
@@ -178,10 +178,11 @@ module.exports=async function(){
     a=load('packing',{say:ERR,srv:{'pos/K10':rows('stockTransfers',[stn({ts:iso(NOW+1)})])}});a.R("_qcIdem['transfer:K10:[{\"size\":\"M\",\"qty\":5}]']={now:"+NOW+",rnd:'a1b2'}");a.go('pk-stn','PO-10');a.set('Size M in this note','5');a.press('Book stock transfer');await a.pin();await a.idle();
     s.ok('STN: the same person, the same pieces, another PC: not ours',/The server was asked and it is not there/.test(a.text())&&!/STN-0010 is booked/.test(a.text()));
 
-    const item={poId:'PO-10',size:'L',qty:1,cartonId:'CTN-0002',assignedBy:'packing',ts:NOW};
+    const item={poId:'PO-10',size:'L',qty:1,cartonId:'CTN-0002',assignedBy:load('packing').R('qcfStampByName(qcfPerson(qcsPeople()[0].employeeId),"packing")'),ts:NOW};
     const box=async o=>{const a=load('packing',Object.assign({say:ERR},o));a.go('pk-bstock');a.press('Box PO-10 size L');a.set('Pieces into the carton','1');a.set('Carton','__new__');a.press('Box',a.btns('Box').length-1);await a.pin();await a.idle();return a;};
     a=await box({srv:{items:[item]}});s.ok('box: it is there: told with its carton, sheet closed',a.toasts.some(t=>/boxed already, into CTN-0002/.test(t.m))&&!/Pieces into the carton/.test(a.text()));
     a=await box({srv:{items:[Object.assign({},item,{ts:NOW-60000})]}});s.ok('box: an older line is not ours',/it is not there/.test(a.text())&&/Pieces into the carton/.test(a.text()));
+    a=await box({srv:{items:[Object.assign({},item,{assignedBy:'Nobody (Packing Team)'})]}});s.ok('box: another person\'s line is not ours',/it is not there/.test(a.text()));
     a=await box({down:true});s.ok('box: not known, and closing and opening the sheet again does not lose that',/It is not known/.test(a.text()));
     a.press('Close');a.press('Box PO-10 size L');s.ok('box: still said, still locked',/It is not known/.test(a.text())&&a.btns('Check again').length===1);a.o.down=false;a.o.srv.items=[item];a.press('Check again');await a.idle();await tick(5);s.ok('box: checked from the new sheet: told, and that sheet closes',a.toasts.some(t=>/CTN-0002/.test(t.m))&&!/Pieces into the carton/.test(a.text()));
 

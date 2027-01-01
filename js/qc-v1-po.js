@@ -63,18 +63,17 @@ function _qcspoList(host){
 
 /* ── the saves ───────────────────────────────────────────────────────── */
 function _qcspoRev(id){const p=qcsPo(id);return p.state==='ok'&&p.recon?p.recon.rev:null;}
-// the writers of a void keep the login only
-function _qcspoNoName(){return _qcsPinNeeded()?[QCS_VOID_NO_NAME]:[];}
+function _qcspoNoName(id){const t=qcsNameNote(qcsPo(id).po,'the void');return t?[t]:[];}
 function _qcspoVoidLot(id,l,no){
   const rev=_qcspoRev(id),lid=l.id||l.fbKey;
-  return qcsmaAsk({key:'pov:'+lid,title:'Void Lot '+no+' of '+id,text:'The lot stays on file, struck through, with the login, the time and the reason. Its bundles are counted again from zero.',check:{kind:'voidlot',id:lid},
-    lines:[_qcsmaPcs(_qcsmaNum(l.total))+', '+(l.byName||l.by||'')+', '+_qcdStamp(l.at)+'.'].concat(_qcspoNoName()),min:PHQC_VOID_REASON_MIN,button:'Void lot',label:'To void Lot '+no+' of '+id,toast:'Lot voided.',
+  return qcsmaAsk({key:'pov:'+lid,title:'Void Lot '+no+' of '+id,text:'The lot stays on file, struck through, with the reason. The history keeps who did it. Its bundles are counted again from zero.',check:{kind:'voidlot',id:lid},
+    lines:[_qcsmaPcs(_qcsmaNum(l.total))+', '+(l.byName||l.by||'')+', '+_qcdStamp(l.at)+'.'].concat(_qcspoNoName(id)),min:PHQC_VOID_REASON_MIN,button:'Void lot',label:'To void Lot '+no+' of '+id,toast:'Lot voided.',
     run:function(x,pin){return phQcVoidLot(lid,x.reason,{expectedRev:rev,pin:pin});},again:function(){_qcspoVoidLot(id,l,no);},done:function(){_qcspoHistForget(id);}});
 }
 function _qcspoVoidEntry(id,e){
   const rev=_qcspoRev(id);
-  return qcsmaAsk({key:'pov:'+e.id,title:'Void this entry',text:e.type==='disp'?'The pieces go back to "waiting to be sorted". Refused when they were already sent on, boxed or reworked.':'The lot stays on file, struck through, with the login, the time and the reason. Its bundles are counted again from zero.',check:{kind:'voidentry',id:e.id},
-    lines:[qcspoEntryText(e)+', '+(e.byName||e.by||'')+', '+_qcdStamp(e.at)+'.'].concat(_qcspoNoName()),min:PHQC_VOID_REASON_MIN,button:'Void entry',label:'To void an entry of '+id,toast:'Entry voided.',
+  return qcsmaAsk({key:'pov:'+e.id,title:'Void this entry',text:e.type==='disp'?'The pieces go back to "waiting to be sorted". Refused when they were already sent on, boxed or reworked.':'The lot stays on file, struck through, with the reason. The history keeps who did it. Its bundles are counted again from zero.',check:{kind:'voidentry',id:e.id},
+    lines:[qcspoEntryText(e)+', '+(e.byName||e.by||'')+', '+_qcdStamp(e.at)+'.'].concat(_qcspoNoName(id)),min:PHQC_VOID_REASON_MIN,button:'Void entry',label:'To void an entry of '+id,toast:'Entry voided.',
     run:function(x,pin){return qcwVoidEntry(e.id,x.reason,{expectedRev:rev,pin:pin});},again:function(){_qcspoVoidEntry(id,e);},done:function(){_qcspoHistForget(id);}});
 }
 function _qcspoUndo(id,e){

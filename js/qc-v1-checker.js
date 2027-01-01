@@ -287,8 +287,9 @@ function _qcsckVoid(d,l,after){
     qcsSave({btn:b,key:key,label:'To void the count of '+(names.join(', ')||'this lot'),check:{kind:'voidlot',id:lot},run:function(pin){return phQcVoidLot(lot,t,{expectedRev:p.recon?p.recon.rev:undefined,pin:pin});},
       done:function(){dlg.close();if(after)after();},toast:'The count is void. Count again from zero.'});
   }});
-  const dlg=qcsDialog({title:'Void this count and recount',text:'The count stays on file as void, with the login, the time and the reason. Nothing is topped up.',
-    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_VOID_NO_NAME):null,qcsSaveRow(b,key)],
+  const note=qcsNameNote(qcsPo(id).po,'the void');
+  const dlg=qcsDialog({title:'Void this count and recount',text:'The count stays on file as void, with the reason. The history keeps who did it. Nothing is topped up.',
+    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),note?qcsEl('p','qcs-ro',note):null,qcsSaveRow(b,key)],
     actions:[qcsBtn('Keep the count',{kind:'outline',on:function(){dlg.close();}})]});
   return dlg;
 }

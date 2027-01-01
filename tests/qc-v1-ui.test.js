@@ -142,7 +142,7 @@ module.exports=async function(){
       a.type('1234');a.press('Check PIN');await until(()=>v.done,'done');
       s.eq('right: saved once, as that person',v.runs.map(x=>x.split(':')[0]),[ids[0]]);
       s.ok('the box is gone and the toast came',a.box()===0&&a.toasts.some(t=>t.m==='Saved.'));
-      s.eq('the stamp is forgotten after the save',a.R('Object.keys(_qcv1PinCache).length'),0);
+      s.ok('only the person is remembered, not the PIN check',!/stamp/.test(J(a.ss.m)));
       s.ok('no PIN in storage',!/1234/.test(J(a.ss.m)));
       const v2=a.saver();s.ok('the row now names the person',a.text().indexOf('Saving as '+names[0]+'.')>-1);
       a.dom.click(v2.btn);await until(a.box,'second box');
@@ -155,10 +155,12 @@ module.exports=async function(){
       a.R("session.u='haris'");s.eq('another login: nobody is working',a.R('qcsWho()'),null);
     }
     {
-      // a stamp already in the cache must not save without an ask
-      const a=fresh();a.R('_qcsSetWho('+J(ids[0])+')');a.R("_qcv1PinCache["+J(ids[0]+'|qcteam')+"]={employeeId:"+J(ids[0])+",stamp:'old',exp:"+(NOW+290000)+"}");
+      // Ammar's rule: the server is asked at EVERY save, also seconds after a right PIN of the same person
+      const a=fresh();a.R('_qcsSetWho('+J(ids[0])+')');
+      for(let i=1;i<4;i++){const w=a.saver();a.dom.click(w.btn);await until(a.box,'box '+i);s.eq('save '+i+': nothing runs before the PIN',w.runs.length,0);a.type('1234');a.key('Enter');await until(()=>w.done,'save '+i);s.eq('save '+i+': the server was asked',a.posts.length,i);}
+      const wr=a.saver();a.dom.click(wr.btn);await until(a.box,'box');a.type('9998');a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
+      s.ok('a wrong PIN right after a right one saves nothing',wr.runs.length===0);s.ok('the wrong-try rule is the real one',/5 wrong tries lock it, also with right ones in between/.test(a.text())&&/24 hours without a wrong try/.test(a.text()));a.key('Escape');await tick(5);a.posts.length=0;a.toasts.length=0;
       const v=a.saver();a.dom.click(v.btn);await until(a.box,'box');
-      s.eq('a kept stamp is thrown away before the ask',[v.runs.length,a.R('Object.keys(_qcv1PinCache).length')],[0,0]);
       a.key('Escape');await tick(5);
       s.eq('Escape: no box, no request, no save, no complaint',[a.box(),a.posts.length,v.runs.length,v.fails.length,a.cls('qcs-alert').length],[0,0,0,0,0]);
       s.ok('and the button is back',v.btn.disabled===false&&v.btn.textContent==='Save it');
@@ -268,7 +270,7 @@ module.exports=async function(){
     s.ok('the station screen',/Nobody is working on this station/.test(a.text())&&/Every save still asks for the PIN/.test(a.text()));
     a.press('Type your PIN اپنا پن لکھیں');await until(a.box,'box');a.press(a.R('qcsPeople()[0].name'));a.type('4321');a.key('Enter');
     await until(()=>/is working now$/.test((a.cls('qcs-pinwho')[0]||{textContent:''}).textContent)&&!a.box(),'signed in');
-    s.eq('it only remembers who: no stamp is kept',[a.R('qcsWho().employeeId'),a.R('Object.keys(_qcv1PinCache).length')],[ids[0],0]);
+    s.eq('it only remembers who: no stamp is kept',[a.R('qcsWho().employeeId'),/stamp/.test(J(a.ss.m))],[ids[0],false]);
     a.press('Change person بندہ بدلیں');s.eq('change person clears it',a.R('qcsWho()'),null);
     a.ss.clear();
 

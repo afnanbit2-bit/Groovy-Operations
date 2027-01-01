@@ -151,6 +151,8 @@ module.exports=async function(){
     await a.go('mg-pins');a.press('Reset PIN of '+x.name);a.press('Cancel');s.eq('cancel: nothing sent',a.posts.length,n);
     a.press('Reset PIN of '+x.name);a.dom.click(a.dom.all(a.dlg(),q=>q.tagName==='BUTTON'&&q.textContent==='Reset PIN')[0]);await until(()=>/New PIN: /.test(a.text()),'the new PIN box');s.eq('reset: this person, once',a.posts.filter(p=>p.action==='reset').map(p=>p.employeeId),[x.employeeId]);
     a.type('INPUT','12');a.press('Save new PIN');s.ok('too short',/A PIN is 4 to 6 digits/.test(a.text()));
+    s.ok('the rule stands by the boxes',/Not one digit repeated, not a run like 1234 or 4321, not a repeated pair/.test(a.text()));
+    for(const p of['1111','4321','7890','1212']){a.type('INPUT',p);a.type('INPUT',p,1);a.press('Save new PIN');s.ok('too easy to guess: '+p,/too easy to guess/.test(a.text())&&!a.posts.some(q=>q.action==='set'));}
     a.type('INPUT','8642');a.type('INPUT','8643',1);a.press('Save new PIN');s.ok('not the same twice',/not the same/.test(a.text())&&!a.posts.some(p=>p.action==='set'));
     a.type('INPUT','8642',1);const boxes=a.dom.all(a.dlg(),q=>q.tagName==='INPUT');s.ok('password boxes',boxes.every(b=>b.type==='password'));a.twice('Save new PIN');await until(()=>a.posts.some(p=>p.action==='set')&&!a.dlg(),'the new PIN');
     const set=a.posts.filter(p=>p.action==='set');s.eq('set: this person, this PIN, once',set.map(p=>[p.employeeId,p.pin]),[[x.employeeId,'8642']]);

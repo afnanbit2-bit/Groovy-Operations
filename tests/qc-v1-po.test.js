@@ -79,8 +79,9 @@ module.exports=async function(){
     s.eq('void an entry',await one('mustafa','PO-505',ent('Void: Sorted'),'Void entry','voidEntry',{status:'void'},'the void'),'po_qc_entries/PO-505-D'+W);
     s.eq('undo',await one('mustafa','PO-505',ent('Undo: '),'Undo rework','undo',{status:'live'},'the undo'),'po_qc_entries/PO-505-U'+W);
     s.eq('reopen',await one('afnan','PO-508',a=>a.press('Reopen'),'Reopen PO','reopen',{status:'reopened'},'the reopen'),'po_qc_recon/PO-508');
-    const a=load('qcteam',{entries:ENTRIES()});await a.go('po','PO-505');ent('Void: Sorted')(a);s.ok('with a PIN: says the name is not stored on a void yet',/a void cannot keep your name yet: it shows the login/.test(a.dlg().textContent));
-    const b=load('mustafa');await b.go('po','PO-505');b.press('Void Lot 1');s.ok('on a manager\'s own login the login is the person: not said',!/cannot keep your name/.test(b.dlg().textContent)&&!/with who/.test(b.dlg().textContent));
+    const a=load('qcteam',{entries:ENTRIES()});await a.go('po','PO-505');a.press('Void Lot 1');s.ok('the history keeps who did it: no word about the login',/The history keeps who did it/.test(a.dlg().textContent)&&!/shows the login/.test(a.dlg().textContent));
+    s.eq('an older PO keeps the login: said',[a.R("qcsNameNote({flow:1},'the void')"),a.R("qcsNameNote({flow:2},'the void')")],['This is an older PO: your PIN is checked, but the void shows the login, not your name.','']);
+    const b=load('mustafa');await b.go('po','PO-505');b.press('Void Lot 1');s.ok('on a manager\'s own login the login is the person: not said',!/shows the login/.test(b.dlg().textContent));
   }
 
   s.section('a closed PO says how it was closed, never what is to go');

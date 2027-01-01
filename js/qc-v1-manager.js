@@ -295,9 +295,10 @@ function _qcsmaPinSet(x){
   const go=qcsBtn('Save new PIN',{big:true}),row=qcsSaveRow(go,key);
   row.insertBefore(qcsBtn('Cancel',{kind:'outline',big:true,on:function(){dlg.close();}}),go);
   const dlg=qcsDialog({title:'New PIN: '+x.name,text:'Let '+x.name+' type it, or tell them the PIN. It is not shown here and cannot be looked up later.',onClose:wipe,
-    body:[qcsField('New PIN',a,{hint:'4 to 6 digits.'}),qcsField('New PIN again',b),err,row]});
+    body:[qcsField('New PIN',a,{hint:'4 to 6 digits. Not one digit repeated, not a run like 1234 or 4321, not a repeated pair.'}),qcsField('New PIN again',b),err,row]});
   go.addEventListener('click',function(){
     if(!/^\d{4,6}$/.test(a.value)){say('A PIN is 4 to 6 digits.');return;}
+    if(qcfPinObvious(a.value)){say(QCF_PIN_OBVIOUS_MESSAGE);a.value='';b.value='';a.focus();return;}
     if(a.value!==b.value){say('The two PINs are not the same. Type them again.');b.value='';return;}
     return qcsSave({btn:go,key:key,label:'To set a PIN',toast:'New PIN saved for '+x.name+'.',run:function(){const v=a.value;return qcv1PinAdmin.set(x.id,v).then(function(r){wipe();return r;},function(e){wipe();throw e;});},
       done:function(){dlg.close();qcsmaPins(true);}});

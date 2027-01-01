@@ -1,14 +1,14 @@
 /* QC flow v1 screens: the Packing Team (Packing work, STN draft, B-stock cartons) and Older POs. Contract and builders: js/qc-v1-ui.js. Names qcsPk / _qcsPk.
    THE SAVES ARE TODAY'S WRITERS (js/production.js), called with what they read:
      bookTransfer(fbKey,{pin})      reads #bc-in-<size>                      -> STN + PDF. The stamp is kept for a new-style PO only.
-     bstockAssign(fbKey,size)       reads #bs-qty-<fbKey>-<size>, #bs-carton-<fbKey>-<size>   NO stamp: the record shows the login, and the screen says so.
-     bstockTransferCarton(id)       asks poAsk first, NO stamp (same).
+     bstockAssign(fbKey,size,{pin}) reads #bs-qty-<fbKey>-<size>, #bs-carton-<fbKey>-<size>. A new-style PO is refused without the stamp; the line keeps the person.
+     bstockTransferCarton(id)       asks poAsk first, NO stamp: the record shows the login, and the screen says so.
      packRecord(fbKey,{pin})        reads #pack-in-<size>; older POs only.
    They answer with a toast and return nothing: qcsEar (js/qc-v1-ui.js) turns it into {ok, ...}, and the qcsCheck kinds below ask the server when the answer got lost.
    A booking of a new-style PO has its own id while the page lives (js/production.js _qcIdem), so a second press finds the first; after a reload only the question to the server does. Urdu: from the approved design, NOT checked by a reader of Urdu. */
 
 const QCS_PK_LATELY=8,QCS_PK_OLDER_STEP=10,QCS_PK_CARTON_STEP=12;
-const QCS_PK_NO_NAME='Your PIN is checked, but the carton record cannot keep your name yet: it shows the login.';
+const QCS_PK_NO_NAME='Your PIN is checked, but the transfer record cannot keep your name yet: it shows the login.';
 
 /* ── is that save on the server? (the kinds of qcsCheck) ─────────────── */
 // pieces per size as one text, whatever the order
@@ -25,7 +25,8 @@ qcsCheck('receipt',function(d){return _qcsPkFind(d,'packingReceipts','receiptId'
 qcsCheck('box',async function(d){
   const rows=await _bstockFreshItems('poId',d.po);
   if(!rows)throw new Error('not read from the server');
-  const i=rows.filter(function(x){return x.assignedBy===d.name&&x.size===d.size&&Number(x.qty)===d.qty&&x.ts>=d.local-1000&&(d.carton==='__new__'||x.cartonId===d.carton);})[0];   // the writer stamps the clock of this PC
+  const p=d.named?qcfPerson(d.emp):null,who=p?qcfStampByName(p,_qcsUser()):d.name;   // a new-style PO keeps the person of the PIN
+  const i=rows.filter(function(x){return x.assignedBy===who&&x.size===d.size&&Number(x.qty)===d.qty&&x.ts>=d.since-2000&&(d.carton==='__new__'||x.cartonId===d.carton);})[0];
   return i?{saved:true,res:{id:i.cartonId}}:{saved:false};
 });
 qcsCheck('cartonout',async function(d){const c=await qcsFresh('bstock_cartons',d.id);return{saved:!!c&&c.status==='transferred'};});
@@ -190,7 +191,7 @@ function _qcsPkStn(host,arg){
         });
     });
     host.appendChild(qcsSaveRow(b,key));
-    if(po.flow!==2&&_qcsPinNeeded())host.appendChild(qcsEl('p','qcs-ro','This is an older PO: your PIN is checked, but the note shows the login, not your name.'));
+    const older=qcsNameNote(po,'the note');if(older)host.appendChild(qcsEl('p','qcs-ro',older));
   }
   if(groups.length)host.appendChild(qcsCard({title:'Notes booked for '+po.id,desc:'Booked means a claim until Fulfilment counts it.',body:_qcsPkStnRows(groups.map(function(g){return{po:po,g:g};}))}));
   host.appendChild(qcsAct(back('Choose another PO','pk-stn'),back('Packing work','pk-home')));
@@ -203,14 +204,15 @@ function _qcsPkBoxDlg(po,z,n){
   const open=allBstockCartons.filter(function(c){return c.status!=='transferred';}).sort(function(a,b){return(b.no||0)-(a.no||0);});
   const s=qcsSelect({value:'',label:'Carton',options:[{v:'',label:'Choose a carton'}].concat(open.map(function(c){return{v:c._id,label:c.id};}),[{v:'__new__',label:'+ New carton'}]),on:function(v){d.c=v;_qcsPkSay(msg,'');}});s.id='bs-carton-'+po.fbKey+'-'+z;
   const b=qcsBtn('Box',{big:true,disabled:!qcsCanSave()});
-  const dlg=qcsDialog({title:'Box B-stock: '+po.id+', size '+z,text:_qcsPkPcs(n)+' waiting for a carton.',body:[qcsField('Pieces into the carton',q),qcsField('Carton',s),msg,qcsSaveRow(b,key),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_PK_NO_NAME):null]});
+  const older=qcsNameNote(po,'the carton line');
+  const dlg=qcsDialog({title:'Box B-stock: '+po.id+', size '+z,text:_qcsPkPcs(n)+' waiting for a carton.',body:[qcsField('Pieces into the carton',q),qcsField('Carton',s),msg,qcsSaveRow(b,key),older?qcsEl('p','qcs-ro',older):null]});
   b.addEventListener('click',function(){
     const k=_qcsPkWhole(d.n);
     const e=k===null?'Type a whole number.':!k?'Type how many pieces go in.':k>n?'Only '+n+' waiting, you typed '+k+'.':!d.c?'Choose a carton, or a new one.':'';
     _qcsPkSay(msg,e);if(e)return;
     qcsSave({btn:b,key:key,label:'To box '+_qcsPkPcs(k)+' of '+po.id+', size '+z,
-      check:{kind:'box',po:po.id,size:z,qty:k,carton:d.c},
-      run:async function(){const x=await qcsEar(function(){return window.bstockAssign(po.fbKey,z);},{ok:/→ (CTN-\d+)/});return x.ok?{ok:true,id:x.m[1]}:x;},
+      check:{kind:'box',po:po.id,size:z,qty:k,carton:d.c,named:po.flow===2},
+      run:async function(pin){const x=await qcsEar(function(){return window.bstockAssign(po.fbKey,z,{pin:pin});},{ok:/→ (CTN-\d+)/});return x.ok?{ok:true,id:x.m[1]}:x;},
       toast:function(x){return(x.already?'It was boxed already, into ':'Boxed into ')+x.id+'.';},done:function(){dlg.close();}});
   });
 }

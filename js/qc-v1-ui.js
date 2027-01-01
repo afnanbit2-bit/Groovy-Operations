@@ -24,6 +24,7 @@
    qcsDataGate(host, d)            draws loading / error + Retry for a d that is not ok and answers false; true = go on. NEVER show an unread figure as 0.
    qcsUnread(d) qcsUnreadAlert(rows)   the POs of qcsData() that could not be read, and the sentence that lists them.
    qcsClosed(rc, recon)   how a PO was closed: {word, by, off}.
+   qcsNameNote(po, what)  '' or the sentence that an older PO keeps the login, not the person.
    qcsDueText(due)                 'Due Thu 7 Jan.' | 'Late: was due Thu 7 Jan.' | 'No due date until the first lot arrives.'
    qcsSave({btn, key, label, run(pin), check, lock?, saved(res)?, done(res)?, fail(res)?, toast?})   THE ONLY WAY A SCREEN SAVES. -> Promise<res>
         run    calls the writer and returns its {ok:true,...} | {ok:false, error, code}; pass `pin` on as opts.pin (undefined for a manager's own login).
@@ -76,7 +77,6 @@ const QCS_WHO_KEY='grvy_qcs_who';
 const QCS_PARK_MS=1000;
 const QCS_SLOW_MS=15000;
 const QCS_LIMIT_MS=30000,QCS_CHECK_MS=15000,QCS_GONE_MS=120000;   // a save; the question to the server; after this a try that never answered is given up
-const QCS_VOID_NO_NAME='Your PIN is checked, but a void cannot keep your name yet: it shows the login.';
 const QCS_UNSURE_KEY='grvy_qcs_unsure';
 
 const _qcsDefs={};
@@ -369,6 +369,8 @@ function qcsDueText(due){
   return due.status!=='closed'&&typeof due.daysLeft==='number'&&due.daysLeft<0?'Late: was due '+qcsDayText(due.due)+'.':'Due '+qcsDayText(due.due)+'.';
 }
 
+// The writers keep the person of the PIN on a new-style PO only. -> the sentence for an older one, or ''. what: 'the note', 'the void'
+function qcsNameNote(po,what){return _qcsPinNeeded()&&(!po||po.flow!==2)?'This is an older PO: your PIN is checked, but '+what+' shows the login, not your name.':'';}
 // How a PO was closed, from its receiving record: nothing is "to go" any more. -> {word:'Closed 13 short', by:'Closed on … by …. Cause: …. Reason: …', off:1 when not exact}
 function qcsClosed(rc,recon){
   const m=qcdCloseMath(rc),r=recon||{},o=(Array.isArray(r.overrides)?r.overrides:[]).filter(function(x){return x&&x.kind==='close_short';}).slice(-1)[0],who=r.closedByName||r.closedBy;
@@ -670,7 +672,7 @@ function _qcsPinSend(){
 }
 function _qcsPinSay(r){
   const D=_qcsPin;if(!D)return;
-  const next={wrong:' 5 wrong tries lock it.',locked:' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
+  const next={wrong:' 5 wrong tries lock it, also with right ones in between. The count starts again after 24 hours without a wrong try.',locked:' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
   D.checking=false;D.bad=true;D.msg=(r.error||'The PIN check failed. Try again.')+next;
   _qcsPinPaint();
 }
