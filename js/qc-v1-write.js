@@ -162,11 +162,13 @@ function qcv1LotProblem(po,u,bundles,sizes){
 }
 
 /* ── the missing-bundle decision ──────────────────────────────────────────────────────────────────────────── */
-const QCV1_BUNDLE_DECISIONS=Object.freeze(['hold','ask_production','close_short']);
+const QCV1_BUNDLE_DECISIONS=QCF_BUNDLE_DECISIONS;   // hold, ask_production, close_short, found, remake (one list, js/qc-flow.js)
 // po = the PO (its id is po.id or po.fbKey), missing = the bundle numbers that were ticketed and never received (qcv1MissingFor gives them), decision,
 // note (5+ characters), stamp = {employeeId, stamp} like every save. Writes ONE pos history row type qc_bundle_decision, data {decision, bundles, note}:
 // exactly what the v2 rules accept (isQcFloor + isQcManager, or the PO managers' own history rule). Only the QC manager, the Operations Manager or an owner.
 // opts {now, rand, tickets, received} (tickets + received: the list is checked against qcfMissingBundles). -> {ok, id, ...} | {ok:false, code, error}
+// found: opts.found = [{id, size}] (the bundle numbers that turned up, each one of `missing`; the writer counts nothing, the pieces are counted as a lot like any other);
+// data.found keeps them. remake: production makes the bundle again; data.expected 'later' marks it as expected, again nothing is counted here.
 window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts){
   const o=opts||{},fail=function(code,error){return{ok:false,code:code,error:error};};
   const u=typeof session!=='undefined'&&session?session.u:'';
@@ -185,6 +187,17 @@ window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was saved.');
   const ctx={u:u,name:who.byName||session.name,now:now,rand:o.rand};
   const data={decision:decision,bundles:list.map(function(b){return typeof b==='number'?b:String(b).slice(0,40);}),note:why};
+  if(decision==='found'){
+    const fl=Array.isArray(o.found)?o.found:[],named={};list.forEach(function(b){named[String(b)]=true;});
+    if(!fl.length)return fail('invalid','Name the bundles that turned up: their number and size.');
+    for(let i=0;i<fl.length;i++){
+      const f=fl[i],id=f&&(typeof f.id==='string'||typeof f.id==='number')?String(f.id):'',sz=f&&typeof f.size==='string'?f.size.trim():'';
+      if(!id||named[id]!==true)return fail('invalid','Bundle '+(id||(i+1))+' is not one of the missing bundles.');
+      if(!sz||sz.length>10)return fail('invalid','Bundle '+id+' needs its size.');
+    }
+    data.found=fl.map(function(f){return{id:String(f.id).slice(0,40),size:String(f.size).trim()};});
+  }
+  if(decision==='remake')data.expected='later';
   if(who.employeeId){data.employeeId=who.employeeId;}
   const h=phBuildHistoryRow({type:'qc_bundle_decision',from:'',to:decision,reason:why,data:data},ctx);
   if(h.error)return fail('invalid',h.error);
@@ -295,3 +308,85 @@ window.qcUndoRework=async function(entryId,reason,opts){
 function qcv1AskPin(u,pin,now){return qcv1On(u)?(qcv1Who(u,pin,now).error||null):null;}
 // who asked, for po.qcAsk: {byName, employeeId} when a person stamped it, else null (the ask keeps its old fields).
 function qcv1AskWho(u,pin,now){if(!qcv1On(u))return null;const w=qcv1Who(u,pin,now);return w.error||!w.employeeId?null:{byName:w.byName,employeeId:w.employeeId};}
+
+/* ── bundle checks on a lot (item: the eight checks + the measurement) ─────────────────────────────────────────── */
+// Called by phQcAddLot (js/ph-qc-write.js) with opts.checks. null = not the new way, or no checks given. checks = [{bundle, checks:{<id>:{ok,note?,measures?}}, fault?, doubt?}] (one per
+// bundle of the lot). bundles = the cleaned list [{id,size,qty}]. Every bundle of the lot needs its answers (all eight); a failed or doubtful bundle needs a fault type.
+// -> {bundles:[{id,size,qty,k,m,...}], failed:[ids]} | {error}. The extra keys live inside the bundle item: no new rule (see qcfBundleCheckEncode).
+function qcv1LotBundles(po,u,bundles,checks,tolInches){
+  if(!_qcv1Flow2(po)||!qcv1On(u)||checks===undefined||checks===null)return null;
+  if(!Array.isArray(checks))return{error:'The bundle checks must be a list, one answer sheet per bundle.'};
+  if(!Array.isArray(bundles)||!bundles.length)return{error:'Checks need the bundle numbers of the lot.'};
+  const by={};
+  for(let i=0;i<checks.length;i++){
+    const c=checks[i],id=c&&(typeof c.bundle==='string'||typeof c.bundle==='number')?String(c.bundle):'';
+    if(!id)return{error:'Answer sheet '+(i+1)+' has no bundle number.'};
+    if(Object.prototype.hasOwnProperty.call(by,id))return{error:'Bundle '+id+' has two answer sheets.'};
+    by[id]=c;
+  }
+  const out=[],failed=[],names={};
+  for(let i=0;i<bundles.length;i++){
+    const b=bundles[i];names[String(b.id)]=true;
+    const c=by[String(b.id)];
+    if(!c)return{error:'Bundle '+b.id+' has no checks. Answer all eight for every bundle of the lot.'};
+    const e=qcfBundleCheckEncode(c,tolInches);
+    if(!e.ok)return{error:'Bundle '+b.id+': '+e.errors[0]};
+    if(!e.passed)failed.push(String(b.id));
+    out.push(Object.assign({},b,e.value));
+  }
+  const extra=Object.keys(by).filter(function(k){return names[k]!==true;});
+  if(extra.length)return{error:'Checks were given for bundle '+extra[0]+', which is not in this lot.'};
+  return{bundles:out,failed:failed};
+}
+
+/* ── the sort: a fault type on every bucket that is not plain QC Passed ──────────────────────────────────── */
+// Called by window.qcRecord (js/production.js) BEFORE the transaction. entries = [{kind, qty}] (the buckets with pieces), fault = a fault type (applies to every bucket that is not
+// passed) or a map {bucket: fault type}. null = not the new way. -> {faults:{<bucket>:type}, summary, single} | {error}
+// The rows kept on the PO carry `fault` per row; the entry document carries `fault` (the one type, or 'mixed') and the list in its note. No new rule: fault and note are allowed keys.
+function qcv1SortFault(po,u,entries,fault){
+  if(!_qcv1Flow2(po)||!qcv1On(u))return null;
+  const faults={},kinds=[];
+  for(let i=0;i<entries.length;i++){
+    const k=entries[i].kind;if(k==='passed')continue;
+    const t=fault!==null&&typeof fault==='object'?fault[k]:fault;
+    if(QCF_FAULT_TYPES.indexOf(t)<0)return{error:'Pieces that are not plain QC Passed need a fault type ('+k+'): '+QCF_FAULT_TYPES.join(', ')+'. Nothing was saved.'};
+    faults[k]=t;kinds.push(k);
+  }
+  const types=kinds.map(function(k){return faults[k];}).filter(function(t,i,a){return a.indexOf(t)===i;});
+  return{faults:faults,summary:kinds.map(function(k){return k+':'+faults[k];}).join(' '),single:types.length===1?types[0]:(types.length>1?'mixed':'')};
+}
+
+/* ── the packing side: the stamp on the STN booking and the Older POs receipt ────────────────────────────── */
+// where 'stn' = window.bookTransfer (a new-style PO only); 'older' = window.packRecord (an older PO: the writer refuses a new-style PO itself). null = nothing to do (switch off,
+// or the other kind of PO), else {employeeId, byName, tag, role} or {error}. The Packing Team login needs a stamp; a manager's own login need not bring one.
+function qcv1PackWho(po,u,pin,now,where){
+  if(!po||typeof po!=='object'||!qcv1On(u))return null;
+  if(where==='stn'&&!_qcv1Flow2(po))return null;
+  if(where==='older'&&_qcv1Flow2(po))return null;
+  return qcv1Who(u,pin,now);
+}
+
+/* ── due date, for a screen to read ───────────────────────────────────────────────────────────────────────── */
+// po, recon (po_qc_recon doc or null), lots (the PO's po_qc_lots docs, a lot may come as {data}), policy (or undefined), today (ms or day). The QC clock starts at the FIRST LOT day
+// (earliest live lot: its `day`, else its `at`; ph-write.js phQcBuildLot) + the delay target in working days. Amber at >=3 working days after the first lot; red at the policy's
+// stuck-after days, counted from the first lot too. No lot yet = NO due date and nothing can be late (no cut-lock or cut-date fallback).
+// -> {due:'YYYY-MM-DD'|null, status:'not_started'|'ok'|'amber'|'red'|'closed'|null, daysLeft:number|null (negative = late), from:'first_lot'|'', label?}
+function qcv1DueInfo(po,recon,lots,policy,today){
+  const none={due:null,status:null,daysLeft:null,from:''};
+  if(!po||typeof po!=='object'||typeof phDay!=='function')return none;
+  let first=null;
+  (Array.isArray(lots)?lots:[]).forEach(function(l){
+    const x=l&&l.data&&typeof l.data==='object'?l.data:l;
+    if(!x||typeof x!=='object'||x.status==='void')return;
+    const d=phDay(x.day!==undefined?x.day:x.at);
+    if(d&&(first===null||d<first))first=d;
+  });
+  const t=phDay(today);
+  if(!t)return none;
+  const st=qcfDueStatus(first,t,policy);
+  if(!first)return{due:st.due,status:st.status,daysLeft:null,from:'',label:st.label};
+  if(!st||!st.due)return none;
+  const left=phDaysBetween(t,st.due);
+  if(recon&&recon.status==='closed')return{due:st.due,status:'closed',daysLeft:null,from:'first_lot'};
+  return{due:st.due,status:st.status,daysLeft:left,from:'first_lot'};
+}

@@ -477,7 +477,7 @@ function _qcbDr(){
   if(_qcbD&&_qcbD.u===u)return _qcbD;
   let d=null;try{d=JSON.parse(localStorage.getItem('qcb_draft_'+u)||'null');}catch(e){}
   if(!d||!(Date.now()-d.at<2*86400000))d={};
-  _qcbD={u,sort:d.sort||{},back:d.back||{},box:d.box||{},old:d.old||{qty:'1'},oback:d.oback||{},f:d.f||{}};
+  _qcbD={u,sort:d.sort||{},back:d.back||{},box:d.box||{},old:d.old||{qty:'1'},oback:d.oback||{},f:d.f||{},ty:d.ty||{}};
   return _qcbD;
 }
 function _qcbKeep(){try{localStorage.setItem('qcb_draft_'+_qcbD.u,JSON.stringify(Object.assign({at:Date.now()},_qcbD)));}catch(e){}}
@@ -506,7 +506,10 @@ function qcbSortTake(fbKey,size,entries){
   }
   return out;
 }
-function qcbSortDone(fbKey,size){const D=_qcbDr();delete D.sort[fbKey+'|'+size];QC_BUCKETS.forEach(b=>delete D.f['s|'+fbKey+'|'+size+'|'+b.key]);_qcbKeep();}
+function qcbSortDone(fbKey,size){const D=_qcbDr();delete D.sort[fbKey+'|'+size];QC_BUCKETS.forEach(b=>{const k='s|'+fbKey+'|'+size+'|'+b.key;delete D.f[k];delete D.ty[k];});_qcbKeep();}
+// QC flow v1 asks one fault type for each group that did not pass: that of our labels, else the chosen one.
+function qcbSortTypes(fbKey,size){const o={};QC_BUCKETS.forEach(b=>{const k='s|'+fbKey+'|'+size+'|'+b.key;if(b.key!=='passed')o[b.key]=qcbV1Type(_qcbFaultsOf(k))||_qcbDr().ty[k]||'other';});return o;}
+window.qcbWithPin=async(fn,fbKey)=>{const pin=await qcsPin();if(pin!==null)return window[fn](fbKey,pin?{pin}:{});};
 // For bstockAssign: the faults of the pieces that go into the carton -> {faults} or {error}
 function qcbBoxTake(po,size,qty){
   const key='x|'+po.fbKey+'|'+size,d=_qcbDr().f[key];
@@ -543,7 +546,7 @@ function _qcbEditorIn(key){
   const over=fs.find(x=>_qcbNum(x.n)>q);
   if(q&&over)h+='<p class="qcb-warnline" role="alert">'+_qcbIcon(_QCB_I.warn)+'<span>"'+_qcbE(over.f)+'" is on more pieces than there are ('+q+').</span></p>';
   else if(q&&!fs.length)h+='<p class="qcb-warnline">'+_qcbIcon(_QCB_I.warn)+'<span>No fault chosen yet.</span></p>';
-  if(q&&key.slice(0,2)==='b|'&&qcsV1())h+=_qcbTypeHTML(key,fs);
+  if(q&&/^[bs]\|/.test(key)&&qcsV1())h+=_qcbTypeHTML(key,fs);
   if(open){
     const chosen=fs.map(x=>qcbFaultKey(x.f));
     h+='<div class="qcb-pal"><div class="qcb-fs">'+qcbFaultLabels(allPOs,allBstockItems).filter(f=>chosen.indexOf(qcbFaultKey(f))<0).map(f=>_qcbFault(f,'data-qcb="fadd" data-k="'+_qcbE(key)+'" data-v="'+_qcbE(f)+'"','button')).join('')+'</div>'
@@ -556,9 +559,9 @@ function _qcbEditorIn(key){
 }
 // The fault type of QC flow v1 under the faults of a failed repair: said when our label has one, asked when not. The chosen one is the first option, as in _qcbCarton.
 function _qcbTypeHTML(key,fs){
-  const t=qcbV1Type(fs),slot=key.slice(2);if(t)return'<p class="qcb-dim">Counts as: '+QCB_V1_WORDS[t]+'</p>';
-  const v=(_qcbDr().back[slot]||{}).type||'other',all=[v].concat(QCF_FAULT_TYPES.filter(x=>x!==v)),id='qcb-ty-'+_qcbId(key);
-  return'<label class="qcb-num qcb-sel" for="'+id+'"><span>What kind of fault is it?</span><select id="'+id+'" data-qcb="ftype" data-k="'+_qcbE(slot)+'">'+all.map(x=>'<option value="'+x+'">'+_qcbE(QCB_V1_WORDS[x]||x)+'</option>').join('')+'</select></label>';
+  const t=qcbV1Type(fs);if(t)return'<p class="qcb-dim">Counts as: '+QCB_V1_WORDS[t]+'</p>';
+  const v=_qcbDr().ty[key]||'other',all=[v].concat(QCF_FAULT_TYPES.filter(x=>x!==v)),id='qcb-ty-'+_qcbId(key);
+  return'<label class="qcb-num qcb-sel" for="'+id+'"><span>What kind of fault is it?</span><select id="'+id+'" data-qcb="ftype" data-k="'+_qcbE(key)+'">'+all.map(x=>'<option value="'+x+'">'+_qcbE(QCB_V1_WORDS[x]||x)+'</option>').join('')+'</select></label>';
 }
 // An open carton for the pieces. The chosen one is always the FIRST option: js/qc-dept.js holds back live updates while a select stands on a later one.
 function _qcbCartonPick(v){
@@ -819,9 +822,9 @@ async function _qcbBackSave(d){
   const F=qcbFaultsClean(failed?_qcbFaultsOf('b|'+d.k):[],failed);if(F.error){showToast(F.error,true);return;}
   if(!b.op){b.op='RWR-'+Date.now()+'-'+_qcRand4();_qcbKeep();}   // kept until it is saved: a second press finds the first
   const pin=await qcsPin();if(pin===null)return;
-  const ok=await window.qcResolveRework(d.po,null,Object.assign({size:d.size,src:d.k.slice(0,i),round:Number(d.k.slice(i+1)),fixed,failed,again,faults:F.faults,opId:b.op},qcsV1()?{pin,type:b.type}:{}));
+  const ok=await window.qcResolveRework(d.po,null,Object.assign({size:d.size,src:d.k.slice(0,i),round:Number(d.k.slice(i+1)),fixed,failed,again,faults:F.faults,opId:b.op},qcsV1()?{pin,type:_qcbDr().ty['b|'+d.k]}:{}));
   if(ok!==true)return;
-  const D=_qcbDr();delete D.back[d.k];delete D.f['b|'+d.k];_qcbKeep();_qcbPaintSort();
+  const D=_qcbDr();delete D.back[d.k];delete D.f['b|'+d.k];delete D.ty['b|'+d.k];_qcbKeep();_qcbPaintSort();
 }
 const _QCB_DO={
   view:d=>window.bstockTab(d.v),filters:()=>{_qcbS.filters=!_qcbS.filters;_qcbPaintB();},
@@ -830,7 +833,7 @@ const _QCB_DO={
   more:d=>{_qcbS.n[d.k]=_qcbCap(d.k)+25;_qcbPaintB();},
   fopen:d=>{_qcbS.pal=_qcbS.pal===d.k?'':d.k;_qcbS.near=null;_qcbS.word='';_qcbPaintEd(d.k);},fadd:d=>qcbFaultAdd(d.k,d.v),fnew:d=>qcbFaultNew(d.k),
   fdrop:d=>{const l=_qcbFaultsOf(d.k);l.splice(Number(d.i),1);_qcbSetFaults(d.k,l);_qcbPaintEd(d.k);_qcbFocus('qcb-fo-'+_qcbId(d.k));},
-  size:d=>window.qcPickSize(d.v),sortsave:async d=>{const pin=await qcsPin();if(pin!==null)window.qcRecord(d.k,pin?{pin}:{});},backsave:d=>_qcbBackSave(d),againundo:d=>window.qcbAgainUndo(d.po,d.id),fixundo:d=>window.qcbFixUndo(d.po,d.id),
+  size:d=>window.qcPickSize(d.v),sortsave:async d=>{const pin=await qcsPin();if(pin!==null)window.qcRecord(d.k,Object.assign(pin?{pin}:{},qcsV1()?{fault:qcbSortTypes(d.k,_qcSize)}:{}));},backsave:d=>_qcbBackSave(d),againundo:d=>window.qcbAgainUndo(d.po,d.id),fixundo:d=>window.qcbFixUndo(d.po,d.id),
   box:d=>window.bstockAssign(d.po,d.size),boxedit:d=>{_qcbS.edit=d.k;_qcbPaintB();},
   oldset:d=>{const o=_qcbDr().old;o[d.f]=d.v;o.op='';_qcbKeep();_qcbPaintB();},
   oldart:d=>{_qcbS.pick=null;Object.assign(_qcbDr().old,{code:d.v,name:d.n,known:true,size:d.size||'',qty:'1',result:'',op:''});_qcbKeep();_qcbPaintB();},
@@ -846,7 +849,7 @@ function _qcbEvent(ev){
     else if(act==='fword'&&ev.key==='Enter'){ev.preventDefault();qcbFaultNew(d.k);}
     return;
   }
-  if(act==='ftype'&&ev.type==='change'){const D=_qcbDr();(D.back[d.k]=D.back[d.k]||{}).type=el.value;_qcbKeep();el.insertBefore(el.options[el.selectedIndex],el.firstChild);el.selectedIndex=0;return;}
+  if(act==='ftype'&&ev.type==='change'){_qcbDr().ty[d.k]=el.value;_qcbKeep();el.insertBefore(el.options[el.selectedIndex],el.firstChild);el.selectedIndex=0;return;}
   if(act==='carton'&&ev.type==='change'){
     const D=_qcbDr();if(d.s==='old')D.old.carton=el.value;else (D[d.s][d.k]=D[d.s][d.k]||{}).carton=el.value;_qcbS.carton='';_qcbKeep();
     [...el.options].forEach(o=>{if(o.value===el.value)el.insertBefore(o,el.firstChild);});el.selectedIndex=0;

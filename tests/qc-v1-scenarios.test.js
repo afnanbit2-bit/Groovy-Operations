@@ -176,7 +176,7 @@ module.exports=async function(){
   }
 
   // 8 ─ due date
-  s.section('8. EX-1008 due date: live Thursday 7 Jan 2027');
+  s.section('8. EX-1008 due date: first lot Thursday 7 Jan 2027');
   {
     const st=(live,today)=>J('qcfDueStatus("'+live+'","'+today+'")');
     s.eq('7 Jan 2027 is a Thursday',new Date('2027-01-07T00:00:00Z').getUTCDay(),4);
@@ -184,6 +184,7 @@ module.exports=async function(){
     const expect=[['2027-01-07','ok',0,0],['2027-01-08','ok',1,1],['2027-01-09','ok',2,2],['2027-01-10','ok',2,3],['2027-01-11','amber',3,4],['2027-01-13','amber',5,6],['2027-01-14','red',6,7],['2027-01-20','red',11,13]];
     for(const [d,status,wd,cd] of expect){const r=st('2027-01-07',d);s.ok(d+': '+status+' (workdays '+wd+', calendar '+cd+')',r.status===status&&r.workdays===wd&&r.days===cd);}
     s.ok('stuckDays passed through: stuckDays 4 makes 11 Jan red',J('qcfDueStatus("2027-01-07","2027-01-11",{stuckDays:4})').status==='red');
+    s.ok('no first lot: not_started, no due date, never late',(r=>r.status==='not_started'&&r.due===null&&r.daysLeft===null&&r.label==='Starts when the first lot arrives')(J('qcfDueStatus(null,"2027-03-01")')));
     s.ok('default policy stuckDays is 7, delay target 3',J('QCF_POLICY_DEFAULTS.stuckDays')===7&&J('QCF_POLICY_DEFAULTS.delayTargetDays')===3);
   }
 

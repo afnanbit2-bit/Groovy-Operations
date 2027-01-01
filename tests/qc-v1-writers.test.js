@@ -121,17 +121,17 @@ module.exports=async function(){
   s.section('ON: sort (disposition) is stamped');
   await q.refresh();
   const e0=nE();
-  r=await q.dispose('PO-401','S',{passed:4,rafu:4});
+  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{fault:'stitching'});
   s.ok('a sort with no stamp is refused, nothing written',!r.ok&&/PIN/.test(r.msg)&&nE()===e0,r.msg);
-  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:stampFor('haris','qcteam',CLOCK.t-1)});
+  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:stampFor('haris','qcteam',CLOCK.t-1),fault:'stitching'});
   s.ok('an expired stamp is refused',!r.ok&&/PIN/.test(r.msg),r.msg);
-  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:stampFor('rida','packing')});
+  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:stampFor('rida','packing'),fault:'stitching'});
   s.ok('a stamp for another login is refused',!r.ok&&/another login/.test(r.msg),r.msg);
-  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:HQ()});
+  r=await q.dispose('PO-401','S',{passed:4,rafu:4},{pin:HQ(),fault:'stitching'});
   s.ok('a sort with a valid stamp saves',r.ok,r.msg);
   const dk=S.colKeys('po_qc_entries').filter(k=>/-D-/.test(k)).pop(),de=S.get(dk);
-  s.ok('the sort entry names the person (byName, note tag); the rows on the PO name them too',de.type==='disp'&&de.by==='qcteam'&&de.byName==='Haris (QC Team)'&&de.note==='[emp EMP-PLACEHOLDER-haris]'&&S.get('pos/PO-401').qcDispositions.every(x=>x.by==='Haris (QC Team)'&&x.emp==='EMP-PLACEHOLDER-haris'),J(de));
-  r=await q.dispose('PO-401','M',{passed:5,washing:4},{pin:stampFor('rida','qcteam')});
+  s.ok('the sort entry names the person (byName, note tag); the rows on the PO name them too',de.type==='disp'&&de.by==='qcteam'&&de.byName==='Haris (QC Team)'&&de.note==='rafu:stitching [emp EMP-PLACEHOLDER-haris]'&&de.fault==='stitching'&&S.get('pos/PO-401').qcDispositions.every(x=>x.by==='Haris (QC Team)'&&x.emp==='EMP-PLACEHOLDER-haris'),J(de));
+  r=await q.dispose('PO-401','M',{passed:5,washing:4},{pin:stampFor('rida','qcteam'),fault:'fabric'});
   s.ok('a different person on the same login is named on their own save',r.ok&&S.get('po_qc_entries/'+S.colKeys('po_qc_entries').filter(k=>/-D-/.test(k)).pop().split('/')[1]).byName==='Rida (QC Team)',r.msg);
   await q.refresh();
 

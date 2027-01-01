@@ -29,7 +29,7 @@ const WHO={qcteam:['EMP-PLACEHOLDER-haris','Haris','qc_checker'],packing:['EMP-P
 function stamp(u,o){const w=WHO[u],t=CLOCK.t;return{employeeId:w[0],stamp:Buffer.from(J(Object.assign({employeeId:w[0],name:w[1],role:w[2],station:u,iat:t,exp:t+864e5},o||{}))).toString('base64url')+'.sig'};}
 async function person(S,u,o){
   o=o||{};const mut=Object.assign({},o.v1?ON:{});Object.entries(o.mut||{}).forEach(([f,l])=>{mut[f]=(mut[f]||[]).concat(l);});
-  const d=makeDevice(S,u,u,{page:'qc-dept',extraFiles:GP.concat(QC,['js/qc-flow.js','js/qc-v1-write.js']),mut}),c=d.app.ctx;
+  const d=makeDevice(S,u,u,{page:'qc-dept',extraFiles:GP.concat(QC,['js/qc-flow.js','js/qc-v1-write.js','js/qc-v1-pin.js']),mut}),c=d.app.ctx;
   const doc0=c.doc;let n=0;c.doc=(a,...s)=>s.length||!a||!a.isCol?doc0(a,...s):doc0({},a.path,'auto-'+u+'-'+(++n));   // a new document with a name of its own
   d.app.run(CAN);
   d.app.run('var allPasses=[],allReturns=[],allGPEditRequests=[],allFabricIn=[],allFabricInventory=[],allFabricMovements=[],gpActiveTab="outward",gpPage=1,gpRowIdx=0;_posLoadFailed=[];gplAfterIssue=p=>{if(!allPasses.some(x=>x.id===p.id))allPasses.unshift(p);};gplReload=async()=>{await __seen();return{ok:true};};gppLoad=async()=>{_gpp.parties=[{id:"febknit",name:"Febknit",defaultDays:10}];return true;};');
@@ -42,7 +42,9 @@ async function person(S,u,o){
     sync:async()=>{await d.refresh();await c.__seen();},dye:()=>d.app.run('JSON.parse(JSON.stringify(qcsDye(allPOs.find(p=>p.id==='+J(PO)+'),allPasses,Date.now())))')});
   if(o.v1&&WHO[u]){
     d.pin=()=>stamp(u);d.hold=()=>d.app.run('_qcsHeld='+J({u,name:WHO[u][1],pin:stamp(u),until:CLOCK.t+864e5}));d.hold();
-    const dispose=d.dispose,lot=d.lot;d.dispose=(po,z,b,q)=>dispose(po,z,b,Object.assign({pin:d.pin()},q||{}));d.lot=(z,ids,q)=>lot(z,ids,Object.assign({pin:d.pin()},q||{}));
+    const dispose=d.dispose,lot=d.lot,transfer=d.transfer;d.transfer=(po,z,q)=>transfer(po,z,Object.assign({pin:d.pin()},q||{}));
+    d.dispose=(po,z,b,q)=>dispose(po,z,b,Object.assign({pin:d.pin(),fault:JSON.parse(d.app.run('JSON.stringify(qcbSortTypes('+J(po)+','+J(z)+'))'))},q||{}));   // the fault types our sort screen sends
+    d.lot=(z,ids,q)=>lot(z,ids,Object.assign({pin:d.pin()},q||{}));
   }
   await d.sync();return d;
 }

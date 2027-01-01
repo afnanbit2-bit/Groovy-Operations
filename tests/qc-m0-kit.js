@@ -49,6 +49,8 @@ function makeDevice(S,user,label,opts){
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');
+  // tests/qc-v1-handover.test.js reads the pieces that wait for a box by the name they had before js/qc-bstock.js (qcbWaiting is that list now)
+  if(!(opts.skip||[]).includes('js/qc-bstock.js'))app.run('var bstockUnassignedBySize=po=>Object.fromEntries(qcbWaiting(po,allBstockItems.filter(it=>it.poId===po.id)).map(w=>[w.size,w.qty]));');
   const st=app.state;
   app.run('logActivity=async function(a,d){__act.push({a:a,d:d,by:session.u});};globalThis.__act=[];');
   const dev={S,user,name:USERS[user].name,label:label||user,app,api:d.api,fsst:d.st,nav,view:{rev:{}},acks:[],
@@ -87,7 +89,7 @@ function makeDevice(S,user,label,opts){
     async receive(poId,sizes,o){
       o=o||{};
       const rev=o.rev!==undefined?o.rev:(dev.view.rev[poId]||0);
-      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.pin?{pin:o.pin}:{},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
+      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.pin?{pin:o.pin}:{},o.checks?{checks:o.checks}:{},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
       const out={ok:!!r.ok,kind:'receive',by:dev.user,dev:dev.label,msg:r.ok?('lot #'+r.seq+' '+r.total+' pcs'):(r.code+': '+r.error),detail:{poId,sizes,lotId:r.lotId},code:r.code};
       if(r.ok){dev.acks.push(out);dev.view.rev[poId]=r.rev;}
       return out;
@@ -116,7 +118,7 @@ function makeDevice(S,user,label,opts){
     async dispose(fbKey,size,buckets,o){
       app.run('_qcSel='+J(fbKey)+';_qcSize='+J(size)+';');
       ['passed','rafu','washing','alteration','bstock'].forEach(k=>dev.el('qc-in-'+k,buckets[k]||''));
-      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,size,buckets});
+      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+(o&&(o.pin||o.fault)?','+J(Object.assign({},o.pin?{pin:o.pin}:{},o.fault?{fault:o.fault}:{})):'')+')',{poId:fbKey,size,buckets});
       return r;
     },
     async rework(fbKey,size,qty,dest){
@@ -127,18 +129,18 @@ function makeDevice(S,user,label,opts){
       o=o||{};app.run('_qcSel='+J(fbKey)+';');
       return dev._classic('reworkFrom','window.qcResolveRework('+J(fbKey)+',null,'+J({size,from,fixed:parts.fixed||0,failed:parts.failed||0,opId:o.opId})+')',{poId:fbKey,size,from,parts});
     },
-    async transfer(fbKey,sizes){
+    async transfer(fbKey,sizes,o){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('bc-in-'+k,sizes[k]||''));
-      return dev._classic('transfer','window.bookTransfer('+J(fbKey)+')',{poId:fbKey,sizes});
+      return dev._classic('transfer','window.bookTransfer('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     },
     async box(fbKey,size,qty,carton){
       dev.el('bs-qty-'+fbKey+'-'+size,qty);dev.el('bs-carton-'+fbKey+'-'+size,carton||'__new__');
       return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
     },
     async cartonOut(cartonId){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+')',{cartonId});},
-    async legacyReceive(fbKey,sizes){
+    async legacyReceive(fbKey,sizes,o){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('pack-in-'+k,sizes[k]||''));
-      return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+')',{poId:fbKey,sizes});
+      return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     }
   };
   // the app's own loadData after each save = this device re-reads (as the real page does)

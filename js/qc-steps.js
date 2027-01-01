@@ -293,8 +293,7 @@ function qcsSheet(po,kind,x,o){
 }
 /* ── who is saving: the PIN of QC flow v1 ───────────────────────────────────────────────────────────────────────────────────────────
    With that switch on (js/qc-v1-write.js) a save by a QC login carries the stamp netlify/functions/qc-pin.js signs for the person who typed a PIN. Every screen of ours asks through qcsPin, and nowhere
-   else. qcv1PinCheck, should QC flow v1 bring its own box, is used first: it answers {employeeId, stamp} or null. Until then the small box below asks the function.
-   The PIN goes from the field to the function and is kept nowhere. Only the stamp is held, in memory, until it runs out (5 minutes). */
+   else. The box is ours, the question to the function is js/qc-v1-pin.js. The PIN goes from the field to the function and is kept nowhere. Only the stamp is held, in memory, until it runs out (5 minutes). */
 const qcsV1=()=>typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u)===true;
 let _qcsHeld=null;   // {u, name, pin:{employeeId, stamp}, until}
 const qcsPinHeld=()=>_qcsHeld&&typeof session!=='undefined'&&session&&_qcsHeld.u===session.u&&_qcsHeld.until>Date.now()?_qcsHeld:null;
@@ -303,7 +302,6 @@ function qcsPinForget(){_qcsHeld=null;}
 async function qcsPin(){
   if(!qcsV1()||!qcfStampRequired(session.u)||_phOffline())return undefined;
   const had=qcsPinHeld();if(had)return had.pin;
-  if(typeof qcv1PinCheck==='function')return(await qcv1PinCheck())||null;
   return _qcsPinBox(session.u);
 }
 // The person behind one save -> null (none needed) | {employeeId, byName} | {error}. o.pin: a stamp that was asked for already.
@@ -334,22 +332,16 @@ function _qcsPinBox(u){
       if(!/^\d{4,6}$/.test(typed)){say.textContent='A PIN is 4 to 6 digits.';pin.focus();return;}
       busy=true;ok.disabled=true;say.textContent='';const r=await _qcsPinAsk(id,typed);busy=false;ok.disabled=false;if(over)return;
       if(!r.ok){say.textContent=r.error;pin.focus();return;}
-      const p={employeeId:id,stamp:r.stamp};_qcsHeld={u,name:qcfPerson(id).name,pin:p,until:Math.min(Number(r.expiresAt)||0,Date.now()+300000)-15000};end(p);
+      const p=r.pin;_qcsHeld={u,name:qcfPerson(id).name,pin:p,until:Math.min(Number(r.expiresAt)||0,Date.now()+300000)-15000};end(p);
     };
     const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();end(null);}else if(e.key==='Enter'&&e.target===pin){e.preventDefault();go();}};
     ok.addEventListener('click',go);no.addEventListener('click',()=>end(null));document.addEventListener('keydown',key,true);
     document.body.appendChild(wrap);pin.focus();
   });
 }
-// One question to the function -> {ok, stamp, expiresAt} | {ok:false, error}. Nothing typed is ever part of an error or a log.
-async function _qcsPinAsk(employeeId,pin){
-  try{
-    const idToken=await auth.currentUser.getIdToken(),r=await fetch('/.netlify/functions/qc-pin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'verify',idToken,employeeId,pin})});
-    const j=await r.json().catch(()=>null);
-    if(j&&j.ok===true&&typeof j.stamp==='string')return j;
-    return{ok:false,error:j&&typeof j.error==='string'&&j.error?j.error:'The PIN could not be checked. Try again.'};
-  }catch(e){return{ok:false,error:'The PIN could not be checked: no answer. Try again.'};}
-}
+// One question to the function, through the client of QC flow v1 -> {ok, pin, expiresAt} | {ok:false, error}. Its own store of stamps is emptied first: it would answer from there without
+// looking at the PIN that was typed.
+async function _qcsPinAsk(employeeId,pin){qcv1ForgetPins();return qcv1GetPin({askPin:async()=>({employeeId,pin})});}
 // "Saving as Haris", with a way to change the person while the stamp still holds (a shared login). null when nobody typed a PIN yet.
 function qcsPinEl(){
   const h=qcsPinHeld();if(!h||!qcsV1())return null;

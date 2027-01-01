@@ -198,7 +198,52 @@ function qcfBundleValidate(result,tolInches){
   if(missing.length)errors.push('Not answered: '+missing.join(', ')+'.');
   return{ok:errors.length===0,errors:errors,passed:errors.length===0&&failed.length===0,failed:failed,missing:missing};
 }
-// A bundle that cannot be found: only the QC manager (or the chain after them) decides. -> {ok, record} or {ok:false, error}.
+// ── 4b. Bundle check results, stored compactly (QC flow v1) ─────────────────────────────────────────────────
+// The eight answers of ONE bundle live inside the bundle's own item in the lot's `bundles` list (the lot document and the receive entry both accept a list of at most 60 items
+// with any shape inside, so no new rule is needed): k = one character per check in QCF_CHECK_IDS order ('1' passed, '0' failed), m = the measurements [[chart,measured],...],
+// n = the notes of the failed checks {<check id>:text}, f = the fault type (a bundle that failed or is in doubt), d = 1 when the checker is in doubt.
+// input {bundle, checks (as qcfBundleValidate), fault, doubt}. -> {ok, errors, value:{k,m,n?,f?,d?}, passed} ; value is merged into the bundle's {id,size,qty} item.
+const QCF_CHECK_MEASURES_MAX=20;
+function qcfBundleCheckEncode(input,tolInches){
+  const a=input!==null&&typeof input==='object'&&!Array.isArray(input)?input:{};
+  const v=qcfBundleValidate(a,tolInches);
+  if(!v.ok)return{ok:false,errors:v.errors,value:null,passed:false};
+  const errors=[],cs=a.checks,ms=cs.measured_pieces.measures;
+  if(ms.length>QCF_CHECK_MEASURES_MAX)errors.push('At most '+QCF_CHECK_MEASURES_MAX+' measured pieces per bundle.');
+  const doubt=a.doubt===true,passed=v.passed&&!doubt;
+  if(!passed&&QCF_FAULT_TYPES.indexOf(a.fault)<0)errors.push('A bundle that failed a check or is in doubt needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
+  if(passed&&a.fault!==undefined&&a.fault!==null&&a.fault!=='')errors.push('A bundle that passed has no fault type.');
+  if(errors.length)return{ok:false,errors:errors,value:null,passed:false};
+  const val={k:QCF_CHECK_IDS.map(function(id){return cs[id].ok===true?'1':'0';}).join(''),m:ms.map(function(x){return[x.spec,x.actual];})};
+  const n={};
+  v.failed.forEach(function(id){n[id]=String(cs[id].note).trim().slice(0,200);});
+  if(v.failed.length)val.n=n;
+  if(!passed)val.f=a.fault;
+  if(doubt)val.d=1;
+  return{ok:true,errors:[],value:val,passed:passed};
+}
+// The other way: a stored bundle item (or just its value) -> {ok, bundle, checks, fault, doubt, passed, errors}. The answer feeds qcfBundleValidate again.
+function qcfBundleCheckDecode(item,tolInches){
+  const bad=function(e){return{ok:false,errors:[e],bundle:null,checks:null,fault:'',doubt:false,passed:false};};
+  const x=item!==null&&typeof item==='object'&&!Array.isArray(item)?item:null;
+  if(!x||typeof x.k!=='string'||!/^[01]{8}$/.test(x.k))return bad('No stored checks on this bundle.');
+  if(!Array.isArray(x.m)||x.m.some(function(p){return!Array.isArray(p)||p.length!==2;}))return bad('The stored measurements are not readable.');
+  const n=x.n!==null&&typeof x.n==='object'&&!Array.isArray(x.n)?x.n:{},checks={};
+  QCF_CHECK_IDS.forEach(function(id,i){
+    const c={ok:x.k.charAt(i)==='1'};
+    if(!c.ok&&typeof n[id]==='string')c.note=n[id];
+    if(id==='measured_pieces')c.measures=x.m.map(function(p){return{spec:p[0],actual:p[1]};});
+    checks[id]=c;
+  });
+  const doubt=x.d===1,fault=typeof x.f==='string'?x.f:'';
+  const r={bundle:x.id!==undefined?x.id:undefined,checks:checks},v=qcfBundleValidate(Object.assign({},r,{bundle:r.bundle===undefined?'?':r.bundle}),tolInches);
+  return{ok:v.ok,errors:v.errors,bundle:r.bundle,checks:checks,fault:fault,doubt:doubt,passed:v.passed&&!doubt};
+}
+// What the QC manager can decide about a bundle that was ticketed and never received. found = it turned up (the caller passes its number and size; nothing is
+// counted here, the count of a found bundle is a lot like any other); remake = production makes the bundle again (recorded as expected later).
+const QCF_BUNDLE_DECISIONS=Object.freeze(['hold','ask_production','close_short','found','remake']);
+// A bundle that cannot be found: only the QC manager (or the chain after them) decides. `decision` is optional (older callers leave it out); when given it must be one
+// of QCF_BUNDLE_DECISIONS. -> {ok, record} or {ok:false, error}.
 function qcfMissingBundleDecision(o){
   const a=o!==null&&typeof o==='object'?o:{};
   if(!qcfCanCloseFull(a.by))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner when there is none, decides on a missing bundle.'};
@@ -207,7 +252,10 @@ function qcfMissingBundleDecision(o){
   const why=typeof a.reason==='string'?a.reason.trim():'';
   if(why.length<QCF_REASON_MIN)return{ok:false,error:'A reason of at least '+QCF_REASON_MIN+' characters is needed.'};
   if(!(typeof a.at==='number'&&isFinite(a.at))&&!(typeof a.at==='string'&&a.at.trim()))return{ok:false,error:'When it was decided is needed.'};
-  return{ok:true,record:{type:'missing_bundle_decision',po:a.po.trim(),bundle:a.bundle,reason:why,by:qcfUserKey(a.by),byRole:qcfRoleOf(a.by),at:a.at}};
+  if(a.decision!==undefined&&QCF_BUNDLE_DECISIONS.indexOf(a.decision)<0)return{ok:false,error:'Choose what to do: '+QCF_BUNDLE_DECISIONS.join(', ')+'.'};
+  const rec={type:'missing_bundle_decision',po:a.po.trim(),bundle:a.bundle,reason:why,by:qcfUserKey(a.by),byRole:qcfRoleOf(a.by),at:a.at};
+  if(a.decision!==undefined)rec.decision=a.decision;
+  return{ok:true,record:rec};
 }
 
 // ── 5. Rework log and undo ───────────────────────────────────────────────
@@ -354,18 +402,21 @@ function qcfAddWorkdays(liveDay,n){
   for(let i=0;i<k;i++){d=phWorkdayNext(phDayAdd(d,1),QCF_CAL);if(d===null)return null;}
   return d;
 }
-// The QC due date counts from the FIRST LOT date + the delay target in working days (1 Jan 2027, Ammar). No lot yet (firstLotDay missing or not a day)
-// -> it counts from the live date, as before. No dispatch date yet (it follows later). Third argument is optional: old callers are unchanged.
-function qcfDueBase(liveDay,firstLotDay){const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);return f||phDay(liveDay);}
-function qcfDueDate(liveDay,policy,firstLotDay){const p=qcfPolicyValidate(policy);return qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays);}
-// status: 'ok' | 'amber' (working days since live >= the delay target) | 'red' (calendar days since live >= stuckDays, as ph-core's stuck rule).
-// Amber and red are unchanged (they still count from the live day); only `due` counts from the first lot when firstLotDay is given.
-function qcfDueStatus(liveDay,today,policy,firstLotDay){
+// The QC clock starts at the FIRST LOT date (the earliest live po_qc_lots `day`, else its `at`; ph-write.js phQcBuildLot) + the delay target in working days
+// (Sundays off). With no lot yet there is NO due date and nothing can be late: there is no cut-lock or cut-date fallback (1 Jan 2027, coordinator's pick).
+// qcfDueDate(firstLotDay,policy) -> 'YYYY-MM-DD', or null when there is no first lot (or it is not a day).
+const QCF_NOT_STARTED_LABEL='Starts when the first lot arrives';
+function qcfDueDate(firstLotDay,policy){const p=qcfPolicyValidate(policy);const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);return f?qcfAddWorkdays(f,p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays):null;}
+// qcfDueStatus(firstLotDay,today,policy): no first lot -> {due:null,status:'not_started',daysLeft:null,label}. Otherwise 'ok' | 'amber' (working days since the FIRST LOT >= the
+// delay target, 3) | 'red' (calendar days since the FIRST LOT >= stuckDays: red counts from the first lot too, not from any live or cut day).
+function qcfDueStatus(firstLotDay,today,policy){
+  const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);
+  if(!f)return{due:null,status:'not_started',daysLeft:null,label:QCF_NOT_STARTED_LABEL};
   const p=qcfPolicyValidate(policy),pol=p.ok?p.value:QCF_POLICY_DEFAULTS;
-  const wd=phWorkdaysBetween(liveDay,today,QCF_CAL),cd=phDaysBetween(phDay(liveDay),phDay(today));
+  const wd=phWorkdaysBetween(f,today,QCF_CAL),cd=phDaysBetween(f,phDay(today));
   if(wd===null||cd===null)return{status:null,workdays:null,days:null,due:null};
   const status=cd>=pol.stuckDays?'red':(wd>=pol.delayTargetDays?'amber':'ok');
-  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),pol.delayTargetDays)};
+  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(f,pol.delayTargetDays)};
 }
 
 // ── 7. The roster and the PIN (logic only) ────────────────────────────────

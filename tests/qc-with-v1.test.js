@@ -131,7 +131,7 @@ module.exports=async function(){
   {
     const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),c=q.app.ctx,dom=domkit.install(c),kept={},calls=[];q.app.run('_qcsHeld=null');
     c.localStorage={getItem:k=>k in kept?kept[k]:null,setItem(k,v){kept[k]=String(v);},removeItem(k){delete kept[k];}};c.auth={currentUser:{getIdToken:async()=>'tok'}};
-    let answer=null;c.fetch=async(u,o)=>{calls.push([u,JSON.parse(o.body)]);if(answer==='down')throw new Error('net 4321');return{json:async()=>answer};};
+    let answer=null;c.fetch=async(u,o)=>{calls.push([u,JSON.parse(o.body)]);if(answer==='down')throw new Error('net 4321');return{ok:answer.ok===true,status:answer.ok?200:403,json:async()=>answer};};
     const el=id=>c.document.getElementById(id),key=()=>{const e=el('qcs-pin-in');return e;},type=async v=>{key().value=v;dom.click(el('qcs-pin-ok'));await sleep();await sleep();};
     let got='?';const ask=()=>{got='?';q.go('qcsPin()').then(r=>{got=r;});return sleep();};
     await ask();s.eq('the box lists the people of this login',J(dom.all(el('qcs-pin-who'),n=>n.tagName==='OPTION').map(o=>o.textContent)),J(['Haris','Rida','Usman','Shahmeer']));
@@ -139,7 +139,7 @@ module.exports=async function(){
     await type('12');s.ok('too short: not even asked',!calls.length&&/4 to 6 digits/.test(el('qcs-pin-say').textContent));
     answer={ok:false,error:'Wrong PIN.',code:'wrong'};await type('4321');s.ok('a wrong PIN: said, the field is empty, the box stays',got==='?'&&/Wrong PIN/.test(el('qcs-pin-say').textContent)&&key().value==='');
     answer={ok:false,error:'This PIN is locked. Ask the QC manager.',code:'locked'};await type('4321');s.ok('locked: said',/locked/.test(el('qcs-pin-say').textContent));
-    answer='down';await type('4321');s.ok('no answer: said, without what was typed',/no answer/.test(el('qcs-pin-say').textContent)&&!/4321/.test(el('qcs-pin').textContent));
+    answer='down';await type('4321');s.ok('no answer: said, without what was typed',/No connection/.test(el('qcs-pin-say').textContent)&&!/4321/.test(el('qcs-pin').textContent));
     const st=stamp('qcteam');answer={ok:true,stamp:st.stamp,expiresAt:CLOCK.t+300000};await type('4321');
     s.ok('right: the stamp comes back and the box is gone',J(got)===J(st)&&!el('qcs-pin'),J(got));
     s.ok('the function gets verify, the person and the sign-in',calls[0][0]==='/.netlify/functions/qc-pin'&&calls[0][1].action==='verify'&&calls[0][1].idToken==='tok'&&calls[0][1].employeeId===st.employeeId);
@@ -149,7 +149,8 @@ module.exports=async function(){
     CLOCK.t+=400000;await ask();s.ok('later it asks again',!!el('qcs-pin')&&got==='?');
     dom.click(dom.all(el('qcs-pin'),x=>x.textContent==='Cancel'&&x.tagName==='BUTTON')[0]);await sleep();s.ok('cancel: no stamp',got===null&&!el('qcs-pin'));
     const r=q.go('qcsSave('+J(PO)+',{id:"QF-1",what:"lotdone",have:1,want:2,why:"x"})');await sleep();dom.click(dom.all(el('qcs-pin'),x=>x.textContent==='Cancel'&&x.tagName==='BUTTON')[0]);s.ok('a save without a PIN saves nothing',(await r).code==='pin'&&!live(S).qcLog);
-    c.qcv1PinCheck=async()=>({employeeId:'E',stamp:'S'});await ask();s.eq('a box of QC flow v1 itself is used first',J(got),J({employeeId:'E',stamp:'S'}));
+    answer={ok:true,stamp:st.stamp,expiresAt:CLOCK.t+300000};await ask();el('qcs-pin-who').value='EMP-PLACEHOLDER-haris';await type('4321');const before=calls.length;q.app.run('qcsPinForget()');answer={ok:false,error:'x',code:'wrong'};await ask();el('qcs-pin-who').value='EMP-PLACEHOLDER-haris';await type('9999');
+    s.ok('"Change": a wrong PIN is refused, also while an older stamp of that person still holds',got==='?'&&calls.length===before+1&&/Wrong PIN/.test(el('qcs-pin-say').textContent));
   }
   {
     const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),old=stamp('qcteam',{exp:CLOCK.t-1000});
@@ -157,6 +158,22 @@ module.exports=async function(){
     r=await q.lot({S:5},null,{pin:stamp('qcteam',{station:'packing'})});s.ok('so is one of another login',!r.ok&&r.code==='pin',J(r));
     const h=await person(S,'haris',{v1:true});domkit.install(h.app.ctx);
     s.ok('a personal QC login has nobody in the list of QC flow v1: it is told so and cannot save',await h.go('qcsPin()')===null&&/Nobody on the QC list/.test(h.toast()),h.toast());
+  }
+
+  s.section('the sort and the transfer');
+  {
+    const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),K=PO+'|S',R=()=>live(S).qcDispositions||[];await q.lot({S:60,M:40});await q.sync();
+    let r=await q.dispose(PO,'S',{rafu:2},{fault:undefined});s.ok('a group that did not pass needs a fault type',!r.ok&&!R().length,r.msg);
+    q.app.run('_qcbDr().sort['+J(K)+']={rafu:"2",washing:"1",passed:"5"};_qcbDr().f['+J('s|'+K+'|rafu')+']=[{f:"Open seam",n:2}]');
+    const ed=b=>q.app.run('_qcbEditorIn('+J('s|'+K+'|')+'+'+J(b)+')');
+    s.ok('the screen says the type our label has, and asks where there is none',/Counts as: Stitching/.test(ed('rafu'))&&/What kind of fault is it/.test(ed('washing')));
+    q.app.run('_qcbDr().ty['+J('s|'+K+'|washing')+']="fabric"');r=await q.dispose(PO,'S',{rafu:2,washing:1,passed:5});await q.sync();
+    s.eq('each row has its type beside our own words',J(R().map(x=>[x.kind,x.qty,x.fault||'',(x.faults||[]).map(f=>f.f+f.n).join()]).sort()),J([['passed',5,'',''],['rafu',2,'stitching','Open seam2'],['washing',1,'fabric','']]));
+    s.eq('and the entry too',ents(S,'disp')[0].fault,'mixed');s.eq('the draft is gone',q.app.run('JSON.stringify(_qcbDr().ty)'),'{}');
+    const k=await person(S,'packing',{v1:true}),n=()=>S.colKeys('stock_transfers').length;r=await k.transfer(PO,{S:5},{pin:undefined});s.ok('a transfer without a PIN is refused, no number is used',!r.ok&&n()===0,r.msg);
+    r=await k.transfer(PO,{S:5});s.ok('with one it names the person',r.ok&&live(S).stockTransfers[0].emp==='EMP-PLACEHOLDER-faizan',J(live(S).stockTransfers));
+    const act=(d,f,need)=>d.app.run('_qcPinAct('+J(f)+',{fbKey:"X"},'+need+')'),off=await person(S,'haris');
+    s.eq('the buttons ask for the PIN first, only with the switch on and only where it is needed',J([act(k,'bookTransfer',true),act(k,'bookTransfer',false),act(off,'bookTransfer',true)]),J(["window.qcbWithPin('bookTransfer','X')","window.bookTransfer('X')","window.bookTransfer('X')"]));
   }
 
   s.section('each guard taken out once: a check must fail');
