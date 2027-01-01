@@ -1,0 +1,147 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2027-01-01T10:34:27.726Z",
+  "request": {
+    "id": "20261231-1237utc-afnan-vendor-book",
+    "source": "rules-publish-requests/20261231-1237utc-afnan-vendor-book.json @ 9c510c9a7b0da285ecded2f9353884f22b347c9a"
+  },
+  "who": "Afnan's Claude",
+  "what": "Vendor accounts: new vendor_book for Afnan, Ammar and Mustafa; only the two owners can mark a store vendor as moved",
+  "warnings": [
+    "[W] 2156:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 98f435257326be831e545dd96415ea0e, 129,588 B, projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad, released 2026-12-31T06:14:06.356336Z, published by Ammar's Claude",
+    "rollback copy saved: ROLLBACK-live-20270101-1034utc-98f43525.rules",
+    "live is the shortened text of the readable copy READABLE-98f435257326be831e545dd96415ea0e.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #1 at line 389, #2 at line 2779",
+    "transform shortnames: 152,421 B -> 135,099 B, 351 function names (live is shortened: kept so)",
+    "result: md5 6c7a330bc6d44c46761f5054f5f815b2, 135,099 B",
+    "match blocks: live 176, result 177, added 1, missing 0, waived 0",
+    "compiled size (calculated): live 240,606 B, result 252,009 B compiled against the 256,000 B cap",
+    "AST nodes: live 17,953, result 18,888, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 6c7a330bc6d44c46761f5054f5f815b2",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
+    "release updated -> projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
+    "verified: live md5 6c7a330bc6d44c46761f5054f5f815b2 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": null,
+  "expectedLiveMd5": null,
+  "expiresAt": "2027-01-01T12:26:19Z",
+  "lock": {
+    "session": "afnan",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 14487,
+        "fresh": false,
+        "mine": true
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "98f435257326be831e545dd96415ea0e",
+    "bytes": 129588,
+    "rulesetName": "projects/groovy-gatepass/rulesets/43c371eb-e14c-45ee-aba8-e0504c8284ad",
+    "updateTime": "2026-12-31T06:14:06.356336Z",
+    "file": "ROLLBACK-live-20270101-1034utc-98f43525.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Ammar's Claude",
+    "nodes": 17953,
+    "compiledBytes": 240606
+  },
+  "maxNodes": 19300,
+  "readableMd5": "5deff06a730917285d157ae47724e2a3",
+  "patch": {
+    "edits": [
+      {
+        "index": 1,
+        "label": "store vendor moved to vendor accounts: only an owner marks it - the mark stays",
+        "line": 389,
+        "removedBytes": 131,
+        "addedBytes": 298
+      },
+      {
+        "index": 2,
+        "label": "the vendor book",
+        "line": 2779,
+        "removedBytes": 24,
+        "addedBytes": 5895
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 152421,
+        "bytesAfter": 135099,
+        "functions": 351,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "6c7a330bc6d44c46761f5054f5f815b2",
+    "bytes": 135099,
+    "source": "patch applied to live 98f435257326be831e545dd96415ea0e",
+    "compiledBytes": 252009,
+    "nodes": 18888
+  },
+  "blocks": {
+    "liveCount": 176,
+    "candCount": 177,
+    "missing": [],
+    "waived": [],
+    "added": [
+      "/databases/{*}/documents/vendor_book/{*}"
+    ],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 2301,
+    "removed": 2218
+  },
+  "preview": {
+    "resultMd5": "6c7a330bc6d44c46761f5054f5f815b2",
+    "liveMd5": "98f435257326be831e545dd96415ea0e",
+    "computedAt": "2027-01-01T10:26:20.384Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
+  "released": {
+    "md5": "6c7a330bc6d44c46761f5054f5f815b2",
+    "bytes": 135099,
+    "rulesetName": "projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
+    "updateTime": "2027-01-01T10:34:38.037229Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2027-01-01 10:34:38 | Afnan's Claude | 6c7a330bc6d44c46761f5054f5f815b2 | 135,099 | Vendor accounts: new vendor_book for Afnan, Ammar and Mustafa; only the two owners can mark a store vendor as moved (patch on live 98f43525) | ROLLBACK-live-20270101-1034utc-98f43525.rules |",
+  "message": "Published 6c7a330bc6d44c46761f5054f5f815b2 (135,099 B) at 2027-01-01T10:34:38.037229Z. Rollback file: ROLLBACK-live-20270101-1034utc-98f43525.rules.",
+  "endedAt": "2027-01-01T10:34:38.630Z"
+}

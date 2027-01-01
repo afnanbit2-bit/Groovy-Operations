@@ -1,0 +1,32 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "700ab01fc7b016f6b59b14a97cb827398d7d0d9872f3a2a7bafe9862a62948bd",
+  "requestId": "20261231-1237utc-afnan-vendor-book",
+  "kind": "patch",
+  "liveMd5": "98f435257326be831e545dd96415ea0e",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2026-12-31T06:14:06.853Z",
+  "resultMd5": "6c7a330bc6d44c46761f5054f5f815b2",
+  "resultBytes": 135099,
+  "nodes": {
+    "live": 17953,
+    "result": 18888
+  },
+  "compiledBytes": {
+    "live": 240606,
+    "result": 252009
+  },
+  "diff": {
+    "added": 2301,
+    "removed": 2218
+  },
+  "blocks": {
+    "added": [
+      "/databases/{*}/documents/vendor_book/{*}"
+    ],
+    "waived": []
+  },
+  "pin": null,
+  "computedAt": "2027-01-01T10:26:20.384Z",
+  "expiresAt": "2027-01-01T12:26:19Z"
+}
