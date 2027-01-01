@@ -54,6 +54,8 @@ function qcv1On(u){
   try{return typeof localStorage!=='undefined'&&localStorage.getItem(QCV1_DEVICE_KEY)==='1'&&qcfHasRole(w,'owner');}catch(e){return false;}
 }
 const _qcv1Flow2=function(po){return!!po&&typeof po==='object'&&po.flow===2;};
+// Review 2, finding 1: the idempotency id of one button press (js/production.js _qcIdemOn): only a flow:2 PO with the switch on. Off = false, nothing is added to any write.
+function qcv1IdemOn(po,u){return _qcv1Flow2(po)&&qcv1On(u);}
 
 /* ── the clock of a save (review lead 4) ──────────────────────────────────────────────────────────────────────
    With the switch ON every time a QC save carries is the SERVER-synced time taken AT THE WRITE: the entry's `at` (the v2 rules hold it within 5 minutes of the server
