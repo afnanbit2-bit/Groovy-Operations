@@ -46,7 +46,7 @@ html[data-theme="dark"] .acn-pick{color-scheme:dark}
 .acn-mute{color:var(--muted-foreground);font-size:14px}
 .acn-head,.acn-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
 .acn-top{align-items:flex-start;flex-wrap:nowrap}
-.acn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin:16px 0}
+.acn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin:16px 0}
 .acn-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:calc(var(--radius) + 4px);background:var(--card);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent)}
 .acn-btn{align-self:flex-start;flex:none;min-height:var(--touch);padding:0 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--foreground);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .acn-btn:hover{background:var(--muted)}

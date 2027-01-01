@@ -2039,13 +2039,13 @@
 - "Correct fabric" makes new rolls: it hands over `addedAt` and `count`, so what was not counted stays left to count.
 - Offline, `getDocs` can answer from the device with a few rows: money pages must refuse `metadata.fromCache` (`_vadServer`).
 - A return saved with no roll in stock wrote an empty 0 kg `return_out`; `_fabInvUpsert` refuses it now, `fscReturns` skips old ones.
-- The fabric rule needs `vbFile`, `vbTrace` and `vbVoid` of the vendor rule: that one goes first. Both unpublished, so tests/invariants.test.js fails on `vendor_book` and `fabric_book`.
+- The fabric rule needs `vbFile`, `vbTrace` and `vbVoid` of the vendor rule, which is live. tests/invariants.test.js fails on `vendor_book` and `fabric_book` until firestore.rules holds them.
 - Rules language: `keys()` is a List, it has no `union`; use `concat`.
 ### Done
 - 31 Dec, v612: vendor branch ec23b485 merged. Its frame (bar, Back of browser and phone, date buttons, cross, full screen) serves this page through `_FSP_PG` / `_VNA_PGS`; each page has its own dates and search; the history state carries the page (`p`). Rule cut from 3,352 to 3,048 B (`fbMay`, `vbVoid`); live text (md5 98f43525) with both books 255,057 of 256,000 B, 943 free: the next rule needs room made first.
 - 1 Jan, v620: PR 319 (bae3edea) and main (aed72d16) merged, fabric taken into the bar of Accounts. No names in code: `_acctIsSuper`, `_stkmFabMine`. `_fabUnitClash` refused every receipt of a fabric that had both units already: fixed, and a missing or unknown unit never refuses. 319 against main conflicted in index.html, sw.js and tests/actas.test.js (`brain.js`).
 - Review of 31 Dec: 12 faults fixed, a test for each (reads all or nothing, device answers refused, receipt weight kept, credit snapshot, old names, one supplier per name, unpaid list adds up, unit and missing rolls). js/pos.js: `_posRunLoads` marks `job.cached`.
 ### Next
-- In this order: rule of `vendor_book`, PR 319, rule of `fabric_book`, this branch, then Afnan sets up the suppliers, then the count.
+- The rule of `vendor_book` is live (1 Jan 2027, 10:34 UTC, md5 6c7a330b). In this order: PR 319, rule of `fabric_book`, this branch with that rule in firestore.rules, then Afnan sets up the suppliers, then the count.
 - `tools/rules/publish/propose.js` does not hand over the readable copy of a shortened live text, so it stops with CONFLICT on any function name. Worked around outside the repo; the tool is worth a fix.
 - The fabric rule leaves 943 B free: room must be made before the next rule.
