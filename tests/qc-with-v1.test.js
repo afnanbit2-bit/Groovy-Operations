@@ -33,7 +33,12 @@ module.exports=async function(){
     r=await fixOf(q,{size:'S',src:g,round:2,again:1});s.ok('a third repair is refused',!r.ok&&/already repaired twice/.test(r.msg),r.msg);
   }
   {
-    const{S,q,g}=await repairs(),p=await person(S,'packing',{v1:true}),o={size:'S',src:g,round:1,fixed:6,opId:undefined};
+    const{S,q,g}=await repairs(),p=await person(S,'shahmeer',{v1:true}),k=await person(S,'packing',{v1:true}),o={size:'S',src:g,round:1,fixed:6,opId:undefined},card=d=>d.app.run('qcbRepairCard(allPOs.find(p=>p.id==='+J(PO)+'))');
+    for(const[n,x]of[['a result',{fixed:1}],['"repair again"',{again:1}]]){
+      let r=await fixOf(k,Object.assign({},o,{fixed:0},x));s.ok('the Packing Team may not save '+n,!r.ok&&/not the Packing Team/.test(r.msg),r.msg);
+      r=await fixOf(q,Object.assign({},o,{fixed:0},x,{pin:stamp('qcteam',{employeeId:'EMP-PLACEHOLDER-basit'})}));s.ok('nor a packer on another login, '+n,!r.ok&&ents(S,'rework').length===0&&!(live(S).qcLog||[]).length,r.msg);
+    }
+    s.ok('and it has no fields for it, the checker has',!/data-qcb="backsave"/.test(card(k))&&/data-qcb="backsave"/.test(card(q)),card(k).slice(0,300));
     const two=await Promise.all([fixOf(q,o),fixOf(p,o)]);
     s.ok('two people at once: 6 of 10 once, the other is told',two.filter(r=>r.ok).length===1&&ents(S,'rework').length===1&&/Only 4 pcs/.test(two.find(r=>!r.ok).msg),J(two.map(r=>r.msg)));
     const a=Object.assign({},o,{fixed:1,failed:1,opId:'RWR-1797480000001-zzzz'}),d=await Promise.all([fixOf(p,a),fixOf(p,a)]);
@@ -65,7 +70,8 @@ module.exports=async function(){
     s.eq('the list is shorter',list().length,1);
     r=await undo(q,of('rework_to_barcode',1));s.ok('once only',!r.ok&&/already undone/.test(r.error),J(r));
     r=await undo(q,of('rework_to_barcode',2),'no');s.ok('a reason is needed',!r.ok&&/reason/.test(r.error));
-    const p=await person(S,'packing',{v1:true});r=await undo(p,of('rework_to_barcode',2));s.ok('not by somebody else',!r.ok&&/someone else/.test(r.error),J(r));
+    const p=await person(S,'shahmeer',{v1:true});r=await undo(p,of('rework_to_barcode',2));s.ok('not by somebody else',!r.ok&&/someone else/.test(r.error),J(r));
+    const k=await person(S,'packing',{v1:true});r=await undo(k,of('rework_to_barcode',2));s.ok('and not by the Packing Team',!r.ok&&/Packing Team cannot/.test(r.error),J(r));
     const a=await person(S,'afnan',{v1:true});r=await undo(a,of('rework_to_barcode',2));s.ok('a manager may, without a PIN',r.ok,J(r));
     s.eq('an undo entry for each',ents(S,'rework_undo').length,3);
     await q.sync();const st=q.app.run('JSON.stringify([qcInReworkBySize(allPOs.find(p=>p.id==='+J(PO)+')).S,_qcReworkGroups(allPOs.find(p=>p.id==='+J(PO)+'),"S").map(x=>x.open)])');s.eq('all 10 are in repair again, in every count',st,J([10,[10]]));

@@ -137,10 +137,13 @@ const QCB_V1_WORDS=Object.freeze({other:'Other',stitching:'Stitching',fabric:'Fa
 function qcbV1Type(faults){return _qcbList(faults).filter(x=>QCB_V1_TYPE[qcbFaultKey(x.f)]).sort((a,b)=>_qcbNum(b.n)-_qcbNum(a.n)).map(x=>QCB_V1_TYPE[qcbFaultKey(x.f)])[0]||'';}
 // The id of the second entry of one save: always the same for the same first id, so a second press finds both.
 function _qcbV1Second(opId){const A='0123456789abcdefghijklmnopqrstuvwxyz';return String(opId).replace(/[A-Za-z0-9]$/,c=>A[(A.indexOf(c.toLowerCase())+1)%36]);}
+// With QC flow v1 on, what came back from a repair is for the QC side, not for the Packing Team: neither its login nor a packer's PIN (js/qc-flow.js qcfCanReworkOutcome). '' = may.
+function qcbFixNo(u,role){return qcsV1()&&!qcfCanReworkOutcome(u,role)?'What came back from a repair is for the QC checker and the QC manager, not the Packing Team. Nothing was saved.':'';}
 /* One save of a repair with QC flow v1 on: null (switch off) | {error} | {who, list:[{outcome, qty, opId, v1}]}. One entry for each outcome; "repair again" has none, it stays a line of the qcLog. */
 function qcbV1Parts(po,u,o,entryId){
   if(typeof qcv1On!=='function'||!po||po.flow!==2||!qcv1On(u)||!qcwLogs(po,u))return null;
-  const who=qcv1Who(u,o.pin,Date.now());if(who.error)return{error:who.error};
+  if(qcbFixNo(u))return{error:qcbFixNo(u)};
+  const who=qcv1Who(u,o.pin,Date.now()),no=who.error||qcbFixNo(u,who.role);if(no)return{error:no};
   const fixed=_qcbWhole(o.fixed),failed=_qcbWhole(o.failed),list=[];
   for(const[outcome,qty]of[['fixed',fixed],['failed',failed]]){
     if(!qty)continue;
@@ -600,7 +603,7 @@ function _qcbSortLeft(pend,d){
   return{ok:sum>0&&rem>=0,cls:rem<0?'qcb-badline':'',text:rem<0?(-rem)+' too many: only '+pend+' to sort':rem===0?'All '+pend+' sorted':rem+' still to sort'};
 }
 function qcbRepairCard(po){
-  const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcsRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
+  const may=_qcCanRecord()&&!qcbFixNo(session.u),now=Date.now(),D=_qcbDr(),G=qcsRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
   let h='<section class="qcb-card"><h2>In repair <span class="qcb-dim">'+n+' piece'+(n===1?'':'s')+'</span></h2>';
   if(!G.length)h+='<p class="qcb-dim">Nothing is out for repair.</p>';
   G.forEach(g=>[1,2].forEach(round=>{

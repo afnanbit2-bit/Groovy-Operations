@@ -71,7 +71,7 @@ async function run(s){
     const g=c.live().qcDispositions.find(x=>x.kind==='rafu').id;
     await step('back from the first repair: 1 fixed, 2 again',await back(h,{size:'S',src:g,round:1,fixed:1,again:2}));
     await refuse('a third repair',back(h,{size:'S',src:g,round:2,again:1}),/already repaired twice/);
-    await step('back from the second: 1 fixed, 1 B-stock',await back(P.faizan,{size:'S',src:g,round:2,fixed:1,failed:1}));
+    await step('back from the second: 1 fixed, 1 B-stock',await back(V1?P.haris:P.faizan,{size:'S',src:g,round:2,fixed:1,failed:1}));
     const cl=c.live().qcDispositions.find(x=>x.kind==='washing').id;await step('cleaned',await back(h,{size:'S',src:cl,round:1,fixed:1}));
     await step('B-stock boxed',await h.box(PO,'S',2),{sortN:0});
     await step('to the warehouse',await P.faizan.transfer(PO,{S:18,M:18}),{'Q.sent':36,'Q.ready':0});

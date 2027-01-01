@@ -16,6 +16,8 @@
               tolPct and closes the old way.
      rework   qcv1Rework / qcv1ReworkDoc (window.qcResolveRework writes ONE 'rework' entry per save; failed needs a fault type) and window.qcUndoRework
               (one 'rework_undo' entry, the rework pieces taken back with negative rows, once per original).
+              Only the QC checker side records or undoes a rework outcome (qcfCanReworkOutcome: checker, QC Team station, QC manager, Ops Manager, owner); the Packing Team
+              login, or a stamp of a person whose roster role is packing, is refused with a clear message. Client side only in v1 (the rules have one QC-floor list).
      who      qcv1Who: EVERY save by a station login (qcteam, packing) or a personal checker needs the stamp {employeeId, stamp} that netlify/functions/qc-pin.js
               signs for the person who typed their PIN; a manager's own login (QC manager, Operations Manager, owner) need not bring one. The save is refused when
               the stamp is missing, older than 5 minutes, for a person who does not work under this login, or made on another login. The person is recorded as
@@ -118,7 +120,7 @@ function _qcv1B64urlJson(part){
 // pin = {employeeId?, stamp} | undefined. u = the login that is saving. -> {employeeId, byName, tag} ('' = no stamp, allowed for a manager's own login) | {error}.
 // SHAPE, PERSON, LOGIN and 5-MINUTE WINDOW only: the signature cannot be checked in the browser (see KNOWN GAP above). Call it only when qcv1On(u).
 function qcv1Who(u,pin,now){
-  const none={employeeId:'',byName:'',tag:''};
+  const none={employeeId:'',byName:'',tag:'',role:''};
   const required=qcfStampRequired(u);
   if(pin===undefined||pin===null){
     const r=qcfStampCheck(undefined,{station:u,now:now,required:required});
@@ -130,7 +132,7 @@ function qcv1Who(u,pin,now){
   const p=_qcv1B64urlJson(pin.stamp.slice(0,i));
   if(!p||typeof p!=='object'||(pin.employeeId!==undefined&&p.employeeId!==pin.employeeId))return{error:gone};
   const r=qcfStampCheck(p,{station:u,now:now,required:required});
-  return r.ok?{employeeId:r.person.employeeId,byName:r.byName,tag:r.tag}:{error:r.error};
+  return r.ok?{employeeId:r.person.employeeId,byName:r.byName,tag:r.tag,role:r.person.role}:{error:r.error};
 }
 // the entry note with the person's tag at the end, inside the rules' 200 characters
 function _qcv1Note(note,tag){
@@ -216,7 +218,9 @@ function qcv1Rework(po,u,o){
   const outcome=o.failed>0?'failed':'fixed';
   if(outcome==='failed'&&QCF_FAULT_TYPES.indexOf(o.fault)<0)return{error:'A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.'};
   if(o.opId&&!/^RWR-\d{13}-[A-Za-z0-9]{4}$/.test(String(o.opId)))return{error:'The entry id must look like RWR-<13 digits>-<4 letters or digits>.'};
+  if(!qcfCanReworkOutcome(u))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
   const pin=qcv1Who(u,o.pin,Date.now());if(pin.error)return{error:pin.error};
+  if(!qcfCanReworkOutcome(u,pin.role))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
   return{outcome:outcome,fault:outcome==='failed'?o.fault:'',employeeId:pin.employeeId,byName:pin.byName,note:_qcv1Note(o.note,pin.tag)};
 }
 // RWR-<ms>-<rand> -> PO-nnn-W-<ms>-<rand>, the id the rules want (the same ms and rand keep the entry and the PO rows findable from each other)
@@ -239,9 +243,11 @@ window.qcUndoRework=async function(entryId,reason,opts){
   const u=typeof session!=='undefined'&&session?session.u:'';
   if(!qcv1On(u))return fail('off','QC flow v1 is not switched on for this account.');
   if(typeof qcfCanRecord!=='function'||!qcfCanRecord(u))return fail('forbidden','View only: your account cannot record QC.');
+  if(!qcfCanReworkOutcome(u))return fail('forbidden','Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.');
   const disp=qcv1DispId(entryId),poId=String(entryId).replace(/-W-\d{13}-[A-Za-z0-9]{4}$/,'');
   if(!disp||!/-W-/.test(String(entryId)))return fail('invalid','Not a rework entry id: '+entryId);
   const now=_phNowOf(o),pin=qcv1Who(u,o.pin,now);if(pin.error)return fail('pin',pin.error);
+  if(!qcfCanReworkOutcome(u,pin.role))return fail('forbidden','Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.');
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was changed.');
   const uid=_qcwUid();
   try{
