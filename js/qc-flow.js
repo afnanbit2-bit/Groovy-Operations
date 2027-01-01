@@ -1,0 +1,324 @@
+/* QC flow v1: the agreed rules (Ammar, 1 Jan 2027) as PURE functions. No DOM, no Firestore, no clock, no network, no screen.
+   Nothing else calls this file yet: the screens and writers are rewired in a later slice, so today's behaviour is unchanged.
+   Globals are prefixed qcf / QCF_. It READS ph-core.js helpers at call time (phDay, phDayAdd, phWorkdayNext, phWorkdaysBetween,
+   phDaysBetween), so ph-core.js is loaded before it; it reads no other file.
+
+   WHAT IT WILL REPLACE LATER (nothing is deleted in this slice; each old home is named so it gets ONE home):
+     - js/qc-dept.js        QCD_USERS (line 18)                      -> qcfPeople / qcfCanSee / qcfCanRecord
+     - js/ph-data.js        _PH_QC_USERS (~71), _PH_MANAGE_USERS     -> qcfRolesOf (phCanQc, phCanQcOps, phCanManage)
+     - js/embellishments.js isQCWorker / canViewQCReport (~26-28)    -> qcfPrintingQcReport (a flag, not a role: see QCF_PEOPLE)
+     - js/ph-core.js        PHQC_TOL_PCT 2 (1426) and PHQC_TOTAL_EXACT_BELOW 40 (the 2 % short allowance; flow-2 close only)
+                            also read by js/ph-write.js (phQcTolFor, 903), js/ph-qc-write.js (63), js/ph-mod-monitor.js (494),
+                            js/ph-mod-classic.js (165), js/qc-dept.js (525)
+     - js/ph-core.js        PH_DEFAULT_SETTINGS.stuckDays 7 / delayTargetDays 3 (93-94; ph_settings/main, js/ph-data.js:80,
+                            editable in js/ph-mod-admin.js 757)       -> QCF_POLICY_DEFAULTS.stuckDays / delayTargetDays
+     - js/ph-write.js       PHQC_CLOSE_CAUSES (825), PHQC_REASON_MIN 5 (831) -> QCF_CLOSE_CAUSES / QCF_REASON_MIN (held equal by a test)
+   The close rule here (qcfCloseAuthority) only ever speaks for flow:2 POs; an old PO (no flow) gets {legacy:true} and keeps its own code. */
+
+// ── 1. Roles, in one place ───────────────────────────────────────────────
+const QCF_ROLES=Object.freeze(['qc_checker','qc_manager','ops_manager','owner','viewer']);
+// Who may close, in the order they are asked (QC manager first, then the Operations Manager, then the owners).
+const QCF_CLOSE_CHAIN=Object.freeze(['qc_manager','ops_manager','owner']);
+// username -> {roles, printingQc}. printingQc = on today's printing QC report list (embellishments.js isQCWorker: haris, shahmeer). It is a flag
+// because that list is NOT a role set: faizan is a checker and is not on it.
+const QCF_PEOPLE=Object.freeze({
+  haris:   Object.freeze({roles:Object.freeze(['qc_checker']),  printingQc:true}),
+  faizan:  Object.freeze({roles:Object.freeze(['qc_checker']),  printingQc:false}),
+  shahmeer:Object.freeze({roles:Object.freeze(['qc_manager']),  printingQc:true}),
+  mustafa: Object.freeze({roles:Object.freeze(['ops_manager']), printingQc:false}),
+  afnan:   Object.freeze({roles:Object.freeze(['owner']),       printingQc:false}),
+  ammar:   Object.freeze({roles:Object.freeze(['owner']),       printingQc:false}),
+  claude:  Object.freeze({roles:Object.freeze(['viewer']),      printingQc:false})
+});
+// "haris", "Haris", "haris@groovy.op" -> "haris"; anything else -> ''. Own-property lookups only ('constructor' is nobody).
+function qcfUserKey(user){
+  if(typeof user!=='string')return'';
+  const t=user.trim().toLowerCase(),at=t.indexOf('@');
+  const k=at<0?t:(t.slice(at+1)==='groovy.op'?t.slice(0,at):'');
+  return Object.prototype.hasOwnProperty.call(QCF_PEOPLE,k)?k:'';
+}
+function qcfRolesOf(user){const k=qcfUserKey(user);return k?QCF_PEOPLE[k].roles.slice():[];}
+function qcfHasRole(user,role){return qcfRolesOf(user).indexOf(role)>-1;}
+// The strongest role (owner > ops_manager > qc_manager > qc_checker > viewer), or null for nobody.
+function qcfRoleOf(user){
+  const r=qcfRolesOf(user),order=['owner','ops_manager','qc_manager','qc_checker','viewer'];
+  for(let i=0;i<order.length;i++)if(r.indexOf(order[i])>-1)return order[i];
+  return null;
+}
+function qcfCanSee(user){return qcfRoleOf(user)!==null;}
+// May record a count / receive / disposition: everybody who sees, except the view-only QA account.
+function qcfCanRecord(user){const r=qcfRoleOf(user);return r!==null&&r!=='viewer';}
+// The checker asks; the close itself is the QC manager's (or the fallback chain's).
+function qcfCanAsk(user){return qcfCanRecord(user);}
+function qcfCanCloseFull(user){return QCF_CLOSE_CHAIN.some(function(r){return qcfHasRole(user,r);});}
+// PIN reset and the missing-bundle decision follow the same chain.
+function qcfCanReset(user){return qcfCanCloseFull(user);}
+// The same person as today's _PH_QC_USERS (phCanQc): a checker or the QC manager. phCanQcOps = that + the managers (ops_manager, owner).
+function qcfIsQcFloor(user){return qcfHasRole(user,'qc_checker')||qcfHasRole(user,'qc_manager');}
+function qcfIsQcOps(user){return qcfIsQcFloor(user)||qcfHasRole(user,'ops_manager')||qcfHasRole(user,'owner');}
+function qcfIsManage(user){return qcfHasRole(user,'ops_manager')||qcfHasRole(user,'owner');}
+function qcfPrintingQcReport(user){const k=qcfUserKey(user);return k!==''&&QCF_PEOPLE[k].printingQc===true;}
+// Who asks next: the first role of the chain that has someone available now. availableRoles: a list of role names.
+function qcfNextCloser(availableRoles){
+  const have=Array.isArray(availableRoles)?availableRoles:[];
+  for(let i=0;i<QCF_CLOSE_CHAIN.length;i++)if(have.indexOf(QCF_CLOSE_CHAIN[i])>-1)return QCF_CLOSE_CHAIN[i];
+  return null;
+}
+
+// ── 8. Policy defaults (one home) ────────────────────────────────────────
+const QCF_BUNDLE_CHECKS=Object.freeze([
+  Object.freeze({id:'count',          label:'Piece count matches the bundle ticket'}),
+  Object.freeze({id:'size_article',   label:'Size and article match the ticket'}),
+  Object.freeze({id:'shade',          label:'Shade: no difference inside the bundle or against the lot'}),
+  Object.freeze({id:'stitching',      label:'Stitching: no open seams, skipped stitches or loose threads'}),
+  Object.freeze({id:'fabric',         label:'Fabric: no holes, stains, oil marks or runs'}),
+  Object.freeze({id:'shape',          label:'Shape: neckline, ribs, cuffs and hems sit straight'}),
+  Object.freeze({id:'measured_pieces',label:'A few pieces measured against the size chart'}),
+  Object.freeze({id:'print',          label:'Print or embroidery, if any, is in the right place and not cracked'})
+]);
+const QCF_CHECK_IDS=Object.freeze(QCF_BUNDLE_CHECKS.map(function(c){return c.id;}));
+const QCF_CLOSE_CAUSES=Object.freeze(['cutting_miscount','lost_in_line','damaged_before_qc','other']);   // = PHQC_CLOSE_CAUSES (ph-write.js:825)
+const QCF_REASON_MIN=5;                                                                                   // = PHQC_REASON_MIN (ph-write.js:831)
+const QCF_POLICY_DEFAULTS=Object.freeze({
+  tolInch:1,                       // measured pieces: 1 inch over or under passes (Ammar, 1 Jan)
+  bundleChecks:QCF_CHECK_IDS,      // the eight checks, in order
+  stuckDays:7,                     // = PH_DEFAULT_SETTINGS.stuckDays
+  delayTargetDays:3,               // = PH_DEFAULT_SETTINGS.delayTargetDays; also the QC due date in working days
+  unboxedFlagDays:3,               // PROPOSAL (a default for Ammar to set)
+  photoKeepDays:90,                // PROPOSAL (a default for Ammar to set)
+  pinLockAfter:5                   // wrong PINs before a lock (Ammar, 1 Jan)
+});
+function _qcfWhole(v){return typeof v==='number'&&isFinite(v)&&Math.floor(v)===v;}
+const _QCF_POLICY_RULES=Object.freeze({
+  tolInch:function(v){return typeof v==='number'&&isFinite(v)&&v>=0&&v<=12?null:'tolInch must be a number from 0 to 12 (inches).';},
+  bundleChecks:function(v){return Array.isArray(v)&&v.length===QCF_CHECK_IDS.length&&QCF_CHECK_IDS.every(function(id,i){return v[i]===id;})?null:'bundleChecks must be the eight checks in order.';},
+  stuckDays:function(v){return _qcfWhole(v)&&v>=1&&v<=3650?null:'stuckDays must be a whole number from 1 to 3650.';},
+  delayTargetDays:function(v){return _qcfWhole(v)&&v>=0&&v<=3650?null:'delayTargetDays must be a whole number from 0 to 3650.';},
+  unboxedFlagDays:function(v){return _qcfWhole(v)&&v>=1&&v<=365?null:'unboxedFlagDays must be a whole number from 1 to 365.';},
+  photoKeepDays:function(v){return _qcfWhole(v)&&v>=1&&v<=3650?null:'photoKeepDays must be a whole number from 1 to 3650.';},
+  pinLockAfter:function(v){return _qcfWhole(v)&&v>=1&&v<=20?null:'pinLockAfter must be a whole number from 1 to 20.';}
+});
+// A policy object (missing fields take the default) -> {ok, errors:[text], value}. The stuck limit must be above the delay target.
+function qcfPolicyValidate(p){
+  const src=p!==null&&typeof p==='object'&&!Array.isArray(p)?p:{},errors=[],value={};
+  Object.keys(QCF_POLICY_DEFAULTS).forEach(function(k){
+    const v=Object.prototype.hasOwnProperty.call(src,k)?src[k]:QCF_POLICY_DEFAULTS[k];
+    const e=_QCF_POLICY_RULES[k](v);
+    if(e)errors.push(e);else value[k]=v;
+  });
+  Object.keys(src).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(QCF_POLICY_DEFAULTS,k))errors.push('Unknown setting: '+k+'.');});
+  if(!errors.length&&value.stuckDays<=value.delayTargetDays)errors.push('stuckDays must be above delayTargetDays.');
+  return{ok:errors.length===0,errors:errors,value:errors.length?null:value};
+}
+// One change -> {ok, entry:{field,old,new,by,at}} or {ok:false, error}. The whole policy after the change must still be valid.
+function qcfPolicyChange(policy,field,newValue,by,at){
+  if(typeof field!=='string'||!Object.prototype.hasOwnProperty.call(QCF_POLICY_DEFAULTS,field))return{ok:false,error:'Unknown setting: '+String(field)+'.'};
+  if(field==='bundleChecks')return{ok:false,error:'The check list is fixed in v1.'};
+  const cur=qcfPolicyValidate(policy);
+  if(!cur.ok)return{ok:false,error:'The current policy is not valid: '+cur.errors[0]};
+  if(typeof by!=='string'||!by.trim())return{ok:false,error:'Who changed it is needed.'};
+  if(!(typeof at==='number'&&isFinite(at))&&!(typeof at==='string'&&at.trim()))return{ok:false,error:'When it changed is needed.'};
+  if(cur.value[field]===newValue)return{ok:false,error:'Nothing changed.'};
+  const next=Object.assign({},cur.value);next[field]=newValue;
+  const v=qcfPolicyValidate(next);
+  if(!v.ok)return{ok:false,error:v.errors[0]};
+  return{ok:true,entry:{field:field,old:cur.value[field],new:newValue,by:by.trim(),at:at},value:v.value};
+}
+
+// ── 2. Close authority ───────────────────────────────────────────────────
+// in: {flow, user, total, received, reason, cause}. Out: {allowed, action:'close'|'ask'|'refuse', kind:'exact'|'short'|'over'|null,
+// legacy, reason:<text>, notify:[roles]}. The 2 % short allowance is gone: only received === total is "exact", every other count is short or over.
+// A checker never closes; an exact count is the checker ASKING and the QC manager (or the chain) closing; short and over also need reason + cause.
+// notify: the QC manager, with a copy to the owners, for every close; an ask tells the QC manager.
+function qcfCloseAuthority(o){
+  const a=o!==null&&typeof o==='object'?o:{};
+  if(a.flow!==2)return{allowed:false,action:'refuse',kind:null,legacy:true,reason:'Old PO: it keeps its own closing rules.',notify:[]};
+  if(!_qcfWhole(a.total)||a.total<1||!_qcfWhole(a.received)||a.received<0)return{allowed:false,action:'refuse',kind:null,legacy:false,reason:'The total and the received count must be whole numbers.',notify:[]};
+  const kind=a.received===a.total?'exact':(a.received<a.total?'short':'over');
+  if(!qcfCanSee(a.user)||!qcfCanRecord(a.user))return{allowed:false,action:'refuse',kind:kind,legacy:false,reason:'This account cannot record or close QC.',notify:[]};
+  if(!qcfCanCloseFull(a.user)){
+    return{allowed:false,action:'ask',kind:kind,legacy:false,reason:'Ask the QC manager to close '+(kind==='exact'?'this PO.':'this PO ('+kind+').'),notify:['qc_manager']};
+  }
+  if(kind!=='exact'){
+    const why=typeof a.reason==='string'?a.reason.trim():'';
+    if(why.length<QCF_REASON_MIN)return{allowed:false,action:'refuse',kind:kind,legacy:false,reason:'A reason of at least '+QCF_REASON_MIN+' characters is needed to close a PO that is '+kind+'.',notify:[]};
+    if(QCF_CLOSE_CAUSES.indexOf(a.cause)<0)return{allowed:false,action:'refuse',kind:kind,legacy:false,reason:'Choose a cause: '+QCF_CLOSE_CAUSES.join(', ')+'.',notify:[]};
+  }
+  return{allowed:true,action:'close',kind:kind,legacy:false,reason:'',notify:['qc_manager','owner'],fallback:!qcfHasRole(a.user,'qc_manager')};
+}
+
+// ── 3. Measurement tolerance ─────────────────────────────────────────────
+// 1 inch over or under passes, more than 1 inch fails. Decimals are compared to 6 places so 32.1 - 31.1 is 1, not 1.0000000000000036.
+function qcfMeasureCheck(spec,actual,tolInches){
+  const tol=tolInches===undefined?QCF_POLICY_DEFAULTS.tolInch:tolInches;
+  const good=function(n){return typeof n==='number'&&isFinite(n)&&n>0;};
+  if(!good(spec)||!good(actual))return{ok:false,pass:false,diff:null,tol:null,reason:'The chart size and the measured size must be numbers above 0.'};
+  if(typeof tol!=='number'||!isFinite(tol)||tol<0)return{ok:false,pass:false,diff:null,tol:null,reason:'The tolerance must be a number of inches, 0 or more.'};
+  const diff=Math.round((actual-spec)*1e6)/1e6,pass=Math.abs(diff)<=tol;
+  return{ok:true,pass:pass,diff:diff,tol:tol,reason:pass?'':(diff>0?'Over':'Under')+' the chart by '+Math.abs(diff)+' in (limit '+tol+' in).'};
+}
+
+// ── 4. Bundle checks ─────────────────────────────────────────────────────
+// result: {bundle, checks:{<id>:{ok:true|false, note?, measures?:[{spec,actual}]}}}. All eight must be answered; a failed check needs a note
+// of QCF_REASON_MIN+ characters; measured_pieces needs at least one measurement and its answer must agree with qcfMeasureCheck.
+// Out: {ok, errors, passed, failed:[ids], missing:[ids]}. ok = the record is complete and consistent; passed = ok and nothing failed.
+function qcfBundleValidate(result,tolInches){
+  const errors=[],failed=[],missing=[];
+  const r=result!==null&&typeof result==='object'&&!Array.isArray(result)?result:{};
+  if(typeof r.bundle!=='string'&&!(_qcfWhole(r.bundle)&&r.bundle>=1))errors.push('The bundle number is needed.');
+  const cs=r.checks!==null&&typeof r.checks==='object'?r.checks:{};
+  QCF_CHECK_IDS.forEach(function(id){
+    const c=Object.prototype.hasOwnProperty.call(cs,id)?cs[id]:null;
+    if(c===null||typeof c!=='object'||typeof c.ok!=='boolean'){missing.push(id);return;}
+    if(c.ok===false){
+      failed.push(id);
+      if(typeof c.note!=='string'||c.note.trim().length<QCF_REASON_MIN)errors.push(id+': a failed check needs a note of '+QCF_REASON_MIN+' characters or more.');
+    }
+    if(id==='measured_pieces'){
+      const ms=Array.isArray(c.measures)?c.measures:[];
+      if(!ms.length){errors.push('measured_pieces: at least one measured piece is needed.');return;}
+      const allPass=ms.every(function(m){const x=qcfMeasureCheck(m&&m.spec,m&&m.actual,tolInches);return x.ok&&x.pass;});
+      const bad=ms.some(function(m){return!qcfMeasureCheck(m&&m.spec,m&&m.actual,tolInches).ok;});
+      if(bad)errors.push('measured_pieces: every measurement needs a chart size and a measured size.');
+      else if(allPass!==c.ok)errors.push('measured_pieces: the answer does not match the measurements.');
+    }
+  });
+  if(missing.length)errors.push('Not answered: '+missing.join(', ')+'.');
+  return{ok:errors.length===0,errors:errors,passed:errors.length===0&&failed.length===0,failed:failed,missing:missing};
+}
+// A bundle that cannot be found: only the QC manager (or the chain after them) decides. -> {ok, record} or {ok:false, error}.
+function qcfMissingBundleDecision(o){
+  const a=o!==null&&typeof o==='object'?o:{};
+  if(!qcfCanCloseFull(a.by))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner when there is none, decides on a missing bundle.'};
+  if(typeof a.po!=='string'||!a.po.trim())return{ok:false,error:'The PO is needed.'};
+  if(typeof a.bundle!=='string'&&!(_qcfWhole(a.bundle)&&a.bundle>=1))return{ok:false,error:'The bundle number is needed.'};
+  const why=typeof a.reason==='string'?a.reason.trim():'';
+  if(why.length<QCF_REASON_MIN)return{ok:false,error:'A reason of at least '+QCF_REASON_MIN+' characters is needed.'};
+  if(!(typeof a.at==='number'&&isFinite(a.at))&&!(typeof a.at==='string'&&a.at.trim()))return{ok:false,error:'When it was decided is needed.'};
+  return{ok:true,record:{type:'missing_bundle_decision',po:a.po.trim(),bundle:a.bundle,reason:why,by:qcfUserKey(a.by),byRole:qcfRoleOf(a.by),at:a.at}};
+}
+
+// ── 5. Rework log and undo ───────────────────────────────────────────────
+// A fault is one of the eight checks, or 'other' (PROPOSAL: no fault list exists in the app today).
+const QCF_FAULT_TYPES=Object.freeze(QCF_CHECK_IDS.concat(['other']));
+function _qcfStamp(v){return(typeof v==='number'&&isFinite(v))||(typeof v==='string'&&v.trim()!=='');}
+// in {id, po, size, qty, outcome:'fixed'|'failed', fault, by, at, note}. failed => B-stock, and the fault is required.
+function qcfReworkEntry(o){
+  const a=o!==null&&typeof o==='object'?o:{};
+  const bad=function(e){return{ok:false,error:e};};
+  if(!qcfCanRecord(a.by))return bad('This account cannot record rework.');
+  if(typeof a.id!=='string'||!a.id.trim())return bad('An entry id is needed.');
+  if(typeof a.po!=='string'||!a.po.trim())return bad('The PO is needed.');
+  if(typeof a.size!=='string'||!a.size.trim())return bad('The size is needed.');
+  if(!_qcfWhole(a.qty)||a.qty<1)return bad('The quantity must be a whole number, 1 or more.');
+  if(a.outcome!=='fixed'&&a.outcome!=='failed')return bad('The outcome must be fixed or failed.');
+  if(!_qcfStamp(a.at))return bad('When it was recorded is needed.');
+  let fault='';
+  if(a.outcome==='failed'){
+    if(QCF_FAULT_TYPES.indexOf(a.fault)<0)return bad('A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
+    fault=a.fault;
+  }
+  const note=typeof a.note==='string'?a.note.trim().slice(0,200):'';
+  return{ok:true,entry:{id:a.id.trim(),type:'rework',po:a.po.trim(),size:a.size.trim(),qty:a.qty,outcome:a.outcome,fault:fault,by:qcfUserKey(a.by),at:a.at,note:note,
+    destination:a.outcome==='failed'?'bstock':'barcode'}};
+}
+// An undo points at the original, needs a reason, and is ADDED to the log: the original stays. log = the entries so far (original + earlier undos).
+function qcfReworkUndo(log,o){
+  const a=o!==null&&typeof o==='object'?o:{},entries=Array.isArray(log)?log:[];
+  const bad=function(e){return{ok:false,error:e};};
+  if(!qcfCanRecord(a.by))return bad('This account cannot record rework.');
+  if(typeof a.id!=='string'||!a.id.trim())return bad('An entry id is needed.');
+  const orig=entries.find(function(e){return e&&e.type==='rework'&&e.id===a.target;});
+  if(!orig)return bad('The entry to undo was not found.');
+  if(entries.some(function(e){return e&&e.type==='undo'&&e.undoes===orig.id;}))return bad('That entry was already undone.');
+  if(entries.some(function(e){return e&&e.id===a.id;}))return bad('That entry id is already used.');
+  const why=typeof a.reason==='string'?a.reason.trim():'';
+  if(why.length<QCF_REASON_MIN)return bad('A reason of at least '+QCF_REASON_MIN+' characters is needed to undo.');
+  if(!_qcfStamp(a.at))return bad('When it was undone is needed.');
+  return{ok:true,entry:{id:a.id.trim(),type:'undo',undoes:orig.id,po:orig.po,size:orig.size,qty:orig.qty,outcome:orig.outcome,reason:why,by:qcfUserKey(a.by),at:a.at},
+    log:entries.concat([]).concat([{id:a.id.trim(),type:'undo',undoes:orig.id,po:orig.po,size:orig.size,qty:orig.qty,outcome:orig.outcome,reason:why,by:qcfUserKey(a.by),at:a.at}])};
+}
+// Net pieces by "po|size": {fixed, failed}, entries that were undone not counted. An undo of an unknown entry is listed in `orphans`; nothing is dropped from the log.
+function qcfReworkNet(log){
+  const entries=Array.isArray(log)?log:[],net={},orphans=[];
+  const ids={},undone={};
+  entries.forEach(function(e){if(e&&e.type==='rework'&&typeof e.id==='string')ids[e.id]=true;});
+  entries.forEach(function(e){if(e&&e.type==='undo'){if(ids[e.undoes]===true)undone[e.undoes]=true;else orphans.push(e.id);}});
+  entries.forEach(function(e){
+    if(!e||e.type!=='rework'||undone[e.id]===true||!_qcfWhole(e.qty)||e.qty<1)return;
+    if(e.outcome!=='fixed'&&e.outcome!=='failed')return;
+    const k=e.po+'|'+e.size;
+    if(!Object.prototype.hasOwnProperty.call(net,k))Object.defineProperty(net,k,{value:{fixed:0,failed:0},enumerable:true,writable:true,configurable:true});
+    net[k][e.outcome]+=e.qty;
+  });
+  return{net:net,orphans:orphans};
+}
+
+// ── 6. QC due date (derived, read-only) ──────────────────────────────────
+const QCF_CAL=Object.freeze({offWeekdays:Object.freeze([0])});   // Mon-Sat work; Sunday is off (no public holidays)
+// live day + n working days (default the delay target, 3). Needs ph-core.js. Out: 'YYYY-MM-DD' or null.
+function qcfAddWorkdays(liveDay,n){
+  const k=n===undefined?QCF_POLICY_DEFAULTS.delayTargetDays:n;
+  let d=phDay(liveDay);
+  if(d===null||!_qcfWhole(k)||k<0||k>3650)return null;
+  for(let i=0;i<k;i++){d=phWorkdayNext(phDayAdd(d,1),QCF_CAL);if(d===null)return null;}
+  return d;
+}
+function qcfDueDate(liveDay,policy){const p=qcfPolicyValidate(policy);return qcfAddWorkdays(liveDay,p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays);}
+// status: 'ok' | 'amber' (working days since live >= the delay target) | 'red' (calendar days since live >= stuckDays, as ph-core's stuck rule).
+function qcfDueStatus(liveDay,today,policy){
+  const p=qcfPolicyValidate(policy),pol=p.ok?p.value:QCF_POLICY_DEFAULTS;
+  const wd=phWorkdaysBetween(liveDay,today,QCF_CAL),cd=phDaysBetween(phDay(liveDay),phDay(today));
+  if(wd===null||cd===null)return{status:null,workdays:null,days:null,due:null};
+  const status=cd>=pol.stuckDays?'red':(wd>=pol.delayTargetDays?'amber':'ok');
+  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(liveDay,pol.delayTargetDays)};
+}
+
+// ── 7. PIN (logic only) ──────────────────────────────────────────────────
+const QCF_PIN_ITER=100000;
+function qcfPinFormatOk(pin){return typeof pin==='string'&&/^\d{4,6}$/.test(pin);}   // 4 to 6 digits (PROPOSAL)
+// kdf(pin, salt, iterations) -> Promise<hex string>. The screen passes WebCrypto PBKDF2; a test passes node crypto. The salt is per user.
+async function qcfPinHash(pin,salt,kdf,iter){
+  if(!qcfPinFormatOk(pin))throw new Error('A PIN is 4 to 6 digits.');
+  if(typeof salt!=='string'||salt.length<16)throw new Error('The salt must be at least 16 characters.');
+  if(typeof kdf!=='function')throw new Error('A key-derivation function is needed.');
+  const h=await kdf(pin,salt,iter||QCF_PIN_ITER);
+  if(typeof h!=='string'||!h)throw new Error('The key-derivation function must return a hex string.');
+  return h;
+}
+function _qcfSame(a,b){   // compares every character, whatever the first difference
+  if(typeof a!=='string'||typeof b!=='string')return false;
+  let d=a.length^b.length;
+  for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);
+  return d===0;
+}
+// A new record: {user, salt, hash, iter, fails:0, lockedAt:null}.
+async function qcfPinSet(user,pin,salt,kdf){
+  const u=qcfUserKey(user);
+  if(!u||!qcfCanRecord(u))throw new Error('This account cannot hold a QC PIN.');
+  return{user:u,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null};
+}
+// -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record:<new record>, log:{user,at,result,fails}}. The record is never changed in place.
+// A locked record refuses even the right PIN (and does not count another try). pinLockAfter: the policy number, default 5.
+async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
+  const lim=pinLockAfter===undefined?QCF_POLICY_DEFAULTS.pinLockAfter:pinLockAfter;
+  const r=record!==null&&typeof record==='object'?record:null;
+  const out=function(result,rec,ok){return{ok:ok===true,result:result,record:rec,log:{user:rec?rec.user:'',at:at,result:result,fails:rec?rec.fails:0}};};
+  if(!r||typeof r.hash!=='string'||!r.hash)return out('no_pin',r);
+  if(r.lockedAt!==null&&r.lockedAt!==undefined)return out('locked',r);
+  let h='';
+  try{h=await qcfPinHash(pin,r.salt,kdf,r.iter);}catch(e){h='';}
+  if(h&&_qcfSame(h,r.hash))return out('ok',Object.assign({},r,{fails:0}),true);
+  const fails=(_qcfWhole(r.fails)?r.fails:0)+1;
+  if(fails>=lim)return out('locked',Object.assign({},r,{fails:fails,lockedAt:at}));
+  return out('wrong',Object.assign({},r,{fails:fails}));
+}
+// Reset: only the QC manager (or the chain after them). The lock and the count clear and the PIN is blanked: the person sets a new one.
+// -> {ok, record, log:{user,at,result:'reset',by}} or {ok:false, error}.
+function qcfPinReset(record,by,at){
+  const r=record!==null&&typeof record==='object'?record:null;
+  if(!r)return{ok:false,error:'There is no PIN record to reset.'};
+  if(!qcfCanReset(by))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner when there is none, resets a PIN.'};
+  if(!_qcfStamp(at))return{ok:false,error:'When it was reset is needed.'};
+  return{ok:true,record:Object.assign({},r,{hash:'',fails:0,lockedAt:null}),log:{user:r.user,at:at,result:'reset',by:qcfUserKey(by)}};
+}
