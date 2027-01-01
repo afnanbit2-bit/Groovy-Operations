@@ -63,26 +63,28 @@ function _qcspoList(host){
 
 /* ── the saves ───────────────────────────────────────────────────────── */
 function _qcspoRev(id){const p=qcsPo(id);return p.state==='ok'&&p.recon?p.recon.rev:null;}
+// the writers of a void keep the login only
+function _qcspoNoName(){return _qcsPinNeeded()?[QCS_VOID_NO_NAME]:[];}
 function _qcspoVoidLot(id,l,no){
   const rev=_qcspoRev(id),lid=l.id||l.fbKey;
-  return qcsmaAsk({key:'pov:'+lid,title:'Void Lot '+no+' of '+id,text:'The lot stays on file, struck through, with who and why. Its bundles are counted again from zero.',
-    lines:[_qcsmaPcs(_qcsmaNum(l.total))+', '+(l.byName||l.by||'')+', '+_qcdStamp(l.at)+'.'],min:PHQC_VOID_REASON_MIN,button:'Void lot',label:'To void Lot '+no+' of '+id,toast:'Lot voided.',
+  return qcsmaAsk({key:'pov:'+lid,title:'Void Lot '+no+' of '+id,text:'The lot stays on file, struck through, with the login, the time and the reason. Its bundles are counted again from zero.',check:{kind:'voidlot',id:lid},
+    lines:[_qcsmaPcs(_qcsmaNum(l.total))+', '+(l.byName||l.by||'')+', '+_qcdStamp(l.at)+'.'].concat(_qcspoNoName()),min:PHQC_VOID_REASON_MIN,button:'Void lot',label:'To void Lot '+no+' of '+id,toast:'Lot voided.',
     run:function(x,pin){return phQcVoidLot(lid,x.reason,{expectedRev:rev,pin:pin});},again:function(){_qcspoVoidLot(id,l,no);},done:function(){_qcspoHistForget(id);}});
 }
 function _qcspoVoidEntry(id,e){
   const rev=_qcspoRev(id);
-  return qcsmaAsk({key:'pov:'+e.id,title:'Void this entry',text:e.type==='disp'?'The pieces go back to "waiting to be sorted". Refused when they were already sent on, boxed or reworked.':'The lot stays on file, struck through, with who and why. Its bundles are counted again from zero.',
-    lines:[qcspoEntryText(e)+', '+(e.byName||e.by||'')+', '+_qcdStamp(e.at)+'.'],min:PHQC_VOID_REASON_MIN,button:'Void entry',label:'To void an entry of '+id,toast:'Entry voided.',
+  return qcsmaAsk({key:'pov:'+e.id,title:'Void this entry',text:e.type==='disp'?'The pieces go back to "waiting to be sorted". Refused when they were already sent on, boxed or reworked.':'The lot stays on file, struck through, with the login, the time and the reason. Its bundles are counted again from zero.',check:{kind:'voidentry',id:e.id},
+    lines:[qcspoEntryText(e)+', '+(e.byName||e.by||'')+', '+_qcdStamp(e.at)+'.'].concat(_qcspoNoName()),min:PHQC_VOID_REASON_MIN,button:'Void entry',label:'To void an entry of '+id,toast:'Entry voided.',
     run:function(x,pin){return qcwVoidEntry(e.id,x.reason,{expectedRev:rev,pin:pin});},again:function(){_qcspoVoidEntry(id,e);},done:function(){_qcspoHistForget(id);}});
 }
 function _qcspoUndo(id,e){
-  return qcsmaAsk({key:'pou:'+e.id,title:'Undo this rework result',text:'The pieces go back to rework. Refused when they were already sent on or boxed.',
+  return qcsmaAsk({key:'pou:'+e.id,title:'Undo this rework result',text:'The pieces go back to rework. Refused when they were already sent on or boxed.',check:{kind:'undo',id:e.id},
     lines:[qcspoEntryText(e)+', '+(e.byName||e.by||'')+', '+_qcdStamp(e.at)+'.'],min:QCF_REASON_MIN,button:'Undo rework',label:'To undo a rework result of '+id,toast:'Rework result undone.',
     run:function(x,pin){return window.qcUndoRework(e.id,x.reason,{pin:pin});},done:function(){_qcspoHistForget(id);}});
 }
 function _qcspoReopen(id){
   const rev=_qcspoRev(id);
-  return qcsmaAsk({key:'por:'+id,title:'Reopen '+id,text:'Only owners can reopen. The PO returns to QC and can be closed again.',min:QCF_REASON_MIN,button:'Reopen PO',label:'To reopen '+id,toast:id+' reopened.',
+  return qcsmaAsk({key:'por:'+id,title:'Reopen '+id,text:'Only owners can reopen. The PO returns to QC and can be closed again.',check:{kind:'reopen',po:id},min:QCF_REASON_MIN,button:'Reopen PO',label:'To reopen '+id,toast:id+' reopened.',
     run:function(x,pin){return phQcReopen(id,{expectedRev:rev,reason:x.reason,pin:pin});},again:function(){_qcspoReopen(id);},done:function(){_qcspoHistForget(id);}});
 }
 // the cut dialogs of js/qc-confirms.js, drawn over this page
@@ -137,6 +139,7 @@ function _qcspoNext(p,id){
   const sort=_mapTotal(qcPendingBySize(po)),rw=_mapTotal(qcInReworkBySize(po));
   const go=function(t,ur,to){return qcsBtn(t,{big:true,ur:ur,on:function(){qcsGo(to,id);}});};
   const work=role==='checker'||role==='viewer',mgr=_qcspoManages();
+  if(!p.rc.ok)return{text:'The count could not be read, so there is no next step here. Tell the Operations Manager.'};
   if(ph==='awaiting_cut')return{text:'The cut of this PO is not recorded yet. It starts when cutting enters its numbers.'};
   if(ph==='awaiting_qc')return work?{text:'Nothing is counted yet.',btn:go('Count bundles','بنڈل گنیں','ck-recv')}:{text:'Nothing is counted yet. A checker counts the first bundles.'};
   if(ph!=='closed'){

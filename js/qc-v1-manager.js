@@ -25,7 +25,7 @@ function _qcsmaRoles(users){
 }
 
 /* ── one dialog with a reason (also used by js/qc-v1-po.js) ──────────────
-   o {key, title, ur, text, lines:[node|text], min (0 = no reason box), reasonLabel, value, causes:bool, button, label, run(draft,pin), toast, done(res), fail(res), again()}
+   o {key, title, ur, text, lines:[node|text], min (0 = no reason box), reasonLabel, value, causes:bool, button, label, run(draft,pin), check (as in qcsSave), toast, done(res), fail(res), again()}
    What is typed is checked before the save starts (so before a PIN is asked) and kept in a draft until it is saved. `again` opens the same dialog on the newest numbers. */
 function qcsmaAsk(o){
   const d=qcsDraft(o.key,{reason:o.value||'',cause:''}),err=qcsEl('div','qcs-err');
@@ -43,7 +43,7 @@ function qcsmaAsk(o){
     if(o.min&&d.reason.trim().length<o.min){say('Write a reason of '+o.min+' or more characters.');return;}
     if(o.causes&&!d.cause){say('Choose a cause.');return;}
     say('');
-    return qcsSave({btn:go,key:o.key,label:o.label,toast:o.toast,run:function(pin){return o.run({reason:d.reason.trim(),cause:d.cause},pin);},
+    return qcsSave({btn:go,key:o.key,label:o.label,toast:o.toast,check:o.check,run:function(pin){return o.run({reason:d.reason.trim(),cause:d.cause},pin);},
       done:function(r){qcsDraftClear(o.key);dlg.close();if(o.done)o.done(r);},
       fail:function(r){
         if(o.fail)o.fail(r);
@@ -54,6 +54,12 @@ function qcsmaAsk(o){
   });
   return dlg;
 }
+
+/* ── is it on the server? (the kinds of qcsCheck; 'reopen' and 'voidentry' are used by js/qc-v1-po.js) ── */
+qcsCheck('close',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status==='closed'};});
+qcsCheck('reopen',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status!=='closed'};});
+qcsCheck('voidentry',async function(d){const e=await qcsFresh('po_qc_entries',d.id);return{saved:!!e&&e.status==='void'};});
+qcsCheck('decision',async function(d){return{saved:!!await qcsFresh('pos',d.po,'history',d.id)};});
 
 /* ── counts to close ─────────────────────────────────────────────────── */
 // A count waits when a checker asked about it, or when everything that was cut is in (exact or over): nothing more comes, so somebody closes it.
@@ -108,7 +114,7 @@ function qcsmaCloseOpen(id){
   const word=p.button.replace('Close ','').toLowerCase();
   return qcsmaAsk({key:key,title:p.button+': '+id,
     text:p.needs?'Every short or over count needs a reason'+(p.cause?' and a cause.':'.'):p.old?'':'Exact count. Nothing else is needed.',
-    lines:lines,min:p.needs?QCF_REASON_MIN:0,value:p.value,causes:p.cause,button:'Confirm close',label:'To close '+id,
+    lines:lines,min:p.needs?QCF_REASON_MIN:0,value:p.value,causes:p.cause,button:'Confirm close',label:'To close '+id,check:{kind:'close',po:id},
     run:function(x,pin){
       const o={expectedRev:rev,pin:pin};
       if(p.needs)o.reason=x.reason;
@@ -136,8 +142,10 @@ function _qcsmaShort(host,arg){
   if(arg&&!one)host.appendChild(qcsAlert('warn','',arg+' is not in QC.'));
   else if(one&&one.closed)host.appendChild(qcsAlert('ok',arg+' is closed',one.chip&&one.chip.text||''));
   if(one&&!one.closed){const i=list.indexOf(one);if(i>-1)list.splice(i,1);list.unshift(one);}   // the PO this screen was opened for stands first, asked or not
-  if(!list.length)host.appendChild(qcsEmpty('Nothing to close','Every short, over or exact count is closed. A new count that waits for you shows here.'));
-  else host.appendChild(qcsCard({body:qcsTable([{k:'po',label:'PO'},{k:'cut',label:'Cut',num:1},{k:'recv',label:'Counted',num:1},{k:'diff',label:'Difference'},{k:'by',label:'Asked by'},{k:'st',label:'Status'},{k:'bell',label:'Bell is with'},{k:'due',label:'Due'},{k:'act',label:''}],
+  const unread=qcsUnread(d);
+  if(unread.length)host.appendChild(qcsUnreadAlert(unread));
+  if(!list.length&&!unread.length)host.appendChild(qcsEmpty('Nothing to close','Every short, over or exact count is closed. A new count that waits for you shows here.'));
+  else if(list.length)host.appendChild(qcsCard({body:qcsTable([{k:'po',label:'PO'},{k:'cut',label:'Cut',num:1},{k:'recv',label:'Counted',num:1},{k:'diff',label:'Difference'},{k:'by',label:'Asked by'},{k:'st',label:'Status'},{k:'bell',label:'Bell is with'},{k:'due',label:'Due'},{k:'act',label:''}],
     list.map(function(r){const q=phQcAsked(r.po);return{po:_qcsmaPoLink(r.id),cut:r.cut,recv:r.recv,diff:_qcsmaDiff(r),by:q?q.byName||q.by:'Nobody yet',st:_qcsmaStatus(r),bell:_qcsmaBellWith(r.po),due:qcsDueText(r.due).replace(/^Due |\.$/g,''),act:_qcsmaCloseCell(r,u)};}))}));
   const mine=phQcAskBells(list.map(function(r){return r.po;}).concat([{id:'PO-000',flow:2,packingReceipts:[],qcAsk:{at:1,recv:0,want:1,readBy:[]}}]),u).length>0;   // would a question ring on this login at all?
   host.appendChild(qcsEl('p','qcs-ro','There is no 2 percent allowance. Every short or over count comes to you, and every one of them needs a reason and a cause. A PO whose count was opened before this rule keeps its old allowance, and its close box says so. The QC manager, the Operations Manager or an owner can close; a checker only asks.'
@@ -163,7 +171,7 @@ function _qcsmaDecisions(id){
   return box[id];
 }
 function _qcsmaForget(id){if(id)delete _qcsmaHist.po[id];else _qcsmaHist.po={};}
-function _qcsmaLast(h,b){return h.rows.filter(function(x){return x.data.bundles.some(function(y){return String(y)===b;});})[0]||null;}   // newest first
+function _qcsmaLast(h,b){return h.rows.filter(function(x){return x.data.bundles.some(function(y){return qcfBundleKey(y)===qcfBundleKey(b);});})[0]||null;}   // newest first
 // A bundle nobody counted is only MISSING when nothing more is expected (a checker asked about the count). Before that it is simply on its way.
 // only: the one PO the screen was opened for: there every bundle that was never counted can be decided.
 // -> {state, error, rows:[{po, b, kind:'missing'|'short', last, open}], wait:n}
@@ -186,18 +194,19 @@ function qcsmaBundles(d,only){
   });
   return out;
 }
-function _qcsmaLotOf(r,id){return(r.lots||[]).filter(function(l){return l&&l.status==='live'&&Array.isArray(l.bundles)&&l.bundles.some(function(b){return b&&String(b.id)===id;});})[0]||null;}
+function _qcsmaLotOf(r,id){return(r.lots||[]).filter(function(l){return l&&l.status==='live'&&Array.isArray(l.bundles)&&l.bundles.some(function(b){return b&&qcfBundleKey(b.id)===qcfBundleKey(id);});})[0]||null;}
 function _qcsmaSaveDecision(x,btn,key,decision,d,say){
   const po=x.po,b=x.b;
   if(!decision){say('Choose Found, Remake or Close without it.');return null;}
   if(d.note.trim().length<QCF_REASON_MIN){say('Write a reason of '+QCF_REASON_MIN+' or more characters.');return null;}
   say('');
-  return qcsSave({btn:btn,key:key,label:'To decide on bundle '+b.id+' of '+po.id,toast:QCSMA_DECISIONS[decision].toast,
+  const op=qcsOp(d,[decision,d.note.trim()]);
+  return qcsSave({btn:btn,key:key,check:{kind:'decision',po:po.id,id:phHistoryRowId(op.now,op.rand)},label:'To decide on bundle '+b.id+' of '+po.id,toast:QCSMA_DECISIONS[decision].toast,
     run:function(pin){
       const now=qcsPo(po.id);
       if(now.state!=='ok'||now.tickets.state!=='ok')return{ok:false,code:'unread',error:'The bundles of '+po.id+' are not read right now. Nothing was saved.'};
       const got=now.tickets.rows.filter(function(y){return y.recv>0;}).map(function(y){return y.id;});
-      const o={tickets:[b.id],received:got};
+      const o={tickets:[b.id],received:got,now:op.now,rand:op.rand};
       if(decision==='found')o.found=[{id:b.id,size:b.size}];
       return window.qcRecordBundleDecision(now.po,[b.id],decision,d.note.trim(),pin,o);
     },
@@ -235,11 +244,12 @@ function _qcsmaBundlesScreen(host,arg){
   host.appendChild(qcsHead('Missing or short bundles','کم بنڈل','Found, remake, or close without it. Each needs a reason.'));
   const d=qcsData();
   if(!qcsDataGate(host,d)){host.appendChild(_qcsmaBackRow());return;}
-  const l=qcsmaBundles(d,arg||'');
+  const l=qcsmaBundles(d,arg||''),unread=qcsUnread(d).filter(function(r){return!arg||r.id===arg;});
+  if(unread.length)host.appendChild(qcsUnreadAlert(unread));
   if(arg)host.appendChild(qcsEl('p','qcs-ro',['Only '+arg+', with every bundle that was never counted. ',qcsBtn('Show all POs',{kind:'link',on:function(){qcsGo('mg-bundles');}})]));
   if(!(l.state==='error'?qcsDataGate(host,{state:'error',error:l.error}):qcsDataGate(host,l))){host.appendChild(_qcsmaBackRow());return;}
   const open=l.rows.filter(function(x){return x.open;}),done=l.rows.filter(function(x){return!x.open;});
-  if(!open.length)host.appendChild(qcsEmpty('No missing or short bundles','Every bundle is decided. A new stopped bundle shows here.'));
+  if(!open.length&&!unread.length)host.appendChild(qcsEmpty('No missing or short bundles','Every bundle is decided. A new stopped bundle shows here.'));
   open.forEach(function(x){host.appendChild(_qcsmaBundleCard(x));});
   if(done.length)host.appendChild(qcsCard({title:'Decided, not finished yet',body:qcsTable([{k:'b',label:'Bundle'},{k:'d',label:'Decision'},{k:'w',label:'When, who and why'},{k:'n',label:'Next'}],done.map(function(x){
     const dec=x.last.data.decision;
@@ -326,9 +336,10 @@ function _qcsmaHome(host){
   const d=qcsData();
   group('Counts and bundles');
   if(qcsDataGate(host,d)){
-    const c=qcsmaCounts(d).length,l=qcsmaBundles(d,''),n=l.state==='ok'?l.rows.filter(function(x){return x.open;}).length:null;
-    host.appendChild(qcsTiles([{label:'Short counts to close',n:c,kind:c?'warn':'',go:'mg-short'},
-      {label:'Missing or short bundles',n:l.state==='loading'?'…':n,kind:n?'bad':'',go:'mg-bundles'}]));
+    const unread=qcsUnread(d).length,none=function(x){return unread&&!x?null:x;},c=qcsmaCounts(d).length,l=qcsmaBundles(d,''),n=l.state==='ok'?l.rows.filter(function(x){return x.open;}).length:null;
+    host.appendChild(qcsTiles([{label:'Short counts to close',n:none(c),kind:c?'warn':'',go:'mg-short'},
+      {label:'Missing or short bundles',n:l.state==='loading'?'…':none(n),kind:n?'bad':'',go:'mg-bundles'}]));
+    if(unread)host.appendChild(qcsUnreadAlert(qcsUnread(d)));
     if(l.state==='error')host.appendChild(qcsAlert('bad','Bundles not read',l.error));
   }
   group('People and place');

@@ -14,9 +14,9 @@ function data(){
   const ask=(recv,o)=>({qcAsk:Object.assign({at:NOW-3600000,by:'qcteam',byName:'Checker A (QC Team)',recv,want:50,readBy:[]},o)});
   const zero=(id,o)=>recon(id,Object.assign({tolPct:0,rev:7},o)),L=(id,sizes,bundles,o)=>lot(id,sizes,Object.assign({fbKey:id+'-'+(NOW-DAY)+'-aaaa',bundles,by:'qcteam',byName:'Checker A (QC Team)'},o));
   return{
-    pos:[po('PO-501',45,ask(45)),po('PO-502',50,ask(50,{at:NOW-7200000,readBy:['mustafa']})),po('PO-503',52,ask(52)),po('PO-504',50),po('PO-505',20),po('PO-506',0),po('PO-507',49,ask(49)),po('PO-508',50,{currentStage:'completed'}),po('PO-509',40,ask(40))],
-    recon:[zero('PO-501'),zero('PO-502'),zero('PO-503'),zero('PO-504'),zero('PO-505'),recon('PO-507',{rev:3}),zero('PO-508',{status:'closed',closedAt:NOW-DAY,closedBy:'mustafa',closedByName:'Manager B'}),recon('PO-509',{rev:4})],
-    lots:[L('PO-501',{S:10,M:18,L:17},[{id:'1',size:'S',qty:10},{id:'2',size:'M',qty:18},{id:'3',size:'L',qty:17}]),L('PO-502',CUT),L('PO-503',{S:10,M:22,L:20}),L('PO-504',CUT),L('PO-505',{M:20},[{id:'21',size:'M',qty:20}]),
+    pos:[po('PO-510',5),po('PO-501',45,ask(45)),po('PO-502',50,ask(50,{at:NOW-7200000,readBy:['mustafa']})),po('PO-503',52,ask(52)),po('PO-504',50),po('PO-505',20),po('PO-506',0),po('PO-507',49,ask(49)),po('PO-508',50,{currentStage:'completed'}),po('PO-509',40,ask(40))],
+    recon:[zero('PO-510'),zero('PO-501'),zero('PO-502'),zero('PO-503'),zero('PO-504'),zero('PO-505'),recon('PO-507',{rev:3}),zero('PO-508',{status:'closed',closedAt:NOW-DAY,closedBy:'mustafa',closedByName:'Manager B'}),recon('PO-509',{rev:4})],
+    lots:[...(data.bad?[L('PO-510',{M:'x'})]:[L('PO-510',{M:5},[{id:'31',size:'M',qty:5}])]),L('PO-501',{S:10,M:18,L:17},[{id:'1',size:'S',qty:10},{id:'2',size:'M',qty:18},{id:'3',size:'L',qty:17}]),L('PO-502',CUT),L('PO-503',{S:10,M:22,L:20}),L('PO-504',CUT),L('PO-505',{M:20},[{id:'21',size:'M',qty:20}]),
       L('PO-507',{S:10,M:20,L:19}),L('PO-508',CUT),L('PO-509',{S:10,M:20,L:10})]
   };
 }
@@ -122,6 +122,7 @@ module.exports=async function(){
     a.press('Save decision فیصلہ محفوظ کریں');s.ok('choose first',/Choose Found, Remake or Close without it/.test(a.text()));
     a.press('Found');a.press('Save decision فیصلہ محفوظ کریں');s.ok('then a reason',/Write a reason of 5 or more characters/.test(a.text())&&!a.calls.length);
     a.type('INPUT','in the wrong trolley');a.twice('Save decision فیصلہ محفوظ کریں');await until(()=>a.toasts.length,'the decision');
+    {const x=a.calls[0].args[5];s.ok('the decision has its own id',typeof x.now==='number'&&/^[a-z0-9]{4}$/.test(x.rand));delete x.now;delete x.rand;}
     s.eq('found: once, with its size and a list the writer can check',a.calls,[{name:'decide',args:['PO-501',['4'],'found','in the wrong trolley',null,{tickets:['4'],received:['1','2','3'],found:[{id:'4',size:'L'}]}]}]);
     for(const [b,d] of [['Ask production to look','ask_production'],['Hold the bundle','hold']]){const x=load('mustafa');await x.go('mg-bundles');x.press(b);s.ok(b+': a reason first',!x.calls.length);x.type('INPUT','look in cutting');x.press(b);await until(()=>x.calls.length,d);s.eq(b,x.calls[0].args.slice(0,4),['PO-501',['4'],d,'look in cutting']);}
     for(const [b,d] of [['Remake','remake'],['Close without it','close_short']]){const x=load('afnan');await x.go('mg-bundles');x.press(b);x.type('INPUT','gone for good');x.press('Save decision فیصلہ محفوظ کریں');await until(()=>x.calls.length,d);s.eq(b,[x.calls[0].args[2],x.calls[0].args[5].found===undefined],[d,true]);}
@@ -158,6 +159,32 @@ module.exports=async function(){
     const o=load('mustafa');await o.go('mg-pins');await until(()=>/Locked/.test(o.text()),'the list');o.R('qcsRepaint(true)');s.ok('the Operations Manager can reset the QC manager\'s',o.btns('Reset PIN of '+me.name).length===1);
     const d=load('shahmeer',{srv:()=>500});await d.go('mg-home');await until(()=>/Not read/.test(d.text()),'the error');s.ok('server down: Not read, never 0',!/PIN reset or locked0/.test(d.text()));
     const v=load('claude');await v.go('mg-pins');s.ok('the test login: said, and the server is not asked',/Only a manager sees the PIN list/.test(v.text())&&!v.posts.length);
+  }
+
+  s.section('a lost answer');
+  {
+    const lost={ok:false,code:'failed',error:'Could not save (net).'},srv=(a,f)=>{a.asked=[];a.ctx.getDoc=async r=>{a.asked.push(r.path);const x=f(r.path);if(x==='down')throw new Error('net');return{exists:()=>!!x,data:()=>x,metadata:{fromCache:false}};};};
+    let a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>({status:'closed'}));a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>a.toasts.length,'the close');await until(()=>!a.dlg(),'the box');
+    s.eq('close: found on the server: told once, box closed',[a.toasts,a.asked,a.calls.length],[['PO-502 closed as Ready.'],['po_qc_recon/PO-502'],1]);
+    a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>({status:'open'}));a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>/it is not there/.test(a.text()),'the answer');s.ok('close: not there: Not saved, box open',!!a.dlg()&&!a.toasts.length);
+    a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>'down');a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>/It is not known/.test(a.text()),'not known');s.ok('close: not known',!/Not saved/.test(a.text()));await until(()=>!a.R('_qcs.saving'),'the end');a.press('Confirm close');await tick(5);s.eq('and locked',a.calls.length,1);
+    a=load('shahmeer',{res:{decide:lost}});await a.go('mg-bundles');const ids=()=>a.calls.map(c=>c.args[5].now+'-'+c.args[5].rand);srv(a,()=>null);a.type('INPUT','look in cutting');a.press('Hold the bundle');await until(()=>/it is not there/.test(a.text()),'the answer');await until(()=>!a.R('_qcs.saving'),'the end');
+    a.press('Hold the bundle');await until(()=>a.calls.length===2&&!a.R('_qcs.saving'),'again');a.type('INPUT','look in washing');a.press('Hold the bundle');await until(()=>a.calls.length===3&&!a.R('_qcs.saving'),'another');
+    s.ok('decision: looked up by its own id, kept for the same words, new for others',a.asked[0]==='pos/PO-501/history/'+ids()[0]&&ids()[0]===ids()[1]&&ids()[1]!==ids()[2],J([a.asked,ids()]));
+  }
+
+  s.section('a PO that cannot be read');
+  {
+    data.bad=true;
+    try{
+      const a=load('shahmeer');await a.go('mg-home');s.ok('home lists it',/Not read: PO-510/.test(a.text()),a.text().slice(0,400));
+      await a.go('mg-short');s.ok('so does the list of counts',/Not read: PO-510/.test(a.text()));await a.go('mg-bundles');s.ok('and the bundles',/Not read: PO-510/.test(a.text()));
+      a.R('qcsmaCounts=function(){return[];};');await a.go('mg-home');s.ok('a zero is not shown while one is not read',/Short counts to closeNot read/.test(a.text()),a.text().slice(0,400));
+      const c=load('mustafa');await c.go('po','PO-510');s.ok('the PO itself: no next step is invented',/The count could not be read/.test(c.text())&&!/not in yet/.test(c.text()));
+    }finally{data.bad=false;}
+  }
+  {
+    const a=load('shahmeer',{hist:{'PO-501':[dec('B04','remake',NOW,'make it again')]}});await a.go('mg-bundles');s.ok('a decision on B04 is the one of bundle 4',/make it again/.test(a.text())&&!a.btns('Hold the bundle').length);
   }
 
   s.section('home, and the switch');

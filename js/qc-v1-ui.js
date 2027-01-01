@@ -75,6 +75,7 @@ const QCS_WHO_KEY='grvy_qcs_who';
 const QCS_PARK_MS=1000;
 const QCS_SLOW_MS=15000;
 const QCS_LIMIT_MS=30000,QCS_CHECK_MS=15000,QCS_GONE_MS=120000;   // a save; the question to the server; after this a try that never answered is given up
+const QCS_VOID_NO_NAME='Your PIN is checked, but a void cannot keep your name yet: it shows the login.';
 const QCS_UNSURE_KEY='grvy_qcs_unsure';
 
 const _qcsDefs={};
@@ -730,6 +731,9 @@ async function qcsFresh(){
   if(!s||typeof s.exists!=='function'||(s.metadata&&s.metadata.fromCache))throw new Error('not read from the server');
   return s.exists()?s.data()||{}:null;
 }
+// two checks more than one screen uses
+qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'};});
+qcsCheck('undo',async function(d){return{saved:!!await qcsFresh('po_qc_entries',qcfReworkUndoId(d.id))};});
 // The id of one save, fixed while its contents (sig) stay the same: a retry finds the first save, a changed form is a new save.
 function qcsOp(d,sig){
   const t=JSON.stringify(sig);

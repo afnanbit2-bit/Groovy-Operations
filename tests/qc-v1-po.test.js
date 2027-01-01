@@ -70,6 +70,19 @@ module.exports=async function(){
     a=await ent('shahmeer');s.ok('the QC manager is offered nothing the writer would refuse',!lab('Void: ').length&&!lab('Undo: ').length&&/Anything else: the Operations Manager or an owner/.test(a.text()));
   }
 
+  s.section('a lost answer, and the name on a void');
+  {
+    const lost={ok:false,code:'offline',error:'No connection. This needs to be online (a transaction cannot be queued) - try again when the connection is back.'};
+    const one=async(u,id,press,button,res,doc,toast)=>{const a=load(u,{entries:ENTRIES(),res:{[res]:lost}}),asked=[];await a.go('po',id);a.ctx.getDoc=async r=>{asked.push(r.path);return{exists:()=>!!doc,data:()=>doc,metadata:{fromCache:false}};};press(a);a.type('TEXTAREA','typed it wrong');a.press(button);await until(()=>a.toasts.length,toast);await until(()=>!a.dlg(),'the box');s.ok(res+': found on the server, told once',a.toasts.length===1&&a.calls.length===1,J(a.toasts));return asked[0];};
+    const ent=p=>a=>{a.press('Entries');a.press(a.dom.all(a.dom.body,n=>n.tagName==='BUTTON'&&String(n.getAttribute('aria-label')||'').indexOf(p)===0)[0].getAttribute('aria-label'));};
+    s.eq('void a lot',await one('mustafa','PO-505',a=>a.press('Void Lot 1'),'Void lot','voidLot',{status:'void'},'the void'),'po_qc_lots/'+LOT);
+    s.eq('void an entry',await one('mustafa','PO-505',ent('Void: Sorted'),'Void entry','voidEntry',{status:'void'},'the void'),'po_qc_entries/PO-505-D'+W);
+    s.eq('undo',await one('mustafa','PO-505',ent('Undo: '),'Undo rework','undo',{status:'live'},'the undo'),'po_qc_entries/PO-505-U'+W);
+    s.eq('reopen',await one('afnan','PO-508',a=>a.press('Reopen'),'Reopen PO','reopen',{status:'reopened'},'the reopen'),'po_qc_recon/PO-508');
+    const a=load('qcteam',{entries:ENTRIES()});await a.go('po','PO-505');ent('Void: Sorted')(a);s.ok('with a PIN: says the name is not stored on a void yet',/a void cannot keep your name yet: it shows the login/.test(a.dlg().textContent));
+    const b=load('mustafa');await b.go('po','PO-505');b.press('Void Lot 1');s.ok('on a manager\'s own login the login is the person: not said',!/cannot keep your name/.test(b.dlg().textContent)&&!/with who/.test(b.dlg().textContent));
+  }
+
   s.section('history, reopen, lock, data check');
   {
     let a=load('afnan',{hist:{'PO-508':[{type:'qc_closed_short',at:NOW,byName:'Manager B',reason:'two lost',data:{cause:'lost_in_line'}},{type:'qc_bundle_decision',at:NOW-1,byName:'Manager A',data:{decision:'remake',bundles:['4']}}]}});await a.go('po','PO-508');

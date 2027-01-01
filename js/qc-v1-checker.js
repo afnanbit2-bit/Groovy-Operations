@@ -3,7 +3,6 @@
    Bundles: a bundle is one lot of one bundle (phQcAddLot). The id of a save (qcsOp) is fixed while its contents stay the same, so a retry after a lost answer finds the same lot.
    Sort and rework: qcRecord and qcResolveRework answer with a toast only (qcsEar).
    A PO that has live lots by size, without bundle numbers (qcfOldStyleLots), is finished that way: no bundle is opened on it. */
-const QCSCK_NO_NAME='Your PIN is checked, but a void cannot keep your name yet: it shows the login.';
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 function _qcsckNum(v){const n=Number(v);return isFinite(n)?n:0;}
@@ -207,8 +206,6 @@ qcsCheck('lot',async function(d){
 });
 qcsCheck('start',async function(d){const p=await qcsFresh('pos',d.po);return{saved:!!p&&typeof p.qcStartedAt==='number'};});
 qcsCheck('ask',async function(d){const p=await qcsFresh('pos',d.po),q=p&&p.qcAsk;return{saved:!!q&&q.at>=d.since-2000&&q.recv===d.recv&&q.want===d.want};});
-qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'};});
-qcsCheck('undo',async function(d){return{saved:!!await qcsFresh('po_qc_entries',qcfReworkUndoId(d.id))};});
 function _qcsckBySize(id,d){
   const key='size:'+id,D=qcsDraft(key,function(){return{size:'',n:'',nos:'',per:{},lost:false,why:''};}),old=qcfOldStyleLots(d.live).length>0;
   const cut=d.po.cutQty||d.po.sizes||{},sizes=_qcsckSizes(cut),per=qcsEl('div'),lbox=qcsEl('div');let lshown='';
@@ -291,7 +288,7 @@ function _qcsckVoid(d,l,after){
       done:function(){dlg.close();if(after)after();},toast:'The count is void. Count again from zero.'});
   }});
   const dlg=qcsDialog({title:'Void this count and recount',text:'The count stays on file as void, with the login, the time and the reason. Nothing is topped up.',
-    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCSCK_NO_NAME):null,qcsSaveRow(b,key)],
+    body:[names.length>1?qcsAlert('warn','This lot holds '+_qcsckBun(names.length),'All of them are taken back: '+names.join(', ')+'.'):null,qcsField('Why',why,{req:true}),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_VOID_NO_NAME):null,qcsSaveRow(b,key)],
     actions:[qcsBtn('Keep the count',{kind:'outline',on:function(){dlg.close();}})]});
   return dlg;
 }
