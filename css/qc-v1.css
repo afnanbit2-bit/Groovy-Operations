@@ -235,7 +235,7 @@ html[data-theme="dark"] .qcs .qcs-badge.qcs-bad{background:color-mix(in oklch,va
 .qcs .qcs-ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .qcs .qcs-alert .qcs-ic{margin-top:2px}
 .qcs .qcs-btn{min-height:44px}
-.qcs .qcs-btn.qcs-big{white-space:normal;text-align:center;max-width:100%;flex-shrink:1;flex-wrap:wrap}
+.qcs .qcs-btn.qcs-big{white-space:normal;text-align:center;max-width:100%;flex-shrink:1;flex-wrap:wrap;padding-top:6px;padding-bottom:6px}
 .qcs .qcs-btn.qcs-icon{width:44px}
 .qcs .qcs-btn.qcs-link{text-decoration:underline}
 .qcs :is(.qcs-input,.qcs-select){height:44px;font-size:16px}
