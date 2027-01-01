@@ -10,7 +10,9 @@ const _whr={d:null,last:null,prev:null,open:'',sure:null,need:false,fail:'',said
 
 const _whrMayWrite=()=>typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.role==='fulfillment');   // as isOwner() || isFulfil() in firestore.rules
 function whrCanSave(){return _whrMayWrite()&&WHR_PILOT_USERS.includes(session.u);}
-function whrCanLook(){return whrCanSave()||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only
+const _whrLook=()=>whrCanSave()||(typeof qaCanLook==='function'&&qaCanLook());   // the test login looks only
+const _whrQc=()=>typeof qcsrOn==='function'&&qcsrOn();   // QC flow v1: Receive from QC (js/qc-v1-receive.js) is a view of this section; false while its switch is off
+function whrCanLook(){return _whrLook()||_whrQc();}
 const _whrOwner=()=>whrCanSave()&&session.role==='owner';
 const _whrE=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _whr$=id=>document.getElementById(id);
@@ -26,14 +28,15 @@ function _whrKeep(){
 function _whrRead(){let raw=null;try{raw=localStorage.getItem(WHR_KEY+session.u);}catch(e){/* no storage here: the page says so once something is counted */}return whrRestore(raw)||whrNew(_whrId());}
 
 /* ── the page ── */
-function whrSectionHTML(){
-  if(!whrCanLook())return'<div class="empty">Receive stock is for the warehouse and the owners.</div>';
+function whrSectionHTML(){return _whrQc()?qcsrSectionHTML():_whrSectionHTML();}
+function _whrSectionHTML(){
+  if(!_whrLook())return'<div class="empty">Receive stock is for the warehouse and the owners.</div>';
   const cmp=typeof whrCanCompare==='function'&&whrCanCompare(),on=cmp&&_whr.view==='cmp';
   Promise.resolve().then(on?whrCompareMount:whrMount);
   return(cmp?whrTabsHTML(on):'')+`<div id="${on?'whr-cmp':'whr'}" class="whr"></div>`;
 }
 function whrMount(){
-  const root=_whr$('whr');if(!root||!whrCanLook())return;
+  const root=_whr$('whr');if(!root||!_whrLook())return;
   if(!_whr.d||_whr.of!==session.u){_whr.d=_whrRead();_whr.of=session.u;_whr.last=_whr.sure=_whr.edit=null;_whr.fail=_whr.said='';_whr.open=(whrGroups(_whr.d)[0]||{}).a||'';}
   const look=!whrCanSave();
   root.innerHTML=`<div class="whr-col"><div id="whr-top"></div><section class="whr-card"><label for="whr-scan">Scan here</label><input id="whr-scan" class="whr-inp whr-scan" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="none" placeholder="Ready to scan" ${look?'disabled':''}><div id="whr-last" class="whr-last" role="status" aria-live="polite"></div>
