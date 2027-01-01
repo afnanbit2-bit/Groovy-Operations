@@ -21,7 +21,7 @@ module.exports=async function(){
   const d=await kit([]);
   d.a.run(`function __rate(pos,rows){return stmLines(pos,stmBook(rows)).map(l=>l.v&&stmSum(l.v.ops,l.lot));}
     function __led(pos,rows,span){const b=stmBook(rows),L=stmLedger(stmLines(pos,b),b,span);return Object.assign({},L,{rows:L.rows.map(r=>[r.day,r.k==='work'?r.po.id+' '+r.lot+' '+r.n+(r.bad?' ('+r.bad+')':''):r.k,r.paisa,r.bal]),late:L.late.map(r=>[r.k==='work'?r.po.id+' '+r.n:r.k,r.week,r.paisa])});}
-    function __weeks(pos,rows,now){const b=stmBook(rows);return stmWeeks(stmLines(pos,b),b,now).map(w=>[w.from,w.to,w.earned,w.paid,w.corr,w.bal,w.none]);}
+    function __weeks(pos,rows,now){const b=stmBook(rows);return stmWeeks(stmLines(pos,b),b,now).map(w=>[w.from,w.to,w.earned,w.paid,w.corr+w.open,w.bal,w.none]);}
     function __by(pos,rows,span){const b=stmBook(rows);return stmByPo(stmLines(pos,b),span||null).map(r=>({po:r.po.id,lot:r.lot,n:r.n,bad:r.bad,ops:r.ops,paisa:r.paisa,per:r.per}));}
     function __states(rows){const b=stmBook(rows);return b.groups.map(g=>[g.id,g.state,g.codes.join(),g.codes.map(c=>stmStateOf(b,c)).join()]);}
     function __state(c,rows){return stmStateOf(stmBook(rows),c);}
@@ -103,6 +103,7 @@ module.exports=async function(){
     const A=codes({GP001:'g1'}),G=group('g1',[ver('2026-11-01',['GP001'],ops(100,0,0,0,0))]),I=ev('in','2026-12-01',100);
     const pos=[po('PO-1',[I,ev('made','2026-12-13',3,{at:Date.parse('2026-12-13T18:59:00Z')}),ev('made','2026-12-14',4,{at:Date.parse('2026-12-13T19:01:00Z')})])];   // Sunday 23:59 and Monday 00:01 there, both Sunday in UTC
     s.eq('Sunday night belongs to the old week, one minute after midnight to the new one',J(d.call('__weeks',pos,[A,G],at('2026-12-16'))),J([['2026-12-14','2026-12-20',400,0,0,700,0],['2026-12-07','2026-12-13',300,0,0,300,0]]));
+    s.eq('the opening balance is in the balance of its week, and is not called a correction',J((d.a.ctx.__r=[{id:'adj-o',t:'adj',open:true,day:'2026-12-21',paisa:50000,at:at('2026-12-21')},{id:'codes',t:'codes',of:{},rev:1,open:'adj-o'}],d.a.run("(()=>{const b=stmBook(__r),w=stmWeeks(stmLines([],b),b,"+at('2026-12-22')+").pop();return [w.open,w.corr,w.bal]})()"))),J([50000,0,50000]));
     s.eq('an entry of a day ahead (the clock of a device) does not become this week',J((d.a.ctx.__w=[[po('PO-1',[I,ev('made','2026-12-24',5)])],[A,G]],d.a.run("(()=>{const b=stmBook(__w[1]);return JSON.stringify(stmWeeks(stmLines(__w[0],b),b,"+at('2026-12-16')+").map(w=>[w.from,w.now]))})()"))),J(J([['2026-12-21',false],['2026-12-14',true]])));
     s.eq('this week is there without work',d.call('__weeks',[],[],Date.parse('2026-12-20T19:30:00Z'))[0][0],'2026-12-21');
     s.eq('two weeks of one PO are two lines in a longer range',J(led(pos,[A,G],'2026-12-07','2026-12-20').rows.map(r=>r[1])),J(['PO-1 sew 3','PO-1 sew 4']));

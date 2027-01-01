@@ -118,12 +118,12 @@ function stmLedger(lines,book,span){
 const _stmNone=l=>({n:l.reduce((a,x)=>a+x.n,0),codes:[...new Set(l.map(x=>stmCode(x.po.code)))].sort(_stmNo)});
 /* Every week with something in it, and this week (now), the newest first: {from, to, now, earned, paid, corr, bal, none (pieces without a rate)}. */
 function stmWeeks(lines,book,now){
-  const o=new Map(),at=day=>{const from=ppieceWeekStart(day);if(!o.has(from))o.set(from,{from,to:ppieceWeekEnd(day),now:false,earned:0,paid:0,corr:0,bal:0,none:0});return o.get(from);};
+  const o=new Map(),at=day=>{const from=ppieceWeekStart(day);if(!o.has(from))o.set(from,{from,to:ppieceWeekEnd(day),now:false,earned:0,paid:0,corr:0,open:0,bal:0,none:0});return o.get(from);};
   at(porDay(now)).now=true;
-  _stmMoves(lines,book).filter(m=>!m.off).forEach(m=>{const w=at(m.day);if(m.k==='work')w.earned+=m.paisa;else if(m.k==='pay')w.paid-=m.paisa;else w.corr+=m.paisa;});
+  _stmMoves(lines,book).filter(m=>!m.off).forEach(m=>{const w=at(m.day);if(m.k==='work')w.earned+=m.paisa;else if(m.k==='pay')w.paid-=m.paisa;else w[m.x.open?'open':'corr']+=m.paisa;});
   lines.forEach(l=>{if(!l.v&&!l.off&&l.day>=book.start)at(l.day).none+=l.n;});
   const l=[...o.values()].sort((a,b)=>a.from.localeCompare(b.from));let bal=0;
-  l.forEach(w=>{w.bal=bal+=w.earned-w.paid+w.corr;});
+  l.forEach(w=>{w.bal=bal+=w.open+w.earned-w.paid+w.corr;});
   return l.reverse();
 }
 /* What each PO cost, the sewing and the labels apart: [{po, lot, n, bad, v, ops:{operation:paisa}, paisa, per, last}], the newest work first. span null: all days. */

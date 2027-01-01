@@ -82,7 +82,7 @@ function _staWeek(box,book,lines){
     const b=phEl('button','phs-no',_staWeekSay(w)),on=w.from===span[0]&&w.to===span[1];b.setAttribute('type','button');if(on)b.setAttribute('aria-current','true');
     b.addEventListener('click',()=>{_phs.range.acc_week={p:'dates',from:w.from,to:w.to};_sta.msg=null;_phsPaint();});
     return{cls:on?'sum':'',cells:[[b,w.now&&!on?phEl('span','phs-mute',_staD('now')):null,w.none?_phsTag('warn',_staD('no_rate')):null],stmRs(w.earned),stmRs(w.paid),...corr?[stmRs(w.corr)]:[],stmRs(w.bal)]};
-  }))]);
+  }).concat(weeks.slice(0,_sta.rows).filter(w=>w.open).map(w=>({cls:'',cells:[_staD('opening'),'','',...corr?['']:[],stmRs(w.open)]}))))]);
   if(span[0]>span[1]){box.appendChild(_phsNote('bad',_phsD('dates_wrong')));box.appendChild(list);return;}
   const L=stmLedger(lines,book,span),main=phEl('section','phs-acc-main'),acts=phEl('div','phs-bar',null,[
     can.pay?_staBtn(_sta.form==='pay'?'':'key','pay',()=>_staOpen('pay')):null,can.adj?_staBtn('','adj',()=>_staOpen('adj')):null,_staBtn('','print',()=>_staPrint(L)),_staBtn('','excel',()=>_staExcel(L))]);
