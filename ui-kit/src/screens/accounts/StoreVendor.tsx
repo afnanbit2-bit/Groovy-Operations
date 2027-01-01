@@ -11,7 +11,7 @@ type Stmt = { id: string; date: string; part: string; paidNow: boolean; ref: str
 type Vm = {
   found: boolean; id: string; name: string; inactive: boolean; outsideWork: boolean; kind: string; terms: string; meter: string; nextPay: string
   contact: { person?: string; phone?: string; address?: string }; supplies: string[]; notes: string; bal: number; overdue: number; oldest: string
-  can: { record: boolean; edit: boolean; daily: boolean; toggle: boolean; del: boolean }; outNote: boolean; tab: string; range: { from: string; to: string }
+  can: { record: boolean; edit: boolean; daily: boolean; toggle: boolean; del: boolean }; tab: string; range: { from: string; to: string }
   statement?: { opening: number; closing: number; ranged: boolean; rows: Stmt[] }
   rates?: { desc: string; code: string; unit: string; rate: string; min: string; max: string; n: number; qty: number; date: string; trend: string }[]
   aging?: { advance: number; creditDays: number; unpaid: { id: string; date: string; label: string; amount: number; open: number; age: number; over: boolean; due: string }[] }
@@ -26,7 +26,7 @@ export default function StoreVendor({ vm, actions }: { vm: Vm; actions: Actions 
     <div className="space-y-4">
       <Card>
         <CardContent className="space-y-3">
-          <div><Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Vendors</Button></div>
+          <div><Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Store vendors</Button></div>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">
               <h2 className="text-xl font-bold">{vm.name} {vm.inactive ? <Badge variant="outline">inactive</Badge> : null} {vm.outsideWork ? <Badge variant="outline">outside work</Badge> : null}</h2>
@@ -48,7 +48,6 @@ export default function StoreVendor({ vm, actions }: { vm: Vm; actions: Actions 
             {vm.can.toggle ? <Button variant="outline" onClick={actions.toggle}>{vm.inactive ? 'Reactivate' : 'Deactivate'}</Button> : null}
             {vm.can.del ? <Button variant="destructive" onClick={actions.del}>Delete vendor…</Button> : null}
           </div>
-          {vm.outNote ? <p className="text-muted-foreground text-sm">You can record bills and payments here once Afnan or Ammar sets “Outside work” to Yes in this profile.</p> : null}
         </CardContent>
       </Card>
 
