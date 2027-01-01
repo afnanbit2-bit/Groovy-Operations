@@ -199,59 +199,108 @@ function qcfMissingBundleDecision(o){
 }
 
 // ── 5. Rework log and undo ───────────────────────────────────────────────
-// A fault is one of the eight checks, or 'other' (PROPOSAL: no fault list exists in the app today).
+// Shapes are exactly what the po_qc_entries rules accept (types 'rework' and 'rework_undo'; rules patch qc-v1). A fault is one of the
+// eight checks, or 'other' (PROPOSAL: no fault list exists in the app today). A log is the list of entry documents, each with its document id
+// added as `id` by the reader; an entry document itself carries no `id` field (the rules' key list does not allow it).
 const QCF_FAULT_TYPES=Object.freeze(QCF_CHECK_IDS.concat(['other']));
-function _qcfStamp(v){return(typeof v==='number'&&isFinite(v))||(typeof v==='string'&&v.trim()!=='');}
-// in {id, po, size, qty, outcome:'fixed'|'failed', fault, by, at, note}. failed => B-stock, and the fault is required.
+const QCF_REWORK_ID_RE=/^(PO-\d{3,})-W-(\d{13})-([A-Za-z0-9]{4})$/;
+const QCF_UNDO_TOTAL_MAX=100000;
+function _qcfStamp(v){return typeof v==='number'&&isFinite(v)&&v>0&&Math.floor(v)===v;}
+// PO-nnn-W-<13 digit ms>-<4 letters/digits>, or '' when a part is malformed
+function qcfReworkId(poId,at,rand){
+  return/^PO-\d{3,}$/.test(String(poId))&&/^\d{13}$/.test(String(at))&&/^[A-Za-z0-9]{4}$/.test(String(rand))?poId+'-W-'+at+'-'+rand:'';
+}
+// the undo's id: the original's id with -W- replaced by -U- (so there can be only one undo per original)
+function qcfReworkUndoId(reworkId){return QCF_REWORK_ID_RE.test(String(reworkId))?String(reworkId).replace('-W-','-U-'):'';}
+// The stamp fields every po_qc_entries document carries. ctx {by (user), byName, byUid, at, dev, po:{code,name,cutMaster,qcStartedAt}}.
+// Needs ph-core.js (phDay). -> {ok, stamp} | {ok:false, error}
+function _qcfEntryStamp(a,poId,total,type){
+  const bad=function(e){return{ok:false,error:e};};
+  if(!qcfCanRecord(a.by))return bad('This account cannot record rework.');
+  if(typeof poId!=='string'||!/^PO-\d{3,}$/.test(poId))return bad('The PO is needed (PO-123).');
+  if(!_qcfWhole(total)||total<1||total>QCF_UNDO_TOTAL_MAX)return bad('The quantity must be a whole number, 1 or more.');
+  if(!_qcfStamp(a.at))return bad('When it was recorded is needed.');
+  if(typeof a.byUid!=='string'||!a.byUid.trim())return bad('The signed-in user id is needed to stamp the entry.');
+  const day=typeof phDay==='function'?phDay(a.at):null;
+  if(!day)return bad('The day of the entry could not be worked out.');
+  const st={poId:poId,type:type,status:'live',flow:2,by:qcfUserKey(a.by),byName:String(typeof a.byName==='string'&&a.byName.trim()?a.byName:qcfUserKey(a.by)).trim().slice(0,60),
+    byUid:a.byUid.trim(),at:a.at,day:day,month:day.slice(0,7),dev:(typeof a.dev==='string'&&a.dev.trim()?a.dev.trim():'pc').slice(0,60),total:total};
+  const po=a.po!==null&&typeof a.po==='object'?a.po:{};
+  if(typeof po.code==='string'&&po.code)st.code=po.code.slice(0,60);
+  if(typeof po.name==='string'&&po.name)st.article=po.name.slice(0,120);
+  if(typeof po.cutMaster==='string'&&po.cutMaster)st.cutMaster=po.cutMaster.slice(0,60);
+  if(typeof po.qcStartedAt==='number'&&po.qcStartedAt>=0)st.firstRecvAt=po.qcStartedAt;
+  return{ok:true,stamp:st};
+}
+// in {poId, size, total (pieces), outcome:'fixed'|'failed', fault, note, rand (4 letters/digits), by, byName, byUid, at (ms), dev, po?}.
+// failed => B-stock, and the fault is required; fixed => the fault key is absent. -> {ok, id, entry (the document), destination}
 function qcfReworkEntry(o){
   const a=o!==null&&typeof o==='object'?o:{};
   const bad=function(e){return{ok:false,error:e};};
   if(!qcfCanRecord(a.by))return bad('This account cannot record rework.');
-  if(typeof a.id!=='string'||!a.id.trim())return bad('An entry id is needed.');
-  if(typeof a.po!=='string'||!a.po.trim())return bad('The PO is needed.');
-  if(typeof a.size!=='string'||!a.size.trim())return bad('The size is needed.');
-  if(!_qcfWhole(a.qty)||a.qty<1)return bad('The quantity must be a whole number, 1 or more.');
+  if(typeof a.size!=='string'||!a.size.trim()||a.size.trim().length>10)return bad('The size is needed (10 characters at most).');
   if(a.outcome!=='fixed'&&a.outcome!=='failed')return bad('The outcome must be fixed or failed.');
-  if(!_qcfStamp(a.at))return bad('When it was recorded is needed.');
-  let fault='';
+  const sr=_qcfEntryStamp(a,a.poId,a.total,'rework');
+  if(!sr.ok)return sr;
+  const id=qcfReworkId(a.poId,a.at,a.rand);
+  if(!id)return bad('An entry id could not be made (needs the PO, the time and four letters or digits).');
+  const e=sr.stamp;e.size=a.size.trim();e.outcome=a.outcome;
   if(a.outcome==='failed'){
     if(QCF_FAULT_TYPES.indexOf(a.fault)<0)return bad('A piece that failed rework needs a fault type: '+QCF_FAULT_TYPES.join(', ')+'.');
-    fault=a.fault;
+    e.fault=a.fault;
   }
   const note=typeof a.note==='string'?a.note.trim().slice(0,200):'';
-  return{ok:true,entry:{id:a.id.trim(),type:'rework',po:a.po.trim(),size:a.size.trim(),qty:a.qty,outcome:a.outcome,fault:fault,by:qcfUserKey(a.by),at:a.at,note:note,
-    destination:a.outcome==='failed'?'bstock':'barcode'}};
+  if(note)e.note=note;
+  return{ok:true,id:id,entry:e,destination:a.outcome==='failed'?'bstock':'barcode'};
 }
-// An undo points at the original, needs a reason, and is ADDED to the log: the original stays. log = the entries so far (original + earlier undos).
+// An undo points at the original, needs a reason, and is ADDED to the log: the original stays. One undo per original (its id is the original's
+// with -U-). An undo cannot be undone. log = the entries so far (each with its id). in {target (original id), reason, by, byName, byUid, at, dev}.
+// -> {ok, id, entry, log} (log = the old entries plus the new one)
 function qcfReworkUndo(log,o){
   const a=o!==null&&typeof o==='object'?o:{},entries=Array.isArray(log)?log:[];
   const bad=function(e){return{ok:false,error:e};};
   if(!qcfCanRecord(a.by))return bad('This account cannot record rework.');
-  if(typeof a.id!=='string'||!a.id.trim())return bad('An entry id is needed.');
-  const orig=entries.find(function(e){return e&&e.type==='rework'&&e.id===a.target;});
-  if(!orig)return bad('The entry to undo was not found.');
-  if(entries.some(function(e){return e&&e.type==='undo'&&e.undoes===orig.id;}))return bad('That entry was already undone.');
-  if(entries.some(function(e){return e&&e.id===a.id;}))return bad('That entry id is already used.');
+  const orig=entries.find(function(e){return e&&e.id===a.target;});
+  if(orig&&orig.type==='rework_undo')return bad('An undo cannot be undone.');
+  if(!orig||orig.type!=='rework')return bad('The entry to undo was not found.');
+  if(orig.status!=='live')return bad('That entry is not live any more.');
+  const id=qcfReworkUndoId(orig.id);
+  if(!id)return bad('The entry to undo has an id that cannot be undone.');
+  if(entries.some(function(e){return e&&(e.id===id||(e.type==='rework_undo'&&e.undoes===orig.id));}))return bad('That entry was already undone.');
   const why=typeof a.reason==='string'?a.reason.trim():'';
   if(why.length<QCF_REASON_MIN)return bad('A reason of at least '+QCF_REASON_MIN+' characters is needed to undo.');
-  if(!_qcfStamp(a.at))return bad('When it was undone is needed.');
-  return{ok:true,entry:{id:a.id.trim(),type:'undo',undoes:orig.id,po:orig.po,size:orig.size,qty:orig.qty,outcome:orig.outcome,reason:why,by:qcfUserKey(a.by),at:a.at},
-    log:entries.concat([]).concat([{id:a.id.trim(),type:'undo',undoes:orig.id,po:orig.po,size:orig.size,qty:orig.qty,outcome:orig.outcome,reason:why,by:qcfUserKey(a.by),at:a.at}])};
+  if(why.length>500)return bad('The reason is too long (500 characters at most).');
+  const sr=_qcfEntryStamp(a,orig.poId,orig.total,'rework_undo');
+  if(!sr.ok)return sr;
+  const e=sr.stamp;e.undoes=orig.id;e.reason=why;
+  return{ok:true,id:id,entry:e,log:entries.concat([Object.assign({id:id},e)])};
 }
-// Net pieces by "po|size": {fixed, failed}, entries that were undone not counted. An undo of an unknown entry is listed in `orphans`; nothing is dropped from the log.
+// Net pieces by "poId|size": {fixed, failed}, entries that were undone not counted. An undo of an unknown entry is listed in `orphans`; nothing is dropped from the log.
 function qcfReworkNet(log){
   const entries=Array.isArray(log)?log:[],net={},orphans=[];
   const ids={},undone={};
   entries.forEach(function(e){if(e&&e.type==='rework'&&typeof e.id==='string')ids[e.id]=true;});
-  entries.forEach(function(e){if(e&&e.type==='undo'){if(ids[e.undoes]===true)undone[e.undoes]=true;else orphans.push(e.id);}});
+  entries.forEach(function(e){if(e&&e.type==='rework_undo'){if(ids[e.undoes]===true)undone[e.undoes]=true;else orphans.push(e.id);}});
   entries.forEach(function(e){
-    if(!e||e.type!=='rework'||undone[e.id]===true||!_qcfWhole(e.qty)||e.qty<1)return;
+    if(!e||e.type!=='rework'||undone[e.id]===true||e.status==='void'||!_qcfWhole(e.total)||e.total<1)return;
     if(e.outcome!=='fixed'&&e.outcome!=='failed')return;
-    const k=e.po+'|'+e.size;
+    const k=e.poId+'|'+e.size;
     if(!Object.prototype.hasOwnProperty.call(net,k))Object.defineProperty(net,k,{value:{fixed:0,failed:0},enumerable:true,writable:true,configurable:true});
-    net[k][e.outcome]+=e.qty;
+    net[k][e.outcome]+=e.total;
   });
   return{net:net,orphans:orphans};
+}
+// The bundle numbers that have a ticket but were not received: tickets and received are lists of bundle numbers. -> sorted, no repeats.
+function qcfMissingBundles(tickets,received){
+  const have={};
+  (Array.isArray(received)?received:[]).forEach(function(n){have[String(n)]=true;});
+  const seen={},out=[];
+  (Array.isArray(tickets)?tickets:[]).forEach(function(n){
+    const k=String(n);
+    if(have[k]===true||seen[k]===true)return;
+    seen[k]=true;out.push(n);
+  });
+  return out.sort(function(x,y){return x<y?-1:x>y?1:0;});
 }
 
 // ── 6. QC due date (derived, read-only) ──────────────────────────────────
