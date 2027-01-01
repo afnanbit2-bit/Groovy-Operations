@@ -75,6 +75,7 @@ function scripted(state,pages){ // pages: array of order arrays, or functions re
   return async(url)=>{
     state.urls.push(String(url));
     if(/oauth\/access_token/.test(url))return{ok:true,status:200,json:async()=>({access_token:'tok'})};
+    if(/access_scopes\.json/.test(url))return{ok:true,status:200,json:async()=>({access_scopes:[{handle:'read_orders'}]})}; // the read-only scope check is not a page
     const i=state.pageNo++;
     const p=typeof pages==='function'?pages(i,url):pages[Math.min(i,pages.length-1)];
     if(p&&p.status)return ({ok:p.status<300,status:p.status,headers:H(p.headers||{}),text:async()=>'x',json:async()=>({orders:[]})});
