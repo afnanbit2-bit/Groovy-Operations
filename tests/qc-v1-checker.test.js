@@ -155,7 +155,7 @@ module.exports=async function(){
     s.ok('the count is not filled in',P.id('qcsck-n').value===''&&/It is not filled in for you/.test(P.text()));
     sv();s.ok('no count',/Type how many pieces/.test(say()));
     P.type('qcsck-n',0);sv();s.ok('zero',/empty bundle/.test(say()));
-    P.type('qcsck-n',b.units+1);sv();s.ok('over the ticket',/More than the ticket is refused/.test(say()));
+    P.type('qcsck-n',b.units+1);sv();s.ok('over the ticket: a reason first',/Write why there are more pieces than on the ticket/.test(say())&&/Only the QC manager's PIN is accepted for extra pieces/.test(P.text()),say());
     P.type('qcsck-n',b.units);sv();s.ok('an unanswered check is asked for, never failed by itself',/Answer check 2, 3, 4, 5, 6, 7, 8 before/.test(say()),say());
     allOk(P);sv();s.ok('the measurement is needed',/Answer check 7 before/.test(say()),say());
     measure(P,0,'20','21');s.ok('1 inch over is inside',/Inside 1 inch/.test(P.text()));
@@ -257,7 +257,7 @@ module.exports=async function(){
     await Q.pin('Haris');await P.pin('Rida');
     eq('two people, one bundle: one count',live(S,H).filter(l=>l.bundles.some(x=>x.id===String(b.bundleNumber))).length,1);
     await until(()=>/Counted: 12 pieces/.test(P.text()),'the other count to show');s.ok('the second person sees whose count it is',/By Haris/.test(P.text()),P.text().slice(0,400));
-    s.ok('and cannot void the count of another login, with who can',/You cannot void this one/.test(P.text())&&/Ask the Operations Manager or an owner/.test(P.text()));
+    s.ok('and cannot void the count of another login, with who can',/Only the QC manager can void this one/.test(P.text())&&!P.btns('Void this count and recount').length&&P.btns('Void with the QC manager\'s PIN').length===1);
     await P.go('ck-bundle',H+'/9999');s.ok('an unknown bundle: a sentence and a way back',/No ticket for B-9999/.test(P.text())&&P.btns('Back to bundles').length===1);
   }
 

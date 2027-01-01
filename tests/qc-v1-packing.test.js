@@ -49,7 +49,7 @@ function load(user,o){
   const w=ctx.window;
   w.bookTransfer=async(k,x)=>{calls.push(['bookTransfer',k,x&&x.pin&&x.pin.stamp,{M:val('bc-in-M'),L:val('bc-in-L')}]);await answer();};
   w.packRecord=async(k,x)=>{calls.push(['packRecord',k,x&&x.pin&&x.pin.stamp,{M:val('pack-in-M'),L:val('pack-in-L')}]);await answer();};
-  w.bstockAssign=async(k,z,x)=>{calls.push(['bstockAssign',k,z,x&&x.pin&&x.pin.stamp,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();};
+  w.bstockAssign=async(k,z,x)=>{calls.push(['bstockAssign',k,z,x&&x.pin&&x.pin.stamp,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();const t=(o.say||[]).slice(-1)[0],no=t&&t[1];return no?{ok:false,code:/^Error: /.test(t[0])?'failed':'refused',error:t[0].replace(/^Error: /,'')}:{ok:true,itemId:'BSI-1',cartonId:'CTN-0001',size:z,qty:1};};   // and its result, as with the switch on
   w.bstockTransferCarton=async id=>{const a=await ctx.window.poAsk('Mark this carton as transferred out? This closes it.');if(o.askMore)await ctx.window.poAsk('Something else?');calls.push(['bstockTransferCarton',id,a&&a.ok]);await answer();};
   w.bstockPrintCarton=async id=>{prints.push(['carton',id]);};w.printDocument=async d=>{prints.push(d);if(o.printFails)throw new Error('no paper');};
   w.poAsk=()=>{calls.push(['THE WRITER ASKED']);return Promise.resolve({ok:false});};

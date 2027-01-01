@@ -159,7 +159,7 @@ module.exports=async function(){
       const a=fresh();a.R('_qcsSetWho('+J(ids[0])+')');
       for(let i=1;i<4;i++){const w=a.saver();a.dom.click(w.btn);await until(a.box,'box '+i);s.eq('save '+i+': nothing runs before the PIN',w.runs.length,0);a.type('1234');a.key('Enter');await until(()=>w.done,'save '+i);s.eq('save '+i+': the server was asked',a.posts.length,i);}
       const wr=a.saver();a.dom.click(wr.btn);await until(a.box,'box');a.type('9998');a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
-      s.ok('a wrong PIN right after a right one saves nothing',wr.runs.length===0);s.ok('the wrong-try rule is the real one',/5 wrong tries lock it, also with right ones in between/.test(a.text())&&/24 hours without a wrong try/.test(a.text()));a.key('Escape');await tick(5);a.posts.length=0;a.toasts.length=0;
+      s.ok('a wrong PIN right after a right one saves nothing',wr.runs.length===0);s.ok('the wrong-try rule is the real one',/6 wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between/.test(a.text()));a.key('Escape');await tick(5);a.posts.length=0;a.toasts.length=0;
       const v=a.saver();a.dom.click(v.btn);await until(a.box,'box');
       a.key('Escape');await tick(5);
       s.eq('Escape: no box, no request, no save, no complaint',[a.box(),a.posts.length,v.runs.length,v.fails.length,a.cls('qcs-alert').length],[0,0,0,0,0]);
@@ -180,7 +180,7 @@ module.exports=async function(){
       a.R("session=Object.assign({},session,{u:'packing'})");go();await tick(10);
       s.eq('the login changed under the box: nothing is saved',[v.runs.length,a.box()],[0,0]);
     }
-    for(const [name,srv,re] of [['locked',{status:423,body:{code:'locked'}},/locked after too many wrong tries\. Ask the QC manager/],['no PIN',{status:409,body:{code:'no_pin'}},/No PIN is set .* Ask the QC manager/],
+    for(const [name,srv,re] of [['a timed lock: until when',{status:423,body:{code:'locked',until:1}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d at the latest\./],['locked',{status:423,body:{code:'locked'}},/locked after too many wrong tries\. Ask the QC manager/],['no PIN',{status:409,body:{code:'no_pin'}},/No PIN is set .* Ask the QC manager/],
       ['too many tries',{status:429,body:{}},/Wait a minute/],['network down','down',/No connection\..*type your PIN again/]]){
       const a=fresh({srv:srv});a.R('_qcsSetWho('+J(ids[0])+')');const v=a.saver();
       a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.key('Enter');await until(()=>re.test(a.text()),name);

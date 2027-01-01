@@ -160,9 +160,10 @@ function _qcsckStart(id){
   return qcsEl('div','',[qcsAlert('','Not started yet','Press Start receiving when the bundles are on your table. Then open each bundle and count it.'),qcsSaveRow(b,key)]);
 }
 // A lot typed by size. The pieces of each bundle come from its ticket when the typed total is what the tickets say; otherwise the person types them per bundle.
+// More pieces than a ticket says: the same, with the reason of the extra pieces.
 // A number on no ticket is refused while the PO has tickets, unless its ticket was lost: then the reason goes with it, and the save takes the QC manager's PIN only.
 function _qcsckBySizeRead(D,t,lots){
-  const out={bundles:[],error:'',lines:[],lost:[]},tk=Object.create(null),got=_qcsckCounted(lots),seen={};
+  const out={bundles:[],error:'',lines:[],lost:[],extra:[]},tk=Object.create(null),got=_qcsckCounted(lots),seen={};
   t.forEach(function(x){tk[qcfBundleKey(x.id)]=x;});
   const total=_qcsckWhole(D.n);out.total=total;
   if(qcfOldStyleLots(lots).length){out.error=!D.size?'Choose the size.':!total?'Type how many pieces you counted.':'';out.old=true;return out;}
@@ -178,6 +179,7 @@ function _qcsckBySizeRead(D,t,lots){
   const same=out.lines.length>0&&out.lines.every(function(l){return l.exp!==null;})&&total!==null&&out.lines.reduce(function(a,l){return a+l.exp;},0)===total;
   out.ticket=same;
   out.lines.forEach(function(l){l.qty=same?l.exp:out.lines.length===1&&total!==null?total:_qcsckWhole(D.per[l.k]);});
+  out.extra=out.lines.filter(function(l){return l.exp!==null&&l.qty>l.exp;});
   if(out.error)return out;
   if(!D.size)out.error='Choose the size.';
   else if(!total)out.error='Type how many pieces you counted.';
@@ -192,7 +194,11 @@ function _qcsckBySizeRead(D,t,lots){
   const names=out.lost.map(_qcsckB).join(', '),why=D.why.trim();
   if(!out.error&&out.lost.length&&!D.lost)out.error=names+(out.lost.length===1?' is':' are')+' on no ticket of this PO. Check the number, or choose "Ticket lost".';
   if(!out.error&&out.lost.length&&why.length<QCF_REASON_MIN)out.error='Write why the ticket is missing, at least '+QCF_REASON_MIN+' characters.';
-  out.bundles=out.lines.map(function(l){return Object.assign({id:String(l.id),size:D.size,qty:l.qty},l.exp===null&&t.length?{noTicket:true,noTicketReason:why}:{});});
+  if(!out.error&&out.extra.length){
+    const no=_qcsckBoss()?_qcsckExtraWhy(D):_QCSCK_NO_EXTRA;
+    if(no)out.error=out.extra.map(function(l){return _qcsckB(l.id)+': '+l.qty+' counted, the ticket says '+l.exp;}).join(', ')+'. '+no;
+  }
+  out.bundles=out.lines.map(function(l){return Object.assign({id:String(l.id),size:D.size,qty:l.qty},l.exp===null&&t.length?{noTicket:true,noTicketReason:why}:l.exp!==null&&l.qty>l.exp?{extra:true,extraReason:String(D.why2||'').trim()}:{});});
   return out;
 }
 // is this lot on the server, live, and what was typed?
@@ -207,8 +213,8 @@ qcsCheck('lot',async function(d){
 qcsCheck('start',async function(d){const p=await qcsFresh('pos',d.po);return{saved:!!p&&typeof p.qcStartedAt==='number'};});
 qcsCheck('ask',async function(d){const p=await qcsFresh('pos',d.po),q=p&&p.qcAsk;return{saved:!!q&&q.at>=d.since-2000&&q.recv===d.recv&&q.want===d.want};});
 function _qcsckBySize(id,d){
-  const key='size:'+id,D=qcsDraft(key,function(){return{size:'',n:'',nos:'',per:{},lost:false,why:''};}),old=qcfOldStyleLots(d.live).length>0;
-  const cut=d.po.cutQty||d.po.sizes||{},sizes=_qcsckSizes(cut),per=qcsEl('div'),lbox=qcsEl('div');let lshown='';
+  const key='size:'+id,D=qcsDraft(key,function(){return{size:'',n:'',nos:'',per:{},lost:false,why:'',why2:''};}),old=qcfOldStyleLots(d.live).length>0;
+  const cut=d.po.cutQty||d.po.sizes||{},sizes=_qcsckSizes(cut),per=qcsEl('div'),lbox=qcsEl('div'),xbox=qcsEl('div','',_qcsckBoss()?_qcsckExtraBox(D,'qcsck-sz-xwhy'):null);let lshown='';
   const lost=function(r){
     const names=r.lost.map(_qcsckB).join(', ');
     if(D.lostFor!==names){D.lostFor=names;D.lost=false;}   // another number: asked again
@@ -223,14 +229,14 @@ function _qcsckBySize(id,d){
     lbox.appendChild(qcsEl('p','qcs-ro','Only the QC manager\'s PIN is accepted for this, on the QC Team station. A checker is refused: ask the QC manager to come and type it.'));
   };
   const paint=function(){
-    const r=_qcsckBySizeRead(D,d.tickets.rows,d.live);_qcsClear(per);
+    const r=_qcsckBySizeRead(D,d.tickets.rows,d.live);_qcsClear(per);xbox.hidden=!r.extra.length;
     if(r.old)return;
     lost(r);
     if(!r.lines.length||r.ticket){if(r.ticket&&!r.error)per.appendChild(qcsEl('p','qcs-ro','As on the tickets: '+r.lines.map(function(l){return _qcsckB(l.id)+' '+l.exp;}).join(', ')+'.'));return;}
     if(r.lines.length===1)return;
     per.appendChild(qcsEl('p','qcs-ro','The total is not what the tickets say, or a bundle has no ticket. Type the pieces of each bundle.'));
     per.appendChild(qcsEl('div','qcs-pc-row',r.lines.map(function(l){
-      const i=qcsInput({value:D.per[l.k],mode:'numeric',max:5,on:function(v){D.per[l.k]=v;}});i.id='qcsck-per-'+l.k.replace(/[^\w-]/g,'_');
+      const i=qcsInput({value:D.per[l.k],mode:'numeric',max:5,on:function(v){D.per[l.k]=v;xbox.hidden=!_qcsckBySizeRead(D,d.tickets.rows,d.live).extra.length;}});i.id='qcsck-per-'+l.k.replace(/[^\w-]/g,'_');
       return qcsField('Pieces in '+_qcsckB(l.id),i,l.exp!==null?{hint:'Ticket: '+l.exp}:null);
     })));
   };
@@ -250,7 +256,7 @@ function _qcsckBySize(id,d){
     qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n)]),qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','This PO was started without bundle numbers, so none are asked. Count only pieces that are not in a lot yet.')]});
   return qcsCard({title:'Lot typed by size: bundle numbers are still needed',body:[
-    qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n),qcsField('Bundle numbers',nos,{req:true})]),lbox,per,qcsSaveRow(b,key),
+    qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n),qcsField('Bundle numbers',nos,{req:true})]),lbox,per,xbox,qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','Every lot has bundle numbers, also a lot typed by size. The save refuses a lot with none. The 8 checks are not saved this way: open the bundle for those.')]});
 }
 function _qcsckLots(d,closed){
@@ -331,6 +337,16 @@ function _qcsckNext(id,d,cur){
   if(p)l.push(qcsBtn('Sort '+_qcsckPcs(p),{ur:'چھانٹی',big:true,kind:w?'outline':'',on:function(){qcsGo('ck-sort',id);}}));
   return l;
 }
+// can the QC manager type a PIN on this login? (the QC Team station)
+function _qcsckBoss(){return qcsPeople().some(function(p){return p.role==='qc_manager';});}
+// More pieces than the ticket says: the QC manager's PIN and a reason. id: of the reason box
+function _qcsckExtraBox(D,id){
+  const i=qcsInput({value:D.why2,max:120,placeholder:'for example: two more pieces were in the bag',on:function(v){D.why2=v;}});i.id=id;
+  return[qcsField('Why are there more pieces than on the ticket?',i,{req:true,hint:QCF_REASON_MIN+' or more characters.'}),
+    qcsEl('p','qcs-ro','Count once more first. Only the QC manager\'s PIN is accepted for extra pieces, on the QC Team station. A checker is refused: ask the QC manager to come and type it.')];
+}
+function _qcsckExtraWhy(D){return String(D.why2||'').trim().length<QCF_REASON_MIN?'Write why there are more pieces than on the ticket, at least '+QCF_REASON_MIN+' characters.':'';}
+const _QCSCK_NO_EXTRA='More than the ticket is saved on the QC Team station only, with the QC manager\'s PIN. Count again. If it is right, ask the QC manager.';
 // the next step of a short or missing bundle: the question to the QC manager is on the bundles page
 function _qcsckAskBtn(id){return qcsBtn('Ask the QC manager',{ur:'مینیجر کو بھیجیں',big:true,kind:'secondary',on:function(){qcsGo('ck-recv',id);}});}
 function _qcsckBundleDone(host,id,d,x,g,row,back){
@@ -339,6 +355,7 @@ function _qcsckBundleDone(host,id,d,x,g,row,back){
   const body=[qcsAlert(bad?'bad':'ok',bad?'Stopped: count wrong, '+i.qty+' of '+exp:'Counted: '+_qcsckPcs(i.qty),'By '+(l.byName||l.by)+' on '+_qcdStamp(l.at)+'.'+(bad?' It is saved as you counted it. Nobody is told yet: ask the QC manager, who decides about the missing pieces.':''))];
   if(dec)body.push(failed.length?qcsEl('p','',['Not OK: ',qcsEl('b','',failed.map(function(c){return c.label;}).join('. ')),'.']):qcsEl('p','','All 8 checks are OK.'));
   else body.push(qcsEl('p','qcs-ro','This bundle was typed by size, so it has no checks.'));
+  if(i.xs===1)body.push(qcsEl('p','',['More than the ticket, recorded by the QC manager: ',qcsEl('b','',i.xr||''),'.']));
   const nx=_qcsckNext(id,d,x?x.id:'');
   if(bad&&!closed)nx.unshift(_qcsckAskBtn(id));
   nx.push(back(nx.length?'outline':''));
@@ -347,7 +364,11 @@ function _qcsckBundleDone(host,id,d,x,g,row,back){
   const c=[qcsEl('p','','A part count is voided and the bundle is counted again from zero. It is not topped up.')];
   if(closed)c.push(qcsEl('p','qcs-ro','The PO is closed, so its counts cannot change.'));
   else if(_qcdCanVoid(l,_qcsNow()))c.push(qcsAct(qcsBtn('Void this count and recount',{kind:'outline',big:true,on:function(){_qcsckVoid(d,l);}})));
-  else c.push(qcsAlert('warn','You cannot void this one',(l.by===_qcsUser()?'It is more than 24 hours old.':'It was saved on another login ('+(l.byName||l.by)+').')+' Ask the Operations Manager or an owner to void it.','lock'));
+  else{
+    const boss=_qcsckBoss();
+    c.push(qcsAlert('warn','Only the QC manager can void this one',(l.by===_qcsUser()?'It is more than 24 hours old.':'It was saved on another login ('+(l.byName||l.by)+').')+(boss?' Ask them to come and type their PIN here.':' Ask them to void it, on their own login or on the QC Team station.'),'lock'));
+    if(boss&&qcsCanSave())c.push(qcsAct(qcsBtn('Void with the QC manager\'s PIN',{kind:'outline',big:true,on:function(){qcsmaVoidBundle(id,i.id,l);}})));
+  }
   host.appendChild(qcsCard({title:'Counted only part of the bundle?',body:c}));
 }
 // The answer sheet of a draft. -> {error, n, sheet}: check 1 follows from the count and check 7 from the measurements, the other six are answered by hand
@@ -355,7 +376,10 @@ function _qcsckSheet(D,x){
   const n=_qcsckWhole(D.n),checks={},open=[],ms=D.ms.filter(function(r){return String(r.spec).trim()||String(r.act).trim();});
   if(n===null)return{error:'Type how many pieces you counted.'};
   if(n===0)return{error:'An empty bundle cannot be saved as a count. Tell the QC manager that the bundle is missing.'};
-  if(n>x.exp)return{error:'You counted '+n+', the ticket says '+x.exp+'. More than the ticket is refused. Count again. If it is right, tell the QC manager.'};
+  if(n>x.exp){
+    const no=_qcsckBoss()?_qcsckExtraWhy(D):_QCSCK_NO_EXTRA;
+    if(no)return{error:'You counted '+n+', the ticket says '+x.exp+'. '+no};
+  }
   let bad='';
   QCF_BUNDLE_CHECKS.forEach(function(c,i){
     const a=c.id==='count'?n===x.exp:c.id==='measured_pieces'?null:D.a[c.id];
@@ -392,10 +416,11 @@ function _qcsckFailedNow(D,x){
   return l;
 }
 function _qcsckBundleForm(id,d,x,back){
-  const key='bundle:'+id+'/'+x.id,D=qcsDraft(key,function(){return{n:'',a:{},note:{},ms:[{spec:'',act:''}],fault:null,doubt:false};});
+  const key='bundle:'+id+'/'+x.id,D=qcsDraft(key,function(){return{n:'',a:{},note:{},ms:[{spec:'',act:''}],fault:null,doubt:false,why2:''};});
   const askRow=qcsAct(_qcsckAskBtn(id));
   const sayN=qcsEl('p','qcs-ro'),fbox=qcsEl('div'),notes={},resC=qcsEl('div'),resM=qcsEl('div');
   let shown='';
+  const xbox=qcsEl('div','',_qcsckBoss()?_qcsckExtraBox(D,'qcsck-xwhy'):null);
   const faults=function(){
     const f=_qcsckFailedNow(D,x),want=f.length||D.doubt?'y'+(D.fault!==null?'':f.join()):'';
     if(want===shown)return;shown=want;_qcsClear(fbox);
@@ -406,9 +431,9 @@ function _qcsckBundleForm(id,d,x,back){
   const sync=function(){
     const n=_qcsckWhole(D.n),f=_qcsckFailedNow(D,x);
     _qcsClear(resC);_qcsClear(resM);
-    sayN.textContent=n===null?'Type what you counted. It is not filled in for you.':n===x.exp?'Same as the ticket.':n>x.exp?'More than the ticket ('+x.exp+'). This cannot be saved. Count again.':n===0?'An empty bundle cannot be saved, and nobody is told. Ask the QC manager.':
+    sayN.textContent=n===null?'Type what you counted. It is not filled in for you.':n===x.exp?'Same as the ticket.':n>x.exp?'More than the ticket ('+x.exp+'). '+(_qcsckBoss()?'Count again. If it is right, the QC manager saves it with a reason.':_QCSCK_NO_EXTRA):n===0?'An empty bundle cannot be saved, and nobody is told. Ask the QC manager.':
       (x.exp-n)+' less than the ticket. Counted only part of it? Finish counting first. If '+n+' is all there is, save it, then ask the QC manager: this screen rings nobody.';
-    askRow.hidden=n!==0;
+    askRow.hidden=n!==0;xbox.hidden=n===null||n<=x.exp;
     sayN.className=n===null||n===x.exp?'qcs-ro':'qcs-err';
     resC.appendChild(n===null?qcsBadge('mute','Type the count first'):n===x.exp?qcsBadge('ok','OK'):qcsBadge('bad','Not OK'));
     const any=D.ms.some(function(r){return _qcsckInch(r.spec)&&_qcsckInch(r.act);});
@@ -441,7 +466,7 @@ function _qcsckBundleForm(id,d,x,back){
   const b=qcsBtn('Save bundle',{ur:'محفوظ کریں',big:true,on:function(){
     const r=_qcsckSheet(D,x);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
-    const z={},bs=[{id:String(x.id),size:x.size,qty:r.n}];z[x.size]=r.n;const op=qcsOp(D,[z,bs,r.sheet]);
+    const z={},bs=[Object.assign({id:String(x.id),size:x.size,qty:r.n},r.n>x.exp?{extra:true,extraReason:D.why2.trim()}:{})];z[x.size]=r.n;const op=qcsOp(D,[z,bs,r.sheet]);
     qcsSave({btn:b,key:key,label:'To save '+_qcsckB(x.id)+' of '+id+': '+_qcsckPcs(r.n),
       check:_qcsckLotCheck(id,op,z,bs),run:function(pin){return phQcAddLot(id,{sizes:z,bundles:bs},{expectedRev:d.recon?d.recon.rev:0,now:op.now,rand:op.rand,pin:pin,checks:[r.sheet]});},
       fail:function(a){if(a.gone)delete D.op;},
@@ -457,7 +482,7 @@ function _qcsckBundleForm(id,d,x,back){
   };
   meas();sync();
   return qcsCard({title:_qcsckB(x.id)+' · Size '+x.size+' · Expected '+x.exp,desc:_qcsckTitle(d),body:[
-    sayN,askRow,step.el,qcsEl('div','qcs-lst',list),
+    sayN,askRow,step.el,xbox,qcsEl('div','qcs-lst',list),
     qcsEl('div','',[qcsEl('div','qcs-card-t','Measure a piece'),mbox]),
     qcsEl('div','qcs-h qcs-act',[qcsEl('span','','Not sure about this bundle?'),doubt]),fbox,
     qcsEl('div','',[qcsEl('div','qcs-card-t',['A piece has a fault ',qcsUr('خرابی')]),qcsEl('p','qcs-ro','Put that piece aside. After this save press Sort: there the piece goes to rework, or to B-stock if it cannot be fixed. The rest of the bundle carries on.')]),

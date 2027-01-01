@@ -45,7 +45,8 @@ module.exports=async function(){
 
   s.section('lots');
   {
-    let a=load('shahmeer');await a.go('po','PO-505');s.ok('the QC manager: no Void on another login\'s lot, and who can',!a.btns('Void Lot 1').length&&/The Operations Manager or an owner can void it/.test(a.text()));
+    let a=load('shahmeer');await a.go('po','PO-505');s.ok('the QC manager: Void on a lot of another login too',a.btns('Void Lot 1').length===1&&!/A lot without a Void button/.test(a.text()));
+    a=load('haris');await a.go('po','PO-505');s.ok('a checker: no Void on another login\'s lot, and who can',!a.btns('Void Lot 1').length&&/The QC manager, the Operations Manager or an owner can void it/.test(a.text()),a.text());
     a=load('mustafa');await a.go('po','PO-508');s.ok('a closed PO offers no Void',!a.btns('Void Lot 1').length&&/An owner can reopen it first/.test(a.text()));
     await a.go('po','PO-505');a.press('Void Lot 1');a.press('Void lot');s.ok('a reason first',/Write a reason of 3 or more characters/.test(a.text())&&!a.calls.length);
     a.type('TEXTAREA','no');a.press('Void lot');s.ok('two characters are not enough',!a.calls.length);a.press('Cancel');s.ok('cancel',!a.dlg()&&!a.calls.length);
@@ -67,7 +68,7 @@ module.exports=async function(){
     s.eq('Void on receive and sort only, Undo on a rework that still stands',[lab('Void: ').length,lab('Undo: ')],[2,['Undo: Rework fixed: 2 pieces of M']]);
     a.press(lab('Void: Sorted')[0]);a.type('TEXTAREA','sorted wrong');a.twice('Void entry');await until(()=>a.calls.length&&!a.dlg(),'the entry void');s.eq('entry void',a.calls,[{name:'voidEntry',args:['PO-505-D'+W,'sorted wrong',{expectedRev:7}]}]);
     a.press(lab('Undo: ')[0]);a.type('TEXTAREA','nope');a.press('Undo rework');s.ok('an undo needs 5 characters',a.calls.length===1);a.type('TEXTAREA','not fixed at all');a.press('Undo rework');await until(()=>a.calls.length===2,'the undo');s.eq('undo',a.calls[1],{name:'undo',args:['PO-505-W'+W,'not fixed at all',{}]});
-    a=await ent('shahmeer');s.ok('the QC manager is offered nothing the writer would refuse',!lab('Void: ').length&&!lab('Undo: ').length&&/Anything else: the Operations Manager or an owner/.test(a.text()));
+    a=await ent('shahmeer');s.ok('the QC manager is offered what the writer takes: every void, no undo of another login',lab('Void: ').length===2&&!lab('Undo: ').length&&/undone by the Operations Manager or an owner/.test(a.text()),lab('Void: ').join());
   }
 
   s.section('a lost answer, and the name on a void');

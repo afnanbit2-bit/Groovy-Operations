@@ -1,6 +1,6 @@
 /* QC flow v1: PO in QC (one PO: lots, bundles, entries, history; without a PO: a list to search). Names qcspo / _qcspo. Classic script, loaded after js/qc-v1-ui.js, whose
    header is the contract; the reason dialog is qcsmaAsk (js/qc-v1-manager.js). Nothing here runs while the switch is off.
-   Who may do what is today's: _qcdCanVoid, _qcdCanVoidEntry and qcwVoidWho (a manager of the older rules any time, the login that saved it for 24 hours), phIsOwner for reopen,
+   Who may void: _qcdCanVoid and _qcdCanVoidEntry (a manager of the older rules any time, the login that saved it for 24 hours), and the QC manager by qcv1VoidAnyOk. Undo: qcwVoidWho. phIsOwner for reopen,
    phqcCutActions for the cut. The cut dialogs are js/qc-confirms.js's own, drawn over this page through phqcSetHost; they save by themselves (one at a time, offline refused). */
 
 const QCSPO_STEP=30;
@@ -10,6 +10,7 @@ const QCSPO_HISTORY=Object.freeze({qc_receiving_started:'Receiving started',qc_l
 const QCSPO_BUCKETS=Object.freeze({passed:'passed',rafu:'rafu',washing:'washing',alteration:'alteration',bstock:'B-stock',rework_to_barcode:'fixed',rework_to_bstock:'to B-stock'});
 
 function _qcspoManages(){return['manager','opsmgr','owner'].indexOf(qcsRole())>-1;}
+function _qcspoAny(po){return po.flow===2&&qcv1VoidAnyOk(_qcsUser(),undefined,_qcsNow());}   // the QC manager, the Operations Manager and the owners: any lot, any sort of a new-style PO
 function _qcspoSizes(m){return Object.keys(m||{}).filter(function(k){return Number(m[k])>0;}).map(function(k){return k+' '+m[k];}).join(', ');}
 
 /* ── the list ────────────────────────────────────────────────────────── */
@@ -173,14 +174,14 @@ function _qcspoHeader(p,id){
 function _qcspoLots(p,id){
   const closed=p.rc.ok&&p.rc.phase==='closed',now=_qcsNow();let stuck=0;
   const rows=p.lots.slice().sort(function(a,b){return(a.at||0)-(b.at||0);}).map(function(l,i){
-    const v=l.status==='void',may=!v&&!closed&&_qcdCanVoid(l,now),named=Array.isArray(l.bundles)&&l.bundles.length;
+    const v=l.status==='void',may=!v&&!closed&&(_qcdCanVoid(l,now)||(l.status==='live'&&_qcspoAny(p.po))),named=Array.isArray(l.bundles)&&l.bundles.length;
     if(!v&&!closed&&!may)stuck++;
     return{lot:v?qcsEl('s','','Lot '+(i+1)):'Lot '+(i+1),n:_qcsmaNum(l.total),b:named?l.bundles.map(function(b){return b.id;}).join(', '):_qcspoSizes(l.sizes)||'None',by:l.byName||l.by||'',at:_qcdStamp(l.at),
       act:v?qcsEl('span','qcs-ro','Void: '+(l.voidReason||'no reason kept')):may?_qcsmaCell(qcsBtn('Void',{kind:'outline',sm:true,label:'Void Lot '+(i+1),on:function(){_qcspoVoidLot(id,l,i+1);}})):null};
   });
   return[qcsTable([{k:'lot',label:'Lot'},{k:'n',label:'Pieces',num:1},{k:'b',label:'Bundles'},{k:'by',label:'By'},{k:'at',label:'When'},{k:'act',label:''}],rows,{empty:'Nothing has been received yet.'}),
     closed&&rows.length?qcsEl('p','qcs-ro','A closed PO keeps its lots as they are. An owner can reopen it first.'):null,
-    stuck&&qcsCanSave()?qcsEl('p','qcs-ro','A lot without a Void button was saved on another login, or more than 24 hours ago. The Operations Manager or an owner can void it.'):null];
+    stuck&&qcsCanSave()?qcsEl('p','qcs-ro','A lot without a Void button was saved on another login, or more than 24 hours ago. The QC manager, the Operations Manager or an owner can void it.'):null];
 }
 function _qcspoBundles(p,id){
   const t=p.tickets;
@@ -212,12 +213,12 @@ function _qcspoEntries(p,id){
     const back=undone[e.id],v=e.status==='void'||!!back,t=qcspoEntryText(e);let act=null;
     if(back)act=qcsEl('span','qcs-ro','Taken back'+(back.reason?': '+back.reason:''));
     else if(v)act=qcsEl('span','qcs-ro','Void'+(e.voidedBy?' by '+(e.voidedByName||e.voidedBy):'')+(e.voidReason?': '+e.voidReason:''));
-    else if((e.type==='receive'||e.type==='disp')&&_qcdCanVoidEntry(e,closed,now))act=_qcsmaCell(qcsBtn('Void',{kind:'outline',sm:true,label:'Void: '+t,on:function(){_qcspoVoidEntry(id,e);}}));
-    else if(e.type==='rework'&&_qcspoManages()&&qcwVoidWho(e,u,now)==='')act=_qcsmaCell(qcsBtn('Undo',{kind:'outline',sm:true,label:'Undo: '+t,on:function(){_qcspoUndo(id,e);}}));
+    else if((e.type==='receive'||e.type==='disp')&&(_qcdCanVoidEntry(e,closed,now)||(e.status==='live'&&!(e.type==='receive'&&closed)&&_qcspoAny(p.po))))act=_qcsmaCell(qcsBtn('Void',{kind:'outline',sm:true,label:'Void: '+t,on:function(){_qcspoVoidEntry(id,e);}}));
+    else if(e.type==='rework'&&_qcspoManages()&&qcwVoidWho(e,u,now,false)==='')act=_qcsmaCell(qcsBtn('Undo',{kind:'outline',sm:true,label:'Undo: '+t,on:function(){_qcspoUndo(id,e);}}));
     return{at:_qcdStamp(e.at),who:e.byName||e.by||'',what:v?qcsEl('s','',t):t,act:act};
   });
   return[qcsTable([{k:'at',label:'Time'},{k:'who',label:'Who'},{k:'what',label:'What'},{k:'act',label:''}],rows,{empty:'No entries yet. What is counted, sorted or reworked shows here.'}),
-    qcsRole()==='manager'&&rows.length?qcsEl('p','qcs-ro','You can void or undo what your own login saved, for 24 hours. Anything else: the Operations Manager or an owner.'):null];
+    qcsRole()==='manager'&&rows.length?qcsEl('p','qcs-ro','You can void any count or sort. A rework result of somebody else is undone by the Operations Manager or an owner.'):null];
 }
 let _qcspoHist={login:'',id:'',state:'',rows:[],error:'',cut:false};
 function _qcspoHistForget(id){if(typeof phHistoryForget==='function')phHistoryForget(id);_qcspoHist.id='';}
