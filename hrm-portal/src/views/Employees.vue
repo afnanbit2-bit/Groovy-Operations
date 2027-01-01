@@ -80,7 +80,7 @@ function openForm(e?: Emp) {
 const fe = computed(() => (form.value && form.value.id ? es.byId(form.value.id) : null))
 const gradeNote = computed(() => {
   if (!form.value || !form.value.id || !fe.value) return ''
-  const g = es.gradeTarget(fe.value, { basicSalary: Number(form.value.f.salary || 0), payType: form.value.f.payType === 'piece' ? 'piece' : 'fixed', status: form.value.f.status })
+  const g = es.gradeTarget(fe.value, { basicSalary: Number(form.value.f.salary || 0), payType: ['piece', 'piecesimple'].includes(form.value.f.payType) ? form.value.f.payType : 'fixed', status: form.value.f.status })
   return g && g.change ? (g.from ? `Grade will change ${g.from} to ${g.to}` : `Grade will be set to ${g.to}`) + '. This changes the loan limit and the staff discount.' : ''
 })
 const fpNow = computed(() => (fe.value ? !!es.accountOf(fe.value)?.fingerprintAllowed : false))
@@ -175,7 +175,7 @@ async function toggleFp(ev: Event) {
           <div class="rc-sec">Salary</div>
           <div class="rc-kv"><span>Basic salary (monthly)</span><span>{{ pkr(Number(sel.basicSalary || 0)) }}</span></div>
           <div class="rc-kv"><span>Grade</span><span><GradeBadge :grade="sel.paygrade" :size="22" /></span></div>
-          <div class="rc-kv"><span>Pay type</span><span>{{ sel.payType === 'piece' ? 'Piece rate' : 'Fixed salary' }}</span></div>
+          <div class="rc-kv"><span>Pay type</span><span>{{ sel.payType === 'piece' ? 'Piece rate' : sel.payType === 'piecesimple' ? 'Piece rate (pieces × price)' : 'Fixed salary' }}</span></div>
           <div class="rc-kv"><span>Pay cycle</span><span>{{ PAY_CYCLES[sel.payCycle || 'monthly'] || 'Monthly' }}</span></div>
           <div class="rc-kv"><span>On payroll</span><span>{{ sel.onPayroll === false ? 'No' : 'Yes' }}</span></div>
           <div class="rc-sec">Balances</div>
@@ -219,7 +219,7 @@ async function toggleFp(ev: Event) {
         <div class="kf"><label>Advance balance</label><input class="inp" :value="pkr(Number(fe?.advanceBalance || 0))" disabled /><span class="hnt">Set by the Advances page</span></div>
         <div class="kf"><label>Loan balance</label><input class="inp" :value="pkr(Number(fe?.loanBalance || 0))" disabled /><span class="hnt">Set by the Loans page</span></div>
         <div class="rc-fsec">Pay structure</div>
-        <div class="kf"><label for="ef-pt">Pay type</label><select id="ef-pt" v-model="form.f.payType" class="inp"><option value="fixed">Fixed salary</option><option value="piece">Piece rate</option></select></div>
+        <div class="kf"><label for="ef-pt">Pay type</label><select id="ef-pt" v-model="form.f.payType" class="inp"><option value="fixed">Fixed salary</option><option value="piece">Piece rate</option><option value="piecesimple">Piece rate (pieces × price)</option></select></div>
         <div class="kf"><label for="ef-pc">Pay cycle</label><select id="ef-pc" v-model="form.f.payCycle" class="inp"><option v-for="(l, k) in PAY_CYCLES" :key="k" :value="k">{{ l }}</option></select></div>
         <div class="kf"><label>Grade</label><input class="inp" :value="fe?.paygrade || 'Set from the salary bands'" disabled /><span class="hnt">Set automatically from salary bands</span></div>
         <div class="kf"><label for="ef-op">On payroll</label><label class="chk"><input id="ef-op" v-model="form.f.onPayroll" type="checkbox" /> Pay this person through payroll</label></div>

@@ -1994,7 +1994,7 @@ module.exports=async function(){
     }
     s.ok('… and never the type, the author, the status stamps or the review stamps',!['type','by','byName','ts','status','reviewedAt','reviewedBy','voidedAt','voidedBy','meterKey','legacyId','stockPosted','stockTx'].some(k=>fnList('acctOwnEdit').includes(k)));
     s.ok('the old page id is gone from shared.js',!/store-cash-ledger/.test(shared));
-    s.ok('the ledger is in the store nav',/id:'acct-ledger'/.test(shared)&&/pageId:'acct-ledger'/.test(shared));
+    s.ok('the ledger is under Accounts, not in the store nav',/\['acct-ledger','Store'/.test(read('js/accounts.js'))&&!/(id|pageId):'acct-ledger'/.test(shared));
     s.ok('one dispatch line routes every acct-* page',/id\.startsWith\('acct-'\)\)acctRenderPage\(id,m\)/.test(shared));
     s.ok('store data loads for acct-* pages (the item picker needs it)',/id\.startsWith\('acct-'\)\|\|id\.startsWith\('po-issue-'\)\|\|id==='po-edit-inbox'\)\n\s*&&!\(typeof _storeDataLoaded/.test(shared));
     s.ok('no literal colour in the module',!/#[0-9a-fA-F]{3,6}\b/.test(src.replace(/https?:\/\/[^\s'"]+/g,'')),'a hex literal crept into js/store-accounts.js');

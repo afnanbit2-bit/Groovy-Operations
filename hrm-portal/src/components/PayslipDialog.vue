@@ -136,6 +136,9 @@ const notes = ref<string[]>([])
 const paying = ref(false)
 const form = ref({ paidOn: ps.today, by: '', why: '' })
 const piece = computed(() => s.value?.payType === 'piece')
+/** Simple piece pay: the variant lines typed on the payslip (pieces cut x price each). Read only here; they are made in the main app. */
+const simple = computed(() => s.value?.payType === 'piecesimple')
+const simpleLines = computed<Array<Record<string, any>>>(() => (Array.isArray(s.value?.pieceSimpleLines) ? (s.value!.pieceSimpleLines as Array<Record<string, any>>) : []))
 const lines = computed<Array<Record<string, any>>>(() => (Array.isArray(s.value?.pieceLines) ? (s.value!.pieceLines as Array<Record<string, any>>) : []))
 const applied = computed(() => {
   const a = s.value?.applied
@@ -226,7 +229,7 @@ function startPay() {
         <h2>{{ s.periodLabel }} <span class="pill" :class="chip.theme" data-testid="slip-state">{{ chip.label }}</span><template v-if="isStaff && ps.canView"><span v-if="checked" class="ck-tag" data-testid="check-tag">Checked by {{ s.checkedByName || s.checkedBy }}</span><span v-else-if="state === 'approved'" class="ck-tag wait" data-testid="check-tag">Waiting for check</span><span v-else-if="clearedCheck" class="ck-tag wait" data-testid="check-tag">Earlier check cleared</span></template><span v-if="paidNoCheck" class="ck-tag wait" data-testid="nocheck-tag">Paid without check</span></h2>
         <div class="sc-meta">
           <span><small>Pay day</small>{{ s.payDay ? whenText(s.payDay) : '-' }}</span>
-          <span><small>Pay type</small>{{ piece ? 'Piece rate' : 'Fixed salary' }}</span>
+          <span><small>Pay type</small>{{ piece ? 'Piece rate' : simple ? 'Piece rate (pieces × price)' : 'Fixed salary' }}</span>
           <span><small>Grade</small>{{ s.paygrade || '-' }}</span>
           <span><small>Department</small>{{ s.department || '-' }}</span>
           <span v-if="s.approvedByName"><small>Approved by</small>{{ staffLabel(s.approvedByName, isStaff) }}<template v-if="s.approvedAt">, {{ stamp(s.approvedAt) }}</template></span>
@@ -244,7 +247,7 @@ function startPay() {
         </tbody>
       </table>
       <div class="sc-net"><span><small>NET PAYABLE</small></span><b>{{ pkr(view.net) }}</b></div>
-      <div v-if="!piece" class="sb-bal"><div v-for="t in view.time" :key="t.label"><span>{{ t.label }}</span><b>{{ t.value }}</b></div></div>
+      <div v-if="!piece && !simple" class="sb-bal"><div v-for="t in view.time" :key="t.label"><span>{{ t.label }}</span><b>{{ t.value }}</b></div></div>
       <div v-if="owing" class="sb-bal" data-testid="owing">
         <div v-if="owing.loan > 0"><span>Loan balance pending</span><b data-testid="owing-loan">{{ fmtPKR(owing.loan) }}</b></div>
         <div v-if="owing.loan > 0"><span>Monthly installment</span><b data-testid="owing-monthly">{{ owing.monthly > 0 ? fmtPKR(owing.monthly) : 'Not fixed' }}</b></div>
@@ -253,6 +256,12 @@ function startPay() {
       <section v-if="piece && lines.length" class="sc-sec" data-testid="piece-lines">
         <div class="sc-st">PIECE LINES</div>
         <div v-for="(l, i) in lines" :key="i" class="sc-ln"><span><b>{{ l.articleCode || 'Any article' }}</b><small>{{ l.qty }} pieces at {{ (Number(l.ratePaisa) / 100).toFixed(2) }} each, {{ (l.passes || []).length }} gate pass{{ (l.passes || []).length === 1 ? '' : 'es' }}</small></span><span class="a">{{ pkr(l.amount) }}</span></div>
+      </section>
+      <section v-if="simple" class="sc-sec" data-testid="simple-piece-lines">
+        <div class="sc-st">PIECE PAY</div>
+        <div v-for="(l, i) in simpleLines" :key="i" class="sc-ln"><span><b>{{ l.variant || '-' }}</b><small>{{ l.qty }} {{ Number(l.qty) === 1 ? 'piece' : 'pieces' }} at {{ (Number(l.pricePaisa) / 100).toFixed(2) }} each</small></span><span class="a">{{ pkr(l.amount) }}</span></div>
+        <div v-if="!simpleLines.length" class="muted" style="font-size: 12.5px">No pieces are entered on this payslip.</div>
+        <div class="sc-ln"><span><b>Piece pay (gross)</b></span><span class="a">{{ pkr(Number(s.pieceSimpleGross ?? s.grossSalary ?? 0)) }}</span></div>
       </section>
       <section v-if="purchases.length" class="sc-sec" data-testid="purchase-lines">
         <div class="sc-st">PURCHASES ON THIS PAYSLIP</div>

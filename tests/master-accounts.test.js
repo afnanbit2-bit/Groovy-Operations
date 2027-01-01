@@ -85,33 +85,13 @@ module.exports=async function(){
   }
   {
     const {app,S}=mkApp({session:{uid:'u-must',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'}});
-    s.eq('Mustafa gets no nav items',app.run('maNavItems().length'),0);
     app.run("maRenderPage('ma-overview')");
     const html=app.el('main-content').innerHTML;
     s.ok('maRenderPage refuses Mustafa in words',/for Afnan and Ammar/.test(html),html.slice(0,120));
     s.eq('and reads nothing for him',S.reads,0);
     s.eq('Record refuses too (nothing loaded, nothing opened)',app.run("window.maRecord();_maF"),null);
   }
-  {
-    // The real buildNav(), per account (the store-access pattern).
-    const LS={getItem:()=>null,setItem(){},removeItem(){}};
-    const NAV=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/ma-core.js','js/master-accounts.js'];
-    const nav=u=>{
-      const b=harness.loadApp({files:NAV,currentPage:'dashboard',globals:{localStorage:LS}});
-      const def=JSON.parse(b.run('JSON.stringify(USER_DEFS.find(x=>x.u==='+J(u)+'))'));
-      b.run('session='+J(Object.assign({uid:'u-'+u},def)));
-      b.run('buildNav()');
-      return b.el('sidebar').innerHTML||'';
-    };
-    const af=nav('afnan'),am=nav('ammar'),mu=nav('mustafa'),ar=nav('arfat'),ra=nav('raees');
-    s.ok('Afnan\'s sidebar carries the Master Accounts section',/nav-ma-toggle/.test(af)&&/showPage\('ma-overview'\)/.test(af));
-    s.ok('and every M1 page',['ma-overview','ma-money','ma-in','ma-out','ma-parties','ma-ledger','ma-close'].every(id=>af.indexOf("showPage('"+id+"')")>=0));
-    s.ok('Ammar\'s does too',/nav-ma-toggle/.test(am));
-    s.ok('Mustafa\'s does not',!/nav-ma-toggle|ma-overview/.test(mu));
-    s.ok('Arfat\'s does not',!/nav-ma-toggle/.test(ar));
-    s.ok('Raees\'s does not',!/nav-ma-toggle/.test(ra));
-    s.ok('the section is labelled Master Accounts, not Accounts',/<span>Master Accounts<\/span>/.test(af));
-  }
+  // The menu and the bar of parts, for each person: tests/accounts.test.js.
 
   s.section('the loader never rejects — a refused read is a card naming it');
   {

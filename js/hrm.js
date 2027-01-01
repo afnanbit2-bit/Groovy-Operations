@@ -786,7 +786,7 @@ window.hrmViewEmployee=function(id){
     </div>
     <div class="hrm-section-title">Pay structure</div>
     <div class="hrm-grid-2" id="emp-view-paystructure">
-      <div class="hrm-kv"><span class="k">Pay Type</span><span class="v">${_payTypeOf(e)==='piece'?'Piece rate':'Fixed salary'}</span></div>
+      <div class="hrm-kv"><span class="k">Pay Type</span><span class="v">${_payTypeOf(e)==='piece'?'Piece rate':_payTypeOf(e)==='piecesimple'?'Piece rate (pieces × price)':'Fixed salary'}</span></div>
       <div class="hrm-kv"><span class="k">Pay Cycle</span><span class="v">${HRM_PAY_CYCLES[_payCycleOf(e)].label}</span></div>
       <div class="hrm-kv"><span class="k">On payroll</span><span class="v">${_onPayrollOf(e)?'Yes':'No'}</span></div>
       <div class="hrm-kv"><span class="k">Grade</span><span class="v">${_hrmEsc(e.paygrade||'—')}</span></div>
@@ -833,7 +833,7 @@ window.hrmEditEmployee=function(id){
 // What a stored employee document means when the new fields are absent (nothing is migrated): payType 'fixed',
 // onPayroll true. The grade is READ-ONLY here: it is set from the salary bands when an employee is CREATED and is
 // never part of an edit's payload (an edit must not wipe or silently change it). Nothing in Phase B uses it for money.
-function _payTypeOf(e){return e&&e.payType==='piece'?'piece':'fixed';}
+function _payTypeOf(e){return e&&(e.payType==='piece'||e.payType==='piecesimple')?e.payType:'fixed';}
 function _onPayrollOf(e){return !(e&&e.onPayroll===false);}
 const _HRM_GRADE_NOTE='Grade updates automatically from Phase C.';
 // Phase C: the note once the policy module (js/payroll-policy.js) is loaded. Without it the Phase B wording stays.
@@ -863,7 +863,7 @@ let _hrmGradeAck='';         // 'id|from>to' the person already saw on the first
 function _hrmFormGradeChange(){
   if(!_hrmFormEmpId)return null;
   const base=allEmployees.find(x=>x._id===_hrmFormEmpId);if(!base)return null;
-  return _hrmGradeTarget(base,{basicSalary:Number(document.getElementById('ef-salary')?.value||0),payType:document.getElementById('ef-paytype')?.value==='piece'?'piece':'fixed',status:document.getElementById('ef-status')?.value||base.status});
+  return _hrmGradeTarget(base,{basicSalary:Number(document.getElementById('ef-salary')?.value||0),payType:_payTypeOf({payType:document.getElementById('ef-paytype')?.value}),status:document.getElementById('ef-status')?.value||base.status});
 }
 // Repaints #ef-grade-change from the form as it stands. Any change of what it says drops an earlier "press again to confirm".
 window.hrmGradeNotice=function(){
@@ -882,7 +882,7 @@ function _hrmPayStructureFormHTML(e){
   return`<div class="hrm-section-title" id="ef-paystructure-title">Pay structure</div>
     <div class="hrm-grid-2" id="ef-paystructure">
       <div class="field"><label>Pay type</label>
-        <select id="ef-paytype" onchange="window.hrmPayTypeChanged&&window.hrmPayTypeChanged()">${[['fixed','Fixed salary'],['piece','Piece rate']].map(([k,l])=>`<option value="${k}" ${pt===k?'selected':''}>${l}</option>`).join('')}</select>
+        <select id="ef-paytype" onchange="window.hrmPayTypeChanged&&window.hrmPayTypeChanged()">${[['fixed','Fixed salary'],['piece','Piece rate (cutting masters, by gate pass)'],['piecesimple','Piece rate (pieces × price, typed on the payslip)']].map(([k,l])=>`<option value="${k}" ${pt===k?'selected':''}>${l}</option>`).join('')}</select>
       </div>
       <div class="field"><label>Pay Cycle</label>
         <select id="ef-paycycle">${Object.keys(HRM_PAY_CYCLES).map(k=>`<option value="${k}" ${_payCycleOf(e)===k?'selected':''}>${HRM_PAY_CYCLES[k].label}</option>`).join('')}</select>
@@ -995,7 +995,7 @@ function _hrmEmpFieldNorm(f,emp){
   const x=emp?emp[f]:undefined;
   if(f==='basicSalary')return Number(x)||0;
   if(f==='payCycle')return _payCycleOf(emp||{});
-  if(f==='payType')return x==='piece'?'piece':'fixed';
+  if(f==='payType')return _payTypeOf({payType:x});
   if(f==='onPayroll')return x!==false;
   if(f==='status')return x||'active';
   if(f==='joinDate')return emp&&x&&!_isProvisionalJoinDate(emp)?x:'';
@@ -1060,7 +1060,7 @@ async function _hrmSaveEmployeeForm(id){
   // absent, or one that reports nothing, means "on payroll"). `paygrade` is NOT in an edit's payload (it would wipe the
   // stored grade); only a NEW employee gets one, from the salary bands (pcoreGradeFor, Phase B1), else ''.
   const ptEl=document.getElementById('ef-paytype');
-  data.payType=(ptEl&&ptEl.value==='piece')?'piece':'fixed';
+  data.payType=_payTypeOf({payType:ptEl&&ptEl.value});
   const opEl=document.getElementById('ef-onpayroll');
   data.onPayroll=opEl?opEl.checked!==false:true;
   // Phase E: a piece person is paid weekly; only an OWNER's save may carry the cutting master name (js/piece-rates.js, owner-only fields)
@@ -4271,6 +4271,8 @@ function _payIndividualPdfData(slip,per,deductions){
   }
   // Phase E: a PIECE payslip hands the engine its lines and adjustment (js/payroll-individual.js pindPiecePdfData; null for every other payslip)
   if(slip.payType==='piece'&&typeof pindPiecePdfData==='function'){const pc=pindPiecePdfData(slip);if(pc)out.piece=pc;}
+  // Simple piece pay: the variant lines (pieces x price) in the same block (null for every other payslip)
+  if(slip.payType==='piecesimple'&&typeof pindSimplePiecePdfData==='function'){const pc=pindSimplePiecePdfData(slip);if(pc)out.piece=pc;}
   return out;
 }
 

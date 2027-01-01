@@ -132,7 +132,7 @@ export const useEmployeesStore = defineStore('employees', () => {
     const dobChanged = dob !== String(base?.dateOfBirth || '').trim()
     if (dobChanged && (id || dob)) data.dateOfBirth = dob
     data.payCycle = cycleOf(f.payCycle)
-    data.payType = f.payType === 'piece' ? 'piece' : 'fixed'
+    data.payType = f.payType === 'piece' || f.payType === 'piecesimple' ? f.payType : 'fixed'
     data.onPayroll = f.onPayroll !== false
     // Owner-only keys (firestore.rules pieceOwnerKeys): a manager's save never carries the cutting master name.
     if (isOwner.value) {
