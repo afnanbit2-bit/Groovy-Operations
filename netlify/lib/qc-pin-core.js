@@ -12,6 +12,9 @@ const crypto = require('crypto');
 
 const ITER = 100000;
 const LOCK_AFTER = 5;
+// Outside review 3, finding 8: wrong tries are counted for the PIN, not for the sign-in. A RIGHT PIN no longer clears the count (it used to, so an attacker could
+// alternate four guesses with the real person's sign-ins for ever). The count starts again only when more than this long has passed since the last WRONG try.
+const LOCK_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STAMP_TTL_MS = 5 * 60 * 1000;      // a stamp is good for 5 minutes
 const MIN_SECRET = 32;
 
@@ -67,6 +70,17 @@ function peopleRows() {
 }
 
 function formatOk(pin) { return typeof pin === 'string' && /^\d{4,6}$/.test(pin); }
+// Finding 8: a PIN anyone would try first. All one digit (0000, 111111), a run up or down that may wrap past 9 to 0 (1234, 4321, 7890, 654321), or a
+// pair / triple repeated (1212, 121212, 123123). Same function in js/qc-flow.js (qcfPinObvious; tests/qc-pin-fn.test.js fails on any drift).
+const OBVIOUS_PIN_MESSAGE = 'That PIN is too easy to guess (all one digit, a run like 1234 or 4321, or a repeated pair). Choose another.';
+function obviousPin(pin) {
+  if (!formatOk(pin)) return false;
+  const d = pin.split('').map(Number), n = d.length;
+  if (d.every(x => x === d[0])) return true;
+  const st = (d[1] - d[0] + 10) % 10;
+  if ((st === 1 || st === 9) && d.every((x, i) => i === 0 || (x - d[i - 1] + 10) % 10 === st)) return true;
+  return [2, 3].some(p => n > p && n % p === 0 && d.every((x, i) => x === d[i % p]));
+}
 function kdf(pin, salt, iter) {
   return new Promise((res, rej) => crypto.pbkdf2(pin, salt, iter, 32, 'sha256', (e, k) => (e ? rej(new Error('kdf')) : res(k.toString('hex')))));
 }
@@ -97,10 +111,12 @@ async function checkPin(record, pin, at, lim) {
   if (r.lockedAt !== null && r.lockedAt !== undefined) return out('locked', r);
   let h = '';
   try { h = await hashPin(pin, r.salt, r.iter); } catch (_) { h = ''; }
-  if (h && same(h, r.hash)) return out('ok', Object.assign({}, r, { fails: 0 }), true);
-  const fails = (whole(r.fails) ? r.fails : 0) + 1;
-  if (fails >= limit) return out('locked', Object.assign({}, r, { fails, lockedAt: at }));
-  return out('wrong', Object.assign({}, r, { fails }));
+  if (h && same(h, r.hash)) return out('ok', Object.assign({}, r), true);   // a right PIN does NOT clear the count of wrong tries (finding 8)
+  const before = whole(r.fails) ? r.fails : 0;
+  const stale = before > 0 && whole(r.failAt) && at - r.failAt > LOCK_WINDOW_MS;   // only a long quiet time since the last WRONG try starts the count again
+  const fails = (stale ? 0 : before) + 1;
+  if (fails >= limit) return out('locked', Object.assign({}, r, { fails, failAt: at, lockedAt: at }));
+  return out('wrong', Object.assign({}, r, { fails, failAt: at }));
 }
 // Reset: the lock and the count clear and the PIN is blanked (the person then has no PIN until a manager sets one).
 function resetRecord(record) { return Object.assign({}, record, { hash: '', fails: 0, lockedAt: null }); }
@@ -140,5 +156,5 @@ function verifyStamp(stamp, secret, nowMs) {
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
+module.exports = { ITER, LOCK_AFTER, LOCK_WINDOW_MS, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };

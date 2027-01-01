@@ -103,7 +103,7 @@ module.exports=async function(){
     const guards=[
       ['packRecord guard dropped',"window.packRecord=async function(fbKey){\n  if(_qcQaRefused())return;\n  if(_qcRoleRefused())return;\n","window.packRecord=async function(fbKey){\n  if(_qcQaRefused())return;\n",'packRecord','"nope"'],
       ['bookTransfer guard dropped',"window.bookTransfer=async function(fbKey){\n  if(_qcQaRefused())return;\n  if(_qcRoleRefused())return;\n","window.bookTransfer=async function(fbKey){\n  if(_qcQaRefused())return;\n",'bookTransfer','"nope"'],
-      ['bstockAssign guard dropped',"window.bstockAssign=async function(fbKey,size){\n  if(_qcQaRefused())return;\n  if(_qcRoleRefused())return;\n","window.bstockAssign=async function(fbKey,size){\n  if(_qcQaRefused())return;\n",'bstockAssign','"nope","M"'],
+      ['bstockAssign guard dropped',"window.bstockAssign=async function(fbKey,size,opts){\n  opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read\n  if(_qcQaRefused())return;\n  if(_qcRoleRefused())return;\n","window.bstockAssign=async function(fbKey,size,opts){\n  opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read\n  if(_qcQaRefused())return;\n",'bstockAssign','"nope","M"'],
       ['bstockTransferCarton guard dropped',"window.bstockTransferCarton=async function(cartonId){\n  if(_qcQaRefused())return;\n  if(_qcRoleRefused())return;\n","window.bstockTransferCarton=async function(cartonId){\n  if(_qcQaRefused())return;\n",'bstockTransferCarton','"nope"']
     ];
     for(const [name,from,to,fn,args] of guards){

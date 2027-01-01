@@ -597,6 +597,18 @@ function qcfStampCheck(payload,o){
 
 const QCF_PIN_ITER=100000;
 function qcfPinFormatOk(pin){return typeof pin==='string'&&/^\d{4,6}$/.test(pin);}   // 4 to 6 digits (PROPOSAL)
+// Outside review 3, finding 8. A RIGHT PIN does not clear the count of wrong tries; the count starts again only after this long with no wrong try.
+const QCF_PIN_WINDOW_MS=24*60*60*1000;
+// A PIN anyone would try first (mirror of obviousPin in netlify/lib/qc-pin-core.js): all one digit, a run up or down (may wrap 9 to 0), a pair or triple repeated.
+const QCF_PIN_OBVIOUS_MESSAGE='That PIN is too easy to guess (all one digit, a run like 1234 or 4321, or a repeated pair). Choose another.';
+function qcfPinObvious(pin){
+  if(!qcfPinFormatOk(pin))return false;
+  const d=pin.split('').map(Number),n=d.length;
+  if(d.every(function(x){return x===d[0];}))return true;
+  const st=(d[1]-d[0]+10)%10;
+  if((st===1||st===9)&&d.every(function(x,i){return i===0||(x-d[i-1]+10)%10===st;}))return true;
+  return[2,3].some(function(p){return n>p&&n%p===0&&d.every(function(x,i){return x===d[i%p];});});
+}
 // kdf(pin, salt, iterations) -> Promise<hex string>. The screen passes WebCrypto PBKDF2; a test passes node crypto. The salt is per person.
 async function qcfPinHash(pin,salt,kdf,iter){
   if(!qcfPinFormatOk(pin))throw new Error('A PIN is 4 to 6 digits.');
@@ -627,10 +639,12 @@ async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
   if(r.lockedAt!==null&&r.lockedAt!==undefined)return out('locked',r);
   let h='';
   try{h=await qcfPinHash(pin,r.salt,kdf,r.iter);}catch(e){h='';}
-  if(h&&_qcfSame(h,r.hash))return out('ok',Object.assign({},r,{fails:0}),true);
-  const fails=(_qcfWhole(r.fails)?r.fails:0)+1;
-  if(fails>=lim)return out('locked',Object.assign({},r,{fails:fails,lockedAt:at}));
-  return out('wrong',Object.assign({},r,{fails:fails}));
+  if(h&&_qcfSame(h,r.hash))return out('ok',Object.assign({},r),true);   // a right PIN does NOT clear the count of wrong tries (finding 8)
+  const before=_qcfWhole(r.fails)?r.fails:0;
+  const stale=before>0&&_qcfWhole(r.failAt)&&at-r.failAt>QCF_PIN_WINDOW_MS;   // only a long quiet time since the last WRONG try starts the count again
+  const fails=(stale?0:before)+1;
+  if(fails>=lim)return out('locked',Object.assign({},r,{fails:fails,failAt:at,lockedAt:at}));
+  return out('wrong',Object.assign({},r,{fails:fails,failAt:at}));
 }
 // Reset: only a manager of the chain, and the QC manager's own PIN only the Operations Manager or an owner. The lock and the count clear and the PIN is
 // blanked: the person sets a new one. -> {ok, record, log:{employeeId,at,result:'reset',by}} or {ok:false, error}.

@@ -42,7 +42,7 @@ module.exports=async function(){
     // correction: void the lot, the number is free again
     const lk=S.colKeys('po_qc_lots').filter(k=>/PO-404/.test(k)&&(S.get(k).bundles||[]).some(b=>b.id==='501'))[0].split('/')[1];
     await q1.refresh();
-    r=await q1.voidLot(lk,'counted on the wrong PC',{});
+    r=await q1.voidLot(lk,'counted on the wrong PC',{pin:HQ()});
     s.ok('correction path: the lot is voided (phQcVoidLot)',r.ok,r.msg);
     await q1.refresh();await q2.refresh();
     r=await lot(q2,'PO-404',{S:20},'501',20);
