@@ -1957,7 +1957,7 @@
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
 
-## Simple piece-rate pay (1 Jan 2027, branch claude/project-thread-3i8rik, sw v612)
+## Simple piece-rate pay (1 Jan 2027, branch claude/project-thread-3i8rik, sw v613)
 
 ### Goal
 - A piece-rate person's payslip = lines of (variant, pieces cut, price each) typed by the preparer; line = pieces x price, gross = sum of lines. "Add another variant" / remove button. Works on any pay cycle. Normal deductions and the 50% cap come after the gross.
@@ -1977,7 +1977,7 @@
 - js/payslip-screen.js (+ css/main.css block `payroll-simple-piece`): the line editor, read-only lines, Piece pay row.
 - js/hrm.js (pay type option, labels, PDF hook), js/hrm-shifts.js (no overtime), js/payroll-policy.js (`ppolGradeBasis`), js/print-engine.js (simple lines in the piece block, 8 then "+N more").
 - hrm-portal: payrollCore.ts, ppol.ts, shifts.ts, payroll.ts, payslip.ts, payslipDoc.ts, registry.ts, stores/employees.ts, stores/payrollWriter.ts, views/Employees.vue, views/Payroll.vue, components/PayslipDialog.vue.
-- Tests: tests/piece-simple.test.js (new); hrm-portal/tests/pieceSimple.test.ts (new), payroll.draft.test.ts, payroll.writes.test.ts (one case each). sw.js v611 to v612; `?v=` on the seven changed scripts and main.css.
+- Tests: tests/piece-simple.test.js (new); hrm-portal/tests/pieceSimple.test.ts (new), payroll.draft.test.ts, payroll.writes.test.ts (one case each). sw.js to v613 (main was v612); `?v=` on the seven changed scripts and main.css.
 
 ### Gotchas
 - Every place that says `payType==='piece'` is the OLD engine; a `piecesimple` person falls through to "fixed" in any place not listed above (that is why pcorePayable, OT, grade basis and the forms were touched).
@@ -1992,6 +1992,7 @@
 - Follow-up: grade / loan basis from the average of the last 3 to 6 paid `piecesimple` slips (at least 3).
 - Follow-up: delete the old piece engine and its tests in one go (separate PR).
 - Real phone, Safari, and a live write are not tested.
+
 ## Returns refresh, automatic catch-up (1 Jan 2027, branch claude/returns-refresh-auto, not pushed)
 - New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.

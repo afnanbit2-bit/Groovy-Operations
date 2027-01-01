@@ -544,7 +544,7 @@ A row of `hrm_policies/main.holidays` is `{date,name,status?}`, `status` = `'exp
 - The pure helpers exist twice, js/hrm-shifts.js and hrm-portal/src/logic/holidays.ts; `hrm-portal/tests/holidays.parity.test.ts` holds them equal.
 - Limit: 60 rows for all years together, about three full years. Remove old years when it says so.
 
-## Simple piece-rate pay, payType `piecesimple` (1 Jan 2027, sw v612)
+## Simple piece-rate pay, payType `piecesimple` (1 Jan 2027, sw v613)
 
 **Goal**
 - A piece-rate person's payslip = lines of (variant, pieces cut, price each) typed by the preparer; line = pieces x price, gross = sum of lines. "Add another variant" / remove button. Works on any pay cycle. Normal deductions and the 50% cap come after the gross.
@@ -564,7 +564,7 @@ A row of `hrm_policies/main.holidays` is `{date,name,status?}`, `status` = `'exp
 - js/payslip-screen.js (+ css/main.css block `payroll-simple-piece`): the line editor, read-only lines, Piece pay row.
 - js/hrm.js (pay type option, labels, PDF hook), js/hrm-shifts.js (no overtime), js/payroll-policy.js (`ppolGradeBasis`), js/print-engine.js (simple lines in the piece block, 8 then "+N more").
 - hrm-portal: payrollCore.ts, ppol.ts, shifts.ts, payroll.ts, payslip.ts, payslipDoc.ts, registry.ts, stores/employees.ts, stores/payrollWriter.ts, views/Employees.vue, views/Payroll.vue, components/PayslipDialog.vue.
-- Tests: tests/piece-simple.test.js (new); hrm-portal/tests/pieceSimple.test.ts (new), payroll.draft.test.ts, payroll.writes.test.ts (one case each). sw.js v611 to v612; `?v=` on the seven changed scripts and main.css.
+- Tests: tests/piece-simple.test.js (new); hrm-portal/tests/pieceSimple.test.ts (new), payroll.draft.test.ts, payroll.writes.test.ts (one case each). sw.js to v613 (main was v612); `?v=` on the seven changed scripts and main.css.
 
 **Gotchas**
 - Every place that says `payType==='piece'` is the OLD engine; a `piecesimple` person falls through to "fixed" in any place not listed above (that is why pcorePayable, OT, grade basis and the forms were touched).
