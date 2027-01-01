@@ -879,6 +879,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('urg.on_po','Urgent units: {n}','فوری پیس: {n}');
+  A('urg.on_any','{n} urgent units, any of {of} POs','{n} فوری پیس، {of} میں سے کسی بھی پی او سے');
   A('urg.add','Add urgent units','فوری پیس شامل کریں');
   A('urg.close_form','Close','بند کریں');
   A('urg.kept','{n} typed, not saved yet','{n} لکھے ہوئے، ابھی محفوظ نہیں');
@@ -961,6 +962,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('whu.ask_done','Did {n} units of {name} ({code}) arrive? This cannot be undone.','کیا {name} ({code}) کے {n} پیس پہنچ گئے؟ یہ واپس نہیں ہو سکتا۔');
   A('whu.received','Received since asked','مانگنے کے بعد ملے');
+  A('whu.unsure','The internet broke while saving. It is not known if it was saved. What you typed is still here. Press the same button again: nothing is saved twice.','محفوظ کرتے وقت انٹرنیٹ ٹوٹ گیا۔ معلوم نہیں محفوظ ہوا یا نہیں۔ آپ کا لکھا ہوا یہیں ہے۔ وہی بٹن دوبارہ دبائیں: کچھ دو بار محفوظ نہیں ہوگا۔');
   A('whu.not_known','Not known','معلوم نہیں');
   A('whu.at_least','{n} or more','{n} یا زیادہ');
   A('whu.enough','Enough received','پورے مل گئے');

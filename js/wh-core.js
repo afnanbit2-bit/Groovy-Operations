@@ -74,21 +74,30 @@ function whiUrgCounts(po){
   const log=_porList(po&&po.whIn),undone=new Set(log.filter(e=>e.what==='undo').map(e=>e.undo));
   return log.filter(e=>e.what==='in'&&!undone.has(e.id)).flatMap(e=>{const m=_whiMap(e.sizes);return Object.keys(m).map(z=>({size:z,n:m[z],at:porMs(e.at)||0}));});
 }
-/* Each open line, in the order of urgOpen: {line, got, by:{size:n}, sure, left, enough}. got: pieces received after the line was written, of its PO or else of its article; no piece counts for two lines.
+/* Each open line, in the order of urgOpen: {line, got, by:{size:n}, sure, left, enough}. got: pieces received after the line was written, of its PO or else of its article. Who gets which piece is urgPlan's
+   alone: the earliest due first, then the oldest; a PO or a size that another line names is left for that line; a line that arrived keeps its pieces; no piece counts for two lines.
    pos: the POs this page holds, null: not read, then got and left are null. since: the day from which every receipt is on hand. An older line may have got more than is seen here: sure is false. */
 function whiUrgent(lines,pos,since){
-  const own=new Set((lines||[]).filter(l=>l&&l.open&&l.poId).map(l=>l.poId)),list=pos&&pos.filter(Boolean).sort((a,b)=>own.has(a.id)-own.has(b.id));   // a PO that a line names is used up last, so that line is not left short
-  return urgPlan(lines,list,{counts:{wh:whiUrgCounts}}).map(r=>{
+  return urgPlan(lines,pos,{counts:{wh:whiUrgCounts}}).map(r=>{
     const got=pos?r.n.wh:null,left=pos?Math.max(0,r.line.units-got):null;
     return{line:r.line,got:got,by:r.by.wh||{},sure:!!pos&&r.line.at>=(since||0),left:left,enough:left===0};
   });
 }
-/* How many units of one line this waiting batch could still fill (of the sizes that are in it), and the same for all lines together: what the mark on the batch says. 0: none. */
+/* How many units of one line this waiting batch could still fill (of the sizes that are in it). 0: none. */
 function whiUrgFill(r,po,b){
   const l=r.line;if(!r.left||l.poId&&l.poId!==po.id||_porStr(l.code).trim().toUpperCase()!==_porStr(po.code).trim().toUpperCase())return 0;
   return l.sizes?Object.keys(l.sizes).reduce((t,z)=>t+(b.sent[z]>0?Math.max(0,l.sizes[z]-(r.by[z]||0)):0),0):r.left;
 }
-const whiUrgMark=(plan,po,b)=>plan.reduce((t,r)=>t+whiUrgFill(r,po,b),0);
+/* The marks on the waiting batches, in the shape of urgMarks: {'PO|STN': [{n, of}]}. of: how many POs have a batch here that could fill these n units, so 40 units are not read as 40 from each.
+   Not urgMarks itself: it goes by PO, leaves out a PO that QC has closed, and does not know the sizes in a batch. waits: [{po, b}] */
+function whiUrgMarks(plan,waits){
+  const o={};
+  plan.forEach(r=>{
+    const l=waits.map(w=>({k:w.po.id+'|'+w.b.stn,po:w.po.id,n:whiUrgFill(r,w.po,w.b)})).filter(x=>x.n),pos=[...new Set(l.map(x=>x.po))],key=pos.join();
+    l.forEach(x=>{const m=o[x.k]=o[x.k]||[],y=m.find(z=>z.key===key);if(y)y.n+=x.n;else m.push({n:x.n,of:pos.length,key:key});});
+  });
+  Object.values(o).flat().forEach(x=>{delete x.key;});return o;
+}
 
 /* ── the barcode on a piece ── */
 /* {BARCODE: [sizes]} of one article, from its two product records (shopify_articles, articles; either may be null). known: the sizes of the PO, whose spelling is kept (2XL, XXL). */

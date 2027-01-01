@@ -1931,6 +1931,12 @@
 - Emulator 1 Jan, live 6c7a330b with the urgent_units edits: js/wh-receive.js 34 of 34, the shared saves 17 of 17; live without the edits 34 of 34. Compiled 252,009 B, with the edits 252,793 B (cap 256,000).
 - Gotcha: `variants[size]` in `shopify_articles` is one object with `also`, not a list; `plibBars` skips a list. Product Library codes need three digits to be on its barcode table.
 - Gotcha: `gvdRead` keeps only the message of an error, so "the rule is not live" is read from the words "permission" or "insufficient".
+- 1 Jan 2027, later: js/urgent-core.js, js/urgent-save.js, rules-candidates/urgent-units.edits.json and the `urg.*` words (new: `urg.on_any`) from 8ad01c07, unchanged. sw v624 (v623 is taken by the stitching branch).
+- Our ordering of the POs in `whiUrgent` is gone; `urgPlan` decides. `whiUrgMark` became `whiUrgMarks` (one number when several POs can fill a line). `_whuNot` in js/wh-urgent.js: a save that is `unsure`.
+- tests/po-entry-fs.js knows `>` and a field inside a field (`done.at`), the same line as in 8ad01c07: the shared read of arrived lines needs it.
+- Gotcha: the shared saves answer with the key `sta.unsure`, which is not in this branch until Stitching is merged; From QC uses `whu.unsure`.
+- 388 suites, 49,319 checks, none failed, run in parts; From QC layout 64; walk of the test copy 148 of 148. On its own beside few others, tests/receive-compare.test.js (main's) can stop the next suite with "crypto is not defined".
+- Emulator, live 6c7a330b: js/wh-receive.js 34 of 34 with the new edits and without, the shared saves of 8ad01c07 17 of 17. Compiled with the edits 252,968 B.
 - Next: Afnan's yes, one screen for pieces with an STN (Afnan and Ammar), publish the urgent_units rule (before the code), set `WHI_FROM`, merge.
 
 # The panel "Update older POs" is removed (branch claude/project-thread-tx6ecx, 30 Dec 2026, sw v601)

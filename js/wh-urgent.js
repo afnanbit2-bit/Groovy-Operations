@@ -15,7 +15,13 @@ function whuPlan(){
   return whiUrgent(L,ops?_posLoadAt===null?null:allPOs:_whi.readAt?_whiPos():null,Math.max(porMs(WHI_FROM),ops?0:_whi.readAt-_WHI_DAYS*86400000));
 }
 const whuCount=()=>{const L=urgState().lines;return L?L.length+(urgState().more?'+':''):'?';};
-const whuTag=n=>_whiTag('bad',_whuW('urg.on_po',{n:n}));                               // the mark on a batch
+const whuTag=x=>_whiTag('bad',_whuW(x.of>1?'urg.on_any':'urg.on_po',{n:_whiNum(x.n),of:x.of}));   // a mark on a batch (whiUrgMarks)
+/* A save that did not go through. 'unsure': the connection broke on the way, so it may be saved; that stays so until a try gets an answer, also when the next one finds no internet.
+   on: what remembers it, the rows of the form (kept on the device) or the question. The list is read again, it shows what is saved. */
+function _whuNot(r,on){
+  const u=r.code==='unsure'||r.key==='urg.no_net'&&on.some(x=>x.unsure);if(u)on.forEach(x=>{x.unsure=true;});
+  _whuSay('bad',u?'whu.unsure':r.key,r.p);return u||r.code==='failed'?whuLoad(true):Promise.resolve();
+}
 
 /* ── a line ── */
 function _whuPic(l){
@@ -54,10 +60,11 @@ function _whuActs(l){
 }
 async function _whuClose(l,what){
   if(_whu.saving)return;
-  _whu.saving=true;_whiPaint();
+  const a=_whu.ask;_whu.saving=true;_whiPaint();
   const r=await urgClose(l,what,_whu.why);_whu.saving=false;
   if(r.ok||r.code==='closed'){_whu.ask=null;if(_whu.closed)await _whuClosed();}
-  if(r.ok)_whuSay('ok',what==='done'?'urg.said_done':'urg.said_back',{name:l.name||l.code});else _whuSay('bad',r.key,r.p);
+  if(r.ok)_whuSay('ok',what==='done'?'urg.said_done':'urg.said_back',{name:l.name||l.code});
+  else _whuNot(r,[a]).then(()=>{const S=urgState();if(_whu.ask===a&&S.lines&&!S.err&&!S.more&&!S.lines.some(x=>x.id===l.id))_whuClose(l,what);});   // the line is closed after all: asking again writes nothing and says by whom
   _whiPaint();
 }
 
@@ -126,23 +133,23 @@ function _whuAdd(){
   _whu.add=true;_whi.msg=null;_whiPaint();const f=document.getElementById('whu-find');if(f&&_whiPc())f.focus();
   plibArticlesLoad().catch(e=>console.warn('[warehouse] product list:',e)).then(()=>{if(_whu.add)_whiPaint();});
 }
-/* The PO numbers that were typed are looked up first: a line that names a PO of another article could never be filled. -> true, or it says what is wrong */
+/* The PO numbers that were typed are looked up first: a line that names a PO of another article could never be filled. -> null, or what is wrong, like an answer of urgAdd */
 async function _whuPos(d){
   for(const r of d.rows.filter(x=>x.poId)){
     const id=phPoKey(r.poId);let po=null;
-    if(id)try{po=await _whuGet(id);}catch(e){_whuSay('bad','urg.no_net');return false;}
-    if(!po){_whuSay('bad','whu.po_none',{po:r.poId});return false;}
-    const c=String(po.code||'').trim().toUpperCase();if(c!==r.code){_whuSay('bad','whu.po_other',{po:po.id,other:c||'?',code:r.code});return false;}
+    if(id)try{po=await _whuGet(id);}catch(e){return{key:'urg.no_net'};}
+    if(!po)return{key:'whu.po_none',p:{po:r.poId}};
+    const c=String(po.code||'').trim().toUpperCase();if(c!==r.code)return{key:'whu.po_other',p:{po:po.id,other:c||'?',code:r.code}};
     r.poId=po.id;
   }
-  urgDraftSet(d);return true;
+  urgDraftSet(d);return null;
 }
 async function _whuSave(){
   if(_whu.saving)return;
   _whu.saving=true;_whi.msg=null;_whiPaint();
-  const r=await _whuPos(urgDraft())?await urgAdd():null;_whu.saving=false;
-  if(r&&r.ok){_whu.add=false;if(r.was.length)_whuSay('warn','urg.was_saved',{what:r.was.map(l=>l.code+' '+l.units).join(', ')});else _whuSay('ok',r.n===1?'urg.saved_one':'urg.saved',{n:r.n});}
-  else if(r){_whuSay('bad',r.key,r.p);if(r.code==='failed')whuLoad(true);}             // it may have been stored: the list shows it
+  const d=urgDraft(),r=await _whuPos(d)||await urgAdd();_whu.saving=false;
+  if(r.ok){_whu.add=false;if(r.was.length)_whuSay('warn','urg.was_saved',{what:r.was.map(l=>l.code+' '+l.units).join(', ')});else _whuSay('ok',r.n===1?'urg.saved_one':'urg.saved',{n:r.n});}
+  else{_whuNot(r,d.rows);urgDraftSet(d);}   // kept with the ids of its lines (js/urgent-save.js): saving again finds the lines that are there and adds none twice
   _whiPaint();
 }
 

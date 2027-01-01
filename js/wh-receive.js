@@ -228,10 +228,11 @@ async function _whiAgain(x){
 const _whiNum=n=>Number(n||0).toLocaleString('en-US'),_whiPcs=n=>_whiNum(n)+(n===1?' piece':' pieces'),_whiTime=ms=>_porMsTime(porMs(ms));
 const _whiUrgent=po=>po.priority==='urgent'||typeof phMarkOf==='function'&&((phMarkOf(po.id)||{}).marks||{}).priority==='urgent';
 const _whiAll=()=>_whiPos().filter(p=>p&&Array.isArray(p.stockTransfers)&&porStageOf(p)!=='cancelled').map(po=>({po:po,S:whiState(po)})).filter(x=>x.S.any);
-function _whiTodo(q){   // urgent first, then the oldest. n: urgent units (js/wh-urgent.js) that this batch could fill
+function _whiMarks(){const o=whiUrgMarks(whuPlan(),_whiAll().flatMap(x=>x.S.open.map(b=>({po:x.po,b:b}))));return(po,b)=>o[po.id+'|'+b.stn]||[];}
+function _whiTodo(q){   // urgent first, then the oldest. n: the marks of the urgent units (js/wh-urgent.js) that this batch could fill
   const w=String(q||'').toLowerCase().split(/\s+/).filter(Boolean);
-  const plan=whuPlan();
-  return _whiAll().flatMap(x=>x.S.open.map(b=>{const n=whiUrgMark(plan,x.po,b);return{po:x.po,b:b,n:n,u:_whiUrgent(x.po)||n>0};})).filter(r=>{const t=[r.po.id,r.po.code,r.po.name,r.po.colour,r.b.stn].join(' ').toLowerCase();return w.every(k=>t.includes(k));}).sort((a,b)=>b.u-a.u||a.b.ms-b.b.ms);
+  const M=_whiMarks();
+  return _whiAll().flatMap(x=>x.S.open.map(b=>{const n=M(x.po,b);return{po:x.po,b:b,n:n,u:_whiUrgent(x.po)||n.length>0};})).filter(r=>{const t=[r.po.id,r.po.code,r.po.name,r.po.colour,r.b.stn].join(' ').toLowerCase();return w.every(k=>t.includes(k));}).sort((a,b)=>b.u-a.u||a.b.ms-b.b.ms);
 }
 const _whiGot=()=>_whiAll().flatMap(x=>x.S.batches.filter(b=>b.got&&!b.before).map(b=>({po:x.po,b:b,at:porMs(b.got.at)}))).sort((a,b)=>b.at-a.at);
 const _whiDue=()=>_whiAll().filter(x=>Object.keys(x.S.tu.due).length||x.S.tu.kind==='unknown'&&x.S.received);
@@ -255,7 +256,7 @@ function _whiTodoView(){
   const l=_whiTodo(_whi.q),t=porDay(Date.now());if(!l.length)return[_whiEmpty(_whi.q?'No batch fits that.':'Nothing to receive. When QC has sent a batch, press Refresh or scan its paper.')];
   return[_whiList(`Waiting (${l.length})`,l.map(r=>{
     const w=_whiWaitIn(r.b.stn),n=whiTotal(_whiCount(r.po.fbKey,r.b.stn)),d=porDaysBetween(r.b.ms,t);
-    return _whiEl('li','whi-row'+(r.u?' urgent':''),[_whiPic(r.po),_whiEl('span','whi-id',[_whiNo(r.po,r.b.stn),_whiEl('span','whi-tags',[_whiUrgent(r.po)?_whiTag('bad','Urgent'):'',r.n?whuTag(r.n):'',w?_whiTag('warn','Not saved yet, waits for the internet'):n?_whiTag('warn',n+' counted, not saved'):''])]),_whiName(r.po),
+    return _whiEl('li','whi-row'+(r.u?' urgent':''),[_whiPic(r.po),_whiEl('span','whi-id',[_whiNo(r.po,r.b.stn),_whiEl('span','whi-tags',[_whiUrgent(r.po)?_whiTag('bad','Urgent'):''].concat(r.n.map(whuTag),[w?_whiTag('warn','Not saved yet, waits for the internet'):n?_whiTag('warn',n+' counted, not saved'):'']))]),_whiName(r.po),
       _whiEl('span','whi-nums',[_whiCell(r.b.stn,'Paper'),_whiCell(_whiNum(r.b.n),'Pieces'),_whiCell(d>0?d:'Today',d>0?d===1?'day waiting':'days waiting':'came')]),_whiBtn(w?'':'key',w?'Open':whiCanSave()?n?'Go on':'Count':'Open',()=>_whiGo(r.po.fbKey,r.b.stn))]);
   }))];
 }
@@ -329,8 +330,8 @@ function _whiSums(po,b){   // while he types only the sum changes, so the cursor
 }
 function _whiPoView(po){
   const S=whiState(po),b=S.open.find(x=>x.stn===_whi.stn)||null,w=b&&_whiWaitIn(b.stn),out=[],t=whiTable(po,S),waits=whiWaits(S);
-  const need=b?whiUrgMark(whuPlan(),po,b):0;
-  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):'',need?whuTag(need):'',S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','On Shopify early, for overselling'):''])]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
+  const need=b?_whiMarks()(po,b):[];
+  out.push(_whiEl('div','whi-head',[_whiPic(po),_whiEl('div','',[_whiEl('h1','',po.id),_whiName(po),_whiEl('span','whi-tags',[_whiUrgent(po)?_whiTag('bad','Urgent'):''].concat(need.map(whuTag),[S.any&&S.finished?_whiTag('ok','Finished'):'',po.oversell===true?_whiTag('','On Shopify early, for overselling'):'']))]),_whiEl('div','whi-acts',_whiBtn('','Back to the list',()=>_whiLists()))]));
   if(S.open.length>1)out.push(_whiEl('section','whi-panel',[_whiEl('h2','',b?`${S.open.length} batches wait. You count ${b.stn}`:`${S.open.length} batches wait. Which paper is with these pieces?`),_whiEl('div','whi-bar',S.open.map(x=>_whiBtn('whi-tog',`${x.stn}, ${_whiPcs(x.n)}, ${_porMsDay(x.ms)}`,()=>{if(_whi.ask.length)return;Object.assign(_whi,{stn:x.stn,more:false,msg:null});_whiPaint();_whiFocus();},{'aria-pressed':String(x===b)})))]));
   if(w)out.push(_whiEl('p','whi-note warn',`${b.stn}: ${_whiPcs(whiSum(w.e.sizes))} counted. ${w.bad?'Not saved.':'Not saved yet, it waits for the internet.'}`));
   else if(b&&whiCanSave())out.push(_whiCountPanel(po,b));

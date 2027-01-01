@@ -139,7 +139,7 @@ async function urgent(src,R){
   const undo=(id,of)=>({id:id,what:'undo',undo:of,why:'x'});
   {const d=await start({lines:[line('a','GT1',20),line('b','GT1',12,{at:NOW-29*HOUR}),line('c','GT2',7,{sizes:{S:3,M:4},poId:'PO-502',due:'2020-01-01',note:'Dolmen shop'}),line('z','GT9',5),line('old','GT1',9,{open:false,done:{at:NOW,by:'umair',byName:'Umair'}})]}),t=d.text();
     R('urgent: the tab has the count of open lines',d.el('whi-t-urg').textContent==='Urgent units4');
-    R('urgent: a batch that can fill a line is marked and stands on top with the urgent ones',J((t.match(/STN-\d+/g)||[]).slice(0,4))===J(['STN-101','STN-102','STN-103','STN-104'])&&/Urgent units: 32/.test(d.li('STN-101'))&&/UrgentUrgent units: 32/.test(d.li('STN-104'))&&/Urgent units: 3/.test(d.li('STN-102'))&&/Urgent units: 4/.test(d.li('STN-103')));
+    R('urgent: a batch that can fill a line is marked and stands on top with the urgent ones',J((t.match(/STN-\d+/g)||[]).slice(0,4))===J(['STN-101','STN-102','STN-103','STN-104'])&&/32 urgent units, any of 2 POs/.test(d.li('STN-101'))&&/Urgent32 urgent units, any of 2 POs/.test(d.li('STN-104'))&&/Urgent units: 3/.test(d.li('STN-102'))&&/Urgent units: 4/.test(d.li('STN-103')));
     await d.tab();R('urgent: a line says asked, received, left, who, when, due, note, its PO',/20Asked0Received since asked20Left/.test(d.li('STN-104'))&&/GT2 name/.test(d.li('Dolmen'))&&/S 3, M 4/.test(d.li('Dolmen'))&&/Late, needed by/.test(d.li('Dolmen'))&&/Dolmen shopUmair, .*Only from PO-502/.test(d.li('Dolmen'))&&/STN-102 waits: 5 pieces/.test(d.li('Dolmen')));
     R('urgent: nothing at hand is said',/Nothing of it waits here/.test(d.li('GT9')));
     await d.tell('PO-501',IN(101,{S:5,M:10},{id:'one'}));d.run('_whiPaint()');const one=[/15Received since asked5Left/.test(d.li('20Asked')),/0Received since asked12Left/.test(d.li('12Asked'))];
@@ -168,6 +168,24 @@ async function urgent(src,R){
     R('urgent: a typed PO is looked up: one of another article or not on file is refused',other&&/PO-999 is not on file/.test(d.text())&&d.lines().length===0);
     d.set('whu-po-'+id,'');d.nav.onLine=false;await d.press('Save 1');R('urgent: no internet: not saved, said, the number stays',/It is not saved/.test(d.text())&&d.lines().length===0&&d.el('whu-n-'+id).value==='4');
     d.nav.onLine=true;await d.press('Save 1');R('urgent: back: saved once',d.lines().length===1);}
+  {const UN=/It is not known if it was saved\. What you typed is still here/,lose=(d,reach)=>{const was=d.a.ctx.runTransaction;d.a.ctx.runTransaction=async(...a)=>{d.a.ctx.runTransaction=was;if(reach)await was(...a);throw Object.assign(new Error('The service is currently unavailable.'),{code:'unavailable'});};};
+    for(const reach of [true,false]){
+      const d=await start();await d.tab();await d.press('Add urgent units');await d.scan('GT1');await d.scan('PO-502');const r=d.rows();d.set('whu-n-'+r[0].id,'4');d.set('whu-n-'+r[1].id,'6');lose(d,reach);await d.press('Save 2');
+      const a=UN.test(d.text())&&!/not saved/i.test(d.text())&&d.el('whu-n-'+r[0].id).value==='4'&&d.lines().length===(reach?2:0);
+      d.nav.onLine=false;await d.press('Save 2');const b=UN.test(d.text())&&!/It is not saved/.test(d.text());d.nav.onLine=true;
+      const e2=await start({fs:d.f,kept:d.kept});await e2.tab();await e2.press('Add urgent units');if(reach)e2.set('whu-n-'+r[0].id,'9');await e2.press('Save 2');
+      R('urgent: the line breaks while adding, '+(reach?'it was saved':'it was not saved')+': not known, what was typed stays, also without internet after it',a&&b);
+      R('urgent: and saved again after a reload, '+(reach?'the lines are there: none twice, and it says what is saved':'they are saved, once'),d.lines().length===2&&J(d.lines().map(l=>l.units).sort())==='[4,6]'&&e2.rows().length===0&&(reach?/GT1 4/:/Saved: 2 articles/).test(e2.text()));
+    }
+    const d=await start({lines:[line('a','GT1',20),line('b','GT2',5)]});await d.tab();lose(d,false);await d.press('Take back');d.set('whu-why','typed twice');await d.press('Take back');
+    const a=UN.test(d.text())&&d.el('whu-why').value==='typed twice'&&d.lines().every(l=>l.open);d.nav.onLine=false;await d.press('Take back');const b=UN.test(d.text());d.nav.onLine=true;await d.press('Take back');
+    R('urgent: the line breaks while taking back: not known, the reason stays, pressed again it is saved',a&&b&&d.lines().filter(l=>!l.open&&l.back.why==='typed twice').length===1);
+    lose(d,true);await d.press('Arrived');await d.press('Yes, 5 units arrived');await tick(20);const n=d.f.st.commits.length;
+    R('urgent: Arrived was saved and its answer lost: the list is read, it says arrived, one record',/GT2 name: arrived/.test(d.text())&&!UN.test(d.text())&&d.lines().filter(l=>l.done&&l.done.by==='umair').length===1&&!/This cannot be undone/.test(d.text())&&n===d.f.st.commits.length);}
+  {const d=await start({lines:[line('a','GT1',20),line('late','GT1',12,{at:NOW-29*HOUR,due:'2020-01-01'})]});await d.tell('PO-501',IN(101,{S:5,M:10}));await d.tab();
+    R('urgent: the earliest due gets the pieces first, then the older line',/12Received since asked0Left/.test(d.li('12Asked'))&&/3Received since asked17Left/.test(d.li('20Asked')));
+    await d.press('Arrived');await d.press('Yes, 12 units arrived');const now=d.li('20Asked');await d.press('Refresh');await d.tab();
+    R('urgent: a line marked Arrived keeps its pieces, also after Refresh: the other line does not get them',/3Received since asked17Left/.test(now)&&/3Received since asked17Left/.test(d.li('20Asked')));}
   {const d=await start({refuse:true}),list=d.text();R('urgent: the read is refused: To receive is as before, no error on it',/Waiting \(4\)/.test(list)&&!/could not|switched on|not allowed/i.test(list)&&d.el('whi-t-urg').textContent==='Urgent units?');
     await d.tab();R('urgent: the read is refused: one calm line on its own tab, no Add',/not switched on yet\. Everything else on this page works/.test(d.text())&&!d.btn('Add urgent units').length&&!/No urgent units/.test(d.text())&&d.run('String(_whi.msg)')==='null');
     await d.scan('STN-101');d.type('S','5');d.type('M','10');await d.press('Save');R('urgent: the read is refused: receiving still saves',d.doc('PO-501').whIn.length===1);}
@@ -191,6 +209,8 @@ module.exports=async function(){
     s.eq('every word of the urgent tab is in js/ph-i18n.js',used.filter(k=>!has.has(k)).join(),'');s.eq('and no whu word is unused',K.map(m=>m[1]).filter(k=>/^whu/.test(k)&&!used.includes(k)).join(),'');s.ok('each has its Urdu',K.filter(m=>/^whu/.test(m[1])).every(m=>/[\u0600-\u06FF]/.test(m[2])));
     s.ok('one write in the file, only whIn',(T.match(/tx\.(update|set|delete)\(/g)||[]).length===1&&/tx\.update\(ref,\{whIn:r\.list\}\)/.test(T)&&!/updateDoc|setDoc|addDoc|deleteDoc|innerHTML/.test(T));
     s.ok('the catcher leaves the scan box alone',/phk\|poe\|whi/.test(read('js/scan-box.js')));
+    {const a=loadApp({files:FILES.concat('js/hrm.js','js/warehouse-sales.js','js/accounts.js'),currentPage:'fulfillment',globals:{localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});a.run('session=_gvSessionFrom(USER_DEFS.find(x=>x.u==="umair"),"u-umair");buildNav()');
+      const h=a.el('sidebar').innerHTML,n=x=>h.split('>'+x+'<').length-1;s.eq("Umair's menu: From QC once, his own Accounts once, not the Accounts of the owners",[n('From QC'),n('Accounts'),/id="nav-fulfillment-accounts"/.test(h),/id="nav-accounts"/.test(h)].join(),'1,1,true,false');}
     s.ok('the paper carries the barcode of the PO',/type:'stock-transfer',data:\{[^}]*barcode:_bscBars\(po\.id\)/.test(read('js/production.js')));
     const css=read('css/wh-receive.css').replace(/url\([^)]*\)/g,'').replace(/\/\*[\s\S]*?\*\//g,'');
     s.ok('colours only from the Studio variables',!/#[0-9a-f]{3,8}\b(?![^{]*\{)|rgba?\(|oklch\(|hsl/i.test(css.replace(/#(main-content|whi-scan)/g,'')));

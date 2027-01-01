@@ -31,20 +31,24 @@ function run(o){
   /* urgent units: the lines of js/urgent-core.js against what was received. STN-1 is received 4 Jan 12:00, STN-2 5 Jan 12:00 */
   const line=(id,units,o)=>Object.assign({id:id,code:'GT1',name:'Tee',units:units,at:at('2027-01-03'),by:'umair',byName:'Umair',open:true},o),both=po({stockTransfers:two.stockTransfers,whIn:[r1,r2]});
   const urg=(l,p,since)=>c('whiUrgent',l,p,since||0).map(x=>[x.line.id,x.got,x.left,x.enough?'enough':'',x.sure?'':'older'].join(':')).join(' '),open2=po({stockTransfers:two.stockTransfers,whIn:[r1]});
-  const mark=(l,p)=>{const plan=c('whiUrgent',l,[p],0);return S(p).open.map(b=>b.stn+' '+c('whiUrgMark',plan,p,b)).join();},other=po({id:'PO-902',fbKey:'PO-902',stockTransfers:stn(3,'2027-01-02',{S:6}),whIn:[cntd('w3',3,{S:6},{S:6},'2027-01-04')]});
+  const mark=(l,...p)=>Object.entries(c('whiUrgMarks',c('whiUrgent',l,p,0),p.flatMap(x=>S(x).open.map(b=>({po:x,b:b}))))).map(([k,m])=>k.slice(-5)+' '+m.map(x=>x.n+(x.of>1?' any of '+x.of:'')).join(' + ')).join(),wait=n=>po({id:'PO-'+n,fbKey:'PO-'+n,stockTransfers:stn(n,'2027-01-02',{S:5,M:10})}),other=po({id:'PO-902',fbKey:'PO-902',stockTransfers:stn(3,'2027-01-02',{S:6}),whIn:[cntd('w3',3,{S:6},{S:6},'2027-01-04')]});
   return{
     /* urgent units */
     'urgent: what was received after the line was written counts, by article code':[urg([line('a',50)],[both]),'a:40:10::'],
     'urgent: a receipt from before the line does not count':[urg([line('a',50,{at:at('2027-01-04','13')})],[both]),'a:10:40::'],
     'urgent: a receipt that was taken back does not count':[urg([line('a',50)],[po({stockTransfers:two.stockTransfers,whIn:[r1,r2,{id:'u',what:'undo',undo:'w1',at:at('2027-01-05'),by:'umair'}]})]),'a:10:40::'],
     'urgent: two lines of one article, no piece fills both, the older line first':[urg([line('b',30,{at:at('2027-01-03','12')}),line('a',25)],[both]),'a:25:0:enough: b:15:15::'],
+    'urgent: the earliest due is filled first, before an older line':[urg([line('a',25),line('b',30,{at:at('2027-01-03','12'),due:'2027-01-09'})],[both]),'b:30:0:enough: a:10:15::'],
+    'urgent: the size another line names is left for that line':[urg([line('a',15),line('b',25,{sizes:{M:25},at:at('2027-01-03','12')})],[both]),'a:15:0:enough: b:25:0:enough:'],
+    'urgent: a line that arrived keeps its pieces, one taken back gives them free':[[urg([line('a',25,{open:false,done:{at:at('2027-01-06')}}),line('b',30)],[both]),urg([line('a',25,{open:false,back:{at:at('2027-01-06')}}),line('b',30)],[both]),urg([line('a',25,{open:false,done:{at:at('2027-01-03','13')}}),line('b',30)],[both])].join(' | '),'b:15:15:: | b:30:0:enough: | b:30:0:enough:'],
     'urgent: by size, only these sizes':[urg([line('a',12,{sizes:{S:4,M:8}}),line('b',9,{sizes:{L:9}})],[both]),'a:12:0:enough: b:5:4::'],
     'urgent: a line with a PO counts only that PO':[urg([line('a',20,{poId:'PO-902'})],[both,other]),'a:6:14::'],
     'urgent: a line that names a PO is not left short by an older line that takes any':[urg([line('a',40),line('b',6,{poId:'PO-902',at:at('2027-01-03','12')})],[other,both]),'a:40:0:enough: b:6:0:enough:'],
     'urgent: no POs read: not known, never 0':[urg([line('a',20)],null),'a:::' +':older'],
     'urgent: a line from before the days this page knows: what is seen may not be all':[urg([line('a',50),line('b',5)],[both],at('2027-01-03','12')),'a:40:10::older b:0:5::older'],
     'urgent: another article, a cancelled PO: nothing':[urg([line('a',5,{code:'GT2'}),line('b',5)],[po({poStatus:'cancelled',currentStage:'cancelled',stockTransfers:two.stockTransfers,whIn:[r1]})]),'a:0:5:: b:0:5::'],
-    'urgent: a waiting batch is marked with what it could still fill':[[mark([line('a',45)],open2),mark([line('a',30)],open2),mark([line('a',20,{sizes:{S:20}})],open2),mark([line('a',40,{sizes:{M:25,L:15}})],open2),mark([line('a',45,{poId:'PO-902'})],open2),mark([line('a',45),line('b',7)],open2)].join(' | '),'STN-2 15 | STN-2 0 | STN-2 0 | STN-2 20 | STN-2 0 | STN-2 22'],
+    'urgent: a waiting batch is marked with what it could still fill':[[mark([line('a',45)],open2),mark([line('a',30)],open2),mark([line('a',20,{sizes:{S:20}})],open2),mark([line('a',40,{sizes:{M:25,L:15}})],open2),mark([line('a',45,{poId:'PO-902'})],open2),mark([line('a',45),line('b',7)],open2)].join(' | '),'STN-2 15 |  |  | STN-2 20 |  | STN-2 22'],
+    'urgent: units that any of two POs here can fill are one number, a line for one PO apart':[[mark([line('a',40)],wait(1),wait(2)),mark([line('a',40),line('b',5,{poId:'PO-1'})],wait(1),wait(2)),mark([line('a',12,{sizes:{S:3,XL:9}})],wait(1),wait(2))].join(' | '),'STN-1 40 any of 2,STN-2 40 any of 2 | STN-1 40 any of 2 + 5,STN-2 40 any of 2 | STN-1 3 any of 2,STN-2 3 any of 2'],
     /* batches */
     'two papers = two batches, the oldest first, both to receive':[S(two).batches.map(b=>[b.stn,b.n,b.day,b.before,!!b.got].join()).join(' | '),'STN-1,30,2027-01-02,false,false | STN-2,10,2027-01-03,false,false'],
     'one is received: the other still waits':[(()=>{const s=S(po({stockTransfers:two.stockTransfers,whIn:[r1]}));return[s.open.map(b=>b.stn).join(),s.sent,s.received,s.short,s.over,s.finished].join('/');})(),'STN-2/40/30/0/0/false'],
@@ -138,7 +142,7 @@ module.exports=async function(){
   [
     ['an STN from before the release day is never waited for',"||b.day<WHI_FROM",""],
     ['urgent: a receipt that was taken back does not count',"e.what==='in'&&!undone.has(e.id)).flatMap","e.what==='in').flatMap"],
-    ['urgent: a line that names a PO is not left short by an older line that takes any',".sort((a,b)=>own.has(a.id)-own.has(b.id))",""],
+    ['urgent: units that any of two POs here can fill are one number, a line for one PO apart',"of:pos.length","of:1"],
     ['urgent: no POs read: not known, never 0',"got=pos?r.n.wh:null","got=r.n.wh||0"],
     ['urgent: a waiting batch is marked with what it could still fill',"b.sent[z]>0?","true?"],
     ['short and too many are kept apart, never set off against each other',"if(n<0)S.short-=n;else S.over+=n;","S.short-=n;"],
