@@ -163,6 +163,17 @@ describe('approve and unapprove', () => {
     expect(await approveSlip(env(), 's1')).toMatchObject({ code: 'piece-in-main' })
     expect(overtimeCounts({ payType: 'fixed', paygrade: 'P1', k40UserId: '7' }, { periodStart: '2026-11-01', periodEnd: '2026-11-30' }, null)).toBe(false)
   })
+  it('a stale screen cannot approve a slip that turned into a simple piece slip (the check inside the transaction)', async () => {
+    // the portal's cached lists still say "fixed"; the database already holds the piece-simple draft (made in the main app after the portal page loaded)
+    fake = new FakeAdapter({ ...seed(), payslips: { s1: slip({ status: 'draft', payType: 'piecesimple', basicSalary: 0, pieceSimpleLines: [{ variant: 'A', qty: 1, pricePaisa: 100, amount: 1 }], pieceSimpleGross: 1 }) } })
+    const stale = env({ lists: () => ({ slips: [{ ...slip({ status: 'draft' }), _id: 's1' }], emps: [{ ...emp(), _id: 'e1' }], policies: null }) })
+    const before = JSON.stringify(fake.peek('payslips', 's1'))
+    expect(await approveSlip(stale, 's1')).toMatchObject({ ok: false, code: 'stale' })
+    expect(JSON.stringify(fake.peek('payslips', 's1'))).toBe(before)
+    // and the same when only the EMPLOYEE record turned into a simple piece person
+    fake = new FakeAdapter({ ...seed(), employees: { e1: emp({ payType: 'piecesimple', basicSalary: 0 }) }, payslips: { s1: slip({ status: 'draft' }) } })
+    expect(await approveSlip(stale, 's1')).toMatchObject({ ok: false, code: 'stale' })
+  })
   it('unapproves: back to a draft with a note in manualAdjustments, refuses a draft or a paid slip', async () => {
     const r = await unapproveSlip(env(), 's1', { expectedRev: 3 })
     expect(r).toMatchObject({ ok: true, rev: 4, status: 'draft' })

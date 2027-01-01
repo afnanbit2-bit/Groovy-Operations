@@ -11,7 +11,7 @@ import { useToast } from '@/composables'
 import { useEmployeesStore } from '@/stores/employees'
 import { payHoldText } from '@/logic/holidays'
 import { fromStored } from '@/data/registry'
-import { slipView, slipCapNote, pkr, type SlipRecord } from '@/logic/payslip'
+import { slipView, slipCapNote, pkr, simplePriceText, type SlipRecord } from '@/logic/payslip'
 import { slipState, STATE_CHIP, fmtPKR, attendanceWarning, loanIsVariable, loanTypedText, loanTypedInput } from '@/logic/payroll'
 import { whenText, stamp } from '@/logic/dates'
 import { staffLabel } from '@/logic/staffLabel'
@@ -259,9 +259,10 @@ function startPay() {
       </section>
       <section v-if="simple" class="sc-sec" data-testid="simple-piece-lines">
         <div class="sc-st">PIECE PAY</div>
-        <div v-for="(l, i) in simpleLines" :key="i" class="sc-ln"><span><b>{{ l.variant || '-' }}</b><small>{{ l.qty }} {{ Number(l.qty) === 1 ? 'piece' : 'pieces' }} at {{ (Number(l.pricePaisa) / 100).toFixed(2) }} each</small></span><span class="a">{{ pkr(l.amount) }}</span></div>
+        <div v-for="(l, i) in simpleLines" :key="i" class="sc-ln"><span><b>{{ l.variant || '-' }}</b><small>{{ l.qty }} {{ Number(l.qty) === 1 ? 'piece' : 'pieces' }} at {{ simplePriceText(l) }} each</small></span><span class="a">{{ pkr(l.amount) }}</span></div>
         <div v-if="!simpleLines.length" class="muted" style="font-size: 12.5px">No pieces are entered on this payslip.</div>
         <div class="sc-ln"><span><b>Piece pay (gross)</b></span><span class="a">{{ pkr(Number(s.pieceSimpleGross ?? s.grossSalary ?? 0)) }}</span></div>
+        <p v-if="s.zeroPayReason" class="muted" style="margin: 6px 0 0; font-size: 12.5px" data-testid="zero-pay-reason">Reason for PKR 0: {{ s.zeroPayReason }}</p>
       </section>
       <section v-if="purchases.length" class="sc-sec" data-testid="purchase-lines">
         <div class="sc-st">PURCHASES ON THIS PAYSLIP</div>

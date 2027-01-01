@@ -2062,3 +2062,18 @@
 - New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
+
+## Simple piece pay: review fixes (1 Jan 2027, branch claude/piece-simple-fixes-m4x9, draft PR, sw v624)
+### Goal
+- Fix confirmed problems from two reviews of PR 351 (A1-A6, B1-B4). Separate from PR 353 (loan/grade basis, not merged).
+### Decisions
+- price4 (1/10,000 rupee) stored only for 3-4 decimals: old lines byte-identical; per-dozen unit NOT built (no form change).
+- Zero-pay reason typed, 5-200 chars, stored as `zeroPayReason` only when gross 0. Warnings (dup, large) never block; Approve asks twice.
+- Exit: piece pay typed by the owner (no basic to prorate). A5: owner-only manual grade select (`paygradeBasis:'manual'`), 353 has no manual path.
+- B4 fixed->old piece draft was approvable: now `stale`. Other switches already refused.
+### Files touched
+- js/payroll-core.js, payroll-individual.js, payslip-screen.js, print-engine.js, hrm.js (HRM), hrm-exit.js (HRM), portal exits.ts, ExitSettlement.vue, payrollWriter.ts, payslip.ts, payslipDoc.ts, PayslipDialog.vue, registry.ts, attendance.ts, Attendance.vue; tests piece-simple-fixes, pieceSimpleFixes.test.ts.
+### Gotchas
+- No rules change (payslips/employees have no field allow-list). HRM files need Afnan's review. New small UI (reason box, warnings, manual grade, exit piece-pay fields) needs Ammar's mock OK.
+### Next
+- Draft PR; merge 353 afterwards -> merge main, bump sw past both.

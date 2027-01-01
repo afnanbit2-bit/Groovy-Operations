@@ -674,6 +674,12 @@ function _pcorePieceIn(emp,ctx){
    [{variant,qty,price}] (price = rupees, a number or text); a STORED line ({variant,qty,pricePaisa}) is read back the same way, so a stored draft can be
    checked against its own figures. A row with nothing typed is skipped. Bad input is a problem, never a guess; a line's figures are then left out. */
 const PCORE_SIMPLE_MAX_LINES=30,PCORE_SIMPLE_MAX_QTY=1000000,PCORE_SIMPLE_MAX_PAISA=100000000,PCORE_SIMPLE_MAX_LABEL=60;
+/* A price is kept in 1/10000 of a rupee so that a per-dozen rate can be typed as a per-piece price with 4 decimals (100 per dozen = 8.3333: 1,200 pieces pay 10,000,
+   not 9,996 as 8.33 would). A price typed with at most 2 decimals is stored exactly as before ({pricePaisa}); only a price with 3 or 4 decimals also carries `price4`
+   (its whole value in 1/10000 rupee; pricePaisa is then only the rounded figure to show in old places). The line amount is still ONE rounding, half up, whole rupees:
+   floor((qty x price4 + 5000) / 10000), done in BigInt because 1,000,000 x 10^10 is past the safe integer range. Two SOFT warnings (they never block a save): the same
+   variant name twice (case and spaces ignored) and an unusually large line (PCORE_SIMPLE_WARN_QTY pieces, or PCORE_SIMPLE_WARN_AMOUNT rupees, on one line). */
+const PCORE_SIMPLE_WARN_QTY=100000,PCORE_SIMPLE_WARN_AMOUNT=1000000,PCORE_SIMPLE_MAX_REASON=200,PCORE_SIMPLE_MIN_REASON=5;
 function _pcoreSimpleBlank(v){return v===undefined||v===null||(typeof v==='string'&&v.trim()==='');}
 function _pcoreSimpleQty(v){
   if(typeof v==='number')return Number.isSafeInteger(v)&&v>=0&&v<=PCORE_SIMPLE_MAX_QTY?v:null;
@@ -682,14 +688,27 @@ function _pcoreSimpleQty(v){
   const n=Number(t);
   return n<=PCORE_SIMPLE_MAX_QTY?n:null;
 }
-function _pcoreSimplePaisa(v){                                    // rupees (number or text) to integer paisa by text arithmetic; null when not a price
+function _pcoreSimplePrice4(v){                                   // rupees (number or text) to integer 1/10000 rupee by text arithmetic; null when not a price
   let t;
   if(typeof v==='number'){if(!isFinite(v)||v<0)return null;t=String(Math.round(v*1e6)/1e6);if(/e/i.test(t))return null;}
   else t=String(v).trim();
-  const m=/^([0-9]{1,9})(?:\.([0-9]{1,2}))?$/.exec(t);
+  const m=/^([0-9]{1,9})(?:\.([0-9]{1,4}))?$/.exec(t);
   if(!m)return null;
-  const p=Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')||0);
-  return p<=PCORE_SIMPLE_MAX_PAISA?p:null;
+  const p=Number(m[1])*10000+Number((m[2]||'').padEnd(4,'0')||0);
+  return p<=PCORE_SIMPLE_MAX_PAISA*100?p:null;
+}
+function _pcoreSimpleAmount(qty,p4){return Number((BigInt(qty)*BigInt(p4)+5000n)/10000n);}
+/* The price of a stored or parsed line as rupees text ('12.34', '8.3333'): at least 2 decimals, at most 4, from price4 when the line has one, else from pricePaisa. '' when it has neither. */
+function pcoreSimplePriceText(l){
+  if(!l||typeof l!=='object')return'';
+  let p4=null;
+  if(Number.isSafeInteger(l.price4)&&l.price4>=0)p4=l.price4;
+  else if(Number.isSafeInteger(l.pricePaisa)&&l.pricePaisa>=0)p4=l.pricePaisa*100;
+  if(p4===null)return'';
+  const w=Math.floor(p4/10000);
+  let frac=String(p4%10000).padStart(4,'0');
+  if(frac.slice(2)==='00')frac=frac.slice(0,2);else if(frac.slice(3)==='0')frac=frac.slice(0,3);
+  return w+'.'+frac;
 }
 function pcoreSimplePieceLines(raw){
   const out={ok:true,lines:[],gross:0,problems:[]};
@@ -707,17 +726,44 @@ function pcoreSimplePieceLines(raw){
     if(label.length>PCORE_SIMPLE_MAX_LABEL){bad('piecesimple-label','pieceSimpleLines','Variant '+n+': the name is longer than '+PCORE_SIMPLE_MAX_LABEL+' characters.');return;}
     const qty=_pcoreSimpleBlank(l.qty)?null:_pcoreSimpleQty(l.qty);
     if(qty===null){bad('piecesimple-qty',f,'Variant '+n+': pieces cut must be a whole number, 0 or more.');return;}
-    let paisa=null;
-    if(hasPaisa)paisa=(typeof l.pricePaisa==='number'&&Number.isSafeInteger(l.pricePaisa)&&l.pricePaisa>=0&&l.pricePaisa<=PCORE_SIMPLE_MAX_PAISA)?l.pricePaisa:null;
-    else paisa=_pcoreSimpleBlank(priceIn)?null:_pcoreSimplePaisa(priceIn);
-    if(paisa===null){bad('piecesimple-price',f,'Variant '+n+': the price must be an amount of 0 or more, with at most 2 decimals.');return;}
-    const amount=Math.floor((qty*paisa+50)/100);
+    let p4=null;
+    if(hasPaisa){
+      const okP=typeof l.pricePaisa==='number'&&Number.isSafeInteger(l.pricePaisa)&&l.pricePaisa>=0&&l.pricePaisa<=PCORE_SIMPLE_MAX_PAISA;
+      if(okP&&l.price4===undefined)p4=l.pricePaisa*100;
+      else if(okP&&Number.isSafeInteger(l.price4)&&l.price4>=0&&l.price4<=PCORE_SIMPLE_MAX_PAISA*100&&Math.round(l.price4/100)===l.pricePaisa&&l.price4%100!==0)p4=l.price4;
+    }else p4=_pcoreSimpleBlank(priceIn)?null:_pcoreSimplePrice4(priceIn);
+    if(p4===null){bad('piecesimple-price',f,'Variant '+n+': the price must be an amount of 0 or more, with at most 4 decimals.');return;}
+    const amount=_pcoreSimpleAmount(qty,p4);
     if(amount>0&&label===''){bad('piecesimple-label',f,'Variant '+n+': name the variant (a line with an amount needs a name).');return;}
-    out.lines.push({variant:label,qty,pricePaisa:paisa,amount});
+    const line={variant:label,qty,pricePaisa:p4%100===0?p4/100:Math.round(p4/100),amount};
+    if(p4%100!==0)line.price4=p4;                                   // only a price with 3 or 4 decimals carries it: every other stored line is exactly what it was
+    out.lines.push(line);
     gross+=amount;
   });
   if(!out.lines.length&&out.ok)bad('piecesimple-no-lines','pieceSimpleLines','Add at least one variant with the pieces cut and the price.');
   out.gross=out.ok?gross:0;
+  return out;
+}
+/* true when this payslip document (made or stored) is a simple piece payslip of PKR 0 with no reason typed: it must not be approved (a paid slip locks the period). */
+function pcoreSimpleNeedsZeroReason(d){
+  return !!d&&typeof d==='object'&&d.payType==='piecesimple'&&Math.round(Number(d.grossSalary)||0)===0&&String(d.zeroPayReason==null?'':d.zeroPayReason).trim().length<PCORE_SIMPLE_MIN_REASON;
+}
+/* Soft warnings about typed lines (never a block): [{code:'dup'|'large', line:<1-based>, message}]. `lines` = the parsed lines (pcoreSimplePieceLines(...).lines, or a stored
+   payslip's pieceSimpleLines). A name is the same when it matches with case and all spaces ignored. */
+function pcoreSimpleWarnings(lines){
+  const out=[];
+  if(!Array.isArray(lines))return out;
+  const seen={};
+  lines.forEach((l,i)=>{
+    if(!l||typeof l!=='object')return;
+    const n=i+1,name=String(l.variant==null?'':l.variant).replace(/\s+/g,'').toLowerCase();
+    if(name!==''){
+      if(seen[name]!==undefined)out.push({code:'dup',line:n,message:'Variant '+n+' ('+String(l.variant).trim()+') has the same name as variant '+seen[name]+'. Both lines are paid. Is that right?'});
+      else seen[name]=n;
+    }
+    const big=Number(l.qty)>PCORE_SIMPLE_WARN_QTY||Number(l.amount)>PCORE_SIMPLE_WARN_AMOUNT;
+    if(big)out.push({code:'large',line:n,message:'Variant '+n+' is unusually large ('+Number(l.qty).toLocaleString('en-US')+' pieces, PKR '+Number(l.amount).toLocaleString('en-US')+'). Check the pieces and the price for a typing slip.'});
+  });
   return out;
 }
 
@@ -1075,6 +1121,13 @@ function pcoreComputeSlip(emp,att,pol,period,input,ctx){
   if(spIn){
     doc.pieceSimpleLines=spIn.lines;doc.pieceSimpleGross=spIn.gross;
     spIn.problems.forEach(q=>bad(q.code,q.field,q.message));
+    // A payslip of Rs 0 can only be approved with a typed reason (pcoreSimpleNeedsZeroReason): the reason is kept on the slip, only while the gross is 0
+    const zr=String(pick('zeroPayReason')==null?'':pick('zeroPayReason')).replace(/\s+/g,' ').trim();
+    if(spIn.ok&&spIn.gross===0&&zr){
+      if(zr.length<PCORE_SIMPLE_MIN_REASON)bad('piecesimple-zero-reason','zeroPayReason','The reason for a payslip of PKR 0 must be at least '+PCORE_SIMPLE_MIN_REASON+' characters.');
+      else if(zr.length>PCORE_SIMPLE_MAX_REASON)bad('piecesimple-zero-reason','zeroPayReason','The reason for a payslip of PKR 0 is longer than '+PCORE_SIMPLE_MAX_REASON+' characters.');
+      else doc.zeroPayReason=zr;
+    }
   }
   Object.defineProperty(doc,'problems',{value:problems,enumerable:false,writable:true,configurable:true});
   return doc;
