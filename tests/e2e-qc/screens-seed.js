@@ -43,7 +43,7 @@ async function buildSeed(nowMs) {
   const count = async (id, list, who, o) => {
     o = o || {}; const sizes = {}, bundles = [], checks = [];
     list.forEach((b, i) => { const qty = o.short && o.short[i] !== undefined ? o.short[i] : b.units; sizes[b.size] = (sizes[b.size] || 0) + qty; const bid = String(b.bundleNumber);
-      bundles.push({ id: bid, size: b.size, qty }); checks.push(qty < b.units ? sheet(bid, { count: 'counted ' + qty + ', the ticket says ' + b.units }, 'count') : sheet(bid)); });
+      bundles.push(Object.assign({ id: bid, size: b.size, qty }, b.lost ? { noTicket: true, noTicketReason: b.lost } : {})); checks.push(qty < b.units ? sheet(bid, { count: 'counted ' + qty + ', the ticket says ' + b.units }, 'count') : sheet(bid)); });
     await q.refresh(); must(await q.receive(id, sizes, { pin: stamp(who, 'qcteam'), bundles, checks }), 'lot of ' + id);
   };
   const sort = async (id, size, buckets, who, fault) => { await q.refresh(); must(await q.dispose(id, size, buckets, { pin: stamp(who, 'qcteam'), fault }), 'sort of ' + id + ' ' + size); };
@@ -68,7 +68,8 @@ async function buildSeed(nowMs) {
 
   const SH = POS.askedShort; add(SH, 4, { S: 24, M: 36, L: 24, XL: 12 }, 'EX Denim Jacket Ink', 'EX105'); at(2); await count(SH, tickets[SH].slice(0, 7), 'haris', { short: { 2: 10 } }); await ask(SH, 'haris');
   const EX = POS.askedExact; add(EX, 4, { M: 24, L: 24 }, 'EX Cargo Pant Olive', 'EX106'); at(2); await count(EX, tickets[EX], 'rida'); await ask(EX, 'rida');
-  const OV = POS.askedOver; add(OV, 4, { M: 24, L: 24 }, 'EX Rib Tank Rust', 'EX107'); at(2); await count(OV, tickets[OV].concat([{ bundleNumber: 'X-1', size: 'L', units: 2 }]), 'usman'); await ask(OV, 'usman');
+  const OV = POS.askedOver; add(OV, 4, { M: 24, L: 24 }, 'EX Rib Tank Rust', 'EX107'); at(2); await count(OV, tickets[OV], 'usman');
+  await count(OV, [{ bundleNumber: 'X-1', size: 'L', units: 2, lost: 'ticket lost in washing' }], 'shahmeer');   // only the QC manager's PIN counts a bundle whose ticket was lost await ask(OV, 'usman');
 
   const done = async (id, name, code, cut, pass, daysAgo) => {   // counted, sorted and closed exact; pass(size) = buckets and fault
     add(id, daysAgo, cut, name, code); at(daysAgo - 2); await count(id, tickets[id], 'haris');
