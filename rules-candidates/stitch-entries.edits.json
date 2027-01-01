@@ -1,0 +1,12 @@
+[
+ {
+  "label": "stitching entries on a PO",
+  "old_text": "allow update: if pofFlowSame()\n",
+  "new_text": "allow update: if pofFlowSame() && slOk()\n"
+ },
+ {
+  "label": "stitching entries, the check",
+  "old_text": "match /pos/{doc} {",
+  "new_text": "function slOk() {\nlet a = rsg('stitch', []);\nlet b = rqg('stitch', []);\nlet n = a.size();\nreturn a == b || ((isProdOpsManager() || signedEmailIn(['waqas@groovy.op'])) && b.size() == n + 1 && (n == 0 || b[0:n] == a) && phBy(b[n].by));\n}\nmatch /pos/{doc} {"
+ }
+]

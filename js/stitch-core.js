@@ -202,7 +202,7 @@ function stcSpan(r,now){
   return r.p==='all'?null:r.p==='wk'?[ppieceWeekStart(d),ppieceWeekEnd(d)]:r.p==='week'?[porDay(now-6*864e5),d]:r.p==='month'?[d.slice(0,8)+'01',d]:r.p==='dates'?[r.from||d,r.to||d]:[d,d];
 }
 const _stcIn=(day,span)=>!span||day>=span[0]&&day<=span[1];
-/* The rows of To sew or Labels: {here, coming, hidden}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO, units: {PO number: urgent units still to hand over} (js/urgent-core.js), span}
+/* The rows of To sew or Labels: {here, coming, hidden}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO, units: {PO number: its urgent units still to hand over} (urgMarks, js/urgent-core.js), span}
    With a span only those whose start date is in it; hidden: how many have no start date yet. */
 function stcRows(pos,lot,o){
   const out={here:[],coming:[]},rank=r=>r.urgent||r.units?0:r.s.started?1:r.high?2:3;let hidden=0;
@@ -211,7 +211,7 @@ function stcRows(pos,lot,o){
     const s=stcState(po,lot,o.passes);if(!out[s.list])return;
     if(o.span&&!s.start){hidden++;return;}
     if(!_stcIn(s.start,o.span))return;
-    out[s.list].push(Object.assign({po,s,units:o.units&&o.units[po.id]||0},stcMarks(po,o.mark(po.id))));
+    out[s.list].push(Object.assign({po,s,units:o.units&&o.units[po.id]||null},stcMarks(po,o.mark(po.id))));
   });
   Object.values(out).forEach(l=>l.sort((a,b)=>rank(a)-rank(b)||(a.s.sinceMs||0)-(b.s.sinceMs||0)||(porMs(a.po.ts)||0)-(porMs(b.po.ts)||0)));
   return Object.assign(out,{hidden});

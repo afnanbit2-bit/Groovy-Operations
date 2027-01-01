@@ -21,7 +21,7 @@ const P=u=>({uid:u==='claude'?'8TKOO3GKhBb0NSEEK15LFTIAshI2':'u-'+u,email:/@/.te
   for(const u of['umair','afnan','ammar','mustafa'])await t(u+', with the app: adds two lines at once, reads them, one arrived, one taken back',async()=>{
     await seed({});const f=await page(u);form(f,['GST073',{units:'40'}],['GHD012',{sizes:{S:'10',M:'5'},poId:'PO-421'}]);const r=await f('urgAdd');must(r.ok,r);
     const S=await f('urgLoad',true);must(!S.err&&S.lines.length===2,S.err);const a=await f('urgClose',S.lines[0],'done'),b=await f('urgClose',S.lines[1],'back','wrong');must(a.ok&&b.ok,[a,b]);
-    must((await f('urgLoad',true)).lines.length===0&&(await f('urgLoadClosed')).lines.length===2,'the lists');const x=Object.values(await got());must(x.length===2&&x.every(l=>!l.open&&(l.done||l.back).by===u),x);
+    must(!(await f('urgLoad',true)).err&&(await f('urgLoad',true)).lines.length===0&&(await f('urgLoadClosed')).lines.length===2,'the lists');const x=Object.values(await got());must(x.length===2&&x.every(l=>!l.open&&(l.done||l.back).by===u),x);
   });
   await t('umair takes back his own line only, and says arrived for any; the three take back any',async()=>{
     await seed({his:line('mustafa'),own:line('umair')});const e={open:false,back:{at:now,by:'umair',byName:'Umair',why:'x'}},db=as('umair');
@@ -36,12 +36,12 @@ const P=u=>({uid:u==='claude'?'8TKOO3GKhBb0NSEEK15LFTIAshI2':'u-'+u,email:/@/.te
   await t('nobody deletes',async()=>{await seed({x:line('umair')});for(const u of['umair','afnan','ammar','mustafa'])await assertFails(F.deleteDoc(F.doc(as(u),C,'x')));});
   await t('after adding nothing else changes: units, code, who, time; and a closed line stays closed',async()=>{
     const done={at:now,by:'afnan',byName:'Afnan'};await seed({x:line('umair'),y:line('umair',{open:false,done})});const db=as('afnan'),x=F.doc(db,C,'x'),y=F.doc(db,C,'y');
-    for(const c of[{units:50},{code:'B'},{by:'afnan'},{at:1},{open:false},{open:false,units:1,done},{done},{open:false,done,back:{at:now,by:'afnan',byName:'A',why:'x'}},{open:false,done:{at:now,by:'umair',byName:'U'}},{open:false,back:{at:now,by:'afnan',byName:'A'}},{open:false,back:{at:now,by:'afnan',byName:'A',why:''}}])await assertFails(F.updateDoc(x,c));
+    for(const c of[{units:50},{code:'B'},{by:'afnan'},{at:1},{open:false},{open:false,units:1,done},{done},{open:false,done,back:{at:now,by:'afnan',byName:'A',why:'x'}},{open:false,done:{at:now,by:'umair',byName:'U'}},{open:false,back:{at:now,by:'afnan',byName:'A'}},{open:false,back:{at:now,by:'afnan',byName:'A',why:''}},{open:false,done:{by:'afnan',byName:'A'}},{open:false,done:{at:now-3*864e5,by:'afnan',byName:'A'}},{open:false,back:{by:'afnan',byName:'A',why:'x'}}])await assertFails(F.updateDoc(x,c));
     await assertFails(F.updateDoc(y,{open:true}));await assertFails(F.updateDoc(y,{done}));await assertFails(F.setDoc(y,line('afnan')));
   });
   await t('a wrong line is refused',async()=>{
     await seed({});const db=as('umair');let i=0;const no=x=>assertFails(F.setDoc(F.doc(db,C,'n'+(++i)),line('umair',x)));
-    for(const x of[{by:'afnan'},{open:false},{open:'yes'},{units:0},{units:-4},{units:1.5},{units:'40'},{extra:1},{at:now-3*864e5},{done:{by:'umair'}}])await no(x);
+    for(const x of[{by:'afnan'},{open:false},{open:'yes'},{units:0},{units:-4},{units:1.5},{units:'40'},{extra:1},{at:now-3*864e5},{done:{by:'umair'}},{sizes:'S 40'},{sizes:['S']}])await no(x);
     await assertSucceeds(F.setDoc(F.doc(db,C,'ok'),line('umair',{sizes:{S:40},poId:'PO-1',due:'2027-02-01'})));
   });
   console.log(`\n${ok} passed, ${bad} failed`);await env.cleanup();process.exit(bad?1:0);

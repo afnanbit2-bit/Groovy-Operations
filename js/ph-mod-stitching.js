@@ -29,7 +29,7 @@ function _phsTags(r){
   const t=[],s=r.s;
   if(s.stop)t.push(_phsTag('bad',_phsD('stopped',{why:stcWhyText(s.stop.why)})));
   if(r.hold)t.push(_phsTag('bad',phI18nD('cutting.hold',{why:r.hold.reason||'—'})));
-  if(r.units)t.push(_phsTag('bad',phI18nD('urg.on_po',{n:r.units})));
+  (r.units||[]).forEach(x=>t.push(_phsTag('bad',phI18nD(x.of>1?'urg.on_any':'urg.on_po',{n:x.n,of:x.of}))));
   if(r.urgent)t.push(_phsTag('bad',phI18nD('poe.p_urgent')));else if(r.high)t.push(_phsTag('warn',phI18nD('poe.p_high')));
   if(s.short)t.push(_phsTag('bad',_phsD('short',{n:s.short})));
   if(s.dam)t.push(_phsTag('warn',_phsD('damaged_n',{n:s.dam})));
@@ -301,7 +301,7 @@ function _phsOne(box,po){
   const s=stcState(po,_phs.lot,allPasses),sizes=stcSizes(po,s),can=phCanStitch()&&!stcWhyNot(po),bundles=stcBundles(po,_phs.bundles[po.id]),left=phEl('div','phs-mid');
   left.appendChild(_phsGrid(s,sizes,bundles));
   if(s.come.lost)left.appendChild(_phsNote('warn',_phsD('bundles_short',{n:s.come.lost})));
-  box.appendChild(phEl('div','phs-one',null,[_phsInfo(po,Object.assign({s,units:urgByPo(phuPlan(s.lot))[po.id]},stcMarks(po,_phsMark(po.id)))),_phsTime(po,s),left,_phsLog(po),can?phEl('div','phs-work',null,[_phs.stop?_phsStop(s):null,_phsSteps(s,sizes)]):null]));
+  box.appendChild(phEl('div','phs-one',null,[_phsInfo(po,Object.assign({s,units:urgMarks(phuPlan(s.lot))[po.id]},stcMarks(po,_phsMark(po.id)))),_phsTime(po,s),left,_phsLog(po),can?phEl('div','phs-work',null,[_phs.stop?_phsStop(s):null,_phsSteps(s,sizes)]):null]));
   if(_phs.big)box.appendChild(_phsBig(po,bundles,sizes));
 }
 /* The top line while a PO is open: back, its two lots, and what can be done with the whole PO. */
@@ -343,7 +343,7 @@ function _phsPaint(){
   if(_posLoadAt===null&&po&&stcBlind(po))said.appendChild(_phsNote('warn',_phsD('passes_wait')));
   if(po){_phsActs(tabs,po);_phsOne(box,po);}
   else{
-    const pos=_phsPos(),plan=phuPlan(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,units:urgByPo(phuPlan(tab)),span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={urgent:urgState().lines?plan.length:'?',sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
+    const pos=_phsPos(),plan=phuPlan(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,units:urgMarks(phuPlan(tab)),span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={urgent:urgState().lines?plan.length:'?',sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
     PHS_TABS.concat(stbSees()?'accounts':[]).forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;if(t==='urgent')phuLoad();if(t==='accounts')staRead();_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
     _phsWhen(when);
     if(_phs.tab==='urgent')phuTab(box,plan);else if(_phs.tab==='accounts')staDraw(box);else if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);

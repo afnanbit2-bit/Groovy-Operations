@@ -56,14 +56,16 @@ const OPS={overlock:1000,singer:500,kansai:0,flatlock:0,labels:200},DAY='2026-12
 
   console.log('everybody else');
   for(const u of OUT.concat('claude')){
-    await t(u+' makes a group',false,put(u,'g-9',G(u)));await t(u+' changes a group',false,up(u,'g-2',{name:'y',rev:2}));await t(u+' moves an article',false,up(u,'codes',{of:{},rev:4}));
+    await t(u+' makes a group',false,put(u,'g-9',G(u)));await t(u+' changes a group',false,up(u,'g-2',{name:'y',rev:2}));await t(u+' moves an article',false,up(u,'codes',{of:{},open:'',rev:5}));
     await t(u+' pays',false,put(u,'pay-9',PAY(u)));await t(u+' takes a payment back',false,up(u,'pay-1',{back:{by:u,at:now(),why:'x'}}));
   }
 
   console.log('groups');
   for(const[name,x]of[['born locked',{locked:[V('waqas')]}],['born at rev 2',{rev:2}],['one more field',{x:1}],['another kind',{t:'rate'}]])await t('a new group refused: '+name,false,put('waqas','g-9',G('waqas',x)));
-  await t('a group under the name of the list',false,async()=>{await admin(f=>F.deleteDoc(ref(f,'codes')));await put('waqas','codes',G('waqas'))();});await t('a list under another name',false,put('waqas','codes2',{t:'codes',of:{},rev:1}));
-  await t('the list again, as new',true,put('waqas','codes',{t:'codes',of:{GP001:'g-1'},rev:1}));await t('the list without going up by one',false,up('waqas','codes',{of:{}}));await t('the list is no list',false,up('waqas','codes',{of:'x',rev:2}));
+  await t('a group under the name of the list',false,async()=>{await admin(f=>F.deleteDoc(ref(f,'codes')));await put('waqas','codes',G('waqas'))();});await t('a list under another name',false,put('waqas','codes2',{t:'codes',of:{},open:'',rev:1}));
+  await t('the list again, as new',true,put('waqas','codes',{t:'codes',of:{GP001:[{g:'g-1',at:1}]},open:'',rev:1}));await t('a new list that names an opening balance, by Waqas',false,async()=>{await admin(f=>F.deleteDoc(ref(f,'codes')));await put('waqas','codes',{t:'codes',of:{},open:'adj-2',rev:1})();});
+  await t('the same by Afnan',true,put('afnan','codes',{t:'codes',of:{GP001:[{g:'g-1',at:1}]},open:'adj-2',rev:1}));for(const u of['waqas','mustafa'])await t(u+' names another opening balance',false,up(u,'codes',{open:'',rev:2}));
+ await t('the list without going up by one',false,up('waqas','codes',{of:{}}));await t('the list is no list',false,up('waqas','codes',{of:'x',rev:2}));
   const g=await got('g-1'),add=(u,v,x)=>up(u,'g-1',Object.assign({locked:g.locked.concat(v||V(u)),draft:null,rev:g.rev+1},x));
   for(const u of['waqas','mustafa'])await t(u+' locks',false,add(u));
   await t('a lock in the name of the other owner',false,add('afnan',V('ammar')));await t('a lock dated last week',false,add('afnan',V('afnan',{at:now()-6048e5})));await t('two at once',false,up('afnan','g-1',{locked:g.locked.concat(V('afnan'),V('afnan')),rev:g.rev+1}));

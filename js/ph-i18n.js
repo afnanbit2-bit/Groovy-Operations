@@ -1234,6 +1234,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
 (function(){
   const A=function(k,en,ur){_phI18nAdd(k,en,ur,true);};
   A('urg.on_po','Urgent units: {n}','فوری پیس: {n}');
+  A('urg.on_any','{n} urgent units, any of {of} POs','{n} فوری پیس، {of} میں سے کسی بھی پی او سے');
   A('urg.add','Add urgent units','فوری پیس شامل کریں');
   A('urg.close_form','Close','بند کریں');
   A('urg.kept','{n} typed, not saved yet','{n} لکھے ہوئے، ابھی محفوظ نہیں');
