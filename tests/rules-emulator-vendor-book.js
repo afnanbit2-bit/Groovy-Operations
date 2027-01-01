@@ -1,4 +1,4 @@
-/* tests/rules-emulator-vendor-book.js: the DRAFT rule of the vendor accounts (rules-candidates/vendor-book.edits.json) on the text that is live, in the real Firestore emulator.
+/* tests/rules-emulator-vendor-book.js: the rule of the vendor accounts (rules-candidates/vendor-book.edits.json) on the text that is live, in the real Firestore emulator.
    Not a *.test.js: it needs firebase-tools, Java and branch rules-live-log (set-up: head of tests/rules-emulator-ma.js). From a scratch directory with its own firebase.json:
      EMU_DEPS=/tmp/emu/node_modules /tmp/emu/node_modules/.bin/firebase emulators:exec --only firestore --project demo-vb "node <repo>/tests/rules-emulator-vendor-book.js"
    The text tested is the one the publish workflow would release: the patch on the readable live text, names shortened again. Every document is built by the app (js/vendor-accounts-core.js).

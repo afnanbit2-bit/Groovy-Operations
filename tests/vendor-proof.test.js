@@ -27,7 +27,7 @@ module.exports=async function(){
       for(const [u] of all)if((await each._handle({httpMethod:'POST',headers:{authorization:'Bearer x_'+u},body:J({action:'sign',file:FILE})},NOW)).statusCode===200)open.push(u);
       s.eq('of every login the server lets in the three of the app',J(open.sort()),J(list('ACCT_OUTSIDE_USERS')));
       const rules=rd('firestore.rules'),who=f=>[...new RegExp('function '+f+'\\(\\)\\s*\\{([^}]*)\\}').exec(rules)[1].matchAll(/'([a-z]+)@groovy\.op'/g)].map(m=>m[1]).sort();
-      s.ok('the draft rule asks the owners and Mustafa',rd('rules-candidates/vendor-book.edits.json').includes('function vbWho() { return isMasterAccounts() || isMustafa(); }'));
+      s.ok('the rule asks the owners and Mustafa',rules.includes('function vbWho() { return isMasterAccounts() || isMustafa(); }'));
       s.eq('... who are the same people',J(who('isMasterAccounts').concat(who('isMustafa')).sort()),J(list('ACCT_OUTSIDE_USERS')));
       s.eq('... and the owners are the owners',J(who('isMasterAccounts')),J(list('_ACCT_SUPER_USERS')));
     }

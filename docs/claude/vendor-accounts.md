@@ -1,4 +1,4 @@
-# Vendor accounts (30 Dec 2026) · screens built on the branch, not merged, rule not published
+# Vendor accounts (30 Dec 2026) · rule live since 1 Jan 2027
 
 The accounts of the outside vendors (printing, embroidery, sublimation, garment dye) for Afnan, Ammar and Mustafa. It stands alone: nothing is read from or posted to Master Accounts (Afnan, 30 Dec: "not talking about master accounts yet").
 
@@ -43,7 +43,7 @@ The accounts of the outside vendors (printing, embroidery, sublimation, garment 
   - `vadPay`: the file goes up first, the payment is saved with it. A failed upload saves nothing; a file whose payment was not saved is private and on no payment, so nobody can open it. The same payment pressed again keeps its number and its file: never saved twice.
   - `vadProof`: proof later, or another in its place, on any payment that counts; the first stays in `edits`.
   - **`netlify/functions/vendor-proof.js`**: `sign` (upload) and `url` (a 5 minute link, only for a file on that payment, now or in its history). It needs `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` in Netlify; without them nothing goes up, and then only cash can be saved.
-- **The rule** is a draft, `rules-candidates/vendor-book.edits.json`, tested on the live text by `tests/rules-emulator-vendor-book.js`. It goes out BEFORE this code; until `firestore.rules` holds it, `tests/invariants.test.js` fails on `vendor_book`, on purpose. It also guards `acct_vendors.moved`: only an owner sets it, and no old page can save it away.
+- **The rule** is live since 1 Jan 2027 10:34 UTC (md5 6c7a330b, request `20261231-1237utc-afnan-vendor-book`) and in `firestore.rules`, word for word as in `rules-candidates/vendor-book.edits.json`. `tests/rules-emulator-vendor-book.js` tests it on the live text. It also guards `acct_vendors.moved`: only an owner sets it, and no old page can save it away.
 - The rule checks that a bill is not before its vendor's start day; the other checks on amounts, days and pieces are in the core.
 - **Master Accounts link, parked**: posting, load, party page and Today are a patch with a README in the project files, `vendor-accounts/parked-master-accounts/`.
 - Tests: `tests/vendor-accounts-core.test.js`, `vendor-accounts-data.test.js`, `vendor-accounts-screen.test.js` (rows: `vendor-accounts-seed.js`), `vendor-invoice-pdf.test.js`, three pages in `smoke-layout.js`, `vendor-proof.test.js`, `acct-outside.test.js`.

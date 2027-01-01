@@ -1953,7 +1953,7 @@
 - 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
 - css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
 - A payment above what is owed is allowed and shows as "paid ahead".
-- The rule is NOT published; it goes out before the code. Until then tests/invariants.test.js fails on `vendor_book`.
+- The rule is LIVE since 1 Jan 2027 10:34 UTC (live md5 6c7a330bc6d44c46761f5054f5f815b2, rollback ROLLBACK-live-20270101-1034utc-98f43525.rules on rules-live-log) and in `firestore.rules`: `vendor_book`, `acct_vendors.moved` and 16 short helpers, token for token as live (the read of acct_vendors is written out, `isQaRead() || (signedIn())`, for tests/qa-read-guard.test.js; live says `qin()`, the same). `firestore.rules` was different from live before this too (written-out form, 9 HRM blocks that only live has); that is unchanged.
 - Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
 - `propose.js` run by hand says CONFLICT on the shortened live text: it does not pass `READABLE_DIR` (folder with the READABLE files of rules-live-log) to publish.js; the workflow does.
 - `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
@@ -2002,7 +2002,7 @@
 ### Decisions
 - "Today" (`ma-overview`) is a tab beside Overview: it is a whole page that repaints itself. No total of all parts. Overview saves nothing. Nobody gains or loses a page.
 - Who keeps Vendors is one list, by login: `ACCT_OUTSIDE_USERS` and `_ACCT_SUPER_USERS` (js/store-accounts.js); the vendor-accounts files hold no names (name guard). Not `phCanManage`: it lets the test login in. Not the role: Arfat is a manager too.
-- `netlify/functions/vendor-proof.js` keeps one name, allowed in tests/name-guard-allow.json: no server helper is these three (`MA_OWNER_EMAILS` is the owners). tests/vendor-proof.test.js holds server, app and draft rule equal.
+- `netlify/functions/vendor-proof.js` keeps one name, allowed in tests/name-guard-allow.json: no server helper is these three (`MA_OWNER_EMAILS` is the owners). tests/vendor-proof.test.js holds server, app and rule equal.
 ### Files
 - New: js/accounts.js, css/accounts.css, docs/claude/accounts.md, tests/accounts.test.js.
 - Changed: js/shared.js (old menu code deleted), js/master-accounts.js (`maGate`, `_maLockedPage`; `maNavItems`, `_MA_PARENT` deleted), js/vendor-accounts.js (full screen in the title row, `_vnaFullB`), js/store-accounts.js ("Store vendors"), index.html (`#acn-bar`), sw.js, ui-kit shell (`accounts` under Work), tests and the menu golden of arfat and raees.
@@ -2011,9 +2011,9 @@
 - `acnShow` runs inside `showPage` for every page: it must not throw.
 - `maLoad` no longer waits for the store book (PR #325), so the Store block of Overview waits for `_maMirrorBusy`; without it Refresh kept the old store figures. tests/accounts.test.js.
 - An invoice number follows the day it is made: one for December made on 1 January is `AP-2701-...`.
-- Until the rule of `vendor_book` is published Vendors and its block on Overview say "The database did not let this login read the vendor accounts"; everything else works (walked).
+- If the rule of `vendor_book` is ever taken back, Vendors and its block on Overview say "The database did not let this login read the vendor accounts"; everything else works (walked).
 ### Next
-- The rule of `vendor_book` first, then main comes in through claude/project-thread-wqzrp7, sw past both sides.
+- The rule is live; next is the merge to main.
 
 ## Name guard (roles, step 1, 31 Dec 2026)
 - tests/name-guard.test.js + tests/name-guard-allow.json: a new hard-coded login or person's name in the rules files, js/, netlify/ or hrm-portal/src/ fails CI. Tests only, no served file, no sw bump.
