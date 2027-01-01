@@ -191,10 +191,10 @@ function stcSentWords(po){
 }
 
 /* ── the lists ── */
-/* The days of a choice, both counted, in Pakistan time: [from, to], or null for all. r: {p:'today'|'week'|'month'|'all'|'dates', from, to} */
+/* The days of a choice, both counted, in Pakistan time: [from, to], or null for all. r: {p:'today'|'week' (7 days)|'wk' (this week from Monday)|'month'|'all'|'dates', from, to} */
 function stcSpan(r,now){
   const d=porDay(now);
-  return r.p==='all'?null:r.p==='week'?[porDay(now-6*864e5),d]:r.p==='month'?[d.slice(0,8)+'01',d]:r.p==='dates'?[r.from||d,r.to||d]:[d,d];
+  return r.p==='all'?null:r.p==='wk'?[ppieceWeekStart(d),ppieceWeekEnd(d)]:r.p==='week'?[porDay(now-6*864e5),d]:r.p==='month'?[d.slice(0,8)+'01',d]:r.p==='dates'?[r.from||d,r.to||d]:[d,d];
 }
 const _stcIn=(day,span)=>!span||day>=span[0]&&day<=span[1];
 /* The rows of To sew or Labels: {here, coming, hidden}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO, span}

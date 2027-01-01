@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v615';
+const CACHE_VERSION = 'v616';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -120,6 +120,8 @@ const PRECACHE_URLS = [
   '/js/po-track.js',
   '/js/stitch-core.js',
   '/js/stitch-save.js',
+  '/js/stitch-money.js',
+  '/js/stitch-book.js',
   '/js/po-marks.js',
   '/js/por-screens.js',
   '/js/ph-issue.js',
@@ -129,6 +131,7 @@ const PRECACHE_URLS = [
   '/js/ph-mod-health.js',
   '/js/ph-mod-cutting.js',
   '/js/ph-mod-stitching.js',
+  '/js/stitch-accounts.js',
   '/js/ph-mod-monitor.js',
   '/js/ph-mod-reports.js',
   '/js/ph-mod-admin.js',

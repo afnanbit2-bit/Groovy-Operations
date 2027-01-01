@@ -1,7 +1,7 @@
 /* ph-mod-stitching.js: Stitching, the second tab of Production Ops: what came to the machines, what is being sewn, what is stitched, what went to QC. Prefix: phs.
    phsRender(host) draws the whole screen; it fills the window, the button Menu brings the bar and the tabs of Production Ops back (css/stitching.css). The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
    Refresh reads the open POs, their gate passes and the marks again. Who writes: phCanStitch (js/ph-data.js); QC and the test login only look. docs/claude/po-flow.md, "Stitching". */
-const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'}},busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
+const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'},acc_week:{p:'wk'},acc_po:{p:'month'}},busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
 const PHS_TABS=['sew','labels','repairs','qc','output'],PHS_PERIODS=['today','week','month','all','dates'],PHS_MANY=200;   // PHS_MANY: rows drawn of a list that only grows
 
 /* ── small parts ── */
@@ -73,6 +73,7 @@ function phsGo(id){Object.assign(_phs,{open:id,lot:'sew',day:{},big:''});window.
 /* What the scanner or a hand put in the box: a PO number opens that PO, anything else opens the only PO of the list it fits. */
 async function phsFind(){
   const q=scbNormalise(_phs.q),id=phPoKey(q),say=(key,p,old)=>{_phs.msg={kind:'warn',text:phI18nD(key,p),old};_phsPaint();};
+  if(_phs.tab==='accounts'&&!_phs.open&&!id)return;                                  // there the box is the search
   _phsScan.reset();if(!q)return;
   if(!id){
     const l=stcRows(_phsPos(),_phs.tab==='labels'?'labels':'sew',{q,passes:allPasses,mark:_phsMark}),all=l.here.concat(l.coming);
@@ -94,6 +95,7 @@ async function phsFind(){
 async function phsRefresh(){
   if(_phs.busy)return;
   _phs.busy=true;_phs.msg=null;_phs.bundles={};_phsPaint();
+  if(_phs.tab==='accounts')stbLoad(true).then(_phsPaint);
   try{
     await _ponPosNow();
     await Promise.all([porPassesAgain(allPOs.filter(p=>!stcWhyNot(p)&&vgpJobs(p).length).map(p=>p.id)),phLoadAll({only:['marks'],force:true})]);
@@ -102,7 +104,7 @@ async function phsRefresh(){
 }
 
 /* ── the lists ── */
-const _phsRange=()=>_phs.range[_phs.tab],_phsSpanOf=tab=>stcSpan(_phs.range[tab],Date.now());
+const _phsKey=()=>_phs.tab==='accounts'?'acc_'+_sta.tab:_phs.tab,_phsRange=()=>_phs.range[_phsKey()],_phsSpanOf=tab=>stcSpan(_phs.range[tab],Date.now());
 function _phsRow(r){
   const po=r.po,s=r.s,first=!s.started&&s.come.n>0&&phCanStitch();
   return phEl('li','phs-row'+(r.urgent?' urgent':''),null,[_phsPic(po),phEl('span','phs-id',null,[_phsNo(po),phEl('span','phs-tags',null,_phsTags(r))]),_phsName(po),
@@ -139,9 +141,9 @@ function _phsToggle(on,text,fn){const b=phEl('button','phs-tog',text);b.setAttri
 /* The one control for dates: what it means is different in each tab, and each tab keeps its own choice. */
 function _phsWhen(box){
   const r=_phsRange();if(!r||_phs.open)return;
-  const pick=phEl('select','phs-in');pick.id='phs-when-pick';pick.setAttribute('aria-label',phI18nAttr(_phsD('when_'+_phs.tab)));pick.title=phI18nAttr(_phsD('when_'+_phs.tab));
-  PHS_PERIODS.forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent=phI18nAttr(_phsD('p_'+p));pick.appendChild(o);});
-  pick.value=r.p;pick.onchange=()=>{const was=stcSpan(r,Date.now())||stcSpan({p:'month'},Date.now());_phs.range[_phs.tab]=pick.value==='dates'?{p:'dates',from:was[0],to:was[1]}:{p:pick.value};_phsPaint();};
+  const pick=phEl('select','phs-in');pick.id='phs-when-pick';pick.title=phI18nAttr(_phs.tab==='accounts'?_staD('when_'+_sta.tab):_phsD('when_'+_phs.tab));pick.setAttribute('aria-label',pick.title);
+  (_phsKey()==='acc_week'?['wk',...PHS_PERIODS.slice(2)]:PHS_PERIODS).forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent=phI18nAttr(_phsD('p_'+p));pick.appendChild(o);});
+  pick.value=r.p;pick.onchange=()=>{const was=stcSpan(r,Date.now())||stcSpan({p:'month'},Date.now());_phs.range[_phsKey()]=pick.value==='dates'?{p:'dates',from:was[0],to:was[1]}:{p:pick.value};_phsPaint();};
   box.appendChild(pick);
   if(r.p==='dates')['from','to'].forEach(k=>{
     const i=phEl('input','phs-in');i.type='date';i.id='phs-'+k;i.value=r[k];i.setAttribute('aria-label',phI18nAttr(_phsD(k)));i.onchange=()=>{if(i.value){r[k]=i.value;_phsPaint();}};box.appendChild(i);
@@ -323,6 +325,7 @@ function _phsWaits(said){
 /* Everything under the scan box. The box is never drawn again while somebody types in it; another box keeps its focus and its cursor. */
 function _phsPaint(){
   const box=document.getElementById('phs-body');if(!box)return;
+  if(_phs.tab==='accounts'&&!stbSees())_phs.tab='sew';                                   // another login on the same page
   const said=phClear(document.getElementById('phs-said')),tabs=phClear(document.getElementById('phs-tabs')),when=phClear(document.getElementById('phs-when')),ref=document.getElementById('phs-refresh'),at=document.activeElement,was=at&&/^phs-/.test(at.id)&&at.closest('.phs-body,#phs-when')?{id:at.id,v:at.value,a:at.selectionStart,b:at.selectionEnd}:null;
   ref.disabled=_phs.busy;phI18nSet(ref,phI18nD(_phs.busy?'shell.refreshing':'cutting.refresh'));
   phClear(box);
@@ -340,9 +343,9 @@ function _phsPaint(){
   if(po){_phsActs(tabs,po);_phsOne(box,po);}
   else{
     const pos=_phsPos(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
-    PHS_TABS.forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
+    PHS_TABS.concat(stbSees()?'accounts':[]).forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
     _phsWhen(when);
-    if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);
+    if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='accounts')staDraw(box);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);
   }
   const el=was&&document.getElementById(was.id);
   if(el){if(/^phs-(why|undo)$/.test(el.id))el.value=was.v;el.focus();if(was.a!=null&&el.setSelectionRange)el.setSelectionRange(was.a,was.b);}
@@ -371,6 +374,7 @@ if(typeof phRegisterTab==='function'){
     if(!document.getElementById('phs-scan'))return false;
     if(document.body.classList.contains('phs-menu')){phsMenu(false);return true;}
     if(_phs.big){_phsLarge('');return true;}
+    if(staEscape())return true;
     if(!_phs.open)return false;_phsBack();return true;
   });
   document.addEventListener('click',ev=>{if(document.body.classList.contains('phs-menu')&&!ev.target.closest('#phs-menu,#ph-tk-lang,#ph-tk-toggle'))phsMenu(false);});

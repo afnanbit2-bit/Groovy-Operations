@@ -68,7 +68,7 @@ const MA_BACKUP_COLLECTIONS = [
   'ma_audit', 'ma_backups', 'ma_shares', 'ma_cpr', 'ma_collection', 'ma_claims', 'ma_runs',
   'ma_std_costs', 'ma_std_base',
   'postex_orders', 'wh_sales', 'acct_entries', 'acct_vendors', 'acct_meter_logs',
-  'acct_settings', 'acct_closes', 'shopify_orders'
+  'acct_settings', 'acct_closes', 'shopify_orders', 'stitch_book'
 ].concat(HRM_COLLECTIONS);
 const START_UTC_MINUTES = 3 * 60 + 30;              // 03:30 UTC = 08:30 PKT
 const STARTING_STUCK_MS = 15 * 60 * 1000;           // claimed, but no export was ever recorded

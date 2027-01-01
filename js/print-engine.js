@@ -116,6 +116,7 @@ const _PRINT_DOC_LABELS = {
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
   'denim-report': 'Project Denim',
+  'stitch-statement': 'Stitching Account',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
   'ma-statement-holder': 'Holder Statement',
@@ -155,6 +156,7 @@ const _PRINT_URDU_DEFAULTS = {
   'po-draft': 'none',   // English only
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
+  'stitch-statement': 'none',
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -4409,6 +4411,41 @@ function _renderMaStatementHolder(doc, data) {
 }
 
 /**
+ * stitch-statement — the account of Stitching for some days, black and white, A4 portrait. Every figure comes worked out from
+ * js/stitch-accounts.js (_staPrint), in paisa: data = { range, rows:[[day, what, earned, paid, balance]], late:[[what, paisa]], known,
+ *   opening, earned, paid, corr, closing, closingSay, none:{n, codes}, printedOn, printedBy }
+ */
+function _renderStitchStatement(doc, data) {
+  const rs = function (p) { return p === null ? '' : stmRs(p); };
+  _prMaHeader(doc, 'Stitching Account', '', data);
+  _prMaTitle(doc, 'Stitching account', [data.range]);
+  _prMaFigures(doc, [['Opening balance', rs(data.opening)], ['Earned', rs(data.earned)], ['Paid', rs(data.paid)],
+    ['Corrections', rs(data.corr)], [data.closingSay, rs(Math.abs(data.closing))]]);
+  _prMaTable(doc, {
+    size: 9, continued: 'Stitching account, ' + data.range,
+    cols: [{ h: 'Date', w: 72 }, { h: 'What', w: 'flex', wrap: true }, { h: 'Earned', w: 76, a: 'right' }, { h: 'Paid', w: 76, a: 'right' }, { h: 'Balance', w: 82, a: 'right' }],
+    rows: data.rows.map(function (r, i) { return { cells: [r[0], r[1], rs(r[2]), rs(r[3]), rs(r[4])], strong: !i }; })
+      .concat({ cells: ['', data.closingSay, '', '', rs(Math.abs(data.closing))], strong: true, rule: true })
+  });
+  doc.__groovyY += 8;
+  if (data.none.n) _prMaNote(doc, data.none.n + ' pieces have no rate yet and are not in these amounts: ' + data.none.codes.join(', ') + '.', { color: PRINT_COLORS.text });
+  if (data.late.length) {
+    _prMaNote(doc, 'Came in later, for earlier weeks. It is in the opening balance, which was ' + rs(data.known) + ' without it:', { color: PRINT_COLORS.text });
+    data.late.forEach(function (l) { _prMaNote(doc, l[0] + '   ' + rs(l[1])); });
+  }
+  const P = _pageBox(doc);
+  if (doc.__groovyY + 60 > _prMaBottom(doc)) { doc.addPage(); doc.__groovyY = P.marginTop; }
+  const y = doc.__groovyY + 44, w = (P.contentWidth - 40) / 2, ink = _pc(PRINT_COLORS.text);
+  doc.setDrawColor(ink[0], ink[1], ink[2]); doc.setLineWidth(0.6);
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', 9, PRINT_COLORS.text);
+  ['Stitching', 'For Groovy'].forEach(function (t, i) {
+    const x = P.marginLeft + i * (w + 40);
+    doc.line(x, y, x + w, y); doc.text(t, x, y + 12);
+  });
+  doc.__groovyY = y + 16;
+}
+
+/**
  * ma-statement-party — a party's statement for a range. A4 portrait.
  * data (maPdfPartyStatementData) = { party:{name,code,kind,terms,phone},
  *   range, opening, closing, totals:{dr,cr,count},
@@ -4896,7 +4933,7 @@ window.printDocument = async function (opts) {
     'gate-pass', 'placement-sheet', 'qc-report', 'payslip',
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
-    'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
+    'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report', 'stitch-statement',
     'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
@@ -4908,6 +4945,7 @@ window.printDocument = async function (opts) {
     'payslip': _renderPayslip,
     'daily-performance': _renderDailyPerformance,
     'stock-transfer': _renderStockTransfer,
+    'stitch-statement': _renderStitchStatement,
     'exit-settlement': _renderExitSettlement,
     'employee-purchase-bill': _renderEmployeePurchaseBill,
     'mood-board': _renderMoodBoard,
