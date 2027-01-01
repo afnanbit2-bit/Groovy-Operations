@@ -483,6 +483,16 @@ function _pslipPaintPieceEarn(st,v){
    button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
 const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
 function _pslipSpLinePrice(l){return _pslipPaisa(l&&l.pricePaisa);}
+// The gross of this person's newest PAID simple piece payslip (whole rupees), or null when there is none or the list is not loaded.
+function _pslipSpPrevGross(st){
+  const list=typeof allPayslips!=='undefined'&&Array.isArray(allPayslips)?allPayslips:[];
+  const id=st&&st.emp?(st.emp._id||st.emp.id):'';
+  if(!id)return null;
+  const paid=list.filter(x=>x&&x.employeeId===id&&x.status==='paid'&&x.payType==='piecesimple').sort((a,b)=>String(b.periodEnd||'').localeCompare(String(a.periodEnd||'')));
+  if(!paid.length)return null;
+  const g=Math.round(Number(paid[0].pieceSimpleGross!==undefined?paid[0].pieceSimpleGross:paid[0].grossSalary));
+  return Number.isFinite(g)&&g>0?g:null;
+}
 function _pslipPaintSimpleEarn(st,v){
   const s=st.refs.earn,d=v.d;
   const lines=Array.isArray(d.pieceSimpleLines)?d.pieceSimpleLines:[];
@@ -501,6 +511,9 @@ function _pslipPaintSimpleEarn(st,v){
   const t=_pslipRow('Piece pay (gross)',_hrmFmtPKR(d.pieceSimpleGross!==undefined?d.pieceSimpleGross:d.grossSalary));t.id='ps-sp-gross';t.className+=' pslip-piece-total';s.appendChild(t);
   if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
     const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
+  });
+  if(editing&&typeof pcoreSimplePieceWarnings==='function')pcoreSimplePieceWarnings(lines,_pslipSpPrevGross(st)).forEach((w,i)=>{    // a soft warning only: nothing is blocked
+    const n=_pslipNote(w.message,'pslip-warn');n.id='ps-sp-warn-'+i;n.setAttribute('role','status');s.appendChild(n);
   });
   s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
 }
