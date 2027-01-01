@@ -1903,7 +1903,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   const VOIDP=(w,over)=>Object.assign({status:'void',voidReason:'entered twice',voidedBy:eu(w),voidedAt:Date.now()},over||{});
   const LOCK=(gp,w,over)=>Object.assign({gpId:gp,slipId:'weekly_2026-12-07_e1',employeeId:'e1',qty:120,paidAt:Date.now(),by:eu(w)},over||{});
   const okOrWhy=(label,pr,ok)=>Promise.resolve(pr).then(v=>{if(!ok)throw new Error(label+': was ACCEPTED');return v;},e=>{if(ok)throw new Error(label+': '+String(e&&e.message||e).split('\n')[0]);});
-  const E_FILES=['js/payroll-policy.js','js/hrm.js','js/policy-engine-c.js','js/piece-core.js','js/piece-rates.js'];
+  const E_FILES=['js/auth.js','js/payroll-policy.js','js/hrm.js','js/policy-engine-c.js','js/piece-core.js','js/piece-rates.js'];
   const E_HAVE=E_FILES.every(f=>fs.existsSync(path.join(REPO,f)));
 
   /* ── 7a · pay_rates ── */
