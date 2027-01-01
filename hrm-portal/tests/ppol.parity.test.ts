@@ -31,6 +31,7 @@ const EMPS: any[] = [
   null, {}, { basicSalary: 30000, paygrade: 'P1', joinDate: '2026-01-10' }, { basicSalary: 35000, joinDate: '2025-01-10' }, { basicSalary: 35001, paygrade: 'P1', joinDate: '2024-01-10' },
   { basicSalary: 60000, paygrade: 'P3', joinDate: '2026-06-30', payCycle: 'weekly' }, { basicSalary: 85000, paygrade: 'P4', joinDate: '2025-12-17', payCycle: 'fortnightly', advanceBalance: 5000, _id: 'e1' },
   { basicSalary: 120000, paygrade: 'P5', joinDate: '2020-01-01' }, { basicSalary: 0, paygrade: 'P5' }, { payType: 'piece', referenceIncome: 42000, paygrade: 'P1' }, { payType: 'piece', paygrade: 'P2' },
+  { payType: 'piecesimple', paygrade: 'P3', _simplePieceMonthly: 33000, _id: 'e3', name: 'Employee S' }, { payType: 'piecesimple', paygrade: 'P2', _id: 'e4' },
   { basicSalary: 50000, paygrade: 'P3', joinDate: '2026-12-17', loanBalance: 20000, _id: 'e2' }, { basicSalary: 50000, joinDate: 'bad' }, { basicSalary: 40000, joinDate: '2026-02-28', status: 'inactive' },
 ]
 const LOANS: any[][] = [
@@ -62,6 +63,48 @@ describe('policy and bands', () => {
     const days = ['2026-01-31', '2024-02-29', '2026-02-28', 'x', '', undefined, '2026-13-01']
     for (const d of days) for (const n of [0, 1, 12, -1, 1.5, 'x' as any]) expect(P.ppolAddMonths(d as any, n)).toBe(O.ppolAddMonths(d, n))
     for (const a of days) for (const b of days) expect(P.ppolServiceMonths(a as any, b as any)).toBe(O.ppolServiceMonths(a, b))
+  })
+})
+
+const SLIP = (id: string, end: string, gross: unknown, o: Record<string, unknown> = {}) => ({ id, employeeId: 'e3', status: 'paid', payType: 'piecesimple', cycle: 'monthly', periodStart: end.slice(0, 8) + '01', periodEnd: end, grossSalary: gross, ...o })
+const SLIPSETS: any[][] = [
+  [], [SLIP('a', '2026-10-31', 30000), SLIP('b', '2026-11-30', 36000)],
+  [SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-31', 36000), SLIP('c', '2026-11-30', 33000)],
+  [SLIP('a', '2026-11-08', 8000, { cycle: 'weekly' }), SLIP('b', '2026-11-15', 8000, { cycle: 'weekly' }), SLIP('c', '2026-11-22', 8000, { cycle: 'weekly' })],
+  [SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-15', 15000, { cycle: 'fortnightly' }), SLIP('c', '2026-11-08', 6000, { cycle: 'weekly' }), SLIP('d', '2026-11-30', 1, { status: 'draft' })],
+  [['s1', '2026-05-31'], ['s2', '2026-06-30'], ['s3', '2026-07-31'], ['s4', '2026-08-31'], ['s5', '2026-09-30'], ['s6', '2026-10-31'], ['s7', '2026-11-30']].map(([id, end], n) => SLIP(id, end, (n + 1) * 1000)),
+  // no stored cycle: derived from the dates (weekly / fortnightly / monthly), or left out when the dates are odd or missing
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-22', 6000, { cycle: undefined, periodStart: '2026-11-16' })],
+  [SLIP('a', '2026-10-15', 15000, { cycle: undefined, periodStart: '2026-10-01' }), SLIP('b', '2026-10-31', 15000, { cycle: undefined, periodStart: '2026-10-16' }), SLIP('c', '2026-11-15', 15000, { cycle: undefined, periodStart: '2026-11-01' })],
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-25', 6000, { cycle: undefined, periodStart: '2026-11-16' })],
+  [SLIP('a', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('b', '2026-11-15', 6000, { cycle: undefined, periodStart: '2026-11-09' }), SLIP('c', '2026-11-22', 6000, { cycle: undefined, periodStart: '2026-11-16' }), SLIP('z', '2026-12-04', 999999, { cycle: undefined, periodStart: '2026-11-23' })],
+  [SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-15', 15000, { cycle: undefined, periodStart: '2026-10-01' }), SLIP('c', '2026-11-08', 6000, { cycle: undefined, periodStart: '2026-11-02' }), SLIP('d', '2026-11-30', 7, { cycle: 'Weekly!', periodStart: undefined }), SLIP('e', '2026-11-30', 7, { cycle: undefined, periodStart: 'soon' }), { id: 'f', status: 'paid', payType: 'piecesimple', grossSalary: 5 }],
+  [SLIP('a', '2026-09-30', 30000), SLIP('a', '2026-09-30', 30000), SLIP('b', '2026-10-31', 1.5), SLIP('c', '2026-11-30', -1), SLIP('d', '2026-11-30', '5'), null, 'x', SLIP('e', '2026-08-31', 1)],
+]
+describe('simple piece pay basis', () => {
+  it('ppolSimplePieceBasis and ppolWithSimplePiece', () => {
+    for (const sl of [...SLIPSETS, null, undefined] as any[]) {
+      expect(j(P.ppolSimplePieceBasis(sl))).toEqual(j(O.ppolSimplePieceBasis(sl)))
+      for (const e of [...EMPS, { payType: 'piecesimple', _id: 'e3' }, { payType: 'piecesimple', id: 'e3' }]) expect(j(P.ppolWithSimplePiece(e, sl))).toEqual(j(O.ppolWithSimplePiece(e, sl)))
+    }
+    for (const sl of SLIPSETS) for (const e of EMPS) for (const p of [undefined, POLICIES[7]]) expect(j(P.ppolTargetGrade(e, p, sl))).toEqual(j(O.ppolTargetGrade(e, p, sl)))
+    const w = SLIPSETS.slice(6, 10).map((sl: any) => P.ppolSimplePieceBasis(sl))
+    expect(w[0].amount).toBe(26000) // no cycle, 7-day dates: weekly
+    expect(w[1].amount).toBe(30000) // no cycle, 15/16-day dates: fortnightly x2
+    expect(w[2].amount).toBeNull() // one slip unreadable -> only 2 count
+    expect(j(w[3])).toEqual({ amount: 26000, slips: 3, slipIds: ['c', 'b', 'a'] }) // the unreadable 4th is left out
+    expect(P.PPOL_SIMPLE_MIN_SLIPS).toBe(O.PPOL_SIMPLE_MIN_SLIPS)
+    expect(P.PPOL_SIMPLE_MAX_SLIPS).toBe(O.PPOL_SIMPLE_MAX_SLIPS)
+  })
+  it('regrade plan and loan plan with the slips attached', () => {
+    for (const sl of SLIPSETS) for (const p of [undefined, POLICIES[7]]) {
+      expect(j(P.ppolRegradePlan(EMPS, p, { slips: sl }))).toEqual(j(O.ppolRegradePlan(EMPS, p, { slips: sl })))
+      for (const e of EMPS.filter((x: any) => x && x.payType === 'piecesimple')) {
+        const a = P.ppolWithSimplePiece(e, sl), b = O.ppolWithSimplePiece(e, sl)
+        expect(j(P.ppolLoanLimits(a, p))).toEqual(j(O.ppolLoanLimits(b, p)))
+        expect(j(P.ppolLoanPlan(a, 20000, 6, p, { today: '2026-12-17' }))).toEqual(j(O.ppolLoanPlan(b, 20000, 6, p, { today: '2026-12-17' })))
+      }
+    }
   })
 })
 

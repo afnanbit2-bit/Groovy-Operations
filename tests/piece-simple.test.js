@@ -1,5 +1,5 @@
 /* Groovy Operations — SIMPLE PIECE PAY (payType 'piecesimple'): js/payroll-core.js pcoreSimplePieceLines, pcorePayable and the piecesimple branch of
-   pcoreComputeSlip; js/payroll-policy.js (grade basis stays 'stored'); js/hrm-shifts.js (no overtime); js/payroll-individual.js pindSimplePiecePdfData.
+   pcoreComputeSlip; js/payroll-policy.js (grade basis 'stored' unless slips are attached, see piece-simple-basis.test.js); js/hrm-shifts.js (no overtime); js/payroll-individual.js pindSimplePiecePdfData.
    A piecesimple payslip = one or more lines (variant, pieces cut, price each typed at payslip time); line = pieces x price rounded once to a whole
    rupee (half up, integer paisa); gross = the sum; the normal deductions and the 50% cap come after exactly as for any payslip; no attendance, late,
    unpaid-day or overtime logic; any pay cycle. The old piece engine (payType 'piece') is a separate path and is not touched: the golden suites
@@ -146,7 +146,7 @@ module.exports=async function(){
     s.eq('and carries no pieceSimple keys',J([a.pieceSimpleLines,a.pieceSimpleGross,a.payType]),J([undefined,undefined,'fixed']));
   }
 
-  s.section('grade basis stays stored; no overtime; the old piece path is still there');
+  s.section('grade basis stored without slips; no overtime; the old piece path is still there');
   {
     s.eq('the grade basis of a piecesimple person is "stored" even with a leftover basic salary',J(F.ppolGradeBasis(EMP({basicSalary:30000}))),J({kind:'stored',amount:0}));
     s.eq('the stored grade is kept (no change)',J(F.ppolTargetGrade(EMP({basicSalary:30000,paygrade:'P3'}),PD)),J({grade:'P3',basis:'stored',changes:false}));

@@ -851,7 +851,7 @@ function _hrmGradeTarget(empBase,over){
   if(typeof ppolTargetGrade!=='function'||typeof ppolPolicy!=='function')return null;
   try{
     const emp=Object.assign({},empBase||{},over||{});
-    const t=ppolTargetGrade(emp,ppolPolicy(hrmPolicies||{}));
+    const t=ppolTargetGrade(emp,ppolPolicy(hrmPolicies||{}),typeof allPayslips!=='undefined'?allPayslips:[]);   // slips: a simple-piece person is judged on the average of their paid ones
     if(!t||typeof t.grade!=='string')return null;
     const kind=typeof t.basis==='string'?t.basis:((t.basis&&t.basis.kind)||'');
     const from=(empBase&&empBase.paygrade)||'';

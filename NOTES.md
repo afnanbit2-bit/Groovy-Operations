@@ -2032,7 +2032,7 @@
 - Why a new value and not a branch on `piece`: every `piece` check (weekly only, cutting master name, gate passes) would have had to be bypassed; a distinct value leaves all of them as they are.
 - Money: price is integer paisa (`pricePaisa`), line amount is whole rupees, `floor((qty x pricePaisa + 50) / 100)`, one rounding per line (same convention as the old engine). Pieces are whole numbers 0 to 1,000,000; price up to 2 decimals; at most 30 lines; a blank variant name only on a 0 line; a fully blank row is skipped; bad input is a problem that blocks save, never a guess.
 - Attendance block is `treatment:'piece'` (reuses "Paid by piece, not paid for time" on the screen, the print and the portal). No overtime (`hshiftOtEligible` says no).
-- Grade basis of a `piecesimple` person is `stored` (grade kept, no policy loan). The "average of the last 3 to 6 paid slips, at least 3" basis was NOT built: it needs the slip list inside `ppolGradeBasis` and a stored value on the employee (follow-up).
+- Grade basis of a `piecesimple` person: see "Grade and loan basis" below (average of the last 3 to 6 paid slips, at least 3; fewer = `stored`, grade kept, no policy loan).
 - The portal never makes or approves one (`piece-in-main`, same as `piece`); it shows the lines read-only in PayslipDialog. The portal Employees form now keeps `piecesimple` on save (it used to turn any unknown value into `fixed`).
 - No Firestore rules change: `payslips` has no field allow-list and `employees` has no allow-list of `payType` values (firestore.rules `match /payslips`, `match /employees`).
 
@@ -2054,7 +2054,6 @@
 - Core, writer, screen, print, portal display, employee form, tests, two-part browser test (see the PR).
 
 ### Next
-- Follow-up: grade / loan basis from the average of the last 3 to 6 paid `piecesimple` slips (at least 3).
 - Follow-up: delete the old piece engine and its tests in one go (separate PR).
 - Real phone, Safari, and a live write are not tested.
 
@@ -2077,3 +2076,13 @@
 - No rules change (payslips/employees have no field allow-list). HRM files need Afnan's review. New small UI (reason box, warnings, manual grade, exit piece-pay fields) needs Ammar's mock OK.
 ### Next
 - Draft PR; merge 353 afterwards -> merge main, bump sw past both.
+
+### Grade and loan basis of a `piecesimple` person (1 Jan 2027, sw v615; Ammar approved)
+- Basis = AVERAGE monthly gross of the person's last 3 to 6 PAID `piecesimple` slips, at least 3. Fewer than 3: kind `stored` (stored grade kept, no policy loan, the loan screen says at least 3 paid piece-rate payslips are needed). Draft, approved, rejected, other-type and duplicate-id slips never count; the newest 6 by periodEnd are used.
+- Monthly figure: monthly slip x1, 15-day (`fortnightly`) x2, weekly x52/12 (the `_payProrate` convention: fortnightly is two a month in this app, not 26 a year). One pure function, `ppolSimplePieceBasis(paidSlips)` in js/payroll-policy.js; exact whole-number working in thirds of a rupee, ONE rounding at the end, half up. Returns `{amount|null, slips, slipIds}`.
+- Cycle of each slip (1 Jan 2027 fix): the payslip save writes it as `cycle` (js/payroll-core.js pcoreComputeSlip doc, `cycle:P.cycle`, values 'weekly' | 'fortnightly' | 'monthly'; period in `periodStart`/`periodEnd`). Basis reads: stored `cycle` if one of those three; else the slip's own period length (6-8 days weekly, 13-16 fortnightly, 27-31 monthly); else the slip is LEFT OUT (not counted toward the minimum). Never defaults to monthly. Fortnightly x2 confirmed by Ammar's coordinator. Same rule in logic/ppol.ts. Tests: end-to-end section in tests/piece-simple-basis.test.js saves, approves and pays through pindSaveSlip / pindMarkPaid on the fake Firestore and feeds the stored docs to the basis.
+- How it reaches `ppolGradeBasis(emp)` without a stored field: the caller attaches a COPY with `ppolWithSimplePiece(emp, slips)` (key `_simplePieceMonthly`, never written to the database; a non-array list attaches nothing; anyone who is not `piecesimple` comes back as the same object). `ppolTargetGrade(emp,pol,slips)` and `ppolRegradePlan(emps,pol,{slips})` do it themselves. New basis kind string `average` (stored in `paygradeBasis` when a grade moves, like `salary` / `reference`).
+- Wired in the main app: js/loans-policy.js (`_plnCompute` attaches; `_plnReadLive` reads that person's payslips from the server only for a `piecesimple` person and ignores a cached answer; request, re-check in the transaction and approve pass them; panel text + one explanation line), js/hrm.js `_hrmGradeTarget` (allPayslips), js/policy-engine-c.js (both regrade plans pass allPayslips).
+- Not wired in the portal: its TypeScript copy (logic/ppol.ts) has the same functions and parity tests, but the portal loan screens, loan_limits writer and Employees form pass no slips, so there a `piecesimple` person is still `stored` (grade kept, no policy loan). Follow-up if wanted.
+- No Firestore rules change (nothing new is written; `paygradeBasis` has no value list).
+- Tests: tests/piece-simple-basis.test.js; hrm-portal/tests/ppol.parity.test.ts (parity on the new functions).
