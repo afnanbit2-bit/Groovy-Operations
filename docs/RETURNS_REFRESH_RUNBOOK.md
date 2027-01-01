@@ -107,3 +107,14 @@ Concrete before/after to compare (same page, same day):
 - Do not run `shopify-order-backfill` or edit `shopify_line_items` by hand to "fix" numbers.
 - Do not read the 22% as proven or the 95% switch as guaranteed (section 5 risk).
 - Do not change `firestore.rules` or lead-time logic for this.
+
+## 10. Automatic catch-up (scheduled, sanctioned loop)
+
+Section 9 forbids a loop run by a person's script. The one sanctioned loop is the scheduled job `netlify/functions/shopify-order-refresh-auto-background.js` (`*/15 * * * *` UTC, netlify.toml). Written from the code and its tests only; **not run live [hypothesis: behaviour in production unverified]**.
+
+- **What it does.** Each tick reads `shopify_sync_meta/order_refresh_now`. `complete` = nothing (it catches up once; later repairs stay on the button). `partial` with `resume_url` = continues with the SAME `days` stored in the doc (a different number would restart the window). Doc absent = starts a 365-day run, but only 16:00 to 22:00 UTC (21:00 to 03:00 Karachi); once started, ticks continue at any hour. Any other status = nothing, use the button.
+- **Why this loop is allowed.** It stores no token and has no user identity: it calls the same lib (`refreshOrders`, mode manual, 12 min budget) in-process, and nothing can call it over HTTP. It is idempotent (diffed writes). It has a lease (`shopify_sync_meta/order_refresh_auto`, 14 min, transaction), stays away for 3 min after any checkpoint (a button press is never trampled), waits 10 min after `rate_limited`, stops after 3 failed ticks in a row (`status: stopped_errors`, visible in that doc), allows 12 runs per UTC day, and stops by itself at `complete`.
+- **Kill switch.** Netlify env `ORDER_REFRESH_AUTO=off` (unset = on). To clear `stopped_errors`: press the button once, or delete the `status` field of `order_refresh_auto`.
+- **Watching it.** `order_refresh_auto`: `last_tick_at`, `last_action` (`started`, `continued`, `skipped:<why>`), `attempts_today`, `consecutive_errors`, `status`, `last_error`.
+- **Limits.** If the doc already says `complete` from a shorter press (for example 60 days), the job does nothing; press the button with 365. The button stays as the fallback.
+- Tests: `tests/order-refresh-auto.test.js`.

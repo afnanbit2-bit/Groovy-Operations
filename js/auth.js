@@ -517,6 +517,7 @@ async function startApp(){
   if(!qa&&!denimExt&&typeof loadBugReports==='function'&&!bugsLoaded)loadBugReports().catch(()=>{});
   if(session.role==='owner'){loadStoreNotifications();}
   buildNav();
+  if(typeof shellStart==='function')shellStart();   // the new menu (js/app-shell.js), off for everyone; never awaited
   if(auth.currentUser){try{await auth.currentUser.getIdToken();}catch(_){}}
   // THE BOARD IS HOME for its five users (session 2, Ammar's decision 4):
   // the drop runs on it, so it is the first thing they see. Each role's
@@ -955,7 +956,7 @@ function _authRestoreDecision(user,tabU,keepFlag,rememberedU,defs){
 // and link menu on a long-press, which only a contextmenu preventDefault
 // stops. Scoped to the frame: a field, a note or a mood board keeps its
 // own menu (Mood Boards has its own right-click menu and handles it).
-const _GV_FRAME='#scr-login,#scr-lock,.topbar,#sidebar,#mob-nav,.mob-sheet,.login-sheet,#gv-overlay';
+const _GV_FRAME='#scr-login,#scr-lock,.topbar,#sidebar,#mob-nav,#kit-shell,.mob-sheet,.login-sheet,#gv-overlay';
 function _gvInFrame(t){
   try{
     if(!t||!t.closest)return false;

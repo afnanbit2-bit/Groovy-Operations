@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v598';
+const CACHE_VERSION = 'v614';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -69,6 +69,7 @@ const PRECACHE_URLS = [
   '/js/trims.js',
   '/js/store-stock-core.js',
   '/js/store.js',
+  '/js/acct-view.js',
   '/js/store-accounts.js',
   '/js/gatepass.js',
   '/js/gp-core.js',
@@ -166,16 +167,21 @@ const PRECACHE_URLS = [
   '/js/product-library-load.js',
   '/js/product-library-fill.js',
   '/js/stock-calc.js',
+  '/js/receive-core.js',
+  '/js/receive-stock.js',
+  '/js/receive-compare.js',
   '/js/stock-plan-data.js',
   '/js/stock-plan.js',
   '/js/stock-money-calc.js',
   '/js/stock-money.js',
+  '/js/gvd-core.js',
+  '/js/gvd-io.js',
   '/js/po-work-core.js',
   '/js/po-new.js',
   '/js/po-outside.js',
-  '/js/older-pos.js',
   '/js/po-suggest.js',
   '/js/kit-mount.js',
+  '/js/app-shell.js',
   '/assets/icons/icon-192.png',
   '/assets/icons/icon-512.png',
   '/assets/icons/icon-maskable-v3-512.png',
@@ -240,6 +246,11 @@ function isHrmPortal(url) {
 // Straight to the network and never stored here; offline the kit does not load and the page shows the old screen. Not precached.
 function isUiKit(url) {
   return url.origin === self.location.origin && (url.pathname === '/kit' || url.pathname.startsWith('/kit/'));
+}
+
+// The Operating Brain shell (brain/) holds no data and is fetched live: never cached here.
+function isBrain(url) {
+  return url.origin === self.location.origin && (url.pathname === '/brain' || url.pathname.startsWith('/brain/'));
 }
 
 // The owners' stock page (stock/) has its own small worker, /stock/sw.js, and keeps its own files.
@@ -427,6 +438,7 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin && url.pathname === '/version.json') return; // the deploy marker: always the network, never cached (js/shared.js, silent version swap)
   if (isHrmPortal(url)) return; // the HRM portal at /hrm/: straight to the network, never cached here
   if (isUiKit(url)) return; // the UI kit at /kit/: the same
+  if (isBrain(url)) return; // the Operating Brain shell at /brain/: the same
   if (isStockPage(url)) return; // the stock page at /stock/: the same
   if (isBypassed(url)) return; // never intercept Firebase/Firestore/Cloudinary
 

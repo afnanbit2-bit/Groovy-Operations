@@ -329,7 +329,7 @@ const _PRS_DO={
 };
 if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('click',e=>{
-    if(document.body.classList.contains('prs-menu')&&(!_prsRoot()||!e.target.closest('#sidebar,.topbar')))return _prsMenu(false);
+    if(document.body.classList.contains('prs-menu')&&(!_prsRoot()||!e.target.closest('#sidebar,.topbar,#kit-shell')))return _prsMenu(false);
     const r=_prsRoot();if(!r||!r.contains(e.target))return;
     const b=e.target.closest('[data-do]');
     if(b&&!b.disabled&&!(_prsBusy&&/^(save|to|day|step|drop)$/.test(b.dataset.do)))return _PRS_DO[b.dataset.do](b.dataset.v,b);
