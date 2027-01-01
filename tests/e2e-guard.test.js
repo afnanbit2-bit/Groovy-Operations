@@ -35,5 +35,16 @@ module.exports=async function(){
   s.ok('live Firestore request aborted and recorded as a violation',b.aborted==='blockedbyclient'&&st.violations.length===2&&/firestore\.googleapis\.com/.test(st.violations[0]));
   s.ok('live identitytoolkit request aborted and recorded',c.aborted==='blockedbyclient'&&/identitytoolkit/.test(st.violations[1]));
   s.ok('external request aborted, listed as blocked, not a violation',d.aborted==='blockedbyclient'&&st.blocked.length===1&&st.violations.length===2);
+  s.section('the PIN function server (tests/e2e-qc/fn-server.js) refuses the same way');
+  const F=require('./e2e-qc/fn-server.js');
+  s.ok('emulator env + demo project + no credentials: allowed',F.problemsFor(ok,'demo-groovy-ops').length===0);
+  s.ok('no emulator env: refused',F.problemsFor({},'demo-groovy-ops').length>=2);
+  s.ok('Firestore host not local: refused',F.problemsFor(Object.assign({},ok,{FIRESTORE_EMULATOR_HOST:'firestore.googleapis.com:443'}),'demo-groovy-ops').length>0);
+  s.ok('live project id groovy-gatepass: refused',F.problemsFor(ok,'groovy-gatepass').length>0);
+  s.ok('GOOGLE_APPLICATION_CREDENTIALS set: refused',F.problemsFor(Object.assign({},ok,{GOOGLE_APPLICATION_CREDENTIALS:'/x.json'}),'demo-x').length>0);
+  s.ok('a FIREBASE_SERVICE_ACCOUNT already in the environment: refused (the kit makes its own throwaway)',F.problemsFor(Object.assign({},ok,{FIREBASE_SERVICE_ACCOUNT:'{}'}),'demo-x').length>0);
+  const cp=require('child_process');
+  const ch=cp.spawnSync(process.execPath,[require('path').join(__dirname,'e2e-qc','fn-server.js'),'--serve'],{env:{PATH:process.env.PATH},encoding:'utf8',timeout:20000});
+  s.ok('the child process itself exits 1 with no emulator variables',ch.status===1&&/REFUSING TO START/.test(ch.stderr));
   return s;
 };

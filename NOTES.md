@@ -2063,3 +2063,10 @@
 - tests/qc-v1-switchback.test.js: ON rows then OFF devices; old render fns do not throw, totals right, old path closes + books STN. Findings: js/qc-dept.js:849-856 _qcdEntryWhat labels rework/rework_undo as "Sorted"; :857-864 Void offered on them but qcwVoidEntry refuses (QCW_ENTRY_RE R|D); after switch back QC manager cannot close short (js/ph-qc-write.js:451).
 - Employee id = employees doc id (`_id`). No screen shows it (hrm-portal MyProfile.vue:50 prints the name). js/qc-v1-pin.js qcv1PinPeople(employees) picks by name. employees read: owners+Mustafa+Arfat; staff_directory: owners, Mustafa, Umair, QA.
 - Next: build PINs screen after mock approval; CACHE_VERSION now v623.
+
+## QC PIN e2e + people action (1 Jan 2027, branch claude/project-thread-ivken1)
+- qc-pin action `people` (managers only): {employeeId, displayName, role, station} from the roster block (core.peopleRows); reads no collection; `employees` stays closed. Client: qcv1PinAdmin.people(); qcv1PinPeople(rows) now takes the people rows (old employees-based version deleted, test rewritten).
+- Reset hierarchy was already in core.canManagePinOf / qcfCanManagePin (QC manager: checkers + packers only; ops manager + owners: anyone); now tested incl. a 2nd QC manager via a modified-roster copy; mirror-equality test kept.
+- Harness: tests/e2e-qc/fn-server.js (real qc-pin.js default export, child process, firebase-admin on emulators, throwaway RSA SA + stamp secret, socket guard), tests/e2e-qc/pin-e2e.js (run.js step 7, 101 checks total). firebase-admin is found via NODE_PATH (launch.js adds $FBADMIN_NODE_MODULES, default /tmp/fbadmin/node_modules).
+- Gotcha: browser writers (qcv1Who) cannot check the stamp signature (known gap); only core.verifyStamp does and no endpoint calls it.
+- sw.js v624.

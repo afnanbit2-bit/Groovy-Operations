@@ -19,5 +19,7 @@ fs.writeFileSync(path.join(dir, 'firebase.json'), JSON.stringify({ emulators: { 
 const rest = process.argv.indexOf('--') > -1 ? process.argv.slice(process.argv.indexOf('--') + 1) : [];
 const cmd = 'node ' + JSON.stringify(path.join(__dirname, 'run.js')) + ' ' + rest.map(a => JSON.stringify(a)).join(' ');
 console.log('emulators: auth 9099 + firestore 8080, project ' + PROJECT + ', rules ' + rules + ' (md5 ' + require('crypto').createHash('md5').update(fs.readFileSync(rules)).digest('hex') + ')');
-const r = cp.spawnSync(bin, ['emulators:exec', '--only', 'auth,firestore', '--project', PROJECT, '--config', path.join(dir, 'firebase.json'), cmd], { stdio: 'inherit', cwd: dir, env: Object.assign({}, process.env, { QC_E2E_PROJECT: PROJECT, QC_E2E_RULES: rules }) });
+const adminDir = process.env.FBADMIN_NODE_MODULES || '/tmp/fbadmin/node_modules';   // firebase-admin for the PIN function server (not a repo dependency of the tests)
+const nodePath = [process.env.NODE_PATH, fs.existsSync(adminDir) ? adminDir : ''].filter(Boolean).join(path.delimiter);
+const r = cp.spawnSync(bin, ['emulators:exec', '--only', 'auth,firestore', '--project', PROJECT, '--config', path.join(dir, 'firebase.json'), cmd], { stdio: 'inherit', cwd: dir, env: Object.assign({}, process.env, { QC_E2E_PROJECT: PROJECT, QC_E2E_RULES: rules, NODE_PATH: nodePath }) });
 process.exit(r.status === null ? 1 : r.status);

@@ -5,7 +5,7 @@
                            opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT LATER (the keypad); a test passes a fake.
                            opts.employeeId  when known: a stamp cached for that person on this login is reused (while more than 30 s of it are left) and askPin is not called.
                            opts.now / opts.fetch / opts.idToken: test seams (default Date.now, fetch, auth.currentUser.getIdToken()).
-     qcv1PinAdmin.set(employeeId, pin) / .reset(employeeId) / .status()   the PINs screen's calls; the server decides who may (qcfCanManagePin is checked first to save a trip).
+     qcv1PinAdmin.set(employeeId, pin) / .reset(employeeId) / .status() / .people()   the PINs screen's calls (people = the by-name list; the QC manager cannot read `employees`); the server decides who may (qcfCanManagePin is checked first to save a trip).
      qcv1PinNeeded(u)   true when a save under this login needs a stamp and the switch is on (a screen asks for the PIN only then).
      qcv1ForgetPins()   drops every cached stamp (sign-out, station change).
    The PIN is never logged, never stored (no localStorage, no cache entry, no error text), and the object askPin returned is blanked after the call.
@@ -101,23 +101,28 @@ const qcv1PinAdmin={
     if(!qcfCanReset(u))return{ok:false,code:'forbidden',error:'Only a manager sees the PIN list.'};
     const r=await _qcv1PinPost('status',{},o);
     return r.ok?{ok:true,people:Array.isArray(r.data.people)?r.data.people:[]}:r;
+  },
+  // The by-name list: [{employeeId, displayName, role, station}], roster people only (server action `people`). Feed it to qcv1PinPeople.
+  async people(opts){
+    const o=opts||{},u=_qcv1PinStation();
+    if(!qcfCanReset(u))return{ok:false,code:'forbidden',error:'Only a manager sees the PIN list.'};
+    const r=await _qcv1PinPost('people',{},o);
+    return r.ok?{ok:true,people:qcv1PinPeople(r.data.people)}:r;
   }
 };
 
-/* qcv1PinPeople(employees): the PINs setup screen's list, picked BY NAME so nobody types an employee id. Pure.
-   Input: rows of the `employees` collection as js/hrm.js keeps them (allEmployees: id in `_id`) or of `staff_directory` (id in `employeeId`), or {id}.
-   Output: [{name, department, employeeId}] sorted by name (then id), active people only, one row per id, ids that fit the PIN id format only
-   (3-40 letters, digits, - or _; a Firestore document id does). Nothing else from the record (no pay, phone, CNIC) is copied. */
-function qcv1PinPeople(employees){
-  const out=[],seen={},idRe=/^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;
-  (Array.isArray(employees)?employees:[]).forEach(function(e){
+/* qcv1PinPeople(rows): the PINs setup screen's list, picked BY NAME so nobody types an employee id. Pure.
+   Input: the rows of the server's `people` action: [{employeeId, displayName, role, station}] (the QC manager cannot read the private `employees` collection,
+   so the screen never reads it). Output: [{name, role, station, employeeId}] sorted by name (then id), one row per id, ids that fit the PIN id format only
+   (3-40 letters, digits, - or _). Nothing else is copied from a row. */
+function qcv1PinPeople(rows){
+  const out=[],seen={},idRe=/^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/,str=function(x){return typeof x==='string'?x.trim():'';};
+  (Array.isArray(rows)?rows:[]).forEach(function(e){
     if(!e||typeof e!=='object')return;
-    const id=[e.employeeId,e._id,e.id].filter(function(x){return typeof x==='string'&&x;})[0]||'';
-    const name=typeof e.name==='string'?e.name.trim():'';
+    const id=str(e.employeeId),name=str(e.displayName);
     if(!name||!idRe.test(id)||seen[id])return;
-    if(e.status==='inactive'||e.active===false)return;
     seen[id]=1;
-    out.push({name:name,department:typeof e.department==='string'?e.department.trim():'',employeeId:id});
+    out.push({name:name,role:str(e.role),station:str(e.station),employeeId:id});
   });
   out.sort(function(a,b){return a.name.toLowerCase()<b.name.toLowerCase()?-1:a.name.toLowerCase()>b.name.toLowerCase()?1:(a.employeeId<b.employeeId?-1:1);});
   return out;

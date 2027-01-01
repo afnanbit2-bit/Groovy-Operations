@@ -8,6 +8,8 @@
 //                           where the stamp is a 5-minute HMAC-signed {employeeId, name, role, station, iat, exp} a writer stores as the person who did it.
 //   set    {employeeId, pin} manager only (QC manager, ops manager, owner). Sets the PIN and clears the lock. The QC manager's OWN PIN: ops manager or owner only.
 //   reset  {employeeId}     manager only (same rule). Clears the lock and the count and blanks the PIN (no PIN until `set`).
+//   people                  manager only. [{employeeId, displayName, role, station}] for the roster people and NOTHING else: the QC manager cannot read the
+//                           private `employees` collection (and it stays closed), so the PINs screen picks by name from this list. Names come from the roster block.
 //   status                  manager only. [{employeeId, name, role, hasPin, locked}] - never a hash, salt or count.
 //
 // Rules and format: netlify/lib/qc-pin-core.js, which mirrors js/qc-flow.js (roles, PBKDF2, 5-try lock); tests/qc-pin-fn.test.js
@@ -114,6 +116,11 @@ async function doStatus(admin, db, c) {
   return srv.json(200, { ok: true, people: rows });
 }
 
+async function doPeople(c) {
+  if (!core.isManager(c.user)) return ERR(403, 'Only a manager sees this.');
+  return srv.json(200, { ok: true, people: core.peopleRows() });
+}
+
 const handler = async function (event) {
   if (event.httpMethod !== 'POST') return ERR(405, 'POST only');
   const body = srv.parseBody(event);
@@ -129,6 +136,7 @@ const handler = async function (event) {
       case 'set': return await doSetOrReset(admin, db, c, body, event, nowMs, false);
       case 'reset': return await doSetOrReset(admin, db, c, body, event, nowMs, true);
       case 'status': return await doStatus(admin, db, c);
+      case 'people': return await doPeople(c);
       default: return ERR(400, 'Unknown action.');
     }
   } catch (e) {

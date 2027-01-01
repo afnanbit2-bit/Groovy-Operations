@@ -1,0 +1,201 @@
+/* tests/e2e-qc/pin-e2e.js: the QC PIN and stations, end to end on the LOCAL emulators (called by run.js, step 7). Emulator only; the guards of run.js / fn-server.js apply.
+   The REAL netlify/functions/qc-pin.js runs in a child process behind a local HTTP server (tests/e2e-qc/fn-server.js): real firebase-admin on the Auth + Firestore
+   emulators, throwaway service account and stamp secret, made-up logins. Requests go two ways:
+     DIRECT   node fetch -> the local server (Authorization: Bearer + JSON body, POST);
+     BROWSER  the real js/qc-v1-pin.js client (qcv1GetPin, qcv1PinAdmin) running in Chromium; a Playwright route fulfils /.netlify/functions/qc-pin by proxying to the server.
+   What is NOT real: the station logins are not typed into the login form: the page's `session.u` is set by the test and the ID token (a real emulator token for that
+   account) is passed through the client's `idToken` test seam; the keypad (askPin) is a fake that returns the PIN the test chose. Stamps are verified in node with
+   core.verifyStamp (no endpoint verifies a stamp yet); the browser writers' check (qcv1Who) is exercised in Chromium.
+   Exported: runPinE2E(h). h = {check, step, base, ctx, acc, PASS, AUTH, fn, adminList, asUser}. */
+'use strict';
+const crypto = require('crypto'), path = require('path');
+const core = require(path.join(__dirname, '..', '..', 'netlify', 'lib', 'qc-pin-core.js'));
+
+const E = { haris: 'EMP-PLACEHOLDER-haris', rida: 'EMP-PLACEHOLDER-rida', usman: 'EMP-PLACEHOLDER-usman', shahmeer: 'EMP-PLACEHOLDER-shahmeer', faizan: 'EMP-PLACEHOLDER-faizan', basit: 'EMP-PLACEHOLDER-basit', fawad: 'EMP-PLACEHOLDER-fawad' };
+const b64u = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+async function runPinE2E(h) {
+  const { check, step, base, ctx, acc, AUTH, fn, adminList, asUser } = h;
+  const rnd = () => String(crypto.randomInt(100000, 999999));
+  const used = new Set(), uniq = () => { let p; do { p = rnd(); } while (used.has(p)); used.add(p); return p; };
+  const PIN = { faizan: uniq(), basit: uniq(), haris: uniq(), rida: uniq(), shahmeer: uniq(), newFaizan: uniq(), wrong: uniq(), wrong2: uniq(), fawad: uniq() };
+  const tok = u => acc[u].idToken;
+  const call = (u, body) => fn.post(Object.assign({ idToken: tok(u) }, body));
+  const consoleLines = [];
+
+  step('7a. the function server (real qc-pin.js, child process, emulators) and DIRECT requests');
+  check('the server answers POST on /.netlify/functions/qc-pin and refuses other paths', (await fetch(fn.url.replace('/qc-pin', '/other'), { method: 'POST', body: '{}' })).status === 404);
+  let r = await fetch(fn.url, { method: 'GET' });
+  check('GET is 405', r.status === 405);
+  check('no token: 401', (await fn.post({ action: 'status' })).status === 401);
+  check('a junk token: 401', (await fn.post({ idToken: 'not.a.token', action: 'status' })).status === 401);
+  check('people: the QC manager gets exactly {employeeId, displayName, role, station} for the 7 roster people', await (async () => {
+    const x = await call('shahmeer', { action: 'people' });
+    return x.status === 200 && x.body.people.length === 7 && x.body.people.every(p => Object.keys(p).sort().join() === 'displayName,employeeId,role,station') && JSON.stringify(x.body.people) === JSON.stringify(core.peopleRows());
+  })());
+  check('people: ops manager and owner may read it too', (await call('mustafa', { action: 'people' })).status === 200 && (await call('afnan', { action: 'people' })).status === 200);
+  for (const a of ['people', 'status']) check('the Packing station cannot ' + a + ' (403)', (await call('packing', { action: a })).status === 403);
+  check('the Packing station cannot set a PIN (403)', (await call('packing', { action: 'set', employeeId: E.faizan, pin: PIN.faizan })).status === 403);
+  check('the Packing station cannot reset a PIN (403)', (await call('packing', { action: 'reset', employeeId: E.faizan })).status === 403);
+  check('the QC Team station cannot people / status / set / reset (403)', (await Promise.all([{ action: 'people' }, { action: 'status' }, { action: 'set', employeeId: E.haris, pin: PIN.haris }, { action: 'reset', employeeId: E.haris }].map(b => call('qcteam', b)))).every(x => x.status === 403));
+  check('a checker (haris) cannot set, reset or list (403)', (await Promise.all([{ action: 'people' }, { action: 'status' }, { action: 'set', employeeId: E.rida, pin: PIN.rida }, { action: 'reset', employeeId: E.rida }].map(b => call('haris', b)))).every(x => x.status === 403));
+  check('the view-only QA login is refused (403)', (await call('claude', { action: 'people' })).status === 403);
+
+  step('7b. set, verify, wrong tries, lock, reset (DIRECT)');
+  check('QC manager sets faizan (packer), basit (packer), haris and rida (checkers)', (await Promise.all([['faizan', PIN.faizan], ['basit', PIN.basit], ['haris', PIN.haris], ['rida', PIN.rida]].map(([k, p]) => call('shahmeer', { action: 'set', employeeId: E[k], pin: p })))).every(x => x.status === 200));
+  check('the QC manager cannot set or reset their OWN PIN (403)', (await call('shahmeer', { action: 'set', employeeId: E.shahmeer, pin: PIN.shahmeer })).status === 403 && (await call('shahmeer', { action: 'reset', employeeId: E.shahmeer })).status === 403);
+  check('the Operations Manager sets the QC manager PIN; an owner sets it again; a PIN is 4 to 6 digits', (await call('mustafa', { action: 'set', employeeId: E.shahmeer, pin: PIN.shahmeer })).status === 200 && (await call('afnan', { action: 'set', employeeId: E.shahmeer, pin: PIN.shahmeer })).status === 200 && (await call('afnan', { action: 'set', employeeId: E.shahmeer, pin: '12' })).status === 400);
+  r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
+  let stamp = r.body && r.body.stamp, sp = stamp && core.verifyStamp(stamp, fn.secret, Date.now());
+  check('verify OK: 200 and a stamp that verifies with the test secret ({employeeId, name, role, station, iat, exp}, 5 minutes)', r.status === 200 && !!sp && sp.employeeId === E.faizan && sp.name === 'Faizan' && sp.role === 'packing' && sp.station === 'packing' && sp.exp - sp.iat === 300000, r.body);
+  const pinsNow = () => adminList('qc_pins');
+  r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.wrong });
+  check('wrong PIN: 401 code wrong, and the stored count goes to 1', r.status === 401 && r.body.code === 'wrong' && (await pinsNow())[E.faizan].fails === 1, r.body);
+  r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
+  check('the right PIN clears the count', r.status === 200 && (await pinsNow())[E.faizan].fails === 0);
+  const codes = []; for (let i = 0; i < 5; i++) codes.push((await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.wrong })).status);
+  check('five wrong tries: 401 x4 then 423 (locked)', codes.join() === '401,401,401,401,423', codes);
+  r = await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan });
+  const rec = (await pinsNow())[E.faizan];
+  check('locked: the RIGHT PIN is refused (423), no stamp, lockedAt is stored', r.status === 423 && r.body.code === 'locked' && !r.body.stamp && typeof rec.lockedAt === 'number');
+  check('a checker cannot unlock (403); the Packing station cannot (403)', (await call('haris', { action: 'reset', employeeId: E.faizan })).status === 403 && (await call('packing', { action: 'reset', employeeId: E.faizan })).status === 403);
+  check('the QC manager resets: lock and count cleared, PIN blanked', (await call('shahmeer', { action: 'reset', employeeId: E.faizan })).status === 200 && await (async () => { const d = (await pinsNow())[E.faizan]; return d.lockedAt === null && d.fails === 0 && d.hash === ''; })());
+  check('after the reset there is no PIN (409 no_pin), then the manager sets a new one and it works', (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan })).status === 409 && (await call('shahmeer', { action: 'set', employeeId: E.faizan, pin: PIN.newFaizan })).status === 200 && (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan })).status === 200 && (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.faizan })).status === 401);
+
+  step('7c. wrong role, acting token, stamps (DIRECT)');
+  check('the Packing login cannot verify a QC checker (haris does not work under it): 403', (await call('packing', { action: 'verify', employeeId: E.haris, pin: PIN.haris })).status === 403);
+  check('the QC Team login cannot verify a packer (faizan does not work under it): 403', (await call('qcteam', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan })).status === 403);
+  check('a checker on his own login (haris) cannot verify anyone (403)', (await call('haris', { action: 'verify', employeeId: E.haris, pin: PIN.haris })).status === 403);
+  check('a person off the roster: 400', (await call('qcteam', { action: 'verify', employeeId: 'EMP-NOT-ON-LIST', pin: PIN.haris })).status === 400);
+  // an "act as" token: a custom token carrying actAs / actAsExp / actId (the Auth emulator accepts an unsigned custom token)
+  const custom = b64u({ alg: 'none', typ: 'JWT' }) + '.' + b64u({ aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3000, iss: 'firebase-auth-emulator@example.com', sub: 'firebase-auth-emulator@example.com', uid: acc.qcteam.localId, claims: { actAs: acc.afnan.localId, actAsExp: Date.now() + 600000, actId: 'E2E' } }) + '.';
+  const sw = await (await fetch('http://' + AUTH + '/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: custom, returnSecureToken: true }) })).json();
+  const claims = sw.idToken ? JSON.parse(Buffer.from(sw.idToken.split('.')[1], 'base64').toString('utf8')) : {};
+  if (claims.actAs) {
+    const x = await fn.post({ idToken: sw.idToken, action: 'verify', employeeId: E.haris, pin: PIN.haris });
+    check('an ACT-AS token (real emulator ID token with actAs claims) is refused: 403, no stamp', x.status === 403 && !x.body.stamp, x.body);
+    check('... for people / set / reset too', (await Promise.all(['people', 'status', 'reset'].map(a => fn.post({ idToken: sw.idToken, action: a, employeeId: E.haris })))).every(y => y.status === 403));
+  } else check('act-as token: the emulator did NOT carry the claims (NOT COVERED)', false, claims);
+  const T0 = Date.now();
+  const fresh = core.signStamp({ employeeId: E.faizan, name: 'Faizan', role: 'packing', station: 'packing', iat: T0, exp: T0 + 300000 }, fn.secret);
+  const old = core.signStamp({ employeeId: E.faizan, name: 'Faizan', role: 'packing', station: 'packing', iat: T0 - 600000, exp: T0 - 300000 }, fn.secret);
+  const [pt, sg] = fresh.split('.');
+  const forgedPart = b64u({ employeeId: E.shahmeer, name: 'Shahmeer', role: 'qc_manager', station: 'packing', iat: T0, exp: T0 + 300000 });
+  check('server-side stamp check (core.verifyStamp, the function the server uses): a fresh stamp verifies', core.verifyStamp(fresh, fn.secret, T0) !== null);
+  check('an EXPIRED stamp (crafted with the test secret) is refused', core.verifyStamp(old, fn.secret, T0) === null);
+  check('a TAMPERED payload (same signature) is refused', core.verifyStamp(forgedPart + '.' + sg, fn.secret, T0) === null);
+  check('a flipped signature is refused; a stamp signed with another secret is refused', core.verifyStamp(pt + '.' + sg.slice(0, -2) + (sg.slice(-2) === 'AA' ? 'BB' : 'AA'), fn.secret, T0) === null && core.verifyStamp(core.signStamp({ employeeId: E.faizan, name: 'Faizan', role: 'packing', station: 'packing', iat: T0, exp: T0 + 300000 }, crypto.randomBytes(24).toString('hex')), fn.secret, T0) === null);
+
+  step('7d. the REAL client helper in Chromium (js/qc-v1-pin.js), its requests proxied by a Playwright route to the local function server');
+  const pp = await ctx.newPage();
+  let proxied = 0; const sentBodies = [];
+  pp.on('console', m => consoleLines.push(m.text())); pp.on('pageerror', e => consoleLines.push(String(e.message || e)));
+  await pp.route('**/.netlify/functions/qc-pin', async route => {
+    const q = route.request(); proxied++;
+    const x = await fetch(fn.url, { method: q.method(), headers: { 'Content-Type': 'application/json' }, body: q.postData() || undefined });
+    const text = await x.text();
+    await route.fulfill({ status: x.status, contentType: 'application/json', body: text });
+  });
+  await pp.goto(base + '/?env=emulator', { waitUntil: 'load' });
+  await pp.waitForFunction(() => typeof qcv1GetPin === 'function' && typeof qcv1PinAdmin === 'object' && typeof qcv1Who === 'function', null, { timeout: 30000 });
+  const asLogin = async u => { await pp.evaluate(x => { session = { u: x, name: x, uid: 'e2e-' + x }; qcv1ForgetPins(); }, u); };
+  const get = (u, employeeId, pin, opts) => pp.evaluate(async a => qcv1GetPin({ employeeId: a.employeeId, idToken: a.token, askPin: async () => ({ employeeId: a.employeeId, pin: a.pin }), now: a.now }), Object.assign({ employeeId, pin, token: tok(u), now: undefined }, opts || {}));
+  const adm = (u, code) => pp.evaluate(async a => { const o = { idToken: a.token }; return eval(a.code.replace('OPTS', 'o')); }, { token: tok(u), code });
+  await asLogin('packing');
+  const n0 = proxied;
+  let g = await get('packing', E.faizan, PIN.newFaizan);
+  const hStamp = g.pin && g.pin.stamp;
+  check('Chromium: qcv1GetPin (packing login, right PIN) -> {ok, stamp}; the request went through the proxy to the real function', g.ok === true && !!hStamp && proxied === n0 + 1 && core.verifyStamp(hStamp, fn.secret, Date.now()) !== null, g);
+  g = await get('packing', E.faizan, PIN.newFaizan);
+  check('... a second call for the same person is served from the 5-minute cache: no new request', g.ok === true && g.cached === true && proxied === n0 + 1);
+  await asLogin('packing');
+  g = await get('packing', E.basit, PIN.wrong);
+  check('Chromium: a wrong PIN -> code wrong, plain sentence', g.ok === false && g.code === 'wrong' && /Wrong PIN/.test(g.error), g);
+  const codes2 = []; for (let i = 0; i < 4; i++) { const y = await get('packing', E.basit, PIN.wrong2); codes2.push(y.code); }
+  check('Chromium: wrong tries 2-4 are wrong, the 5th wrong try (counted from the first) is locked', codes2.join() === 'wrong,wrong,wrong,locked', codes2);
+  g = await get('packing', E.basit, PIN.basit);
+  check('Chromium: locked -> the RIGHT PIN is refused with code locked', g.ok === false && g.code === 'locked', g);
+  await asLogin('shahmeer');
+  let a2 = await adm('shahmeer', 'qcv1PinAdmin.reset("' + E.basit + '",OPTS)');
+  check('Chromium: the QC manager resets it (qcv1PinAdmin.reset) -> ok', a2.ok === true, a2);
+  await asLogin('packing');
+  g = await get('packing', E.basit, PIN.basit);
+  check('Chromium: after the reset there is no PIN -> code no_pin', g.ok === false && g.code === 'no_pin', g);
+  await asLogin('shahmeer');
+  a2 = await adm('shahmeer', 'qcv1PinAdmin.set("' + E.basit + '","' + PIN.basit + '",OPTS)');
+  check('Chromium: qcv1PinAdmin.set -> ok and the reply does not contain the PIN', a2.ok === true && JSON.stringify(a2).indexOf(PIN.basit) < 0, a2);
+  await asLogin('packing');
+  g = await get('packing', E.basit, PIN.basit);
+  check('Chromium: the new PIN verifies', g.ok === true && !!g.pin.stamp, g);
+  await asLogin('shahmeer');
+  a2 = await adm('shahmeer', 'qcv1PinAdmin.people(OPTS)');
+  check('Chromium: qcv1PinAdmin.people() -> 7 people by name {name, role, station, employeeId}, sorted', a2.ok === true && a2.people.length === 7 && a2.people.every(p => Object.keys(p).sort().join() === 'employeeId,name,role,station') && a2.people.map(p => p.name).join() === 'Basit,Faizan,Fawad,Haris,Rida,Shahmeer,Usman', a2);
+  a2 = await adm('shahmeer', 'qcv1PinAdmin.set("' + E.shahmeer + '","' + PIN.wrong + '",OPTS)');
+  check('Chromium: the QC manager setting their own PIN is refused by the client before any request', a2.ok === false && a2.code === 'forbidden');
+  a2 = await adm('shahmeer', 'qcv1PinAdmin.status(OPTS)');
+  check('Chromium: qcv1PinAdmin.status -> hasPin / locked rows, no hash', a2.ok === true && a2.people.length === 7 && !/hash|salt|fails/.test(JSON.stringify(a2)) && a2.people.find(p => p.employeeId === E.basit).hasPin === true);
+  await asLogin('packing');
+  a2 = await adm('packing', 'qcv1PinAdmin.people(OPTS)');
+  check('Chromium: the Packing login calling people() is refused by the client', a2.ok === false && a2.code === 'forbidden');
+  // the client's own role check is a convenience: the SERVER must refuse too. Call the internal transport straight.
+  const raw = (u, action, fields) => pp.evaluate(async a => { const x = await _qcv1PinPost(a.action, a.fields, { idToken: a.token }); return { ok: x.ok, code: x.code, status: x.status }; }, { action, fields, token: tok(u) });
+  const wr = await Promise.all([raw('packing', 'set', { employeeId: E.faizan, pin: PIN.faizan }), raw('packing', 'reset', { employeeId: E.faizan }), raw('packing', 'status', {}), raw('packing', 'people', {})]);
+  check('Chromium, client check bypassed: the server still refuses the Packing login for set / reset / status / people (403 forbidden)', wr.every(x => x.ok === false && x.status === 403 && x.code === 'forbidden'), wr);
+  const ac = await pp.evaluate(async a => { const x = await _qcv1PinPost('verify', { employeeId: a.e, pin: a.p }, { idToken: a.t }); return { ok: x.ok, code: x.code, status: x.status }; }, { e: E.haris, p: PIN.haris, t: sw.idToken });
+  check('Chromium: an act-as token sent through the client transport is refused by the server (403)', ac.ok === false && ac.status === 403, ac);
+
+  step('7e. who a stamp is good for: the writers\' check (qcv1Who, in Chromium) with real server stamps');
+  await asLogin('qcteam');
+  g = await get('qcteam', E.haris, PIN.haris);
+  const checkerStamp = g.pin && g.pin.stamp;
+  check('a checker (haris) verifies under the QC Team login and gets a stamp', g.ok === true && !!checkerStamp, g);
+  const who = (u, pin, now) => pp.evaluate(a => { const x = qcv1Who(a.u, a.pin, a.now); return { ok: !x.error, error: x.error || '', employeeId: x.employeeId || '', byName: x.byName || '' }; }, { u, pin, now: now || Date.now() });
+  let w = await who('qcteam', { employeeId: E.haris, stamp: checkerStamp });
+  check('qcv1Who: the checker\'s stamp is good on the QC Team login (recorded as "Haris (QC Team)")', w.ok && w.employeeId === E.haris && /^Haris/.test(w.byName), w);
+  w = await who('packing', { employeeId: E.haris, stamp: checkerStamp });
+  check('WRONG ROLE: a checker\'s stamp used on the PACKING login is refused', !w.ok && /another login|does not work/.test(w.error), w);
+  w = await who('qcteam', { employeeId: E.faizan, stamp: hStamp });
+  check('WRONG ROLE: a packer\'s stamp used on the QC TEAM login is refused', !w.ok && /another login|does not work/.test(w.error), w);
+  w = await who('packing', { employeeId: E.faizan, stamp: hStamp });
+  check('the packer\'s stamp is good on the Packing login', w.ok && w.employeeId === E.faizan, w);
+  w = await who('packing', { employeeId: E.faizan, stamp: old });
+  check('EXPIRED stamp (crafted with the test secret, valid signature, 5 minutes gone) is refused by the writer check', !w.ok && /run out|does not fit/.test(w.error), w);
+  w = await who('packing', { employeeId: E.faizan, stamp: hStamp }, Date.now() + 6 * 60000);
+  check('a real stamp is refused once the 5 minutes have passed (clock 6 minutes on)', !w.ok && /run out|does not fit/.test(w.error), w);
+  const [hp, hs] = hStamp.split('.');
+  const swap = (o) => b64u(Object.assign(JSON.parse(Buffer.from(hp.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')), o)) + '.' + hs;
+  w = await who('packing', { employeeId: E.faizan, stamp: swap({ employeeId: E.haris }) });
+  check('TAMPERED (employee swapped to a QC checker, same signature) is refused by the writer check (person / login do not fit)', !w.ok, w);
+  w = await who('packing', { employeeId: E.faizan, stamp: swap({ name: 'Somebody' }) });
+  check('TAMPERED (name changed) is refused by the writer check', !w.ok, w);
+  w = await who('packing', { employeeId: E.basit, stamp: swap({ employeeId: E.basit, name: 'Basit' }) });
+  check('KNOWN GAP (documented in js/qc-v1-write.js): a hand-made stamp for ANOTHER person of the same login passes the browser check: the signature is checked only by core.verifyStamp, which no endpoint calls yet', w.ok === true && w.employeeId === E.basit && core.verifyStamp(swap({ employeeId: E.basit, name: 'Basit' }), fn.secret, Date.now()) === null, w);
+  await pp.close();
+
+  step('7f. throttle (60 verify tries a minute per login), then the storage and log checks');
+  const tCodes = []; let first429 = -1;
+  for (let i = 0; i < 70; i++) { const x = await call('shahmeer', { action: 'verify', employeeId: E.shahmeer, pin: PIN.wrong }); tCodes.push(x.status); if (x.status === 429) { first429 = i; break; } }
+  check('throttle: the shahmeer login is answered 429 (Too many tries) after its 60th try in a minute', first429 === 60 && tCodes.slice(0, 60).every(c => c === 401 || c === 423 || c === 409), { first429, sample: tCodes.slice(-3) });
+  check('... and another login (packing) is not throttled by it', (await call('packing', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan })).status === 200);
+
+  step('7g. the PIN is nowhere: emulator Firestore, server output, browser console');
+  const pins = await adminList('qc_pins'), logs = await adminList('qc_pin_log'), thr = await adminList('signup_throttle');
+  const all = Object.values(PIN);
+  const hits = [];
+  const walk = (where, v, skipSub) => {
+    if (v === null || v === undefined) return;
+    if (typeof v === 'object') { Object.entries(v).forEach(([k, x]) => walk(where + '.' + k, x, skipSub || k === 'hash' || k === 'salt')); return; }
+    all.forEach(p => { if (String(v) === p || (typeof v === 'string' && !skipSub && v.indexOf(p) > -1)) hits.push(where + ' holds ' + p.slice(0, 2) + '****'); });
+  };
+  walk('qc_pins', pins); walk('qc_pin_log', logs); walk('signup_throttle', thr);
+  check('no PIN value in qc_pins (' + Object.keys(pins).length + ' docs), qc_pin_log (' + Object.keys(logs).length + ' docs) or the throttle docs', hits.length === 0, hits);
+  check('qc_pins hold only {employeeId, salt, hash, iter, fails, lockedAt, updatedAt, updatedBy}; the log only {employeeId, at, result, fails, by, ip}', Object.values(pins).every(d => Object.keys(d).every(k => ['employeeId', 'salt', 'hash', 'iter', 'fails', 'lockedAt', 'updatedAt', 'updatedBy'].indexOf(k) > -1)) && Object.values(logs).every(d => Object.keys(d).sort().join() === 'at,by,employeeId,fails,ip,result'));
+  check('the log saw ok, wrong, locked, no_pin, set and reset', ['ok', 'wrong', 'locked', 'no_pin', 'set', 'reset'].every(k => Object.values(logs).some(d => d.result === k)), [...new Set(Object.values(logs).map(d => d.result))]);
+  check('stored hashes are salted PBKDF2 (64 hex, 100000 iterations), never the PIN', Object.values(pins).filter(d => d.hash).every(d => /^[0-9a-f]{64}$/.test(d.hash) && d.iter === 100000 && d.salt.length >= 16));
+  const srvOut = fn.logs.join('\n');
+  check('no PIN in the function server\'s captured output (' + fn.logs.length + ' lines)', all.every(p => srvOut.indexOf(p) < 0));
+  check('no PIN in the browser console / page errors (' + consoleLines.length + ' lines)', all.every(p => consoleLines.join('\n').indexOf(p) < 0));
+  check('the function server made no connection to a non-local host (' + fn.blocked.length + ')', fn.blocked.length === 0, fn.blocked);
+  check('no client can read qc_pins or qc_pin_log (no rule: default deny), even the owner and the QC manager', (await Promise.all(['afnan', 'shahmeer', 'mustafa'].map(async u => (await asUser(tok(u), 'GET', 'qc_pins/' + E.faizan)) === 403 && (await asUser(tok(u), 'GET', 'qc_pin_log') === 403)))).every(Boolean));
+}
+module.exports = { runPinE2E, E };
