@@ -1955,3 +1955,8 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+
+## Returns refresh, automatic catch-up (1 Jan 2027, branch claude/returns-refresh-auto, not pushed)
+- New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
+- No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
+- Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
