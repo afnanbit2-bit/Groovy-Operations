@@ -11,7 +11,7 @@ const VNA_PAGE='vendor-accounts',_VNA_KEEP=300000,_VNA_MORE=50;
 const _vna={view:'list',vendor:'',tab:'pos',range:{key:'all',from:'',to:''},q:'',only:'',help:false,n:_VNA_MORE,ln:_VNA_MORE,inv:'',dv:'',kind:'',did:false,tick:{},off:{},dopen:false,lines:[],plan:[],price:{},perr:{},menu:'',fresh:'',more:false,dlg:null,busy:'',at:0,load:'',fail:'',autoFail:[],old:{},set:null,lib:{}};
 const _vnaQa=()=>typeof qaCanLook==='function'&&qaCanLook();
 const vnaCanSee=()=>vadCanWrite()||_vnaQa();
-const _vnaOwner=()=>!!session&&['afnan','ammar'].includes(session.u)||_vnaQa();   // the ledger and the set-up step
+const _vnaOwner=()=>_acctIsSuper()||_vnaQa();   // the ledger and the set-up step
 
 /* ── words ── */
 const _vnaEsc=s=>String(s===undefined||s===null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -53,9 +53,9 @@ function _vnaPut(id,html){const el=_vnaEl(id);if(!el||el._h===html&&!el.querySel
 function _vnaPaint(){if(_vnaEl('vna')&&_vnaPg.can()){_vnaPut('vna-page',_vnaPg.html());_vnaPut('vna-dlg',_vnaDlgHTML());if(_vnaPg.keep)_vnaPg.keep();}}
 /* The page on the screen. id, can: who opens it, what: its name in a message, html: its text, calc: work the figures out again, book: its rows, save: saves one answer of the core, proofUrl and proofSave,
    still: is there still something to do in this dialog after somebody else saved first, about: a row in words for the log, saved: after a save, gives the row to mark, keep: after each drawing, what is typed and not saved.
-   at: where the person is, as [object,keys]; name: that place in words; parent: the place above it; there: after Back or Forward put it there. */
+   at: where the person is, as [object,keys]; first: it is the first view, its full screen button is in the title row and it has no bar; name: that place in words; parent: the place above it; there: after Back or Forward put it there. */
 const _VNA_PG={id:VNA_PAGE,can:()=>vnaCanSee(),what:'vendor accounts',html:()=>_vnaHTML(),calc:()=>_vnaCalc(),book:()=>vadData.book,save:w=>vadSave(w),proofUrl:r=>vadProofUrl(r),proofSave:(r,f)=>vadProof(r,f),still:D=>_vnaStill(D),about:r=>_vnaAbout(r),saved:(D,r)=>_vnaSaved(D,r),
-  at:[[_vna,['view','vendor','tab','range','q','only','n','ln','inv','dv','kind','did']]],name:()=>vadData?_vnaName(_vna):'',parent:()=>_vnaParent(),there:()=>{if(_vna.view==='setup'&&!_vna.set)_vnaSetOpen(true);}};
+  first:()=>_vna.view==='list',at:[[_vna,['view','vendor','tab','range','q','only','n','ln','inv','dv','kind','did']]],name:()=>vadData?_vnaName(_vna):'',parent:()=>_vnaParent(),there:()=>{if(_vna.view==='setup'&&!_vna.set)_vnaSetOpen(true);}};
 const _VNA_PGS={[VNA_PAGE]:_VNA_PG};   // the pages with places of their own in the browser's history
 let _vnaPg=_VNA_PG;
 /* Another page takes the frame. Each one has its own dates and its own search. */
@@ -125,20 +125,17 @@ const _vnaV=()=>vadData&&vacVendors(vadData.book).find(v=>v.no===_vna.vendor);
 const _vnaLine=id=>_vna.lines.find(l=>l.id===id);
 const _vnaWork=v=>_vna.plan.filter(r=>r.vendor&&r.vendor.no===v.no).map(r=>r.jobLabel).join(', ')||'Outside work';
 const _vnaAcc=(vendor,range)=>vacAccount({lines:_vna.lines,book:vadData.book,vendor,range});
-const _vnaHead=(title,sub,right)=>`<div class="vna-head"><div><h1 id="vna-h" tabindex="-1">${title}</h1><p class="vna-mute">${sub}</p></div><span class="vna-grow"></span>${right||''}</div>`;
+const _vnaHead=(title,sub,right)=>`<div class="vna-head"><div><h1 id="vna-h" tabindex="-1">${title}</h1><p class="vna-mute">${sub}</p></div><span class="vna-grow"></span>${right||''}${_vnaPg.first&&_vnaPg.first()?_vnaFullB():''}</div>`;
 /* The bar on top: back, where we are, full screen. */
 const _vnaParent=()=>_vna.view==='vendor'||_vna.view==='setup'||_vna.view==='decide'&&!_vna.dv||!_vnaV()?{view:'list'}:{view:'vendor',vendor:_vna.vendor};
 const _vnaName=x=>x.view==='list'?'all vendors':x.view==='decide'?'Decisions':x.view==='setup'?'the set-up':x.view==='invoice'?'invoice '+x.inv:x.view==='make'?'Make invoice':(vacVendors(vadData.book).find(v=>v.no===x.vendor)||{name:'all vendors'}).name;
+const _vnaFullB=()=>{const full=document.body.classList.contains('vna-full');return _vnaB('full','',_vnaI(full?'small':'full',16)+`<span>${full?'Exit full screen':'Full screen'}</span>`,'vna-btn vna-fullbtn',` aria-pressed="${full}"`);};
 function _vnaBar(){
-  const h=_vnaHist(),up=h&&h.up||(vadData?_vnaName(_vnaParent()):''),v=vadData&&_vnaV(),here=_vna.view,in1=v&&(here==='vendor'||here==='make'||here==='invoice'||here==='decide'&&_vna.dv);
-  const path=[here==='list'?'<b aria-current="page">Vendors</b>':_vnaB('home','','Vendors','vna-link')].concat(in1?here==='vendor'?`<b aria-current="page">${_vnaEsc(v.name)}</b>`:_vnaB('vendor',v.no,_vnaEsc(v.name),'vna-link'):[],here==='list'||here==='vendor'?[]:`<b aria-current="page">${{decide:'Decisions',setup:'Set-up',make:'Make invoice',invoice:_vnaEsc(_vna.inv)}[here]}</b>`);
-  return _vnaBarOf(path,here==='list'?'':up);
+  const here=_vna.view,h=_vnaHist(),up=h&&h.up||(vadData?_vnaName(_vnaParent()):''),v=vadData&&_vnaV(),in1=v&&(here==='vendor'||here==='make'||here==='invoice'||here==='decide'&&_vna.dv);
+  return _vnaBarOf([_vnaB('home','','Vendors','vna-link')].concat(in1?here==='vendor'?`<b aria-current="page">${_vnaEsc(v.name)}</b>`:_vnaB('vendor',v.no,_vnaEsc(v.name),'vna-link'):[],here==='vendor'?[]:`<b aria-current="page">${{decide:'Decisions',setup:'Set-up',make:'Make invoice',invoice:_vnaEsc(_vna.inv)}[here]}</b>`),up);
 }
-/* path: the places in it, each as html. up: where Back goes, or '' on the first view. */
-function _vnaBarOf(path,up){
-  const full=document.body.classList.contains('vna-full');
-  return`<div class="vna-bar" data-k="bar">${!up?'':_vnaB('back','',`${_vnaI('back',18)}Back to ${_vnaEsc(up)}`,'vna-btn vna-main vna-backbtn')}<nav class="vna-path" aria-label="Where you are"><span>Accounts</span>${path.map(x=>`<i aria-hidden="true">/</i>${x}`).join('')}</nav><span class="vna-grow"></span>${_vnaB('full','',_vnaI(full?'small':'full',16)+`<span>${full?'Exit full screen':'Full screen'}</span>`,'vna-btn vna-fullbtn',` aria-pressed="${full}"`)}</div>`;
-}
+/* path: the places in it, each as html. up: where Back goes. None on the first view: the bar of Accounts says where we are, full screen is beside the title. */
+const _vnaBarOf=(path,up)=>_vnaPg.first()?'':`<div class="vna-bar" data-k="bar">${_vnaB('back','',`${_vnaI('back',18)}Back to ${_vnaEsc(up)}`,'vna-btn vna-main vna-backbtn')}<nav class="vna-path" aria-label="Where you are"><span>Accounts</span>${path.map(x=>`<i aria-hidden="true">/</i>${x}`).join('')}</nav><span class="vna-grow"></span>${_vnaFullB()}</div>`;
 const _vnaHTML=()=>_vnaBar()+_vnaMainHTML();
 function _vnaMainHTML(){
   if(_vna.fail&&!vadData)return _vnaHead('Vendors','')+`<div class="vna-card vna-pad vna-stop" role="alert"><p>${_vnaEsc(_vna.fail)}</p>${_vnaB('again','','Try again')}</div>`;

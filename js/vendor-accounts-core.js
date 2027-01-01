@@ -14,7 +14,7 @@
    docs/claude/vendor-accounts.md */
 const VAC_METHODS=[['cash','Cash','Paid in cash'],['bank','Bank transfer','Paid by bank transfer'],['other','Other','Paid another way']];   // all but cash need proof
 const VAC_PROOF_MAX=10485760;   // 10 MB
-const _VAC_OWNERS=['afnan','ammar'];
+/* Who: the lists of Store Accounts, by login and never by role: _ACCT_SUPER_USERS (the owners) and ACCT_OUTSIDE_USERS (the three). tests/vendor-proof.test.js holds them equal to the rule and to the server's list. */
 const _VAC_OF={bill:['vendor','date','article','articleName','pieces','rate','amount','status','hand','once','note','voidedAt','voidedBy','voidReason'],vendor:['names','stores','date','amount'],payment:['proof'],invoice:['lines','old','amount']};   // what an edit row keeps of the row before it
 const vacJobLabel=job=>(VGP_JOBS.find(j=>j[0]===job)||[0,String(job||'')])[1];
 /* The day in Pakistan, on any device. */
@@ -200,7 +200,7 @@ function vacEdit(row,ch,meta,reason){
   return _vacTrace(row,d,meta,maStr(reason,500));
 }
 /* A bill on a paid invoice: refused for everybody but the owners, here and by the rule. */
-const _vacLocked=(line,meta)=>line&&line.locked&&!_VAC_OWNERS.includes(meta.by)?{error:`Paid on invoice ${line.inv}. Only Afnan or Ammar can change this.`}:null;
+const _vacLocked=(line,meta)=>line&&line.locked&&!_ACCT_SUPER_USERS.includes(meta.by)?{error:`Paid on invoice ${line.inv}. Only Afnan or Ammar can change this.`}:null;
 const _VAC_BELOW='The adjustments would take off more than this bill. Cancel one first.';
 /* A price is entered on a line: the bill is made, or changed (then a reason is needed). x: {date, reason, once, auto}; once: not for the next POs (left out: by vacNextOn). over: rupees already paid on this bill beyond its new amount. Say it before saving: they go to the oldest bill. */
 function vacSetPrice(line,typed,meta,x){
@@ -345,19 +345,19 @@ function vacProof(row,file,meta,book){
 const _VAC_PAIDON='It belongs to a paid invoice. Only Afnan or Ammar can change this.';
 /* May this login touch the row, as far as paid invoices go? Not a bill on one, nor an adjustment or a payment of such a bill, nor the payment of the invoice. */
 const _vacMine=(row,u,book)=>{
-  if(_VAC_OWNERS.includes(u))return true;
+  if(_ACCT_SUPER_USERS.includes(u))return true;
   const inv=_vacInvoices(book),b=row.kind==='bill'?row:row.bill&&(book||[]).find(d=>d&&d.no===row.bill);
   return row.status!=='paid'&&!inv[row.bill]&&!vacInvOf(b,inv,'paid');
 };
 /* Mustafa voids any bill, adjustment or open invoice and his own payments; an owner voids everything but a vendor. */
-const vacCanVoid=(row,u,book)=>row.status!=='void'&&row.kind!=='vendor'&&row.status!=='paid'&&_vacMine(row,u,book)&&(_VAC_OWNERS.includes(u)||u==='mustafa'&&(row.kind!=='payment'||row.by==='mustafa'));
+const vacCanVoid=(row,u,book)=>row.status!=='void'&&row.kind!=='vendor'&&row.status!=='paid'&&_vacMine(row,u,book)&&(_ACCT_SUPER_USERS.includes(u)||ACCT_OUTSIDE_USERS.includes(u)&&(row.kind!=='payment'||row.by===u));
 /* Would a bill of a paid invoice be short without this payment? */
 const _vacHolds=(row,book)=>{const inv=_vacInvoices(book),was=vacAllocate(book,row.vendor).paid,now=vacAllocate(book.filter(d=>d.no!==row.no),row.vendor).paid;return book.some(b=>b.kind==='bill'&&vacInvOf(b,inv,'paid')&&(now[b.no]||0)<(was[b.no]||0));};
 /* book: needed. A bill with live adjustments is not voided before they are cancelled: they mean nothing without it. over: rupees then paid beyond the bill (a plus is cancelled); they go to the oldest bill.
    The payment of an invoice takes its invoice along: that is cancelled, and its bills are open and unlocked. */
 function vacVoid(row,reason,meta,book){
   if(!vacCanVoid(row,meta.by,book))return{error:row.status==='void'?'It is void already.':!_vacMine(row,meta.by,book)?_VAC_PAIDON:'Only Afnan or Ammar can void this.'};
-  if(row.kind==='payment'&&!row.bill&&!_VAC_OWNERS.includes(meta.by)&&_vacHolds(row,book))return{error:_VAC_PAIDON};
+  if(row.kind==='payment'&&!row.bill&&!_ACCT_SUPER_USERS.includes(meta.by)&&_vacHolds(row,book))return{error:_VAC_PAIDON};
   const why=maStr(reason,500),live=book.filter(d=>d&&d.kind==='adjust'&&d.status==='posted'&&d.bill===(row.kind==='adjust'?row.bill:row.no)),bill=row.kind==='adjust'&&book.find(d=>d&&d.no===row.bill&&d.status==='posted');
   if(!why)return{error:'Say why it is voided.'};
   if(row.kind==='bill'&&live.length)return{error:`Cancel its ${live.length===1?'adjustment':live.length+' adjustments'} first.`};
@@ -390,7 +390,7 @@ const _vacNamed=(book,names)=>vacVendors(book).find(p=>[p.name].concat(p.names).
 /* Saves one row of that step. x: {row, day, opening, stores: ids of its store records, reason: for a correction}. o as above. {writes:[{col,id,data,was,merge}], vendor} or {error,field}. */
 function vacSetup(x,meta,o){
   const w=x.row,old=w.vendor,amount=maParseRupees(x.opening),day=_vacDayErr(x.day,meta),all=[w.name].concat(w.names),taken=_vacNamed((o.book||[]).filter(d=>!old||d.no!==old.no),all);
-  if(!_VAC_OWNERS.includes(meta.by))return{error:'Only Afnan or Ammar sets up a vendor.'};
+  if(!_ACCT_SUPER_USERS.includes(meta.by))return{error:'Only Afnan or Ammar sets up a vendor.'};
   if(taken)return{error:`${taken.name} already has the POs of ${w.name}.`,field:'names'};
   if(day)return{error:day,field:'day'};
   const first=old&&x.day>old.date?(o.book||[]).filter(d=>d.vendor===old.no&&d.kind!=='vendor'&&d.status!=='void').map(d=>d.date).sort()[0]:'';

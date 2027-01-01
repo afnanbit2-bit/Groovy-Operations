@@ -4,10 +4,12 @@ const harness=require('./harness'),mk=require('./fabric-suppliers-seed');
 const J=JSON.stringify,{day,ts,roll,stock,rec,world}=mk;
 
 module.exports=async function(){
-  const s=harness.suite('fabric-suppliers-core'),eq=(n,a,b)=>s.eq(n,J(a),J(b)),{V}=mk('afnan'),me=u=>({by:u||'afnan',at:Date.now()}),today=day(0);
+  const s=harness.suite('fabric-suppliers-core'),eq=(n,a,b)=>s.eq(n,J(a),J(b)),{V,run}=mk('afnan'),me=u=>({by:u||'afnan',at:Date.now()}),today=day(0);
   const W=(world_,book)=>({book,receipts:world_.fabricin.map(f=>V('fscReceipt',f)),stocks:world_.fabric_inventory,moves:world_.fabric_movements,passes:world_.gatepasses,today}),w0=world();
   const sup=(name,x,book)=>V('fscSupplier',Object.assign({name,names:[],date:day(60),amount:'0'},x),me(),book||[]),JR=sup('JR Traders',{names:['JR Trader','jr trader'],amount:'5,000'}).data,DT=sup('Daniyal Twill',{amount:'-2000'}).data,AK=sup('Akhlaq').data;
   const base=[JR,DT,AK],price=(id,x,book,was)=>{const o=W(w0,book),r=V('fscToPrice',o).find(l=>l.id===id)||V('fscOfRow',was,book);return V('fscPurchase',r,Object.assign({qty:r.qty,unit:r.unit,rate:'500'},x),me(),book,was);};
+
+  const as=(u,f)=>{run(`session.u='${u}'`);const r=f();run("session.u='afnan'");return r;};
 
   s.section('suppliers and spellings');
   eq('one supplier for three spellings, any case',['JR Trader','jr  traders','JR TRADERS','Al-Hamd',''].map(n=>(V('fscSupplierOf',base,n)||{}).name||null),['JR Traders','JR Traders','JR Traders',null,null]);
@@ -38,8 +40,8 @@ module.exports=async function(){
   const big=V('fscBalance',B.concat(pay({amount:'100000'})),JR.no);s.ok('paying more shows as paid ahead',big<0);
   eq('paid ahead at the start',V('fscBalance',B,DT.no),-2000);
   eq('refused: a bank payment without proof, a payment before the opening day, an adjustment without why',[pay({method:'bank'}).field,pay({date:day(61)}).field,V('fscAdjust',{vendor:JR.no,amount:'5',date:today},me(),base).field],['proof','date','note']);
-  eq('who may',[['purchase','afnan'],['purchase','ammar'],['payment','ammar'],['payment','mustafa'],['payment','claude'],['back','ammar']].map(x=>V('fscMay',...x)),[true,false,true,false,false,false]);
-  s.ok('Ammar voids a payment, not a price',!!V('fscVoid',pd,'x',me('ammar')).data&&/Only Afnan/.test(V('fscVoid',p2,'x',me('ammar')).error));
+  eq('who may',[['purchase','afnan'],['purchase','ammar'],['payment','ammar'],['payment','mustafa'],['payment','claude'],['back','ammar']].map(([k,u])=>as(u,()=>V('fscMay',k))),[true,false,true,false,false,false]);
+  s.ok('Ammar voids a payment, not a price',as('ammar',()=>!!V('fscVoid',pd,'x',me('ammar')).data&&/Only Afnan/.test(V('fscVoid',p2,'x',me('ammar')).error)));
   s.ok('a supplier is not voided, a void needs a reason',!!V('fscVoid',JR,'x',me()).error&&V('fscVoid',p2,' ',me()).field==='reason');
 
   s.section('returns, both ways out');

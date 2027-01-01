@@ -15,7 +15,7 @@ const FSC_STILL_DAYS=60;   // Afnan: 60 days without moving is dead
 const _FSC_MORE={supplier:'name,names',purchase:'fab,key,fabric,qty,unit,rate,recv,rcpt',back:'src,fab,key,fabric,qty,unit,rate,rcpt',payment:'method,proof',adjust:'',rate:'key,fabric,unit,rate'};
 const _fscKeys=kind=>['vendor','date','amount','note'].concat(_FSC_MORE[kind]?_FSC_MORE[kind].split(','):[]);
 /* Afnan enters everything; Ammar records payments too. */
-const fscMay=(kind,u)=>u==='afnan'||u==='ammar'&&kind==='payment';
+const fscMay=kind=>_stkmFabMine()||_acctIsSuper()&&kind==='payment';   // the same person who types fabric costs in Inventory Intel (js/stock-money.js)
 const fscQty=n=>Math.round((Number(n)||0)*100)/100;
 const _fscSum=(l,f)=>l.reduce((n,x)=>n+f(x),0);
 const _fscLive=roll=>['in_stock','reserved'].includes(roll.status||'in_stock')&&Number(roll.weight)>0;
@@ -247,7 +247,7 @@ function fscFix(flag,keep,meta,book){
 }
 function fscVoid(row,reason,meta){
   if(row.kind==='supplier')return{error:'A supplier is not voided. Correct it instead.'};
-  if(!fscMay(row.kind,meta.by))return{error:'Only Afnan can void this.'};
+  if(!fscMay(row.kind))return{error:'Only Afnan can void this.'};
   const r=vacVoid(row,reason,meta,[]);
   return r.error&&!maStr(reason)?Object.assign(r,{field:'reason'}):r;
 }

@@ -5,7 +5,7 @@ const J=v=>JSON.stringify(v);
 
 module.exports=async function(){
   const s=harness.suite('vendor-accounts-core');
-  const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js']});
+  const app=harness.loadApp({files:['js/store-accounts.js','js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js']});
   const eq=(n,a,b)=>s.eq(n,J(a),J(b));
   // Values cross into the app as JSON; `was` rows come back equal, not identical.
   const call=(fn,...a)=>{const r=app.run('JSON.stringify('+fn+'('+a.map(x=>x===undefined?'undefined':J(x)).join(',')+'))');return r===undefined?undefined:JSON.parse(r);};

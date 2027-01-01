@@ -1,0 +1,65 @@
+/* Accounts: the bar of parts and Overview (js/accounts.js). Colours only from css/grvy-studio.css. */
+/* The bar sits over #main-content, beside the menu. On a phone the page is one column already. */
+@media (min-width:601px){
+  .app-body:has(>#acn-bar:not([hidden])){display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr}
+  #sidebar{grid-column:1;grid-row:1/3}
+  .app-body:has(>#acn-bar:not([hidden]))>#sidebar{position:sticky;top:52px;align-self:start;height:calc(100vh - 52px);box-sizing:border-box}   /* under the top bar, with its own scroll */
+  html.aa-on .app-body:has(>#acn-bar:not([hidden]))>#sidebar{top:82px;height:calc(100vh - 82px)}
+  #acn-bar{grid-column:2;grid-row:1}
+  #main-content{grid-column:2;grid-row:2;min-width:0}
+}
+body.vna-full:has(#vna) #acn-bar{display:none}   /* the full screen of Vendors has its own way out */
+/* The bar says Accounts already: the path of Vendors and Fabric suppliers starts below it, and says all of it in the full screen. */
+body:not(.vna-full) .app-body:has(>#acn-bar:not([hidden])) :is(.vna-path>span:first-child,.vna-path>span:first-child+i){display:none}
+@media print{#acn-bar{display:none}}
+.acn-bar{padding:8px 16px 0;background:var(--card);border-bottom:1px solid var(--border);color:var(--foreground);font-size:15px;line-height:1.4}
+.acn-bar[hidden]{display:none}
+.acn-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-bottom:8px}
+.acn-title{margin-right:10px;font-size:16px;font-weight:600}
+.acn-parts,.acn-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.acn-bar :is(button,select){min-height:var(--touch);font:inherit;font-size:14px;font-weight:500;color:var(--foreground);cursor:pointer}
+.acn-bar button{padding:0 14px;border:1px solid transparent;border-radius:var(--radius);background:none}
+.acn-bar button:hover{background:var(--muted)}
+.acn-bar .acn-part[aria-current]{background:var(--primary);color:var(--primary-foreground);font-weight:600}
+.acn-tabs{gap:0 4px;margin:0 -6px}
+.acn-bar .acn-tab{padding:0 10px;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted-foreground)}
+.acn-bar .acn-tab[aria-current]{border-bottom-color:var(--foreground);color:var(--foreground);font-weight:600}
+.acn-pick,.acn-bar .acn-home{display:none}
+.acn-bar :focus-visible,.acn :focus-visible{outline:3px solid color-mix(in oklab,var(--ring) 55%,transparent);outline-offset:1px}
+@media (max-width:600px){
+  .acn-bar{padding:8px 12px 0}
+  .acn-row{flex-wrap:nowrap}
+  .acn-many .acn-parts,.acn-many .acn-off{display:none}
+  .acn-pick{display:block;flex:1;min-width:0;padding:0 10px;border:1px solid var(--input);border-radius:var(--radius);background:var(--card)}
+  .acn-bar .acn-home{display:block;padding:0 12px;border-color:var(--border);white-space:nowrap}
+  .acn-tabs{gap:0;margin:0 -4px}
+  .acn-bar .acn-tab{padding:0 8px}
+}
+html[data-theme="dark"] .acn-pick{color-scheme:dark}
+
+#main-content:has(>.acn){padding:0;min-width:0}
+.acn{min-height:100%;padding:20px 24px 96px;background:var(--background);color:var(--foreground);font-size:15px;line-height:1.5}
+.acn :is(h1,h2){margin:0;color:var(--foreground);font-weight:600;letter-spacing:normal;text-transform:none}
+.acn h1{font-size:22px;line-height:1.25}
+.acn h2{font-size:17px;line-height:1.35}
+.acn p{margin:0}
+.acn-mute{color:var(--muted-foreground);font-size:14px}
+.acn-head,.acn-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.acn-top{align-items:flex-start;flex-wrap:nowrap}
+.acn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin:16px 0}
+.acn-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:16px;border-radius:calc(var(--radius) + 4px);background:var(--card);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground) 10%,transparent)}
+.acn-btn{align-self:flex-start;flex:none;min-height:var(--touch);padding:0 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--foreground);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.acn-btn:hover{background:var(--muted)}
+.acn-main{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.acn-main:hover{background:color-mix(in oklab,var(--primary) 82%,var(--background))}
+.acn-figs{margin:0}
+.acn-figs>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--border)}
+.acn-figs dd{margin:0;font-size:18px;font-weight:600;text-align:end;font-variant-numeric:tabular-nums}
+.acn-figs small{display:block;color:var(--muted-foreground);font-size:13px;font-weight:400}
+.acn-note{padding-top:2px}
+.acn .acn-bad{padding:10px 12px;border-radius:var(--radius);background:var(--destructive-soft);color:var(--destructive-soft-foreground);font-size:14px}
+.acn-why{max-width:900px;color:var(--muted-foreground);font-size:14px}
+.acn-wait{display:grid;gap:12px}
+.acn-wait i{height:18px;border-radius:6px;background:var(--muted)}
+.acn-wait i:nth-child(2){width:70%}
+@media (max-width:600px){.acn{padding:16px 12px 110px}.acn-top{flex-wrap:wrap}}

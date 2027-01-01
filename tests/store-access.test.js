@@ -23,7 +23,7 @@ const loadApp=o=>harness.loadApp(Object.assign({},o,{globals:Object.assign({loca
 const J=v=>JSON.stringify(v);
 // buildNav() reads helpers from each of these (payroll gates, recipe gates,
 // the edit inbox, the Accounts gate), so the real nav needs all of them.
-const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js'];
+const NAV_FILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/accounts.js'];
 
 module.exports=async function(){
   const s=suite('store-access');
@@ -38,14 +38,14 @@ module.exports=async function(){
       b.run('session='+J(Object.assign({uid:'u-'+u.u},u)));
       try{b.run('buildNav()');}catch(e){see[u.u]={threw:e.message};s.ok(u.u+': buildNav() runs',false,e.message);continue;}
       const html=b.el('sidebar').innerHTML||'';
-      see[u.u]={store:/nav-store-toggle/.test(html),accounts:/showPage\('acct-ledger'\)/.test(html)};
+      see[u.u]={store:/nav-store-toggle/.test(html),accounts:/id="nav-accounts"/.test(html)&&b.run("acnParts().some(p=>p.k==='store')")};
     }
     const storeUsers=Object.keys(see).filter(k=>see[k]&&see[k].store&&k!=='claude').sort();   // claude (the QA harness) is owner-styled since 17 Dec 2026 and sees what an owner sees; tests/qa-access.test.js holds it
     s.eq('exactly the owners, the managers and Raees see Store',J(storeUsers),J(['afnan','ammar','arfat','mustafa','raees']));
     s.ok('uzaib (a viewer) does not',see.uzaib&&see.uzaib.store===false);
     ['haris','abbas','waqas','asghar','zohaib'].forEach(w=>s.ok(w+' (a worker) does not',see[w]&&see[w].store===false));
     const acct=Object.keys(see).filter(k=>see[k]&&see[k].accounts&&k!=='claude').sort();
-    s.eq('Accounts inside it: the same five',J(acct),J(['afnan','ammar','arfat','mustafa','raees']));
+    s.eq('the Store part of Accounts (js/accounts.js): the same five',J(acct),J(['afnan','ammar','arfat','mustafa','raees']));
   }
 
   s.section('the Store danger zone — Afnan and Ammar by username');

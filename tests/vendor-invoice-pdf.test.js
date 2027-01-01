@@ -7,7 +7,7 @@ const J=JSON.stringify,A0=x=>Buffer.from(x,'base64').toString('binary'),B0=x=>Bu
 
 module.exports=async function(){
   const s=harness.suite('vendor-invoice-pdf');
-  const app=harness.loadApp({files:['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/print-engine.js'],session:{u:'mustafa',name:'Mustafa'},globals:{console:{log(){},info(){},warn(){},error(){}},atob:A0,btoa:B0,Blob,fetch:async()=>({ok:false,status:404}),URL:{createObjectURL(){return'blob:x';},revokeObjectURL(){}}}});
+  const app=harness.loadApp({files:['js/store-accounts.js','js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/print-engine.js'],session:{u:'mustafa',name:'Mustafa'},globals:{console:{log(){},info(){},warn(){},error(){}},atob:A0,btoa:B0,Blob,fetch:async()=>({ok:false,status:404}),URL:{createObjectURL(){return'blob:x';},revokeObjectURL(){}}}});
   Object.assign(app.ctx.window,{atob:A0,btoa:B0,Blob,open:()=>null});
   app.run(fs.readFileSync(path.join(harness.ROOT,'assets/vendor/jspdf-2.5.1.umd.min.js'),'utf8'));
   app.run(`(function(){const Real=(window.jspdf||jspdf).jsPDF;window.__docs=[];window.jspdf={jsPDF:function(o){const d=new Real(o),pg=()=>d.internal.getCurrentPageInfo().pageNumber;d.__t=[];d.__f=[];const t=d.text.bind(d),r=d.rect.bind(d),f=d.setFillColor.bind(d);

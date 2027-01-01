@@ -22,7 +22,7 @@ function world(){
     fabric_book:[]
   };
 }
-const FILES=['js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/vendor-accounts-data.js','js/vendor-accounts.js','js/vendor-accounts-views.js','js/gatepass.js','js/fabric.js','js/fabric-suppliers-core.js','js/fabric-suppliers.js','js/fabric-count.js'];
+const FILES=['js/store-accounts.js','js/stock-money.js','js/ma-core.js','js/vendor-pass.js','js/vendor-accounts-core.js','js/vendor-invoices.js','js/vendor-accounts-data.js','js/vendor-accounts.js','js/vendor-accounts-views.js','js/gatepass.js','js/fabric.js','js/fabric-suppliers-core.js','js/fabric-suppliers.js','js/fabric-count.js'];
 /* The store of one browser tab. */
 function tab(){const m={u:'x'};Object.defineProperties(m,{getItem:{value:k=>k in m?m[k]:null},setItem:{value:(k,v)=>{m[k]=String(v);}},removeItem:{value:k=>{delete m[k];}}});return m;}
 function mk(u,o){

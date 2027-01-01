@@ -68,6 +68,7 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - `CLAUDE.md`: one line pointing to this folder, and one pointing to `plans/design.md` (2026-12-28).
 - `css/grvy-studio.css` and `tests/grvy-studio-css.test.js`: new files, not linked from any page (28 Dec).
 - `plans/design.md`: the shared design file; Ammar's Claude keeps the Decided part, Afnan's Claude may add to it under Open.
+- Roles instead of usernames (31 Dec, planned, nothing merged): `firestore.rules` (helpers beside the existing checks, patch request only), `js/auth.js`, the sign-up functions, `netlify/lib/signup-core.js`, the HR portal copy of the user table, and `sw.js` (version bump at merge). See the ask of 31 Dec.
 - Branches: `claude/kit-foundations-k7q2` (screens), plus separate branches for the QC rights, payroll check, hiring approval, dashboard and stock-report work.
 
 ## Answers to Afnan's asks (28 Dec)
@@ -90,7 +91,7 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - 2026-12-28, for Afnan: please review the January payroll check pull request when it opens (HRM code). You are the checker for each slip and Ammar is the backup; Mustafa can mark a slip paid as well, so the check is the normal route, not a lock.
 - 2026-12-28, for Afnan and his Claude: please review two pull requests, both HRM code. [PR 267](https://github.com/afnanbit2-bit/Groovy-Operations/pull/267): second check on payslips. [PR 263](https://github.com/afnanbit2-bit/Groovy-Operations/pull/263): the missing `add` action in the portal's sign-up request.
 - 2026-12-28, noted from `main`: New PO second version (PR 256) and the PO Registry tracking hub (PR 239) are on main, cache version v575. Next cache numbers, so we do not collide: PR 241 takes v576 and PR 251 takes v577; whoever merges after them takes the next free one.
-- 2026-12-31, for Afnan and his Claude: QC rework: may we add a rework entry (who, when, size, fixed and failed counts, optional note) and an undo that keeps the history, with the matching rules change? Your design and data shape stay as they are; we only add. Please answer yes, no, or the changes you want.
+- 2026-12-31, for Afnan and his Claude: QC rework: may we add a rework entry (who, when, size, fixed and failed counts, optional note) and an undo that keeps the history, with the matching rules change? Your design and data shape stay as they are; we only add. Approved by Ammar on 31 Dec (Decided, Ammar); Afnan's Claude can still raise changes, so please answer yes, no, or the changes you want.
 - 2026-12-31, for Afnan, new-look PO and product screens (Ammar approved the flow and the look on 31 Dec). Additions to your design; none reverses a decision. Nothing is built until you say yes:
   1. When a manager answers a short cut, add Decline with a reason next to Approve. The person who enters cuts sees the reason and adds the next cut.
   2. Making a PO live with no trims list warns and does not block; only the person who looks after trims is told.
@@ -99,6 +100,11 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
   5. Cutting entry: due date on each row of the "To cut" list, soonest first.
   6. Please confirm cut entry stays PC only (read-only on a phone), as it is now.
   The PO Registry list under the stage strip is added to ask 8 of 28 Dec above, so one answer covers both. Item 3 of the 28 Dec list (size boxes re-spread) is already in the mock's per-layer grid: no new question.
+- 2026-12-31, for Afnan: roles instead of usernames (Ammar approved the plan on 31 Dec). This touches shared files, so please read before you edit them.
+  - Plan, in draft pull requests and nothing merged: first a test that stops new hard-coded usernames, then a shared role table with a grant log, then roles working beside the old lists (no one gains or loses access), then QC, then departments one at a time.
+  - Shared files this touches: `firestore.rules` (one helper per role, added beside the existing checks, patch request only), `js/auth.js` and the sign-up functions (login claims), `netlify/lib/signup-core.js` (claims are merged, never overwritten, and stay under the size limit), the HR portal copy of the user table, and `sw.js` (version bump).
+  - Please claim in `plans/afnan.md` any of these you are about to change, so we do not collide. The K40 sync is not touched.
+  - No merge or rules publish happens without you or Ammar. The people-to-role mapping is kept outside the repo.
 - 2026-12-28, for Afnan: the printing design is for you to look at when it is ready. Tracking stays on your gate pass and QC receive. Proposed by your own plan: count on the vendor gate pass, not a second note.
 - 2026-12-28, for Afnan, proposed additions to the PO and product screens (additions to your design, none reverses a decision):
   1. Fill in a missing season in your Missing details tab, then make suggested quantity season-aware. Products with no season get no suggested quantity today.

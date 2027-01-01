@@ -102,6 +102,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Print engine / PDFs | docs/claude/print-engine.md | any PDF or print variant, fonts, Urdu |
 | Mood Boards / Creative Hub / Notes | docs/claude/mood-boards.md | js/boards.js, js/notes.js |
 | Store Accounts + warehouse sales | docs/claude/store-accounts.md | js/store-accounts.js, js/warehouse-sales.js |
+| Accounts: the one menu entry, its bar of parts, Overview | docs/claude/accounts.md | js/accounts.js, the money pages in the menu, adding a part |
 | Vendor accounts (outside vendors: bills, payments, proof) | docs/claude/vendor-accounts.md | js/vendor-accounts*.js, vendor-proof.js, vendor_book |
 | Fabric suppliers (purchases, returns, payments, fabric worth), the roll count | docs/claude/fabric-suppliers.md | js/fabric-suppliers*.js, js/fabric-count.js, fabric_book, roll status 'missing' |
 | Master Accounts (M1, M2) | docs/claude/master-accounts.md | js/ma-core.js, js/master-accounts.js, ma_* rules |

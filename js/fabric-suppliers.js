@@ -5,9 +5,9 @@
    Only this page is drawn again, so typed text, focus and scroll stay. docs/claude/fabric-suppliers.md */
 const FSP_PAGE='fabric-suppliers',_FSP_OLD=12*3600000;
 const _fsp={book:null,moves:[],passes:[],at:0,stockAt:0,recs:null,stocks:null,recAt:0,back:false,load:'',fail:'',view:'over',supplier:'',tab:'ledger',all:false,filt:'all',open:{},row:{},mine:[],C:null,timer:0};
-const _fspOwner=()=>['afnan','ammar'].includes(session&&session.u);
+const _fspOwner=()=>_acctIsSuper();
 const fspCanSee=()=>_fspOwner()||_vnaQa();
-const _fspMay=kind=>fscMay(kind,session&&session.u);
+const _fspMay=kind=>fscMay(kind);
 
 /* ── reading and saving ── */
 const _fspJobs=()=>_POS_LOADS.filter(j=>['fabricin','fabric_inventory'].includes(j.name));
@@ -98,7 +98,7 @@ const _fspDays=n=>n===null?'Not known':n?_vnaMany(n,'day')+' ago':'Today';
 /* ── the page ── */
 const _FSP_VIEW={over:'Overview',price:'Prices to enter',worth:'Fabric worth'};
 const _fspName=()=>_fsp.view==='supplier'&&_fsp.book?(_fspS(_fsp.supplier)||{}).name||'':_FSP_VIEW[_fsp.view]||'';
-const _fspBar=()=>_vnaBarOf(_fsp.view==='over'?['<b aria-current="page">Fabric suppliers</b>']:[_vnaB('fgo','over','Fabric suppliers','vna-link'),`<b aria-current="page">${_vnaEsc(_fspName())}</b>`],_fsp.view==='over'?'':(_vnaHist()||{}).up||_FSP_VIEW.over);
+const _fspBar=()=>_vnaBarOf([_vnaB('fgo','over','Fabric suppliers','vna-link'),`<b aria-current="page">${_vnaEsc(_fspName())}</b>`],(_vnaHist()||{}).up||'Fabric suppliers');
 function _fspHead(){
   const t=_fspAt(),d=t?new Date(t):null,time=d?(vacToday(t)===vacToday()?'':_vnaDay(vacToday(t))+', ')+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'}):'';
   const right=`<span class="vna-small vna-mute vna-read"><span role="status">${_fsp.load?'Reading':time?'Updated '+time:''}</span>${_vnaB('fagain','','Refresh','vna-btn',_fsp.load?' disabled':'')}</span>`;
@@ -284,7 +284,7 @@ async function _fspFixIt(id,keep){
 
 /* ── this page in the frame ── */
 const _fspGo=x=>_vnaGo(Object.assign({q:''},x));
-const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),what:'fabric accounts',at:[[_fsp,['view','supplier','tab','all','filt']],[_vna,['range','q','n','ln']]],name:()=>_fspName(),parent:()=>({view:'over'}),html:()=>_fspHTML(),calc:()=>_fspCalc(),keep:()=>_fspKeep(),book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
+const _FSP_PG={id:FSP_PAGE,can:()=>fspCanSee(),what:'fabric accounts',at:[[_fsp,['view','supplier','tab','all','filt']],[_vna,['range','q','n','ln']]],first:()=>_fsp.view==='over',name:()=>_fsp.view==='over'?'Fabric suppliers':_fspName(),parent:()=>({view:'over'}),html:()=>_fspHTML(),calc:()=>_fspCalc(),keep:()=>_fspKeep(),book:()=>_fsp.book,save:w=>_fspSave(w),proofUrl:r=>vadProofUrl(r,null,'fabric_book'),
   proofSave:async(r,f)=>{const u=await _vadUpload(f);if(u.error)return u;const w=vacProof(r,u,vadMeta(),_fsp.book);return w.error?w:_fspSave(w);},
   still:D=>{const r=_vnaRowOf(D.id);return'reason' in D.d||D.type==='proofadd'?!!r&&r.status!=='void':D.type==='fbuy'?_fsp.C.price.some(x=>x.id===D.id):D.type==='fback'?_fsp.C.wait.some(x=>x.id===D.id):true;},
   about:r=>[(_fspS(r.vendor)||{}).name,r.fab||r.src||(r.kind==='rate'?r.fabric:r.kind==='supplier'?'':r.no)].filter(Boolean).join(', '),

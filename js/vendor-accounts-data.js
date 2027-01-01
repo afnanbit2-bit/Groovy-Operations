@@ -2,7 +2,7 @@
    the POs and gate passes the app holds already; nothing of Master Accounts. A read or a save that fails throws, with a text for the person; e.stale means somebody else saved first and the book was read again (e.changed: what they did).
    What a person typed wrong is not thrown: vadPay, vadProof and vadSetup give {error,field} back. */
 let vadData=null;   // {book, gone: POs with a bill that the server does not have any more, {"PO-1404":true}, null: not asked yet}, or null: not read yet
-const vadCanWrite=()=>['afnan','ammar','mustafa'].includes(session&&session.u);
+const vadCanWrite=()=>ACCT_OUTSIDE_USERS.includes(session&&session.u);
 const vadMeta=()=>({by:session.u,at:Date.now()});
 /* Without internet Firestore answers from the copy kept on the device, which may be days old. Money is never read from that. */
 const _vadServer=s=>{if(s.metadata&&s.metadata.fromCache)throw Object.assign(new Error('offline'),{code:'unavailable'});return s;};
