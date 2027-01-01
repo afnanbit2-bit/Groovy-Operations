@@ -933,7 +933,7 @@ function phQcLotSizes(input,model){
 }
 function phQcBuildLot(poId,seq,sizes,total,ctx,o){
   const x=o||{};
-  const id=phQcLotId(poId,_phNowOf(ctx),ctx.rand);
+  const id=phQcLotId(poId,typeof x.idNow==='number'?x.idNow:_phNowOf(ctx),ctx.rand);   // x.idNow: QC flow v1 keeps the lot's id ms apart from the time of the write
   if(!id)return{error:'The clock does not give a 13-digit time, so a lot id cannot be made.'};
   return{id:id,data:Object.assign({poId:poId,seq:seq,sizes:sizes,total:total,day:x.day,note:_phStr(x.note,PHQC_NOTE_MAX),at:_phNowOf(ctx),by:ctx.u,
     byName:_phStr(ctx.name||ctx.u,60),status:'live',src:PHQC_LOT_SOURCES.indexOf(x.src)>-1?x.src:'qc'},x.bundles&&x.bundles.length?{bundles:x.bundles}:{})};

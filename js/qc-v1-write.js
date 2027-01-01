@@ -55,6 +55,25 @@ function qcv1On(u){
 }
 const _qcv1Flow2=function(po){return!!po&&typeof po==='object'&&po.flow===2;};
 
+/* ── the clock of a save (review lead 4) ──────────────────────────────────────────────────────────────────────
+   With the switch ON every time a QC save carries is the SERVER-synced time taken AT THE WRITE: the entry's `at` (the v2 rules hold it within 5 minutes of the server
+   clock: qcEntryAtOk), its day and month, the bell's createdAt and the 5-minute window of the PIN stamp (the stamp's iat / exp are the SERVER's clock: netlify/functions/qc-pin.js).
+   The synced clock is the one of HRM (js/hrm.js hrmServerNow / hrmEnsureServerClock: the Date header of a same-origin HEAD, less half the round trip), so a PC that is
+   10 minutes fast or slow still writes server time. The writers call qcv1ClockReady(u) (awaited; null = nothing to wait for) once at the top, then qcv1Now(u) for the time
+   of each attempt. Both answer null with the switch off: the writers then use what they used before (opts.now, else Date.now()). A screen that fixes `now` at its
+   first press (js/qc-dept.js:988) keeps it as the lot's ID only: the time of the write is not that press. */
+function qcv1ClockReady(u){
+  if(!qcv1On(u)||typeof hrmEnsureServerClock!=='function')return null;
+  try{return Promise.resolve(hrmEnsureServerClock()).catch(function(){});}catch(e){return null;}
+}
+// opts.now (a caller that names the time) wins; else the synced time; else Date.now(). Call qcv1ClockReady(u) first (awaited) in an async writer.
+function _qcv1NowOf(u,o){return o&&typeof o.now==='number'&&isFinite(o.now)?Math.floor(o.now):(qcv1Now(u)===null?Date.now():qcv1Now(u));}
+function qcv1Now(u){
+  if(!qcv1On(u))return null;
+  const t=typeof hrmServerNow==='function'?hrmServerNow():Date.now();
+  return Math.floor(t);   // the synced offset has half-milliseconds (half the round trip); every time in a save is a WHOLE number (the rules and qcfStampCheck want one)
+}
+
 /* ── the recon's tolerance: a NEW recon of a flow:2 PO gets 0 % when the switch is on ─────────────────────────── */
 function qcv1TolFor(po,u){return _qcv1Flow2(po)&&qcv1On(u)?{tolPct:0,tolBasis:'total'}:null;}
 
@@ -156,10 +175,19 @@ function qcv1StampFor(po,u,pin,now){
 
 /* ── lots: the bundle numbers ─────────────────────────────────────────────────────────────────────────────── */
 // A NEW lot of a flow:2 PO needs its bundle numbers when the switch is on. null = fine or not applicable, else the sentence. bundles = the cleaned list ([{id,size,qty}]).
-function qcv1LotProblem(po,u,bundles,sizes){
+// lots = the PO's po_qc_lots rows, tickets = its `bundles` documents (or null when not read): a bundle number already counted on a live lot, a bundle over its ticket,
+// and bundle pieces that do not add up to the lot's sizes are refused (review leads 1 and 2; qcfLotBundlesAgainst, qcfLotBundlesOk in js/qc-flow.js).
+function qcv1LotProblem(po,u,bundles,sizes,lots,tickets){
   if(!_qcv1Flow2(po)||!qcv1On(u))return null;
   const r=qcfLotBundlesOk(po.flow,bundles,sizes);
-  return r.ok?null:r.error;
+  if(!r.ok)return r.error;
+  return qcfLotBundlesAgainst(bundles,lots,tickets)||null;
+}
+// phQcAddLot, BEFORE the transaction: the PO's bundle tickets, read once, only when the switch is on for this login. null = nothing to read; else {ok, rows} | {ok:false, error}.
+async function qcv1LotTickets(u,poId,read){
+  if(!qcv1On(u))return null;
+  const r=await read(poId);
+  return r&&r.ok?{ok:true,rows:r.rows}:{ok:false,error:'The bundle tickets of '+poId+' could not be read'+(r&&r.error?' ('+r.error+')':'')+'. Nothing was saved.'};
 }
 
 /* ── the missing-bundle decision ──────────────────────────────────────────────────────────────────────────── */
@@ -184,7 +212,8 @@ window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts
   const list=Array.isArray(missing)?missing.slice():[];
   if(!list.length||list.length>60)return fail('invalid','Name the missing bundles (1 to 60).');
   if(Array.isArray(o.tickets)&&Array.isArray(o.received)&&_qcv1J(qcfMissingBundles(o.tickets,o.received))!==_qcv1J(qcfMissingBundles(list,[])))return fail('stale','The missing bundles changed. Look at the list again.');
-  const now=_phNowOf(o),who=qcv1Who(u,stamp,now);if(who.error)return fail('pin',who.error);
+  {const cr=qcv1ClockReady(u);if(cr)await cr;}
+  const now=_qcv1NowOf(u,o),who=qcv1Who(u,stamp,now);if(who.error)return fail('pin',who.error);
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was saved.');
   const ctx={u:u,name:who.byName||session.name,now:now,rand:o.rand};
   const data={decision:decision,bundles:list.map(function(b){return typeof b==='number'?b:String(b).slice(0,40);}),note:why};
@@ -234,7 +263,7 @@ function qcv1Rework(po,u,o){
   if(fn&&!fn.ok)return{error:'A piece that failed rework needs a fault type. '+fn.message+' Nothing was saved.'};
   if(o.opId&&!/^RWR-\d{13}-[A-Za-z0-9]{4}$/.test(String(o.opId)))return{error:'The entry id must look like RWR-<13 digits>-<4 letters or digits>.'};
   if(!qcfCanReworkOutcome(u))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
-  const pin=qcv1Who(u,o.pin,Date.now());if(pin.error)return{error:pin.error};
+  const pin=qcv1Who(u,o.pin,_qcv1NowOf(u,o));if(pin.error)return{error:pin.error};
   if(!qcfCanReworkOutcome(u,pin.role))return{error:'Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.'};
   return{outcome:outcome,fault:outcome==='failed'?fn.value:'',employeeId:pin.employeeId,byName:pin.byName,note:_qcv1Note(qcfFaultComposeNote(outcome==='failed'?fn.value:undefined,o.note),pin.tag)};
 }
@@ -261,7 +290,8 @@ window.qcUndoRework=async function(entryId,reason,opts){
   if(!qcfCanReworkOutcome(u))return fail('forbidden','Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.');
   const disp=qcv1DispId(entryId),poId=String(entryId).replace(/-W-\d{13}-[A-Za-z0-9]{4}$/,'');
   if(!disp||!/-W-/.test(String(entryId)))return fail('invalid','Not a rework entry id: '+entryId);
-  const now=_phNowOf(o),pin=qcv1Who(u,o.pin,now);if(pin.error)return fail('pin',pin.error);
+  {const cr=qcv1ClockReady(u);if(cr)await cr;}
+  const now=_qcv1NowOf(u,o),pin=qcv1Who(u,o.pin,now);if(pin.error)return fail('pin',pin.error);
   if(!qcfCanReworkOutcome(u,pin.role))return fail('forbidden','Recording a rework outcome (and undoing one) is for the QC checker and the QC manager; the Packing Team cannot. Nothing was saved.');
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Nothing was changed.');
   const uid=_qcwUid();

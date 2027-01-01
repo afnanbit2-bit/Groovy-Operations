@@ -67,8 +67,8 @@ module.exports=async function(){
   s.ok('a stamp made on the Packing Team login is refused on the QC Team login',!r.ok&&/another login/.test(r.msg),r.msg);
   r=await rcv(q,'PO-404',{S:40,M:40,L:30},stampFor('basit','qcteam'));
   s.ok('a packer (Basit) does not work under the QC Team login',!r.ok&&/does not work under|belong/.test(r.msg),r.msg);
-  r=await rcv(f,'PO-404',{S:40,M:40,L:30},stampFor('faizan','faizan'));
-  s.ok('a personal checker login has no person who works under it: refused',!r.ok,r.msg);
+  r=await rcv(f,'PO-404',{S:40,M:40,L:30},stampFor('haris','faizan'));
+  s.ok('a personal checker login (faizan) takes only the stamp of the person whose own login it is (transition: personal logins); Haris\'s stamp is refused',!r.ok,r.msg);
   r=await q.receive('PO-404',{S:40,M:40,L:30},{pin:HQ()});
   s.ok('a new lot with no bundle numbers is refused, nothing written',!r.ok&&/bundle numbers/.test(r.msg)&&nE()===nE0&&!S.get('po_qc_recon/PO-404'),r.msg);
   r=await q.receive('PO-404',{S:40,M:40,L:30},{pin:HQ(),bundles:[{id:'B1',size:'S',qty:40},{id:'B1',size:'M',qty:40}]});

@@ -415,7 +415,51 @@ function qcfLotBundlesOk(flow,bundles,sizes){
     if(sz&&!Object.prototype.hasOwnProperty.call(sz,b.size))return bad('Bundle '+id+' is size '+b.size+', which is not in this lot.');
     if(!_qcfWhole(b.qty)||b.qty<1)return bad('Bundle '+id+': the quantity must be a whole number of at least 1.');
   }
+  // Review lead 2: the bundles' pieces must add up, per size, to the lot's size totals (no size of the lot left without a bundle, no pieces beyond it).
+  if(sz){
+    const got={};
+    bundles.forEach(function(b){got[b.size]=(got[b.size]||0)+b.qty;});
+    const names=Object.keys(sz).filter(function(k){return Number(sz[k])>0;});
+    for(let i=0;i<names.length;i++){
+      const k=names[i],want=Number(sz[k]),have=got[k]||0;
+      if(have!==want)return bad('The bundles of size '+k+' add up to '+have+' pcs, but the lot says '+want+' pcs of '+k+'. Make them match.');
+    }
+  }
   return{ok:true,legacy:false,error:''};
+}
+// Review lead 1: the key a bundle number is compared by (text, trimmed, any case): 12, '12' and ' 12 ' are one bundle.
+function qcfBundleKey(id){return(typeof id==='string'?id:typeof id==='number'&&isFinite(id)?String(id):'').trim().toLowerCase();}
+// The bundle numbers already counted in the LIVE lots of a PO (void lots release theirs: a void + recount is the correction). lots = po_qc_lots rows. -> {key: lotId}
+function qcfBundlesCounted(lots){
+  const out={};
+  (Array.isArray(lots)?lots:[]).forEach(function(l){
+    if(!l||typeof l!=='object'||l.status!=='live'||!Array.isArray(l.bundles))return;
+    l.bundles.forEach(function(b){const k=b&&typeof b==='object'?qcfBundleKey(b.id):'';if(k&&!Object.prototype.hasOwnProperty.call(out,k))out[k]=String(l.id||l.fbKey||'');});
+  });
+  return out;
+}
+// A NEW lot against what the PO already holds (lots, live only) and, when they were read, its bundle tickets (the `bundles` documents: bundleNumber, size, units).
+// A bundle number already counted on a live lot is refused (two PCs, or the same PC twice, cannot count one bundle twice). With tickets: a bundle typed with more pieces
+// than its ticket, or under another size than its ticket, is refused. A number with no ticket is left alone (the receiving screen only offers ticket numbers).
+// Over-counting the PO (more than was cut) is NOT refused here: that goes to the QC manager's close. -> '' | the sentence.
+function qcfLotBundlesAgainst(bundles,lots,tickets){
+  const list=Array.isArray(bundles)?bundles:[],have=qcfBundlesCounted(lots),tk={};
+  (Array.isArray(tickets)?tickets:[]).forEach(function(t){
+    if(!t||typeof t!=='object')return;
+    const n=t.bundleNumber!==undefined&&t.bundleNumber!==null?t.bundleNumber:t.bundleId,k=qcfBundleKey(n);
+    if(k&&!Object.prototype.hasOwnProperty.call(tk,k))tk[k]=t;
+  });
+  for(let i=0;i<list.length;i++){
+    const b=list[i],k=b&&typeof b==='object'?qcfBundleKey(b.id):'';
+    if(!k)continue;
+    if(Object.prototype.hasOwnProperty.call(have,k))return'Bundle '+String(b.id).trim()+' was already counted on this PO (lot '+have[k]+'). Count it once; to correct it, void that lot with a reason and count it again.';
+    if(Object.prototype.hasOwnProperty.call(tk,k)){
+      const t=tk[k],units=Number(t.units);
+      if(typeof t.size==='string'&&t.size&&t.size!==b.size)return'Bundle '+String(b.id).trim()+' is size '+t.size+' on its ticket, not '+b.size+'.';
+      if(isFinite(units)&&units>=1&&b.qty>units)return'Bundle '+String(b.id).trim()+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs.';
+    }
+  }
+  return'';
 }
 // The people who get the bell when a PO is closed at QC (by ROLE, not by name): the QC manager, the Operations Manager and the owners, in the order of
 // QCF_PEOPLE. The v2 rules' qcBellOk allows exactly these four logins and four bells in one batch. `except` (a login) is left out.
@@ -461,12 +505,18 @@ function qcfDueStatus(firstLotDay,today,policy){
    id in employees/{id}._id; tests use 'EMP-017'-style fixtures only). Before go-live an owner replaces each id with the person's real employees id
    (GO-LIVE-ACCOUNTS.md). The roles and stations are read from the owner's notes (roles-not-names-plan) and are UNVERIFIED for Fawad.
    netlify/lib/qc-pin-core.js holds the same block (a drift test compares them). ================================================================ */
+/* transition: personal logins (review lead 3, 1 Jan 2027). With the switch on, Haris's and Faizan's OWN logins (haris, faizan) need a PIN stamp like every save, and the
+   QC Team / Packing Team logins are not in the old QC lists until OWNER-STEPS B is done. So, for the transition only, the person whose own login it is may also stamp
+   under it: QCF_TRANSITION_PERSONAL = {employee id: that person's own login}. It opens NO new right (both logins already act as QC checkers today; only the person
+   who owns the login can stamp there). TO REMOVE once everybody works on the station logins: set it to {} (here AND in netlify/lib/qc-pin-core.js; a test holds them equal). */
+const QCF_TRANSITION_PERSONAL=Object.freeze({'EMP-PLACEHOLDER-haris':'haris','EMP-PLACEHOLDER-faizan':'faizan'});
+function _qcfTp(id,list){const x=QCF_TRANSITION_PERSONAL[id];return Object.freeze(x?list.concat([x]):list);}
 const QCF_ROSTER=Object.freeze({
-  'EMP-PLACEHOLDER-haris':   Object.freeze({name:'Haris',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
+  'EMP-PLACEHOLDER-haris':   Object.freeze({name:'Haris',   role:'qc_checker',stations:_qcfTp('EMP-PLACEHOLDER-haris',['qcteam'])}),
   'EMP-PLACEHOLDER-rida':    Object.freeze({name:'Rida',    role:'qc_checker',stations:Object.freeze(['qcteam'])}),
   'EMP-PLACEHOLDER-usman':   Object.freeze({name:'Usman',   role:'qc_checker',stations:Object.freeze(['qcteam'])}),
   'EMP-PLACEHOLDER-shahmeer':Object.freeze({name:'Shahmeer',role:'qc_manager',stations:Object.freeze(['qcteam','shahmeer'])}),
-  'EMP-PLACEHOLDER-faizan':  Object.freeze({name:'Faizan',  role:'packing',   stations:Object.freeze(['packing'])}),
+  'EMP-PLACEHOLDER-faizan':  Object.freeze({name:'Faizan',  role:'packing',   stations:_qcfTp('EMP-PLACEHOLDER-faizan',['packing'])}),
   'EMP-PLACEHOLDER-basit':   Object.freeze({name:'Basit',   role:'packing',   stations:Object.freeze(['packing'])}),
   'EMP-PLACEHOLDER-fawad':   Object.freeze({name:'Fawad',   role:'packing',   stations:Object.freeze(['packing'])})
 });

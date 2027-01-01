@@ -3,7 +3,7 @@
    REFUSES TO START (exit 1) unless tests/e2e-qc/guard.js is satisfied; aborts every request that leaves this machine and FAILS if one goes to a Firebase / Google API host.
    The app is pointed at the emulators by js/env.js itself (?env=emulator on 127.0.0.1): no served file is edited. Made-up accounts and POs only (PO-99xx, EX- names).
    Screens of the new flow do not exist yet (mock not approved): where a step has no screen it drives the real window function (phQcAddLot, qcResolveRework, qcUndoRework,
-   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". NOT covered: the qc-pin server function and the station logins (the PIN function IS covered now (step 7: the real qc-pin.js behind a local HTTP server, tests/e2e-qc/fn-server.js + pin-e2e.js); NOT covered: the typed login
+   qcRecordBundleDecision, phQcClose ...) and is marked "screen pending mock approval". NOT covered: the station logins in the login form (qcteam / packing have no USER_DEFS row until OWNER-STEPS B) and the qc-pin server function (the PIN function IS covered now (step 7: the real qc-pin.js behind a local HTTP server, tests/e2e-qc/fn-server.js + pin-e2e.js); NOT covered: the typed login
    form for the station logins, the real rules publish, a phone. */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
@@ -61,12 +61,14 @@ function mkPO(id, cut, name) {
 const IDS = ['count', 'size_article', 'shade', 'stitching', 'fabric', 'shape', 'measured_pieces', 'print'];
 const sheet = (bundle, fail, fault) => { const checks = {}; IDS.forEach(id => { checks[id] = fail && fail[id] ? { ok: false, note: fail[id] } : { ok: true }; }); checks.measured_pieces.measures = [{ spec: 30, actual: 30.5 }]; return Object.assign({ bundle, checks }, fault ? { fault } : {}); };
 
-function serve() {
+function serve(usersOn) {   // usersOn: a list of login names the switch is on for (the served js/qc-v1-write.js gets QCV1_USERS = that list; nothing on disk changes)
   const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
   return http.createServer((req, res) => {
     const u = decodeURIComponent(req.url.split('?')[0]), f = path.join(ROOT, u === '/' ? 'index.html' : u.replace(/^\/+/, ''));
     if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f));
+    let body = fs.readFileSync(f);
+    if (usersOn && u === '/js/qc-v1-write.js') { const t = body.toString('utf8'), from = 'const QCV1_USERS=Object.freeze([]);'; if (t.indexOf(from) < 0) throw new Error('QCV1_USERS line not found'); body = Buffer.from(t.replace(from, 'const QCV1_USERS=Object.freeze(' + JSON.stringify(usersOn) + ');')); }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); res.end(body);
   });
 }
 
@@ -75,7 +77,7 @@ function serve() {
   console.log('QC v1 end-to-end on the EMULATORS (project ' + PROJECT + '; Firestore ' + FS + ', Auth ' + AUTH + '; rules ' + (process.env.QC_E2E_RULES || '?') + ')');
 
   step('1. seed: made-up accounts and POs (emulator only)');
-  const people = ['afnan', 'ammar', 'mustafa', 'shahmeer', 'qcteam', 'packing', 'claude', 'haris'];
+  const people = ['afnan', 'ammar', 'mustafa', 'shahmeer', 'qcteam', 'packing', 'claude', 'haris', 'faizan'];   // the real login names (lead 3): the two personal checker logins too
   const acc = {}; for (const u of people) acc[u] = await makeAccount(u);
   check('accounts made in the Auth emulator: ' + people.join(', '), people.every(u => acc[u].idToken));
   const PO = 'PO-9901', PX = 'PO-9902';
@@ -93,6 +95,8 @@ function serve() {
   step('3. the real app in Chromium, pointed at the emulators by js/env.js, switch ON by the owner device key');
   const server = serve(); await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
+  const server2 = serve(['haris', 'faizan']); await new Promise(r => server2.listen(0, '127.0.0.1', r));   // step 7h: the personal logins haris and faizan, switch on for them
+  const base2 = 'http://127.0.0.1:' + server2.address().port;
   const browser = await chromium.launch({ args: ['--no-proxy-server'] });
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
   const guard = await G.guardPage(ctx);
@@ -192,13 +196,13 @@ function serve() {
     const refused2 = await startFnServer({ env: process.env, projectId: 'groovy-gatepass' }).then(() => false, e => e.refused === true);
     check('the function server REFUSES to start on a non-local Firestore host, and on a non-demo project id', refused && refused2);
     const fn = await startFnServer({ env: process.env, projectId: PROJECT });
-    try { await require('./pin-e2e.js').runPinE2E({ check, step, base, ctx, acc, PASS, AUTH, fn, adminList, asUser }); }
+    try { await require('./pin-e2e.js').runPinE2E({ check, step, base, base2, ctx, acc, PASS, AUTH, fn, adminList, adminGet, asUser, PX }); }
     finally { await fn.close(); }
   } catch (e) {
     check('the run completed', false, String(e && e.stack || e).split('\n').slice(0, 4).join(' | '));
   }
   check('GUARD: no request went to a Firebase / Google API host (' + guard.violations.length + '), external requests aborted: ' + guard.blocked.length, guard.violations.length === 0, guard.violations.slice(0, 3));
-  await browser.close(); server.close();
+  await browser.close(); server.close(); server2.close();
   console.log('\n' + (fail ? 'FAILED: ' + fail + ' failed, ' + pass + ' passed' : 'all ' + pass + ' checks passed'));
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('run crashed: ' + (e && e.stack || e)); process.exit(1); });

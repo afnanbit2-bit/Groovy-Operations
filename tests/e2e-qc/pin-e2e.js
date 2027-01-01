@@ -65,7 +65,11 @@ async function runPinE2E(h) {
   step('7c. wrong role, acting token, stamps (DIRECT)');
   check('the Packing login cannot verify a QC checker (haris does not work under it): 403', (await call('packing', { action: 'verify', employeeId: E.haris, pin: PIN.haris })).status === 403);
   check('the QC Team login cannot verify a packer (faizan does not work under it): 403', (await call('qcteam', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan })).status === 403);
-  check('a checker on his own login (haris) cannot verify anyone (403)', (await call('haris', { action: 'verify', employeeId: E.haris, pin: PIN.haris })).status === 403);
+  check('TRANSITION (personal logins): haris on his own login verifies HIMSELF (200) and nobody else (Rida, Faizan: 403); faizan on his own login verifies himself only (Haris, Basit: 403)', await (async () => {
+    const x = [await call('haris', { action: 'verify', employeeId: E.haris, pin: PIN.haris }), await call('haris', { action: 'verify', employeeId: E.rida, pin: PIN.rida }), await call('haris', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan }),
+      await call('faizan', { action: 'verify', employeeId: E.faizan, pin: PIN.newFaizan }), await call('faizan', { action: 'verify', employeeId: E.haris, pin: PIN.haris }), await call('faizan', { action: 'verify', employeeId: E.basit, pin: PIN.basit })].map(y => y.status);
+    return x.join() === '200,403,403,200,403,403';
+  })());
   check('a person off the roster: 400', (await call('qcteam', { action: 'verify', employeeId: 'EMP-NOT-ON-LIST', pin: PIN.haris })).status === 400);
   // an "act as" token: a custom token carrying actAs / actAsExp / actId (the Auth emulator accepts an unsigned custom token)
   const custom = b64u({ alg: 'none', typ: 'JWT' }) + '.' + b64u({ aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3000, iss: 'firebase-auth-emulator@example.com', sub: 'firebase-auth-emulator@example.com', uid: acc.qcteam.localId, claims: { actAs: acc.afnan.localId, actAsExp: Date.now() + 600000, actId: 'E2E' } }) + '.';
@@ -171,6 +175,44 @@ async function runPinE2E(h) {
   w = await who('packing', { employeeId: E.basit, stamp: swap({ employeeId: E.basit, name: 'Basit' }) });
   check('KNOWN GAP (documented in js/qc-v1-write.js): a hand-made stamp for ANOTHER person of the same login passes the browser check: the signature is checked only by core.verifyStamp, which no endpoint calls yet', w.ok === true && w.employeeId === E.basit && core.verifyStamp(swap({ employeeId: E.basit, name: 'Basit' }), fn.secret, Date.now()) === null, w);
   await pp.close();
+
+  step('7h. the real personal logins (lead 3): haris and faizan sign in through the login form, get a stamp from the real function, and save a lot through the candidate rules');
+  {
+    const { base2, PX, adminGet } = h;
+    const p2 = await ctx.newPage(); const errs2 = [];
+    p2.on('pageerror', e => errs2.push(String(e.message || e)));
+    await p2.route('**/.netlify/functions/qc-pin', async route => { const q = route.request(); const x = await fetch(fn.url, { method: q.method(), headers: { 'Content-Type': 'application/json' }, body: q.postData() || undefined }); await route.fulfill({ status: x.status, contentType: 'application/json', body: await x.text() }); });
+    const loginAs = async (u) => {
+      if (p2.url() !== 'about:blank') await p2.evaluate(() => new Promise(r => { try { localStorage.clear(); sessionStorage.clear(); const q = indexedDB.deleteDatabase('firebaseLocalStorageDb'); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } }));   // the previous login must not come back
+      await p2.goto(base2 + '/?env=emulator', { waitUntil: 'load' });
+      await p2.waitForFunction(() => typeof signInWithEmailAndPassword === 'function' && typeof auth !== 'undefined', null, { timeout: 30000 });
+      await p2.evaluate(() => { try { localStorage.removeItem('grvy_qcv1_on'); } catch (e) {} });
+      await p2.fill('#l-user', u); await p2.fill('#l-pass', h.PASS); await p2.click('#login-btn');
+      return p2.waitForFunction(x => typeof session !== 'undefined' && session && session.u === x, u, { timeout: 30000 }).then(() => true, () => false);
+    };
+    let n = 0;
+    for (const [u, emp, pin, size, bundle] of [['haris', E.haris, PIN.haris, 'S', '901'], ['faizan', E.faizan, PIN.newFaizan, 'M', '902']]) {
+      const ok = await loginAs(u);
+      check('signed in through the login form as the real login "' + u + '"', ok);
+      if (!ok) continue;
+      await p2.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9902'), null, { timeout: 30000 }).catch(() => p2.evaluate(() => loadData()));
+      check('the switch is ON for "' + u + '" (QCV1_USERS in the served copy; the owner device key is ignored for a non-owner)', await p2.evaluate(() => qcv1On(session.u) === true));
+      const refusedNoPin = await p2.evaluate(async a => phQcAddLot(a.po, { sizes: { [a.size]: 5 }, bundles: [{ id: a.bundle, size: a.size, qty: 5 }] }, { expectedRev: (phQcReconOf(a.po) || {}).rev || 0 }), { po: PX, size, bundle });
+      check('"' + u + '": a save with no PIN stamp is refused (PIN needed)', refusedNoPin && refusedNoPin.ok === false && /PIN/.test(refusedNoPin.error || ''), refusedNoPin);
+      const g2 = await p2.evaluate(async a => qcv1GetPin({ employeeId: a.emp, askPin: async () => ({ employeeId: a.emp, pin: a.pin }) }), { emp, pin });
+      check('"' + u + '": the real function gives their own person a stamp on their OWN login (transition: personal logins)', g2 && g2.ok === true && !!g2.pin.stamp, g2 && { ok: g2.ok, code: g2.code, error: g2.error });
+      await p2.evaluate(() => loadData());
+      const sv = await p2.evaluate(async a => phQcAddLot(a.po, { sizes: { [a.size]: 5 }, bundles: [{ id: a.bundle, size: a.size, qty: 5 }] }, { expectedRev: (phQcReconOf(a.po) || {}).rev || 0, pin: a.pin }), { po: PX, size, bundle, pin: g2.pin });
+      const dbg = sv && sv.ok === true ? null : await p2.evaluate(a => { const pl = JSON.parse(atob(a.stamp.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); return { pc: Date.now(), synced: qcv1Now(session.u), offset: _hrmClockOffset, iat: pl.iat, exp: pl.exp, station: pl.station, u: session.u, who: qcv1Who(session.u, a.pin, qcv1Now(session.u)) }; }, { stamp: g2.pin.stamp, pin: g2.pin });
+      check('"' + u + '": the lot with their stamp SAVES through the candidate rules', sv && sv.ok === true, dbg ? { sv, dbg } : sv);
+      n++;
+    }
+    const lots = Object.values(await adminList('po_qc_lots')).filter(l => l.poId === PX), ents = Object.values(await adminList('po_qc_entries')).filter(e => e.poId === PX);
+    check('PO-9902 holds both lots by their own logins: by haris / faizan, byName the person, employee tag in the entry note', n === 2 && lots.length === 2 && lots.some(l => l.by === 'haris' && /^Haris/.test(l.byName)) && lots.some(l => l.by === 'faizan' && /^Faizan/.test(l.byName)) && ents.every(e => /\[emp EMP-PLACEHOLDER-(haris|faizan)\]/.test(e.note || '')), { lots: lots.map(l => [l.by, l.byName]), ents: ents.map(e => e.note) });
+    const bad2 = errs2.filter(e => !/Failed to load resource/.test(e));
+    check('no page error on the personal-login page', bad2.length === 0, bad2.slice(0, 3));
+    await p2.close();
+  }
 
   step('7f. throttle (60 verify tries a minute per login), then the storage and log checks');
   const tCodes = []; let first429 = -1;

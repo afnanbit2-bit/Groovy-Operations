@@ -158,6 +158,8 @@ function _phQcwStageOk(po){
   return st==='completed'||PH_REAL_STAGE_ORDER.indexOf(st)>=PH_REAL_STAGE_ORDER.indexOf('stitching');
 }
 
+// The time of a QC save: an explicit opts.now wins (tests, callers that name it); else, with the switch on, the server-synced time (js/qc-v1-write.js qcv1Now); else Date.now() as before.
+function _phQcwNowOf(o,u){const w=typeof qcv1Now==='function'&&!(o&&typeof o.now==='number')?qcv1Now(u):null;return w===null||w===undefined?_phNowOf(o):w;}
 /* Receive a lot. input {sizes:{S:10,...}, day:'YYYY-MM-DD' (PKT, default today; never in the future, never before the cut day),
    note}. opts {expectedRev (0 = no reconciliation yet; required), now, actor, rand}. The lot is checked against the locked cut
    (js/ph-core.js phQcLotProblem: a size not cut, a fraction, nothing entered, or beyond cut + allowance per size and in total are
@@ -189,6 +191,7 @@ async function phQcAddLot(poId,input,opts){
 async function _phQcwAddLotOnce(poId,input,opts){
   const o=opts||{},a=_phActor(o),inp=_phIsObj(input)?input:{};
   const no=_phQcwNeedOps(a.u);if(no)return no;
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this attempt is taken
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
   const er=_phQcwRev(o.expectedRev);
   if(er===null)return _phFail('invalid','The reconciliation revision you are looking at is needed (0 when the PO has none yet). Reload and retry.');
@@ -196,7 +199,9 @@ async function _phQcwAddLotOnce(poId,input,opts){
   if(Object.keys(inp.sizes).length>PHQC_MAX_LOT_SIZES)return _phFail('invalid','A lot names at most '+PHQC_MAX_LOT_SIZES+' sizes.');
   if(inp.note!==undefined&&inp.note!==null&&typeof inp.note!=='string')return _phFail('invalid','The note must be text.');
   const bc=phQcCleanBundles(inp.bundles);if(bc.error)return _phFail('invalid',bc.error);
-  const now=_phNowOf(o),today=phDay(now);
+  // QC flow v1 (switch on): o.now is only the ID ms of the lot (fixed once per open form so a retry finds the same lot); the TIME of this attempt (at, day, the stamp's window) is the
+  // server-synced time taken now, not the moment of the first press. Switch off: wn is null and both are o.now, as before.
+  const idNow=_phNowOf(o),wn=typeof qcv1Now==='function'?qcv1Now(a.u):null,now=wn===null?idNow:wn,today=phDay(now);
   const day=inp.day===undefined||inp.day===null||inp.day===''?today:inp.day;
   if(!phIsDay(day))return _phFail('invalid','The day the lot was counted must be a day, YYYY-MM-DD.');
   if(day>today)return _phFail('invalid','The day the lot was counted cannot be in the future ('+day+').');
@@ -219,6 +224,9 @@ async function _phQcwAddLotOnce(poId,input,opts){
       const ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const lr=await _phQcwLotsFresh(poId);
       if(!lr.ok)return _phFail('unread',lr.error);
+      // QC flow v1 (null with the switch off: no read is made): the PO's bundle tickets, for the bundle checks inside the transaction
+      const tkt=bc.bundles&&typeof qcv1LotTickets==='function'?await qcv1LotTickets(a.u,poId,_phQcwBundlesFresh):null;
+      if(tkt&&!tkt.ok)return _phFail('unread',tkt.error);
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let out=null;
       await runTransaction(db,async function(tx){
@@ -228,7 +236,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const po=ps.data()||{};
         const r=_phQcwRecon(await tx.get(rref));
         // QC M0: a lot with THIS id already exists (a double press, or a retry of a save that did commit): answer "already saved", write nothing
-        const fixedId=phQcLotId(poId,now,o.rand);
+        const fixedId=phQcLotId(poId,idNow,o.rand);
         if(fixedId){const ex=await tx.get(doc(db,'po_qc_lots',fixedId));if(ex&&typeof ex.exists==='function'&&ex.exists()){out={already:true,lotId:fixedId,lot:ex.data()||{},rev:r&&typeof r.rev==='number'?r.rev:0,recon:r};return;}}
         // QC flow v1 (switch off or an older PO = null, nothing changes): the count is stamped with the person who did it
         const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
@@ -252,12 +260,12 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
-        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
+        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes,lr.rows,tkt?tkt.rows:null):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         let lotBundles=bc.bundles;
         {const bx=typeof qcv1LotBundles==='function'?qcv1LotBundles(po,a.u,bc.bundles,o.checks):null;if(bx){if(bx.error)throw _phRefuse('invalid',bx.error);lotBundles=bx.bundles;}}   // QC flow v1: the eight checks of each bundle, stored inside its item
-        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:lotBundles});
+        const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:lotBundles,idNow:idNow});
         if(lot.error)throw _phRefuse('invalid',lot.error);
         const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:Object.assign({lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r},sg&&sg.employeeId?{employeeId:sg.employeeId}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
@@ -323,6 +331,7 @@ function _phQcwVoidDownstream(po,lotSizes){
 async function phQcVoidLot(lotId,reason,opts){
   const o=opts||{},a=_phActor(o);
   const no=_phQcwNeedOps(a.u);if(no)return no;
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken
   if(!PHQC_LOT_ID_RE.test(String(lotId)))return _phFail('invalid','Not a QC lot id: '+lotId);
   const why=_phStr(reason,500);
   if(why.length<PHQC_VOID_REASON_MIN)return _phFail('invalid','A reason of at least '+PHQC_VOID_REASON_MIN+' characters is needed to void a lot.');
@@ -330,7 +339,7 @@ async function phQcVoidLot(lotId,reason,opts){
   if(_phOffline())return _phFail('offline','No connection. Voiding a lot is a transaction, which cannot be queued - nothing was changed.');
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const now=_phQcwNowOf(o,a.u),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const lref=doc(db,'po_qc_lots',lotId),rref=doc(db,'po_qc_recon',poId),pref=doc(db,'pos',poId);
       let out=null;
       await runTransaction(db,async function(tx){
@@ -402,13 +411,14 @@ async function phQcVoidLot(lotId,reason,opts){
 async function phQcClose(poId,opts){
   const o=opts||{},a=_phActor(o);
   const no=_phQcwNeedOps(a.u);if(no)return no;
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
   const er=_phQcwRev(o.expectedRev);
   if(er===null||er<1)return _phFail('invalid','The reconciliation revision you are looking at is needed to close it. Reload and retry.');
   if(_phOffline())return _phFail('offline','No connection. Closing a PO is a transaction, which cannot be queued - nothing was changed.');
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const now=_phQcwNowOf(o,a.u),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const lr=await _phQcwLotsFresh(poId);
       if(!lr.ok)return _phFail('unread',lr.error);
       // R1: the PO's bundles, read BEFORE the transaction (a transaction cannot query). A failed read does NOT stop the close; it
@@ -505,9 +515,10 @@ const _phQcwAskRecv=function(po){return(Array.isArray(po.packingReceipts)?po.pac
 function phQcAsked(po){const q=po&&po.flow===2&&po.currentStage!=='completed'&&po.poStatus!=='cancelled'?po.qcAsk:null;return _phIsObj(q)&&q.recv===_phQcwAskRecv(po)&&!(po.qcReopenedAt>q.at)?q:null;}
 async function phQcAsk(poId,n,opts){
   const o=opts||{},a=_phActor(o),no=_phQcwNeedOps(a.u);if(no)return no;
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
   if(_phOffline())return _phFail('offline','No connection. Nobody was asked.');
-  if(typeof qcv1AskPin==='function'){const pe=qcv1AskPin(a.u,o.pin,_phNowOf(o));if(pe)return _phFail('pin',pe);}   // QC flow v1: a checker brings a PIN stamp
+  if(typeof qcv1AskPin==='function'){const pe=qcv1AskPin(a.u,o.pin,_phQcwNowOf(o,a.u));if(pe)return _phFail('pin',pe);}   // QC flow v1: a checker brings a PIN stamp
   try{
     return await _phSilent(false,async function(){
       const pref=doc(db,'pos',poId);let q=null,already=false;
@@ -517,8 +528,8 @@ async function phQcAsk(poId,n,opts){
         if(po.currentStage==='completed')throw _phRefuse('refused','PO '+poId+' is closed already.');
         const old=phQcAsked(po);already=!!old;if(old){q=old;return;}
         if(_phQcwAskRecv(po)!==n.recv)throw _phRefuse('stale','Somebody received more pieces of '+poId+'. Look at the count again.');
-        q={at:_phNowOf(o),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
-        {const aw=typeof qcv1AskWho==='function'?qcv1AskWho(a.u,o.pin,_phNowOf(o)):null;if(aw){q.byName=_phStr(aw.byName,60);q.employeeId=aw.employeeId;}}   // QC flow v1: the person who asked
+        q={at:_phQcwNowOf(o,a.u),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
+        {const aw=typeof qcv1AskWho==='function'?qcv1AskWho(a.u,o.pin,_phQcwNowOf(o,a.u)):null;if(aw){q.byName=_phStr(aw.byName,60);q.employeeId=aw.employeeId;}}   // QC flow v1: the person who asked
         tx.update(pref,{qcAsk:q});
       });
       _phQcwPatchPo(poId,{qcAsk:q});
@@ -556,7 +567,7 @@ async function phQcRelock(poId,opts){
   if(_phOffline())return _phFail('offline','No connection. Replacing the cut snapshot is a transaction, which cannot be queued - nothing was changed.');
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const now=_phQcwNowOf(o,a.u),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let out=null;
       await runTransaction(db,async function(tx){
@@ -608,7 +619,7 @@ async function phQcReopen(poId,opts){
   if(_phOffline())return _phFail('offline','No connection. Reopening is a transaction, which cannot be queued - nothing was changed.');
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const now=_phQcwNowOf(o,a.u),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let out=null;
       await runTransaction(db,async function(tx){
@@ -650,11 +661,12 @@ async function phQcReopen(poId,opts){
 async function phQcStartReceiving(poId,opts){
   const o=opts||{},a=_phActor(o);
   const no=_phQcwNeedOps(a.u);if(no)return no;
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
   if(_phOffline())return _phFail('offline','No connection. Starting QC receiving is a transaction, which cannot be queued - nothing was saved.');
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      const now=_phQcwNowOf(o,a.u),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
       const pref=doc(db,'pos',poId);
       let out=null;
       await runTransaction(db,async function(tx){

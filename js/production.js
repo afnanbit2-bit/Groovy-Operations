@@ -39,6 +39,8 @@ function _qcBusyStart(key){if(_qcBusy[key])return false;_qcBusy[key]=true;return
 function _qcBusyEnd(key){delete _qcBusy[key];}
 function _qcRefusal(msg){const e=new Error(msg);e.qcRefuse=true;return e;}
 function _qcRand4(){const a='0123456789abcdefghijklmnopqrstuvwxyz';let r=a.charAt(Math.floor(Math.random()*10));for(let i=0;i<3;i++)r+=a.charAt(Math.floor(Math.random()*a.length));return r;}   // always holds a digit
+// The time of a QC save: with the QC flow v1 switch on, the server-synced time (js/qc-v1-write.js qcv1Now, read after qcv1ClockReady); else Date.now() exactly as before.
+function _qcNowMs(){const w=typeof qcv1Now==='function'&&typeof session!=='undefined'&&session?qcv1Now(session.u):null;return w===null||w===undefined?Date.now():w;}
 function _qcNewId(prefix){return prefix+'-'+Date.now()+'-'+_qcRand4();}
 function _qcOfflineRefused(){
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false){showToast('No connection. Nothing was saved; your numbers are kept. Try again when you are back online.',true);return true;}
@@ -243,10 +245,11 @@ window.packRecord=async function(fbKey){
   if(_qcQaRefused())return;
   if(_qcRoleRefused())return;
   const opts=arguments[1]||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} (qc-pin); the Older POs screen passes it once it asks for the PIN
+  {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   if(po.flow===2){showToast(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.',true);return;}   // QC Department Phase 1
-  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,Date.now(),'older'):null;
+  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,_qcNowMs(),'older'):null;
   if(pw&&pw.error){showToast(pw.error,true);return;}
   const cut=poCutBySize(po),rec=poReceivedBySize(po);
   const entries=[];let over=false;
@@ -262,7 +265,7 @@ window.packRecord=async function(fbKey){
   const bkey='pack:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('pack-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
-    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
     const receiptId='RCV-'+now+'-'+_qcRand4();
     let merged=null;
     await _qcTx(async tx=>{
@@ -388,9 +391,10 @@ window.bookTransfer=async function(fbKey){
   if(_qcQaRefused())return;
   if(_qcRoleRefused())return;
   const opts=arguments[1]||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} (qc-pin) for a new-style PO
+  {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
-  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,Date.now(),'stn'):null;   // checked BEFORE a transfer number is used
+  const pw=typeof qcv1PackWho==='function'?qcv1PackWho(po,session.u,opts.pin,_qcNowMs(),'stn'):null;   // checked BEFORE a transfer number is used
   if(pw&&pw.error){showToast(pw.error,true);return;}
   const entries=[];
   PO_FLOW_SIZES.forEach(sz=>{const el=document.getElementById('bc-in-'+sz);if(!el)return;const q=parseInt(el.value)||0;if(q<=0)return;entries.push({size:sz,qty:q});});
@@ -407,7 +411,7 @@ window.bookTransfer=async function(fbKey){
     // had been lost). A refusal spends no STN number.
     const floor=await _stnFloorNow();
     const poRef=doc(db,'pos',fbKey);
-    const now=Date.now(),ts=new Date(now).toISOString();
+    const now=_qcNowMs(),ts=new Date(now).toISOString();
     const total=entries.reduce((a,e)=>a+e.qty,0);
     let mergedT=null;
     const made=await _qcMint(()=>createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
@@ -659,6 +663,7 @@ window.qcCalcRemain=function(pending){
 window.qcRecord=async function(fbKey,opts){
   opts=opts||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} from netlify/functions/qc-pin.js; the screen passes it once it asks for the PIN
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
+  {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const size=_qcSize;if(!size){showToast('Pick a size.',true);return;}
@@ -673,7 +678,7 @@ window.qcRecord=async function(fbKey,opts){
   try{
     // QC M0: the live PO is read INSIDE the transaction and the pieces still waiting for QC are counted from it. Two people saving
     // on one PO both succeed (each appends to what is there NOW); a real over-count is refused with the live figure.
-    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
     const rnd=_qcRand4(),dispId='QCD-'+now+'-'+rnd;
     // QC M3: a flow:2 PO also gets ONE entry document (js/qc-write.js) in this same transaction; its id is fixed here, so a retry finds it
     const entryId=typeof qcwEntryId==='function'?qcwEntryId(fbKey,'disp',now,rnd):null;
@@ -751,6 +756,7 @@ function _qcReworkRows(groups,from,fixed,failed,entryId,size,ts,by,stamp){
 window.qcResolveRework=async function(fbKey,dest,opts){
   opts=opts||{};
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
+  {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
   const size=opts.size||_qcRwSize;if(!size){showToast('Pick a size.',true);return;}
@@ -766,7 +772,7 @@ window.qcResolveRework=async function(fbKey,dest,opts){
   if(_qcOfflineRefused())return;
   const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
   try{
-    const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
+    const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
     const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
     let merged=null,already=false,entryCount=null;
     await _qcTx(async tx=>{
