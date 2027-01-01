@@ -13,7 +13,10 @@
 // carries no email), mapped to the QC role map; acting (act-as) tokens are refused.
 // STORAGE: Firestore `qc_pins` (doc per person) and `qc_pin_log`, read and written ONLY here through the Admin SDK. firestore.rules has
 // no match for either, so no client can touch them (default deny).
-// ENV: FIREBASE_SERVICE_ACCOUNT (existing), QC_PIN_STAMP_SECRET (new, >= 32 chars; missing = verify answers 500, nothing is stamped).
+// ENV: FIREBASE_SERVICE_ACCOUNT (existing). The stamp key is DERIVED: HMAC-SHA256(srv.pepper(), 'qc-pin-stamp-v1'), so no new variable.
+//      QC_PIN_STAMP_SECRET (optional, >= 32 chars) overrides it; a shorter value is ignored.
+// ROTATION: rotating the service account (or SIGNUP_CODE_PEPPER) changes the pepper and so invalidates open 5-minute stamps ONLY.
+//      PIN hashes use a per-person random salt and no shared key (core.newRecord), so no PIN is ever wiped by a rotation.
 'use strict';
 const crypto = require('crypto');
 const core = require('../lib/qc-pin-core.js');
@@ -59,7 +62,7 @@ const personOf = body => {
 async function doVerify(admin, db, c, body, event, nowMs) {
   const person = personOf(body);
   if (!person) return ERR(400, 'Choose who is checking.');
-  const secret = process.env.QC_PIN_STAMP_SECRET;
+  const secret = core.stampKey(srv.pepper(), process.env.QC_PIN_STAMP_SECRET);
   if (!core.secretOk(secret)) return ERR(500, 'The PIN check is not set up yet.');
   const key = crypto.createHmac('sha256', srv.pepper()).update('qcpin|' + c.user).digest('hex');
   if (!(await srv.throttleHit(db, key, 60, 60 * 1000, nowMs))) return ERR(429, 'Too many tries. Wait a minute.');

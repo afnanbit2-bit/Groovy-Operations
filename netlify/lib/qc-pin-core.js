@@ -81,6 +81,16 @@ function resetRecord(record) { return Object.assign({}, record, { hash: '', fail
 
 // ── The stamp: base64url(JSON) + '.' + base64url(HMAC-SHA256) ─────────────
 const b64 = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// The stamp key. DERIVED: HMAC-SHA256(key = the server pepper from netlify/lib/signup-server.js, msg = 'qc-pin-stamp-v1'), hex, so no new
+// env var is needed. QC_PIN_STAMP_SECRET (>= 32 chars) is an optional override; a shorter one is ignored (the derived key is used).
+// PIN HASHES never use this key or the pepper (per-person random salt only, see newRecord), so rotating the service account
+// (which changes the pepper) invalidates open 5-minute stamps only and never a PIN.
+const STAMP_MSG = 'qc-pin-stamp-v1';
+function stampKey(pepper, override) {
+  if (typeof override === 'string' && override.length >= MIN_SECRET) return override;
+  if (typeof pepper !== 'string' || !pepper) return '';
+  return crypto.createHmac('sha256', pepper).update(STAMP_MSG).digest('hex');
+}
 function secretOk(secret) { return typeof secret === 'string' && secret.length >= MIN_SECRET; }
 function mac(part, secret) { return crypto.createHmac('sha256', secret).update(part).digest(); }
 // payload: {personId, role, by, iat, exp} (epoch ms). Throws if the secret is missing or short (the function answers 500, no detail).
@@ -105,4 +115,4 @@ function verifyStamp(stamp, secret, nowMs) {
 }
 
 module.exports = { ITER, LOCK_AFTER, STAMP_TTL_MS, PEOPLE, MANAGERS, userKey, roleOf, canRecord, isManager, canManagePinOf, formatOk,
-  hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, signStamp, verifyStamp };
+  hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };

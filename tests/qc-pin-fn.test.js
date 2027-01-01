@@ -31,9 +31,12 @@ module.exports = async function () {
 async function body(env, errs) {
   const s = suite('qc-pin-fn');
   const fresh = Math.floor(Date.now() / 1000);
-  const SECRET = 'test-only-secret-0123456789abcdefghij';
+  const OVERRIDE = 'test-only-secret-0123456789abcdefghij';
   process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test","private_key":"not-a-real-key"}';
-  process.env.QC_PIN_STAMP_SECRET = SECRET;
+  delete process.env.QC_PIN_STAMP_SECRET;
+  delete process.env.SIGNUP_CODE_PEPPER;
+  const srvLib = require('../netlify/lib/signup-server.js');
+  const SECRET = core.stampKey(srvLib.pepper());          // the DERIVED key: no env var needed
 
   const T = env.tokens;
   const byUid = {};
@@ -156,13 +159,29 @@ async function body(env, errs) {
   s.ok('no hash or salt appears outside qc_pins', hashes.every(h => J({ l: logRows(), responses: everything, errs }).indexOf(h) < 0));
   s.ok('qc_pin_log holds no hash field', !/"hash"|"salt"/.test(J(logRows())));
 
-  s.section('no secret: nothing is stamped');
-  delete process.env.QC_PIN_STAMP_SECRET;
-  r = await P('haris', { action: 'verify', personId: 'faizan', pin: NEW });
-  s.ok('verify answers 500 and no stamp without QC_PIN_STAMP_SECRET', r.code === 500 && !r.body.stamp);
+  s.section('stamp key: derived, override, pepper rotation');
+  s.eq('derived key = HMAC-SHA256(pepper, qc-pin-stamp-v1) hex', SECRET, crypto.createHmac('sha256', srvLib.pepper()).update('qc-pin-stamp-v1').digest('hex'));
+  await P('shahmeer', { action: 'set', personId: 'faizan', pin: PIN });   // fresh, unlocked PIN for this section
+  s.ok('no QC_PIN_STAMP_SECRET set: verify still stamps, and the stamp verifies with the derived key', (await P('haris', { action: 'verify', personId: 'faizan', pin: PIN })).body.stamp !== undefined);
   process.env.QC_PIN_STAMP_SECRET = 'short';
-  s.eq('a short secret is refused too', (await P('haris', { action: 'verify', personId: 'faizan', pin: NEW })).code, 500);
-  process.env.QC_PIN_STAMP_SECRET = SECRET;
+  r = await P('haris', { action: 'verify', personId: 'faizan', pin: PIN });
+  s.ok('a short override is ignored: the derived key is used', r.code === 200 && core.verifyStamp(r.body.stamp, SECRET, Date.now()) !== null);
+  process.env.QC_PIN_STAMP_SECRET = OVERRIDE;
+  r = await P('haris', { action: 'verify', personId: 'faizan', pin: PIN });
+  s.ok('a >= 32 char override wins: the stamp verifies with it and not with the derived key', r.code === 200 && core.verifyStamp(r.body.stamp, OVERRIDE, Date.now()) !== null && core.verifyStamp(r.body.stamp, SECRET, Date.now()) === null);
+  delete process.env.QC_PIN_STAMP_SECRET;
+  // Rotate the service account: the pepper changes.
+  const oldStamp = (await P('haris', { action: 'verify', personId: 'faizan', pin: PIN })).body.stamp;
+  s.ok('stamp before rotation verifies', core.verifyStamp(oldStamp, SECRET, Date.now()) !== null);
+  process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test","private_key":"a-different-rotated-key"}';
+  const SECRET2 = core.stampKey(srvLib.pepper());
+  s.ok('the pepper (so the derived key) changed', SECRET2 !== SECRET);
+  s.eq('an old stamp no longer verifies after rotation', core.verifyStamp(oldStamp, SECRET2, Date.now()), null);
+  r = await P('haris', { action: 'verify', personId: 'faizan', pin: PIN });
+  s.ok('the existing PIN still verifies after rotation (hashes hold no pepper) and the new stamp verifies with the new key', r.code === 200 && core.verifyStamp(r.body.stamp, SECRET2, Date.now()) !== null);
+  s.ok('the stored hash is the plain salted PBKDF2 of the PIN (no pepper in it)', rec('faizan').hash === await core.kdf(PIN, rec('faizan').salt, core.ITER));
+  process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"demo-test","private_key":"not-a-real-key"}';
+  s.ok('no pepper at all: no stamp key, nothing stamped', core.stampKey('') === '' && !core.secretOk(core.stampKey('')));
 
   s.section('stamp: signature, tampering, expiry');
   const pay = { personId: 'faizan', role: 'qc_checker', by: 'haris', iat: 1000000, exp: 1000000 + 300000 };

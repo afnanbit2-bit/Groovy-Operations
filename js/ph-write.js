@@ -900,7 +900,7 @@ function phQcBuildRecon(poId,lock,ctx,extra){
     ,x.tolBasis==='total'?{tolPct:typeof x.tolPct==='number'?x.tolPct:PHQC_TOL_PCT,tolBasis:'total'}:null);
 }
 // The tolerance fields a NEW recon gets for this PO: flow:2 -> total basis, anything else -> {} (the old per-size rule).
-function phQcTolFor(po){return _phIsObj(po)&&po.flow===2?{tolPct:PHQC_TOL_PCT,tolBasis:'total'}:{};}
+function phQcTolFor(po,u){return _phIsObj(po)&&po.flow===2?(typeof qcv1TolFor==='function'&&qcv1TolFor(po,u))||{tolPct:PHQC_TOL_PCT,tolBasis:'total'}:{};}
 // An optional lot `bundles` list -> {bundles} (cleaned: id up to 40 chars, size, whole qty >= 1; at most 60) | {error} | {} when absent.
 function phQcCleanBundles(list){
   if(list===undefined||list===null)return{};
@@ -1007,7 +1007,7 @@ async function phQcLockCut(poId,opts){
         const lk=phQcBuildLock(po,ctx,'manual');
         if(lk.error)throw _phRefuse('refused',lk.error);
         const m=phQcMoveProblem('','locked','lock',a.u);if(m)throw _phRefuse('forbidden',m);
-        saved=phQcBuildRecon(poId,lk.lock,ctx,Object.assign({lotCount:0},phQcTolFor(po)));
+        saved=phQcBuildRecon(poId,lk.lock,ctx,Object.assign({lotCount:0},phQcTolFor(po,ctx.u)));
         tx.set(rref,saved);
         tx.set(doc(db,'pos',poId,'history',h.id),Object.assign({},h.data,{data:{total:lk.lock.total,sizes:lk.lock.sizes}}));
       });

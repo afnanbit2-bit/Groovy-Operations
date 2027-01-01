@@ -20,6 +20,7 @@ const USERS={
   mustafa:{uid:'u2',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',stages:['qc'],email:'haris@groovy.op'},
+  shahmeer:{uid:'u6',u:'shahmeer',name:'Shahmeer',role:'worker',stages:['qc'],email:'shahmeer@groovy.op'},
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'}
 };
 const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
@@ -42,7 +43,7 @@ function makeDevice(S,user,label,opts){
   installMint(app);
   // production.js asks qcdCan('disposition-record') for who may write Packing / B-Stock (24 Dec 2026). The kit does not load js/qc-dept.js (suites that need the
   // department load it themselves, which replaces this stand-in: a function declaration); this one answers like QCD_USERS for the five department people.
-  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris'].indexOf(w)>-1;}");
+  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris','shahmeer'].indexOf(w)>-1;}");
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');

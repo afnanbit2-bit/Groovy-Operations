@@ -750,14 +750,16 @@ window.qcResolveRework=async function(fbKey,dest,opts){
   if(qty<=0){showToast('Enter a quantity.',true);return;}
   const from=opts.from&&_QC_RW_BUCKETS.indexOf(opts.from)>-1?opts.from:'';
   if(opts.from&&!from){showToast('Pick rafu, washing or alteration.',true);return;}
+  const v1=typeof qcv1Rework==='function'?qcv1Rework(po,session.u,{fixed,failed,fault:opts.fault,pin:opts.pin,note:opts.note,opId:opts.opId}):null;   // QC flow v1 (switch off = null)
+  if(v1&&v1.error){showToast(v1.error,true);return;}
   if(_qcOfflineRefused())return;
   const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
   try{
     const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
     const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
-    let merged=null,already=false;
+    let merged=null,already=false,entryCount=null;
     await _qcTx(async tx=>{
-      merged=null;already=false;
+      merged=null;already=false;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
       const have=Array.isArray(live.qcDispositions)?live.qcDispositions:[];
       if(opts.opId&&have.some(e=>e&&e.dispId===opts.opId)){already=true;return;}
@@ -768,10 +770,17 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,session.name,_qcRowStamp(live,now));
       if(rows.reduce((a,r)=>a+r.qty,0)!==qty)throw _qcRefusal(`Only part of those ${qty} pcs of size ${size} can be traced to a rework batch. Nothing was saved. Reload and try again.`);
       merged=have.concat(rows);
-      tx.update(poRef,{qcDispositions:merged});
+      const patch={qcDispositions:merged};
+      if(v1){   // QC flow v1: ONE rework entry in the same transaction, bound to qcEntryCount + 1
+        const eb=qcv1ReworkDoc(fbKey,live,entryId,v1,now,size,qty);if(eb.error)throw _qcRefusal(eb.error);
+        const eref=doc(db,'po_qc_entries',eb.id),ex=await tx.get(eref);
+        if(ex&&typeof ex.exists==='function'&&ex.exists())throw _qcRefusal('That rework entry was recorded already. Nothing was added twice.');
+        entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;tx.set(eref,eb.data);
+      }
+      tx.update(poRef,patch);
     });
     if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return;}
-    _qcPatchPo(fbKey,{qcDispositions:merged});
+    _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?' ('+from+')':''}`:`${qty} → ${fixed?'barcode':'bstock'}`;
     await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
     showToast(fixed&&failed?`${fixed} ${size} fixed, ${failed} failed → B-stock ✓`:`${qty} ${size} resolved → ${fixed?'Barcode':'B-stock'} ✓`);
