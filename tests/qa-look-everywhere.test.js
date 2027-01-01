@@ -40,6 +40,7 @@ const NAV_ELSEWHERE={
 const GATE_PROBES={
   'qc-dept':'(()=>{const a=qcdAccess();return !!a&&a.tabs.length>0;})()',
   'prod-ops':'_phUiCanSee()',
+  'stitch-accounts':'staInAccounts()',
   'project-denim':'pdCanSee()',
   'hrm-leave':'hleaveCanManage()',
   'hrm-exits':'hexitCanManage()',
