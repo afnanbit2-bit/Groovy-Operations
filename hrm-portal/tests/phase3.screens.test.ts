@@ -1,9 +1,12 @@
 // Phase 3 screens mounted whole (router, shell, stores) over the dev fixtures with the fifteen floor people and the fake feed.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { devFixtureAdapter } from '@/data/devFixtures'
 import { __setAttendanceSourceForTest } from '@/data/provider'
 import { devAttendanceSource } from '@/data/devAttendance'
 import { boot, flushPromises } from './helpers'
+
+pinMidMonthDay()
 
 const q = (s: string) => document.querySelector<HTMLElement>(s)
 const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]

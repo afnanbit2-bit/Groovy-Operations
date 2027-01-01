@@ -775,7 +775,7 @@ function _gpRegRender(){
   const pages=Math.max(1,Math.ceil(total/_gpRegPer));
   if(_gpRegPage>pages)_gpRegPage=pages;
   const slice=all.slice((_gpRegPage-1)*_gpRegPer,_gpRegPage*_gpRegPer);
-  const cnt=document.getElementById('gp-reg-count');if(cnt)cnt.textContent=`(${total} match${total===1?'':'es'} of ${allPasses.length})`;
+  const cnt=document.getElementById('gp-reg-count');if(cnt)cnt.textContent=`(${total} match${total===1?'':'es'} of ${typeof gpnAllCount==='function'?gpnAllCount():allPasses.length})`;
   body.innerHTML=slice.map(_gpPassRowHtml).join('')||'<div class="empty" style="padding:20px;text-align:center">No passes match these filters.</div>';
   const pg=document.getElementById('gp-reg-pager');if(!pg)return;
   if(pages<=1){pg.innerHTML='';return;}

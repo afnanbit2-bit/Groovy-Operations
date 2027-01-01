@@ -52,6 +52,12 @@
 [functions."shopify-order-refresh-background"]
   schedule = "20 */4 * * *"
 
+# Every 15 minutes - carries the owners' on-demand 365-day refresh (doc order_refresh_now) through to "complete" by itself
+# (netlify/functions/shopify-order-refresh-auto-background.js; docs/RETURNS_REFRESH_RUNBOOK.md, "Automatic catch-up").
+# Does nothing once that doc says complete, or when env ORDER_REFRESH_AUTO is "off". Background function (15-min budget).
+[functions."shopify-order-refresh-auto-background"]
+  schedule = "*/15 * * * *"
+
 # Every 4 hours — read-only PostEx COD sync (14-day rolling lookback).
 # Background function (15-min budget); the PostEx API is too slow for a 10s
 # synchronous function. Check results via /.netlify/functions/postex-status.
@@ -163,6 +169,13 @@
   [headers.values]
     Content-Type = "application/json"
     Cache-Control = "no-store, no-cache, max-age=0, must-revalidate"
+
+# The Operating Brain shell holds no data, but must never be served stale or indexed.
+[[headers]]
+  for = "/brain/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
 
 [[headers]]
   for = "/index.html"
@@ -276,6 +289,11 @@
   to = "/404.html"
   status = 404
   force = true
+
+[[redirects]]
+  from = "/brain"
+  to = "/brain/"
+  status = 301
 
 [[redirects]]
   from = "/hrm"

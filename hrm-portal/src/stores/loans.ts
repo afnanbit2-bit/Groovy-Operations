@@ -485,7 +485,7 @@ export const useLoansStore = defineStore('loans', () => {
       const { __emp, ...loanPatch } = patch as Record<string, unknown>
       setRow({ ...l, ...(loanPatch as Partial<LoanRow>) })
       if (kind === 'terms' && __emp) setEmp(empId, __emp as Partial<Emp>)
-      const what = kind === 'terms' ? `terms: ${money(l.monthlyDeduction)}/month, ${l.calcMonths} months, ${money(l.remainingBalance)} owed → ${money(patch.monthlyDeduction ?? l.monthlyDeduction)}/month, ${patch.calcMonths ?? l.calcMonths} months, ${money(patch.remainingBalance ?? l.remainingBalance)} owed` : figures ? `${money(l.totalAmount)} over ${l.calcMonths} months → ${money(patch.totalAmount)} over ${patch.calcMonths} months · ${money(patch.monthlyDeduction)}/month` : Object.keys(t0.patch).join(', ')
+      const what = LE.loanEditSummary(kind, figures, l as unknown as Record<string, unknown>, patch as Record<string, unknown>, Object.keys(t0.patch), money)
       later(logActivity('Loan edited', `${l.employeeName || ''} · ${l.status} · ${what}`, who.actor.value, who.session.title.value))
       return ok('Loan updated.')
     } catch (e) {

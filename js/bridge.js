@@ -364,7 +364,7 @@ function brgPanelHtml(r, a) {
   if (facts.cancelled || !facts.key) return '';
   if (_brgP.key !== facts.key) { Object.assign(_brgP, { key: facts.key, parcel: undefined, parcelErr: '', step: 'form', form: null, ack: false, busy: '', msg: null, cancelAsk: false, adviceAsk: '', notice: '', citiesFail: false }); }
   _brgP.facts = facts; _brgP.olkStage = a && a.stage || '';
-  return '<div class="brg brg-wrap" id="brg-panel" data-order="' + _brgEsc(facts.key) + '"></div>';
+  return '<div' + (_brgKitOn('booking') ? '' : ' class="brg brg-wrap"') + ' id="brg-panel" data-order="' + _brgEsc(facts.key) + '"></div>';
 }
 /* Called after Order Lookup has put its HTML on the page. Reads the parcel record, the mode and the cities, then paints. */
 async function brgPanelMount() {
@@ -478,6 +478,7 @@ function _brgCheckHtml(p) {
 function _brgPaintPanel() {
   const el = document.getElementById('brg-panel');
   if (!el) return;
+  if (_brgKitOn('booking')) { _brgKitPaint('booking', el, 'BridgeBooking', _brgKitPanelVm(), _brgKitActs, () => { _brgCss(); _brgPaintPanel(); }); return; }   // new look; off for everyone
   const p = _brgP.parcel;
   if (p === undefined) { el.innerHTML = '<div class="brg-card"><div class="brg-title">Book with Bridge</div><div class="brg-sub">Loading...</div></div>'; return; }
   // Not booked elsewhere? An order that another courier holds, with no Bridge record, gets no panel.
@@ -570,6 +571,7 @@ async function _brgDoAdvice() {
 function brgSectionHTML() {
   _brgCss();
   if (!_brg.parcels && !_brg.parcelsBusy) _brgLoadParcels();
+  if (_brgKitOn('parcels')) { setTimeout(_brgPaintSection, 0); return '<div id="brg-sec"></div>'; }
   return '<div class="brg brg-wrap" id="brg-sec">' + _brgSectionBody() + '</div>';
 }
 async function _brgLoadParcels() {
@@ -586,6 +588,7 @@ async function _brgLoadParcels() {
 }
 function _brgPaintSection() {
   const el = document.getElementById('brg-sec');
+  if (el && _brgKitOn('parcels')) { _brgKitPaint('parcels', el, 'BridgeParcels', _brgKitParcelsVm(), _brgKitActs, () => { _brgCss(); _brgPaintSection(); }); return; }
   if (el) el.innerHTML = _brgSectionBody();
 }
 function _brgSectionBody() {
@@ -651,12 +654,19 @@ function _brgConnHtml() {
     + '<div class="brg-sub" style="margin-top:10px">What the connection does not cover (shipper advice list, complaints, COD settlement, invoices) is in the ' + _brgPortalLink('Bridge portal') + '.</div></div>';
   return h;
 }
-function _brgPaintConn() { if (_brg.cardEl && _brg.cardEl.isConnected !== false) _brg.cardEl.innerHTML = _brgConnHtml(); }
+function _brgPaintConn() {
+  const el = _brg.cardEl;
+  if (!el || el.isConnected === false) return;
+  if (_brgKitOn('connection')) { _brgKitPaint('connection', el, 'BridgeConnection', _brgKitConnVm(), _brgKitActs, () => { _brgCss(); _brgPaintConn(); }); return; }
+  el.innerHTML = _brgConnHtml();
+}
+/* The Settings screen of the new look (ui-kit CourierSettings) calls this with its #kit-courier-settings-extras box. */
+function brgRenderBridgeCard(host) { if (host) brgRenderConnectionCard(host); }   // a plain function of a classic script, so window.brgRenderBridgeCard is it
 /* One function, any container: the Settings page calls this with its mount point. */
 async function brgRenderConnectionCard(containerEl) {
   if (!containerEl || !brgCanLook()) return;
   _brgCss();
-  containerEl.classList.add('brg', 'brg-wrap');
+  if (!_brgKitOn('connection')) containerEl.classList.add('brg', 'brg-wrap');
   _brg.cardEl = containerEl;
   _brgPaintConn();
   const sync = !_brg.parcels && !_brg.parcelsBusy ? _brgLoadParcels() : null;   // the last sync time comes from the parcels
@@ -675,21 +685,89 @@ async function _brgTestConn() {
   _brgPaintConn();
 }
 
+/* ================== NEW LOOK (kit screens BridgeBooking, BridgeParcels, BridgeConnection) ==================
+   Flag keys 'Bridge:booking', 'Bridge:parcels', 'Bridge:connection' (js/kit-mount.js): off for everyone. The screens only draw plain data made here from the
+   same state (_brgP, _brg) today's HTML is made from, and every button goes through _brgAct / _brgSetField: the same calls, checks, look-only gate and
+   messages. Nothing here can switch booking on: that is BRIDGE_BOOKING_LIVE on the server, which this file only reads. If the kit fails, today's HTML is drawn. */
+const _brgKitDown = {};   // a screen whose kit failed stays on today's HTML until the page is reloaded (the form keeps what was typed: it lives in _brgP.form)
+function _brgKitOn(name) { return !_brgKitDown[name] && typeof kitMount === 'function' && typeof kitEnabled === 'function' && kitEnabled('Bridge:' + name) && brgCanLook(); }
+function _brgKitPaint(name, el, screen, vm, actions, old) {
+  if (name !== 'parcels') el.style.background = 'transparent';   // the card sits inside another card: no square corners behind it
+  kitMount(el, screen, { vm, actions }, () => {
+    _brgKitDown[name] = true;
+    if (el.isConnected === false) return;
+    if (typeof kitUnmount === 'function') kitUnmount(el);
+    el.style.background = '';
+    el.classList.add('brg', 'brg-wrap');
+    old();
+  }, 'Bridge:' + name);
+}
+const _brgTone = key => ({ g: 'cleared', y: 'pending', r: 'uncleared' })[brgStage(key).cls] || null;
+const _brgKitActs = {
+  act: (name, v) => { if (name === 'book' && (!_brgP.ack || _brgP.busy)) return; _brgAct(name, v || ''); },   // today's Book button is disabled until the amount is ticked: the same rule here
+  field: (name, value) => _brgSetField(name, typeof value === 'boolean' ? '' : value, value === true),
+  refresh: () => _brgAct('secRefresh', '')
+};
+function _brgKitParcelVm(p) {
+  if (!p) return null;
+  const now = Date.now(), can = !brgLookOnly(), ch = p.charges, hist = [{ text: 'Booked by ' + brgWho(p.bookedBy), when: brgFmtWhen(p.bookedAt, now, { withToday: true }), done: true }];
+  if (p.cancel && p.cancel.at) hist.push({ text: 'Cancelled by ' + brgWho(p.cancel.by), when: brgFmtWhen(p.cancel.at, now, { withToday: true }), done: true });
+  else if (p.stage === 'booked') hist.push({ text: 'Waiting for pickup', when: '', done: false });
+  else if (p.rawStatus) hist.push({ text: p.rawStatus, when: p.lastSyncAt ? 'Checked ' + brgFmtWhen(p.lastSyncAt, now, { withToday: true }) : 'Not checked yet', done: true });
+  return { stage: p.stage, label: brgStage(p.stage).label, tone: _brgTone(p.stage), tracking: p.trackingNumber, test: p.mode === 'test', cod: brgFmtRs(p.cod),
+    charges: ch && isFinite(Number(ch.amount)) && ch.amount !== null ? brgFmtRs(ch.amount) : '', message: p.message, history: hist,
+    canCancel: can && BRG_CANCELABLE.indexOf(p.stage) >= 0, canAdvise: can && BRG_ADVICE_STAGES.indexOf(p.stage) >= 0 };
+}
+/* The same decisions, in the same order, as _brgPaintPanel. */
+function _brgKitPanelVm() {
+  const p = _brgP.parcel, look = brgLookOnly(), mode = _brgMode(), stuck = !!p && ['check_needed', 'booking', 'cancelling'].indexOf(p.stage) >= 0;
+  const view = p === undefined ? 'loading' : !_brgP.parcelErr && !p && _brgP.olkStage !== 'Not booked' ? 'none' : _brgP.parcelErr ? 'error' : p && p.stage === 'cancelled' ? 'cancelled' : stuck ? 'check'
+    : p && p.stage !== 'failed' ? 'booked' : look ? 'empty' : _brgP.step === 'confirm' ? 'confirm' : 'form';
+  const m = { view, look, order: _brgP.key, err: _brgP.parcelErr, mode, banner: brgModeBanner(mode), notice: _brgP.notice, msg: _brgP.msg ? Object.assign({}, _brgP.msg) : null, busy: _brgP.busy, parcel: _brgKitParcelVm(p), portal: BRG_PORTAL,
+    cancelAsk: _brgP.cancelAsk, adviceAsk: _brgP.adviceAsk, canRebook: !look && _brgP.olkStage === 'Not booked', starting: !!p && p.stage === 'booking' };
+  if (view === 'form' || view === 'confirm') {
+    const f = _brgForm(), city = f.cityName || ((_brgP.cities || []).find(c => c.id === f.cityId) || {}).name || '';
+    m.form = Object.assign({}, f, { cityName: city }); m.cities = _brgP.cities || []; m.citiesFail = _brgP.citiesFail; m.partPaid = !!_brgP.facts.partPaid; m.ack = _brgP.ack;
+    m.orderName = _brgP.facts.name; m.codText = brgFmtRs(f.cod); m.failed = p && p.stage === 'failed' ? (p.message || 'Bridge refused it.') : '';
+  }
+  return m;
+}
+function _brgKitParcelsVm() {
+  const view = brgPingView(_brg.info, 0), rows = _brg.parcels || [], s = brgSummary(rows), now = Date.now(), last = rows.reduce((a, p) => Math.max(a, p.lastSyncAt), 0) || view.lastSync;
+  return { loading: !_brg.parcels, err: _brg.parcelsErr, busy: _brg.parcelsBusy, mode: view.mode, testRows: rows.some(p => p.mode === 'test'), total: s.total, moving: s.moving, delivered: s.delivered, returned: s.returned, needsCheck: s.needsCheck, codMoving: brgFmtRs(s.codMoving),
+    syncText: last ? 'Last sync ' + brgFmtWhen(last, now, { withTime: true }) : 'No sync yet', full: rows.length >= BRG_PARCEL_LIMIT ? BRG_PARCEL_LIMIT : 0, portal: BRG_PORTAL, page: 25, filter: _brg.filter,
+    stages: BRG_STAGES.filter(st => st.pipe || s.counts[st.key] > 0).map(st => ({ key: st.key, label: st.label, n: s.counts[st.key], tone: _brgTone(st.key) })),
+    rows: rows.map(p => ({ id: String(p.id), order: '#' + p.orderNumber.replace(/^#/, ''), tracking: p.trackingNumber, test: p.mode === 'test', city: p.cityName, cod: p.cod, codText: brgFmtRs(p.cod), stage: p.stage, label: brgStage(p.stage).label, tone: _brgTone(p.stage), raw: p.rawStatus,
+      groups: ['moving', 'delivered', 'returns', 'cancelled', 'check'].filter(f => brgFilterParcels([p], f).length), updated: p.lastSyncAt || p.bookedAt, updatedText: brgFmtWhen(p.lastSyncAt || p.bookedAt, now), bookedText: brgFmtWhen(p.bookedAt, now, { withTime: true, withToday: true }), by: brgWho(p.bookedBy), message: p.message })) };
+}
+function _brgKitConnVm() {
+  const rows = _brg.parcels || [], v = brgPingView(_brg.info, rows.reduce((m, p) => Math.max(m, p.lastSyncAt), 0)), now = Date.now();
+  return { look: brgLookOnly(), status: v.status, checking: !_brg.info, hasCreds: v.hasCreds, bookingLive: v.bookingLive, syncWrite: v.syncWrite, detail: v.detail, busy: _brg.testBusy, out: _brg.testOut, portal: BRG_PORTAL,
+    lastSync: v.lastSync ? brgFmtWhen(v.lastSync, now, { withTime: true, withToday: true }) : (_brg.parcels ? 'No sync yet' : 'Not reported'), lastTest: _brg.testAt ? brgFmtWhen(_brg.testAt, now, { withToday: true }) : 'Not run yet' };
+}
+
 /* ================== events (delegated: one listener each, no window handlers) ================== */
 function _brgOnInput(e) {
   const t = e.target; if (!t || !t.getAttribute) return;
   const f = t.getAttribute('data-brg-f'); if (!f || !_brgP.form && f !== 'ack') return;
-  if (f === 'ack') { _brgP.ack = !!t.checked; const b = document.getElementById('brg-dobook'); if (b) b.disabled = !_brgP.ack || !!_brgP.busy; return; }
+  _brgSetField(f, t.value, !!t.checked);
+}
+/* One field of the booking form. Two callers: the typing listener above and the new-look panel. */
+function _brgSetField(f, value, checked) {
+  if (f === 'ack') { _brgP.ack = checked; const b = document.getElementById('brg-dobook'); if (b) b.disabled = !_brgP.ack || !!_brgP.busy; return; }
   const form = _brgForm();
-  if (f === 'open') form.open = !!t.checked;
-  else if (f === 'city') { const c = (_brgP.cities || []).find(x => x.id === t.value); form.cityId = c ? c.id : ''; form.cityName = c ? c.name : ''; }
-  else if (f === 'filter') { form.filter = t.value; const sel = document.getElementById('brg-city'); if (sel) sel.innerHTML = _brgCityOptions(); }
-  else form[f] = t.value;
+  if (f === 'open') form.open = checked;
+  else if (f === 'city') { const c = (_brgP.cities || []).find(x => x.id === value); form.cityId = c ? c.id : ''; form.cityName = c ? c.name : ''; }
+  else if (f === 'filter') { form.filter = value; const sel = document.getElementById('brg-city'); if (sel) sel.innerHTML = _brgCityOptions(); }
+  else form[f] = value;
 }
 function _brgOnClick(e) {
   const t = e.target && e.target.closest ? e.target.closest('[data-brg]') : null;
   if (!t || t.disabled) return;
-  const act = t.getAttribute('data-brg'), v = t.getAttribute('data-v') || '';
+  _brgAct(t.getAttribute('data-brg'), t.getAttribute('data-v') || '');
+}
+/* Every button of the panel, the section and the card. Two callers: the click listener above and the new look, so both do exactly the same thing. */
+function _brgAct(act, v) {
   if (brgLookOnly() && ['secRefresh', 'secFilter', 'reload'].indexOf(act) < 0) return;   // look only: nothing here books, cancels, prints, advises or tests
   const paint = () => _brgPaintPanel();
   if (act === 'toReview') {

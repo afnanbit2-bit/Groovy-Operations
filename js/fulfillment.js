@@ -721,7 +721,7 @@ function _renderFulfillSettings(){
 }
 function _fulfillSetRerender(){
   const b=document.getElementById('fulfill-body');
-  if(b&&_fulfillTab==='settings')b.innerHTML=_renderFulfillSettings();
+  if(b&&_fulfillTab==='settings')b.innerHTML=_fulfillBody();   // = _renderFulfillSettings(), plus the way back when the new look handed over to this form
 }
 function _fulfillSetFind(list,id){const w=_fulfillSetStart();const l=w[list==='returns'?'returns':'dispatched'];return {l,i:l.findIndex(r=>r.id===id)};}
 window.fulfillSetInput=function(list,id,field,el){
@@ -851,33 +851,27 @@ let _postexCohortPeriod='weekly'; // cohort bucket: 'weekly' | 'monthly'
 let _postexCprFetching=false;   // a manual "Fetch CPR now" is in flight
 let _postexProgressTimer=null;  // loading-bar animation interval
 let _postexProgressPct=0;       // displayed loading %
-let _postexLoadDone=0;          // month queries resolved so far
-let _postexLoadTotal=1;         // month queries in flight
+let _postexLoadDone=0;          // parcels read so far (loading bar)
+let _postexLoadTotal=1;         // about how many a full read brings
 
-// The whole collection can exceed Firestore's 10k single-query limit, and the
-// cursor helpers (startAfter) aren't bridged to window. So page by calendar
-// month instead — each month is well under 10k — querying on transactionDate
-// (a string like "2026-07-16T…", so lexical >= / < range compare works). Runs
-// the month queries in parallel. Rolling window from the integration start
-// (2026-06) through next month covers all data with headroom for backfills.
-function _postexMonths(){
-  const out=[];
-  const now=new Date();
-  let y=2026,mo=6;                              // PostEx data starts 2026-06
-  const endY=now.getFullYear(),endMo=now.getMonth()+2; // include current + next
-  while(y<endY||(y===endY&&mo<=endMo)){
-    out.push([y,mo]);
-    mo++;if(mo>12){mo=1;y++;}
-  }
-  return out;
-}
+// ── What the PostEx tab reads ───────────────────────────────────
+// ONLY these fields of a parcel are used by the tab (Overview, Pipeline, Return rate, COD, Receipts, the new-look lists) and by psStage. They are the
+// whole field list of the read, so the other half of each document (SKU text, merchant, sync stamps ...) never travels. A field a screen starts to read
+// must be added to `_postexFields()`: tests/postex-load.test.js runs every screen on parcels that record what is read and fails on a field that is not listed.
+function _postexFields(){return PS_FIELDS.concat(['balancePayment','cityName','cod','cpr1Date','cpr2Date','cprNumber_1','cprNumber_2','dispatched','orderDeliveryDate','orderPickupDate','orderRefNumber',
+  'reservePayment','reversalFee','reversalTax','settle','settlementDate','trackingNumber','transactionDate','transactionFee','transactionTax','upfrontPayment']);}   // PS_FIELDS (js/parcel-stage.js) = status, statusCategory
+const _POSTEX_FROM='2026-06-01';      // PostEx data starts 2026-06
+const _POSTEX_CEILING=200000;         // safety stop of the paging, far above today's size (about 33,000 on 31 Dec 2026)
+const _POSTEX_EXPECT=40000;           // only for the loading bar: about how many parcels a full read brings
+function _postexSlim(d){const o={};for(const f of _postexFields())if(d[f]!==undefined)o[f]=d[f];return o;}
 // ── Local cache (browser) ──────────────────────────────────────
-// The project's Firestore is US-hosted; pulling ~8k full parcel docs from
-// Pakistan is slow. Cache the loaded parcels in localStorage so re-opening the
-// tab is instant, and refresh in the background when the cache is getting old.
+// Cache the loaded parcels in localStorage so re-opening the tab is instant, and refresh in the background when the cache is getting old. The browser
+// keeps about 5 MB per site: a copy of all parcels (about 18 MB with 33,000 of them) can never be saved, and the old code tried, failed silently and read
+// everything again each time. Above _POSTEX_CACHE_MAX_ROWS no copy is written (and an old one is removed); the read itself is the fast one (below).
 const _POSTEX_CACHE_KEY='groovy_postex_cache_v1';
 const _POSTEX_CACHE_TTL=45*60*1000;   // trust cache without refetch (45 min)
 const _POSTEX_CACHE_STALE=10*60*1000; // silently refresh if older than this
+const _POSTEX_CACHE_MAX_ROWS=5000;    // about 2.8 MB of text: fits next to the app's other saved data
 function _postexReadCache(){
   try{
     const raw=localStorage.getItem(_POSTEX_CACHE_KEY);
@@ -887,35 +881,38 @@ function _postexReadCache(){
   }catch(e){return null;}
 }
 function _postexWriteCache(){
-  try{localStorage.setItem(_POSTEX_CACHE_KEY,JSON.stringify({ts:Date.now(),parcels:postexOrders,meta:postexMeta}));}
+  try{
+    if(postexOrders.length>_POSTEX_CACHE_MAX_ROWS){localStorage.removeItem(_POSTEX_CACHE_KEY);return;}
+    localStorage.setItem(_POSTEX_CACHE_KEY,JSON.stringify({ts:Date.now(),parcels:postexOrders,meta:postexMeta}));
+  }
   catch(e){/* quota exceeded / disabled — caching is best-effort */}
+}
+
+// The read: every parcel booked from _POSTEX_FROM on, only the fields above. Same read as the support late list (olkLoadWindow, js/order-lookup.js):
+// REST first, 3-day slices in parallel, a page of 1,000 at a time; the Firestore SDK (whole documents, one page after another) only when REST is not
+// available or fails. A read that stopped at the ceiling is an error, never a quietly short list.
+async function _postexReadParcels(onCount){
+  const w=await olkLoadWindow('postex_orders','transactionDate',_POSTEX_FROM,Date.now(),_postexFields(),_POSTEX_CEILING,onCount);
+  if(w.truncated)throw new Error('The PostEx read stopped early (too many parcels for one read). Tap Retry, and tell Ammar if it happens again.');
+  return w.items.map(it=>_postexSlim(it.d));
 }
 
 async function loadPostexData(){
   _postexError=null;
   try{
     // Race against a timeout so a hung read surfaces an error + retry rather
-    // than leaving the tab on "Loading…" forever. Each month query bumps a
-    // counter so the loading bar reflects real progress.
-    const months=_postexMonths();
-    _postexLoadTotal=months.length;_postexLoadDone=0;
-    const load=Promise.all(months.map(([y,mo])=>{
-      const lo=`${y}-${String(mo).padStart(2,'0')}-01`;
-      const hi=mo===12?`${y+1}-01-01`:`${y}-${String(mo+1).padStart(2,'0')}-01`;
-      return getDocs(query(collection(db,'postex_orders'),where('transactionDate','>=',lo),where('transactionDate','<',hi),limit(10000)))
-        .then(s=>{_postexLoadDone++;return s;});
-    }));
+    // than leaving the tab on "Loading…" forever. The loading bar follows the
+    // number of parcels read so far.
+    _postexLoadTotal=_POSTEX_EXPECT;_postexLoadDone=0;
+    const load=_postexReadParcels(n=>{_postexLoadDone=Math.min(n,_POSTEX_EXPECT);});
     const timeout=new Promise((_,rej)=>setTimeout(()=>rej(new Error('Timed out reading courier data — network may be slow. Tap Retry.')),45000));
-    const snaps=await Promise.race([load,timeout]);
-    const all=[];
-    snaps.forEach(s=>s.docs.forEach(d=>all.push(d.data())));
-    postexOrders=all;
+    postexOrders=await Promise.race([load,timeout]);
     postexOrdersLoaded=true;_postexIdxCache=null;
     try{
       const m=await getDoc(doc(db,'postex_sync_meta','last_run'));
       postexMeta=(m&&typeof m.exists==='function'?m.exists():m&&m.exists)?m.data():null;
     }catch(e){/* keep whatever meta we have */}
-    _postexWriteCache();   // persist the fresh pull for instant next open
+    _postexWriteCache();   // persist the fresh pull for instant next open (small data only)
   }catch(e){console.warn('[fulfillment] postex load failed',e);postexOrders=[];postexOrdersLoaded=true;_postexIdxCache=null;_postexError=(e&&e.message)?e.message:String(e);}
 }
 // Ensure data is ready. Instant from cache when fresh; refreshes in background
@@ -1024,8 +1021,9 @@ function _renderPostexTab(){
       <div style="height:8px;background:var(--soft);border-radius:6px;overflow:hidden">
         <div id="postex-progress-fill" style="height:100%;width:${Math.max(6,_postexProgressPct)}%;background:var(--dark);border-radius:6px;transition:width .25s ease"></div>
       </div></div>`;
-  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above, the Pipeline, COD and CPR views stay today's.
+  // New look (kit, flag per user): Overview and Return rate, including their error and empty states. The loading bar above stays today's.
   if((_postexTab==='overview'||_postexTab==='cohort')&&_postexKitOn()){setTimeout(_postexKitMount,0);return '<div id="postex-kit-host"></div>';}
+  if(_postexMoreOn(_postexTab)){setTimeout(_postexMoreMount,0);return '<div id="postex-kit-host"></div>';}   // Pipeline, COD, CPR: one flag each
   return _postexOldTab();
 }
 function _postexOldTab(){
@@ -1430,6 +1428,7 @@ window.fulfillFetchCPR=async function(){
   _postexCprFetching=true;
   const el=document.getElementById('postex-subbody');
   if(el&&_postexTab==='cpr')el.innerHTML=_renderPostexCPR();
+  else _postexMoreRepaint();   // new look on screen: show "Fetching..."
   showToast('CPR fetch started — a small batch runs in the background (~1 min).');
   try{await fetch('/.netlify/functions/postex-payments-background?limit=300');}catch(e){/* background 202 */}
   setTimeout(async()=>{
@@ -1442,7 +1441,7 @@ window.fulfillFetchCPR=async function(){
   },75000);
 };
 
-// Animate the loading bar toward real progress (month queries completing),
+// Animate the loading bar toward real progress (parcels read so far),
 // creeping smoothly so it never looks stuck; stops when the DOM is gone.
 function _postexStartProgress(){
   _postexStopProgress();
@@ -1507,8 +1506,9 @@ window.fulfillSyncPostex=async function(){
 function _fulfillBody(){
   if(_fulfillTab==='settings'&&!_fulfillCanLookSettings())_fulfillTab='analytics'; // fails closed
   if(_fulfillKitHand&&_fulfillKitHand.tab!==_fulfillTab)_fulfillKitHand=null;   // a hand-off to today's screen lasts for that tab only
-  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log. Settings and everything else stay today's.
+  // New look (kit, flag per user, off for everyone): Analytics, Record Day (view only) and Log.
   if((_fulfillTab==='analytics'||_fulfillTab==='entry'||_fulfillTab==='log')&&_fulfillKitOn(_fulfillTab)){setTimeout(_fulfillKitMount,0);return '<div id="fulfill-kit-host"></div>';}
+  if(_fulfillTab==='settings'&&_fulfillKitOn('settings')){setTimeout(_fulfillSetKitMount,0);return '<div id="fulfill-kit-host"></div>';}   // Settings, new look: VIEW ONLY, every change is made on today's form
   return _fulfillOldBody();
 }
 function _fulfillOldBody(){
@@ -2395,7 +2395,7 @@ window.fulfillShareWa=async function(date){
 
 // ══════════════════════════════════════════════════════════════════════
 //  NEW LOOK (kit screens CourierReports and Postex; flag per user, off for everyone)
-//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview and Return rate. Settings, Pipeline, COD and CPR stay today's.
+//  Daily reporting: Analytics, Record Day (VIEW ONLY) and Log. PostEx: Overview, Return rate, Pipeline, COD and Cash payment receipts. Settings (VIEW ONLY).
 //  READ ONLY: the screens are handed numbers computed here with the SAME helpers the old tabs use (_sumFulfill, _fulfillWeekly, _postexOverview,
 //  _postexCohorts ...), nothing new is read or written. Every button is today's function. Saving a day stays on today's Record Day:
 //  "Record or edit this day" hands over to it (_fulfillKitHand) with a "Back to the new look" link. A kit failure draws the old body.
@@ -2544,4 +2544,114 @@ function _postexKitMount(){
   const host=document.getElementById('postex-kit-host');
   if(!host)return;
   kitMount(host,'Postex',{vm:_postexKitModel(),actions:_postexKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_postexOldTab();},'Courier:postex');
+}
+
+// ── PostEx: Pipeline, COD and Cash payment receipts, new look ──
+// Flag keys 'Postex:pipeline', 'Postex:cod', 'Postex:receipts' (js/kit-mount.js; off for everyone). Totals come from today's own helpers (_postexPipeline,
+// _postexCOD, _postexCPRs) and every parcel's stage and colour from psStage / psTone, so the old and the new screens can never show different counts.
+const _POSTEX_MORE={pipeline:['Postex:pipeline','PostexPipeline'],cod:['Postex:cod','PostexCod'],cpr:['Postex:receipts','PostexReceipts']};
+function _postexMoreOn(tab){const d=Object.prototype.hasOwnProperty.call(_POSTEX_MORE,tab)?_POSTEX_MORE[tab]:null;return !!d&&typeof kitEnabled==='function'&&kitEnabled(d[0])&&_canViewFulfillment();}
+const _pxDay=v=>{const s=String(v||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s:'';};
+const _pxGap=(from,to)=>from&&to&&from<=to?_fulfillDaysBetween(from,to)-1:null;   // whole days between two dates; null = unknown
+// One plain row per parcel, built once per data load and only when a list is opened. `owed` is the parcel's share of today's "Outstanding from PostEx":
+// (what it earned after charges) - (what PostEx released), with exactly the kinds _postexCOD adds up, so the rows sum to that figure.
+let _postexRowsMemo=null;
+function _postexKitRows(){
+  if(_postexRowsMemo&&_postexRowsMemo.src===postexOrders)return _postexRowsMemo.rows;
+  const today=_fulfillToday();
+  const rows=postexOrders.map((o,i)=>{
+    const k=psStage(o),st=psStageInfo(k),cod=Number(o.cod||0),del=st.kind==='delivered',rto=st.kind==='rto',flight=PS_FLIGHT_KINDS.includes(st.kind);
+    const fee=del?Number(o.transactionFee||0)+Number(o.transactionTax||0):rto?Number(o.reversalFee||0)+Number(o.reversalTax||0):0;
+    const released=Number(o.upfrontPayment||0),booked=_pxDay(o.transactionDate),moved=_pxDay(o.orderPickupDate)||booked,done=_pxDay(o.orderDeliveryDate);
+    return {id:String(o.trackingNumber||'')+'#'+i,trk:String(o.trackingNumber||''),ref:String(o.orderRefNumber||''),city:String(o.cityName||''),raw:String(o.status||''),stage:k,label:_postexLabel(st),kind:st.kind,tone:psTone(k),flight,
+      cod,fee,released,owed:(del?cod:0)-fee-released,cpr:String(o.cprNumber_1||o.cprNumber_2||''),settled:o.settle===true,shipFee:Number(o.transactionFee||0)+Number(o.transactionTax||0),
+      booked,bookedText:_postexCprDate(booked),pickupText:_postexCprDate(_pxDay(o.orderPickupDate)),doneText:_postexCprDate(done),
+      days:flight?_pxGap(moved,today):null,sinceDone:del?_pxGap(done||moved,today):null};
+  });
+  _postexRowsMemo={src:postexOrders,rows};
+  return rows;
+}
+function _postexMorePipe(){
+  const {counts,cod}=_postexPipeline(),total=postexOrders.length;
+  const flightKeys=PS_STAGES.filter(x=>PS_FLIGHT_KINDS.includes(x.kind)).map(x=>x.key),sum=(o,keys)=>keys.reduce((a,k)=>a+o[k],0);
+  const raw={};
+  for(const o of postexOrders){const k=o.status||'(blank)';const e=raw[k]||(raw[k]={n:0,stages:{}});e.n++;e.stages[psStage(o)]=1;}
+  return {total,inFlight:sum(counts,flightKeys),codFlight:sum(cod,flightKeys),delivered:counts.delivered,returned:counts.returned,back:counts.out_for_return,cancelled:counts.cancelled,
+    stages:PS_STAGES.map(x=>({key:x.key,label:_postexLabel(x),n:counts[x.key],cod:cod[x.key],flight:PS_FLIGHT_KINDS.includes(x.kind),tone:psTone(x.key)})),
+    raw:Object.entries(raw).sort((a,b)=>b[1].n-a[1].n).map(([k,e])=>({status:k,labels:Object.keys(e.stages).map(sk=>_postexLabel(psStageInfo(sk))),unknown:!!e.stages.unknown,n:e.n})),mode:_postexPipeMode==='flight'?'flight':'all'};
+}
+function _postexMoreReceipts(){
+  const {cprs,withCpr,eligible}=_postexCPRs();
+  // Cleared = PostEx marked every shipment on the receipt as settled (the parcel's own `settle` field, which today's code already counts). Open = not all yet.
+  return {withCpr,eligible,pct:eligible?Math.round(100*withCpr/eligible):0,fetching:_postexCprFetching,list:cprs.map(c=>({cpr:String(c.cpr),day:_pxDay(c.date),date:_postexCprDate(c.date),n:c.n,delivered:c.delivered,returned:c.returned,gross:c.gross,net:c.net,settled:c.settled}))};
+}
+function _postexMoreModel(tab){
+  const wrote=postexMeta&&(postexMeta.written||postexMeta.fetched)||0;
+  const m={tab,error:_postexError||'',parcels:postexOrders.length,syncedAgo:postexMeta&&postexMeta.lastRun?_postexAgo(postexMeta.lastRun):'never',syncing:_postexSyncing,wrote,page:25};
+  if(m.error||!m.parcels)return m;
+  if(tab==='pipeline')m.pipe=_postexMorePipe();
+  else if(tab==='cod')m.cod=_postexCOD();
+  else m.receipts=_postexMoreReceipts();
+  return m;
+}
+function _fulfillKitCopy(text){
+  const ok=()=>showToast('Copied '+text),no=()=>showToast('Could not copy. Select the number and copy it by hand.',true);
+  try{navigator.clipboard.writeText(text).then(ok,no);}catch(e){no();}
+}
+const _postexMoreActions={
+  sync:()=>window.fulfillSyncPostex(),
+  retry:()=>window.fulfillRetryPostex(),
+  tab:t=>window.switchPostexTab(t),
+  rows:()=>_postexKitRows(),
+  fetchCpr:()=>window.fulfillFetchCPR(),
+  copy:t=>_fulfillKitCopy(t),
+  remember:st=>{if(st&&st.mode)_postexPipeMode=(st.mode==='flight'?'flight':'all');}
+};
+function _postexMoreMount(){
+  const host=document.getElementById('postex-kit-host'),d=_POSTEX_MORE[_postexTab];
+  if(!host||!d)return;
+  kitMount(host,d[1],{vm:_postexMoreModel(_postexTab),actions:_postexMoreActions},()=>{if(host.isConnected!==false){if(typeof kitUnmount==='function')kitUnmount(host);host.innerHTML=_postexOldTab();}},d[0]);
+}
+function _postexMoreRepaint(){if(_postexMoreOn(_postexTab)&&document.getElementById('postex-kit-host'))_postexMoreMount();}
+
+// ── Courier Settings, new look: VIEW ONLY ──
+// Flag key 'Courier:settings'. The rows, notices and preview are read from today's own normalised settings (_fulfillCfg); every change hands over to today's
+// form, which owns the save, its checks and its guards. "Used on N days" is counted from the reports this page has already read: no new read.
+function _fulfillSetUsage(){
+  if(_fulfillReadErr||!fulfillReportsLoaded)return null;
+  const al=_fulfillCfg().aliases,key=r=>fulfillKey(fulfillResolve(al,'brand',r.brand))+'|'+fulfillKey(fulfillResolve(al,'courier',r.courier)),out={dispatched:_fulfillNM(),returns:_fulfillNM(),days:fulfillReports.length};
+  for(const rep of fulfillReports)for(const l of ['dispatched','returns']){
+    const seen=new Set();
+    (Array.isArray(rep[l])?rep[l]:[]).forEach(r=>{if(r&&Number(r.shipments)>0)seen.add(key(r));});
+    seen.forEach(k=>{const e=out[l][k]||(out[l][k]={n:0,last:''});e.n++;if(rep.date>e.last)e.last=rep.date;});
+  }
+  out.of=(l,r)=>{const e=out[l][key(r)];return {used:e?e.n:0,last:e?_fulfillFmtDate(e.last):''};};
+  return out;
+}
+function _fulfillSetKitModel(){
+  const cfg=_fulfillCfg(),u=_fulfillSetUsage(),notices=[];
+  if(_fulfillSettings.error)notices.push('The saved rows could not be read ('+_fulfillSettings.error+'), so the built-in rows are shown.');
+  ['dispatched','returns'].forEach(l=>{const nm=l==='returns'?'Returns':'Dispatched';
+    if(cfg.repaired[l])notices.push(nm+' rows: the stored list was missing, damaged or had no active row, so the built-in rows are used.');
+    else if(cfg.dropped[l])notices.push(nm+' rows: '+cfg.dropped[l]+' damaged stored row(s) were ignored. The rest are shown.');});
+  const rows=l=>cfg[l].map((r,i)=>Object.assign({id:r.id,list:l,pos:i+1,brand:r.brand,courier:r.courier,active:r.active!==false},u?u.of(l,r):{used:null,last:''}));
+  const al=cfg.aliases,renames=[];
+  ['brand','courier'].forEach(k=>Object.keys(al[k]).forEach(n=>renames.push({kind:k,from:n,to:fulfillResolve(al,k,n)})));
+  const by=_fulfillSettings.doc||{};
+  return {canEdit:_fulfillCanSettings(),readError:_fulfillSettings.error||'',notices,dirty:_fulfillSetDirty(),skipped:(_fulfillSetNotice||[]).map(fulfillSkippedMessage),
+    dispatched:rows('dispatched'),returns:rows('returns'),usageDays:u?u.days:null,renames,builtIn:!!cfg.fromDefaults,savedText:by.updatedAt?'Last saved '+_postexAgo(by.updatedAt)+(by.updatedBy?' by '+by.updatedBy:''):'',extras:typeof brgCanSee==='function'&&brgCanSee()};
+}
+const _fulfillSetKitActions={
+  openForm:rowId=>{   // today's Settings form; with a row id it is brought into view
+    _fulfillKitHandOff('settings');
+    if(rowId)setTimeout(()=>{const e=[...document.querySelectorAll('.fs-row')].find(x=>x.getAttribute('data-row')===rowId);if(e){e.scrollIntoView({block:'center'});const f=e.querySelector('input:not([disabled])');if(f)f.focus();}},0);
+  },
+  addRow:(list,afterId)=>{_fulfillKitHandOff('settings');window.fulfillSetAdd(list,afterId);},   // adds the empty row on today's form; nothing is saved until its Save changes
+  mountExtras:host=>{if(host&&typeof window.brgRenderBridgeCard==='function')window.brgRenderBridgeCard(host);},
+  unmountExtras:host=>{if(host&&typeof kitUnmount==='function')setTimeout(()=>{if(!host.isConnected)kitUnmount(host);},0);}   // not inside React's own commit
+};
+function _fulfillSetKitMount(){
+  const host=document.getElementById('fulfill-kit-host');
+  if(!host||_fulfillTab!=='settings')return;
+  kitMount(host,'CourierSettings',{vm:_fulfillSetKitModel(),actions:_fulfillSetKitActions},()=>{if(host.isConnected!==false){if(typeof kitUnmount==='function')kitUnmount(host);host.innerHTML=_fulfillOldBody();}},'Courier:settings');
 }

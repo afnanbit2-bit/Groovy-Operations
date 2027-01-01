@@ -18,7 +18,7 @@ by group (`core`, `store`, `fabric`, `prodops`, `courier`, `support`); their fil
 4. **Register.** Add `import <Screen> from '@/screens/<group>/<Screen>'` and the name inside `screens: { ... }` in YOUR `register.ts`. One name, one group.
 5. **Hook in the old page (the only edit to an existing file).** In the old page's own `js/<domain>.js`: build the model (`vm`) and the actions, then
    `kitMount(host, '<Screen>', { vm, actions }, drawOld, '<FlagKey>')`; guard with `kitEnabled('<FlagKey>')`; call `kitUnmount(host)` from every path that leaves
-   the screen; the old screen stays as the fallback. **One flag key per screen** (`'<Screen>'` or `'<Screen>:<view>'`). Edit only a `js/` file your group owns;
+   the screen; the old screen stays as the fallback. **One flag key per screen** (`'<Screen>'` or `'<Screen>:<view>'`). Two prefixes are not screen names: `'Courier:<tab>'` (js/fulfillment.js) and `'Bridge:<screen>'` (js/bridge.js). Edit only a `js/` file your group owns;
    if two groups need the same file, ask the shell thread first.
 6. **Tests.** `tests/kit-<screen>.test.js` (node: logic, model, source guards), `dev/emulator/<screen>-screen.js` (browser run, see below), screenshots
    and results under `/mnt/project-files/notes/<screen>-*`. Then run the registry test and the build (see "Test rules").

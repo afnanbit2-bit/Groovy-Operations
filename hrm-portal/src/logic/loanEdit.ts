@@ -59,3 +59,17 @@ export function loanTextPatch(live: Record<string, unknown>, input: { reason?: u
   if (note !== plnClean(live[nk])) patch[nk] = note
   return { ok: true, patch }
 }
+/** "6 months" for a calculated loan; "no fixed term" for an older manual loan, which never had a months figure (31 Dec 2026: the log said "undefined months"). */
+export function loanMonthsText(m: unknown): string {
+  const n = m === null || m === undefined || String(m).trim() === '' ? NaN : Number(m)
+  return Number.isFinite(n) && n > 0 ? `${n} months` : 'no fixed term'
+}
+/** The sentence the Activity Log keeps for an edit: the old figures and the new ones, for a terms edit or a (pending) figures edit; the changed field names otherwise.
+ *  `money` is the store's formatter; `live` is the loan as it was, `patch` what the edit wrote. A missing months figure reads "no fixed term", never "undefined". */
+export function loanEditSummary(kind: LoanEditKind, figures: boolean, live: Record<string, unknown>, patch: Record<string, unknown>, textKeys: string[], money: (n: unknown) => string): string {
+  if (kind === 'terms') {
+    return `terms: ${money(live.monthlyDeduction)}/month, ${loanMonthsText(live.calcMonths)}, ${money(live.remainingBalance)} owed → ${money(patch.monthlyDeduction ?? live.monthlyDeduction)}/month, ${loanMonthsText(patch.calcMonths ?? live.calcMonths)}, ${money(patch.remainingBalance ?? live.remainingBalance)} owed`
+  }
+  if (figures) return `${money(live.totalAmount)} over ${loanMonthsText(live.calcMonths)} → ${money(patch.totalAmount)} over ${loanMonthsText(patch.calcMonths)} · ${money(patch.monthlyDeduction)}/month`
+  return textKeys.join(', ')
+}
