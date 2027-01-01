@@ -316,7 +316,8 @@ export interface MonthRow {
   emq: { earlyEq: number; missingOutEq: number; has: boolean; unread: boolean }
   totalDeductDays: number
   deduction: number
-  netEst: number
+  /** null = paid by piece (pay type 'piecesimple'): no estimate is made from the basic salary */
+  netEst: number | null
   tone: '' | 'red' | 'amber'
 }
 /** The row maths of _renderAttendanceMonthly. */
@@ -336,7 +337,7 @@ export function monthRows(employees: Rec[], byEmp: Record<string, Tallied>, poli
       const totalDeductDays = (s.absent || 0) + lateAbsentEquiv + emq.earlyEq + emq.missingOutEq
       const dailyRate = (e.basicSalary || 0) / wd
       const deduction = Math.round(totalDeductDays * dailyRate)
-      const netEst = Math.max(0, Math.round((e.basicSalary || 0) - deduction - (e.advanceBalance || 0) - (e.loanMonthlyDeduction || 0)))
+      const netEst = e.payType === 'piecesimple' ? null : Math.max(0, Math.round((e.basicSalary || 0) - deduction - (e.advanceBalance || 0) - (e.loanMonthlyDeduction || 0)))
       let tone: MonthRow['tone'] = ''
       if ((s.absent || 0) > 3) tone = 'red'
       else if ((s.late || 0) >= Math.max(1, latesPerDay - 1)) tone = 'amber'

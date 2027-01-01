@@ -1942,7 +1942,7 @@ function _psPieceNum(v) { v = Math.round(Number(v)); return isFinite(v) ? v : 0;
 function _psPieceRows(doc, P, w) {
   var rows = [];
   var lines = Array.isArray(P.lines) ? P.lines : [];
-  var cap = P.simple === true ? 8 : 4;     // simple piece pay (variant lines) shows 8 lines, the cutting masters' 4
+  var cap = 4;     // the cutting masters' gate-pass lines (simple piece pay has its own rows: _psSimpleRows, every line)
   lines.slice(0, cap).forEach(function (l) {
     l = l && typeof l === 'object' ? l : {};
     var p = _psPieceNum(l.ratePaisa);
@@ -1956,7 +1956,51 @@ function _psPieceRows(doc, P, w) {
   if (restN > 0) rows.push(['+ ' + restN + ' more line' + (restN === 1 ? '' : 's'), restAmt]);
   var a = P.adjustment && typeof P.adjustment === 'object' ? P.adjustment : null;
   if (a && _psPieceNum(a.amount) !== 0) rows.push([_psClipLine(doc, 'Adjustment: ' + (_psLatin(a.reason, 80) || 'owner'), w), _psPieceNum(a.amount)]);
-  return rows.length ? rows : [[P.simple === true ? 'No pieces entered' : 'No gate passes this week', 0]];
+  return rows.length ? rows : [['No gate passes this week', 0]];
+}
+/* Simple piece pay (data.piece.simple): one entry per line, EVERY line, the variant name in FULL (wrapped over as many lines as it needs, never cut) and then
+   "pieces x price/pc". A name this engine cannot draw (Arabic-script/Urdu, or any letter outside the Latin range of the embedded Aptos font) is printed as
+   "Variant N" (N = the line number) and never as a made-up label, so two variants can never look the same. A payslip of PKR 0 carries its reason as a last entry.
+   Returns [{lines:[text...], amount:number|null}]. The caller has NOT set the font: it is set here, because the widths depend on it. */
+var _PS_DRAWABLE = /^[\u0020-\u007E\u00A0-\u024F\u2010-\u2027]*$/;
+function _psDrawableName(v) {
+  var t = String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t && _PS_DRAWABLE.test(t) ? t : '';
+}
+function _psWrapAll(doc, text, w) {
+  var out = [], words = String(text).split(' '), cur = '';
+  for (var i = 0; i < words.length; i++) {
+    var wd = words[i];
+    var nx = cur ? cur + ' ' + wd : wd;
+    if (doc.getTextWidth(nx) <= w) { cur = nx; continue; }
+    if (cur) { out.push(cur); cur = ''; }
+    while (wd && doc.getTextWidth(wd) > w) {           // one very long word: broken at the width, every character kept
+      var k = wd.length;
+      while (k > 1 && doc.getTextWidth(wd.slice(0, k)) > w) k--;
+      out.push(wd.slice(0, k)); wd = wd.slice(k);
+    }
+    cur = wd;
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [''];
+}
+function _psSimpleRows(doc, P, w) {
+  _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
+  var rows = [];
+  (Array.isArray(P.lines) ? P.lines : []).forEach(function (l, i) {
+    l = l && typeof l === 'object' ? l : {};
+    var n = _psPieceNum(l.n) > 0 ? _psPieceNum(l.n) : i + 1;
+    var nm = _psDrawableName(l.articleCode) || ('Variant ' + n);
+    var rate = typeof l.rateText === 'string' && /^[0-9]+\.[0-9]{2,4}$/.test(l.rateText) ? l.rateText
+      : Math.floor(_psPieceNum(l.ratePaisa) / 100) + '.' + ('0' + (_psPieceNum(l.ratePaisa) % 100)).slice(-2);
+    var lines = _psWrapAll(doc, nm, w);
+    lines.push(_psPieceNum(l.qty).toLocaleString('en-US') + ' x ' + rate + '/pc');
+    rows.push({ lines: lines, amount: _psPieceNum(l.amount) });
+  });
+  if (!rows.length) rows.push({ lines: ['No pieces entered'], amount: 0 });
+  var zr = P.zeroReason ? (_psDrawableName(P.zeroReason) || 'typed in the app') : '';
+  if (zr) rows.push({ lines: _psWrapAll(doc, 'Reason for PKR 0: ' + zr, w), amount: null });
+  return rows;
 }
 function _psPieceSummary(P) {
   var rows = [['Piece earnings', _psPieceNum(P.gross)]];
@@ -2078,59 +2122,98 @@ function _renderPayslip(doc, data) {
   var earnings = data.earnings || [['Basic Salary', data.basicSalary || 0]];
   // Phase E: a piece payslip (data.piece, a key only a piece payslip carries) lists its pieces; everyone else is exactly as before
   var pieceBlock = (data.piece && typeof data.piece === 'object' && !Array.isArray(data.piece)) ? data.piece : null;
-  if (pieceBlock) earnings = _psPieceRows(doc, pieceBlock, colW * 2 - 110);
+  var simpleRows = (pieceBlock && pieceBlock.simple === true) ? _psSimpleRows(doc, pieceBlock, colW * 2 - 110) : null;
+  if (simpleRows) earnings = simpleRows.map(function (r) { return [r.lines[0], r.amount]; });
+  else if (pieceBlock) earnings = _psPieceRows(doc, pieceBlock, colW * 2 - 110);
   var deductions = data.deductions || [];
   var maxRows = Math.max(earnings.length, deductions.length);
 
-  // Table header
+  // Table header (a function: a simple-piece payslip that runs onto a second page draws it again there; every other payslip draws it once, as it always did)
   var headH = 24;
-  doc.setFillColor(shade[0], shade[1], shade[2]);
-  doc.rect(L, y, W, headH, 'F');
-  doc.setDrawColor(line[0], line[1], line[2]);
-  doc.setLineWidth(0.25);
-  doc.rect(L, y, W, headH, 'S');
+  var drawTableHead = function (yy, more) {
+    doc.setFillColor(shade[0], shade[1], shade[2]);
+    doc.rect(L, yy, W, headH, 'F');
+    doc.setDrawColor(line[0], line[1], line[2]);
+    doc.setLineWidth(0.25);
+    doc.rect(L, yy, W, headH, 'S');
 
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#14532D');
-  doc.text('Earnings', L + 6, y + 15);
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#14532D');
-  doc.text('Amount (PKR)', L + colW - 6, y + 15, { align: 'right' });
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#14532D');
+    doc.text(more ? 'Earnings (continued)' : 'Earnings', L + 6, yy + 15);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#14532D');
+    doc.text('Amount (PKR)', L + colW - 6, yy + 15, { align: 'right' });
 
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#991B1B');
-  doc.text('Deductions', L + colW * 2 + 6, y + 15);
-  _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#991B1B');
-  doc.text('Amount (PKR)', L + W - 6, y + 15, { align: 'right' });
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#991B1B');
+    doc.text('Deductions', L + colW * 2 + 6, yy + 15);
+    _setFont(doc, PRINT_FONTS.bodyRegular, 'bold', PRINT_SIZES.bodySmall, '#991B1B');
+    doc.text('Amount (PKR)', L + W - 6, yy + 15, { align: 'right' });
+  };
+  drawTableHead(y, false);
 
   // Vertical separator
   doc.setDrawColor(line[0], line[1], line[2]);
   doc.setLineWidth(0.5);
-  doc.line(L + colW * 2, y, L + colW * 2, y + headH + maxRows * rowH);
+  var rowHeight = function (i) {
+    if (!simpleRows || i >= simpleRows.length) return rowH;
+    return Math.max(rowH, 10 + simpleRows[i].lines.length * 11);
+  };
+  var pageLimit = PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom - 14;
+  var segTop = y;
+  if (!simpleRows) doc.line(L + colW * 2, y, L + colW * 2, y + headH + maxRows * rowH);
 
   y += headH;
 
   for (var i = 0; i < maxRows; i++) {
+    var rh = rowHeight(i);
+    if (simpleRows && y + rh > pageLimit) {            // a simple-piece payslip with more lines than the page holds: a second page, header again, nothing cut
+      doc.setDrawColor(line[0], line[1], line[2]);
+      doc.setLineWidth(0.5);
+      doc.line(L + colW * 2, segTop, L + colW * 2, y);
+      doc.addPage();
+      y = PRINT_LAYOUT.marginTop;
+      drawTableHead(y, true);
+      segTop = y;
+      y += headH;
+    }
     doc.setFillColor(white[0], white[1], white[2]);
-    doc.rect(L, y, W, rowH, 'F');
+    doc.rect(L, y, W, rh, 'F');
     doc.setDrawColor(line[0], line[1], line[2]);
     doc.setLineWidth(0.25);
-    doc.rect(L, y, colW * 2, rowH, 'S');
-    doc.rect(L + colW * 2, y, colW * 2, rowH, 'S');
+    doc.rect(L, y, colW * 2, rh, 'S');
+    doc.rect(L + colW * 2, y, colW * 2, rh, 'S');
 
     if (i < earnings.length) {
       _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
-      doc.text(String(earnings[i][0] || ''), L + 6, y + 14);
-      doc.text((Number(earnings[i][1]) || 0).toLocaleString('en-PK'), L + colW * 2 - 6, y + 14, { align: 'right' });
+      if (simpleRows) {
+        for (var ln = 0; ln < simpleRows[i].lines.length; ln++) doc.text(String(simpleRows[i].lines[ln]), L + 6, y + 14 + ln * 11);
+        if (simpleRows[i].amount !== null) doc.text((Number(earnings[i][1]) || 0).toLocaleString('en-PK'), L + colW * 2 - 6, y + 14, { align: 'right' });
+      } else {
+        doc.text(String(earnings[i][0] || ''), L + 6, y + 14);
+        doc.text((Number(earnings[i][1]) || 0).toLocaleString('en-PK'), L + colW * 2 - 6, y + 14, { align: 'right' });
+      }
     }
     if (i < deductions.length) {
       _setFont(doc, PRINT_FONTS.bodyRegular, 'normal', PRINT_SIZES.body, PRINT_COLORS.text);
       doc.text(String(deductions[i][0] || ''), L + colW * 2 + 6, y + 14);
       doc.text((Number(deductions[i][1]) || 0).toLocaleString('en-PK'), L + W - 6, y + 14, { align: 'right' });
     }
-    y += rowH;
+    y += rh;
+  }
+  if (simpleRows) {
+    doc.setDrawColor(line[0], line[1], line[2]);
+    doc.setLineWidth(0.5);
+    doc.line(L + colW * 2, segTop, L + colW * 2, y);
   }
 
   // Phase D: the itemised purchases (only a payslip made with them carries data.purchases; any other draws nothing here)
   if (data.purchases && typeof data.purchases === 'object' && !Array.isArray(data.purchases)) {
     y = _psPurchasesBlock(doc, data, y, L, W);
+  }
+  // A simple-piece payslip keeps its totals together: the time block, the earnings summary, the NET PAYABLE band, the paid line and the footer all go on the page where the
+  // lines end, or all of them on a new one (never the net on one page and its lines on another with the band cut in two).
+  if (simpleRows) {
+    var sumN = _psPieceSummary(pieceBlock).length;
+    var needBelow = 10 + 74 + 6 + (8 + (sumN + 1) * 18 + 10) + 8 + 48 + ((data.status === 'paid' && data.paidOn) ? 22 : 0) + 20;
+    if (y + needBelow > PRINT_LAYOUT.pageHeight - PRINT_LAYOUT.marginBottom - 40) { doc.addPage(); y = PRINT_LAYOUT.marginTop - 10; }
   }
   doc.__groovyY = y;
 

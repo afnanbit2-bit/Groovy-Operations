@@ -335,7 +335,7 @@ const hist = (c: Record<string, any>) => (Array.isArray(c.edits) ? c.edits.lengt
               <td class="r">{{ r.s.late }}</td><td class="r">{{ r.lateAbsentEquiv }}</td>
               <td class="r">{{ r.s.absent }}<span v-if="r.s.leavePaid" class="sb-chip" style="margin-left: 4px">{{ r.s.leavePaid }} leave</span><span v-if="r.s.leaveAuto" class="sb-chip" style="margin-left: 4px">{{ r.s.leaveAuto }} taken automatically</span></td>
               <template v-if="showEm"><td class="r">{{ r.s.early ?? 0 }}</td><td class="r">{{ r.s.missingOut ?? 0 }}</td><td class="r">{{ r.emq.earlyEq + r.emq.missingOutEq }}</td></template>
-              <td class="r">{{ fmtN(r.deduction) }}</td><td class="r">{{ fmtN(r.netEst) }}</td>
+              <td class="r">{{ fmtN(r.deduction) }}</td><td class="r">{{ r.netEst === null ? 'Paid by piece' : fmtN(r.netEst) }}</td>
             </tr>
           </tbody></table></div>
         <section class="kcard"><div class="kch"><b>Missing punch-outs and early leaves</b></div><div class="kcb" data-testid="out-card">

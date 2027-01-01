@@ -440,7 +440,9 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
       const a = live.attendance
       if (a && a.tracked && Array.isArray(a.failedDays) && a.failedDays.length) throw _pindErr('att-unread', 'Attendance could not be read for some days when this payslip was made. Save it again (Recalculate) before approving.')
       const dd = live.deductionDetail
-      if ((live.payType === 'piece') !== false) throw _pindErr('stale', 'This payslip changed type while you were approving it. Reload the page.')
+      // neither kind of piece payslip is approved here (the main app does it): a slip that became one, or a person who is one now, since this page loaded
+      // (the person's own type is judged for the simple kind only, as js/payroll-individual.js _pindApprove does: an old-style piece person keeps the behaviour it had)
+      if (live.payType === 'piece' || live.payType === 'piecesimple' || e.payType === 'piecesimple') throw _pindErr('stale', 'This payslip changed type while you were approving it. Reload the page.')
       // overtime on the draft must be what the days give now: with overtime not counting for the period, the draft must hold none
       if ((Math.round(Number(live.overtimePay) || 0)) !== 0 || (Math.round(Number(live.overtimeMinutes) || 0)) !== 0)
         throw _pindErr('changed', 'The overtime for this period changed since this payslip was made (a day was approved, reduced or rejected) — recalculate it before approving.')

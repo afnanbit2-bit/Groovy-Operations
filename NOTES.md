@@ -2065,6 +2065,21 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
+## Simple piece pay: review fixes (1 Jan 2027, branch claude/piece-simple-fixes-m4x9, draft PR, sw v624)
+### Goal
+- Fix confirmed problems from two reviews of PR 351 (A1-A6, B1-B4). Separate from PR 353 (loan/grade basis, not merged).
+### Decisions
+- price4 (1/10,000 rupee) stored only for 3-4 decimals: old lines byte-identical; per-dozen unit NOT built (no form change).
+- Zero-pay reason typed, 5-200 chars, stored as `zeroPayReason` only when gross 0. Warnings (dup, large) never block; Approve asks twice.
+- Exit: piece pay typed by the owner (no basic to prorate). A5: owner-only manual grade select (`paygradeBasis:'manual'`), 353 has no manual path.
+- B4 fixed->old piece draft was approvable: now `stale`. Other switches already refused.
+### Files touched
+- js/payroll-core.js, payroll-individual.js, payslip-screen.js, print-engine.js, hrm.js (HRM), hrm-exit.js (HRM), portal exits.ts, ExitSettlement.vue, payrollWriter.ts, payslip.ts, payslipDoc.ts, PayslipDialog.vue, registry.ts, attendance.ts, Attendance.vue; tests piece-simple-fixes, pieceSimpleFixes.test.ts.
+### Gotchas
+- No rules change (payslips/employees have no field allow-list). HRM files need Afnan's review. New small UI (reason box, warnings, manual grade, exit piece-pay fields) needs Ammar's mock OK.
+### Next
+- Draft PR; merge 353 afterwards -> merge main, bump sw past both.
+
 ### Grade and loan basis of a `piecesimple` person (1 Jan 2027, sw v615; Ammar approved)
 - Basis = AVERAGE monthly gross of the person's last 3 to 6 PAID `piecesimple` slips, at least 3. Fewer than 3: kind `stored` (stored grade kept, no policy loan, the loan screen says at least 3 paid piece-rate payslips are needed). Draft, approved, rejected, other-type and duplicate-id slips never count; the newest 6 by periodEnd are used.
 - Monthly figure: monthly slip x1, 15-day (`fortnightly`) x2, weekly x52/12 (the `_payProrate` convention: fortnightly is two a month in this app, not 26 a year). One pure function, `ppolSimplePieceBasis(paidSlips)` in js/payroll-policy.js; exact whole-number working in thirds of a rupee, ONE rounding at the end, half up. Returns `{amount|null, slips, slipIds}`.

@@ -17,7 +17,7 @@ export const HEXIT_CHECK=[
   {key:'keys',label:'Keys / locker returned'},
   {key:'other',label:'Other (write what in the note)'}
 ];
-export const HEXIT_REASON_MIN=5,HEXIT_REASON_MAX=300,HEXIT_NOTE_MIN=10,HEXIT_NOTE_MAX=300,HEXIT_ITEM_NOTE_MAX=200,HEXIT_AUDIT_MAX=80;
+export const HEXIT_PIECE_MAX=10000000,HEXIT_REASON_MIN=5,HEXIT_REASON_MAX=300,HEXIT_NOTE_MIN=10,HEXIT_NOTE_MAX=300,HEXIT_ITEM_NOTE_MAX=200,HEXIT_AUDIT_MAX=80;
 export const HEXIT_POLICY_KEYS=['exitActive','exitNoticeDays','gratuityRule'];
 
 export function hexitCan(u){return HEXIT_USERS.indexOf(String(u==null?'':u))>=0;}
@@ -294,21 +294,27 @@ function _hexitHalf(v){const n=Number(v);return isFinite(n)?Math.round(n*2)/2:Na
 
 /* hexitSettle(inp) -> {ok, errors, warnings, figures}. PURE: no clock, no Firestore, no DOM. inp = {basic, workingDays, payFrom, lastWorkingDay, unpaidDays, unpaidNote,
    advanceBalance, loanBalance, otherDeduction, otherNote, joinDate, holidays:[YYYY-MM-DD], gratuity:[{minYears,daysPerYear}]}. `holidays` the public-holiday days (never counted as paid days).
-   `gratuity` is the policy table (empty = none). */
+   `gratuity` is the policy table (empty = none).
+   SIMPLE PIECE PAY (inp.pieceSimple === true, a person paid 'piecesimple'): no basic and no daily rate, so the pay for the unpaid days is TYPED: inp.piecePay (whole rupees, 0 to
+   HEXIT_PIECE_MAX) with inp.pieceNote (what it covers, at least HEXIT_REASON_MIN characters when the amount is above 0). The days only decide which payslips conflict; unpaid days and
+   gratuity do not apply. Same as js/hrm-exit.js; every other person goes through exactly the code it always did. */
 export function hexitSettle(inp){
   const o=inp&&typeof inp==='object'?inp:{};
   const errors=[],warnings=[];
-  const basic=Number(o.basic),wd=Math.max(1,Math.floor(Number(o.workingDays))||26);
-  if(!isFinite(basic)||basic<=0)errors.push('There is no basic salary on the employee record, so the pending salary cannot be worked out.');
+  const simple=o.pieceSimple===true;
+  const basic=simple?0:Number(o.basic),wd=Math.max(1,Math.floor(Number(o.workingDays))||26);
+  if(!simple&&(!isFinite(basic)||basic<=0))errors.push('There is no basic salary on the employee record, so the pending salary cannot be worked out.');
   if(!_hexitIsDay(o.lastWorkingDay))errors.push('The last working day is not a real day.');
   if(!_hexitIsDay(o.payFrom))errors.push('Pick the first day that is not yet paid.');
   else if(_hexitIsDay(o.lastWorkingDay)&&o.payFrom>_hexitAdd(o.lastWorkingDay,1))errors.push('The first unpaid day is after the last working day.');
   const noPending=_hexitIsDay(o.payFrom)&&_hexitIsDay(o.lastWorkingDay)&&o.payFrom>o.lastWorkingDay;
   const rate=isFinite(basic)&&basic>0?basic/wd:0;                        // never rounded before it is multiplied (the payroll rule)
-  const payable=noPending?0:(errors.length?0:hexitCountPayDays(o.payFrom,o.lastWorkingDay,wd,o.holidays));
+  const payable=simple?0:(noPending?0:(errors.length?0:hexitCountPayDays(o.payFrom,o.lastWorkingDay,wd,o.holidays)));
   let unpaid=0;
   const rawU=o.unpaidDays;
-  if(rawU!==undefined&&rawU!==null&&rawU!==''){
+  if(simple){
+    if(rawU!==undefined&&rawU!==null&&rawU!==''&&Number(rawU)!==0)errors.push('Unpaid days do not apply to piece pay: type the pay for the pieces instead.');
+  }else if(rawU!==undefined&&rawU!==null&&rawU!==''){
     unpaid=_hexitHalf(rawU);
     if(!isFinite(unpaid)||unpaid<0)errors.push('Unpaid days must be 0 or more.');
     else if(unpaid!==Number(rawU))errors.push('Unpaid days go in halves (0.5).');
@@ -317,12 +323,26 @@ export function hexitSettle(inp){
   const unpaidNote=_hexitClean(o.unpaidNote);
   if(unpaid>0&&unpaidNote.length<HEXIT_REASON_MIN)errors.push('Say why these days are unpaid (at least '+HEXIT_REASON_MIN+' characters).');
   const paidDays=Math.max(0,payable-(isFinite(unpaid)?unpaid:0));
-  const pendingSalary=_hexitRupees(rate*paidDays);
+  let pendingSalary=simple?0:_hexitRupees(rate*paidDays);
+  let pieceNote='';
+  if(simple){
+    const rawP=o.piecePay,tp=typeof rawP==='string'?rawP.trim():rawP;
+    if(tp===undefined||tp===null||tp==='')errors.push('Type the pay for the pieces cut in the unpaid days (whole rupees, 0 if there is none).');
+    else{
+      const v=typeof tp==='number'?tp:(/^[0-9]{1,9}$/.test(String(tp))?Number(tp):NaN);
+      if(!Number.isSafeInteger(v)||v<0||v>HEXIT_PIECE_MAX)errors.push('The pay for the pieces must be a whole number of rupees from 0 to '+HEXIT_PIECE_MAX+'.');
+      else if(noPending&&v>0)errors.push('The first unpaid day is after the last working day, so there is nothing to pay: type 0.');
+      else pendingSalary=v;
+    }
+    pieceNote=_hexitClean(o.pieceNote);
+    if(pendingSalary>0&&pieceNote.length<HEXIT_REASON_MIN)errors.push('Say what the piece pay is for: the pieces cut and the price (at least '+HEXIT_REASON_MIN+' characters).');
+  }
   // gratuity: only from the policy table
   const rows=Array.isArray(o.gratuity)?o.gratuity:[];
   const years=hexitYearsOfService(o.joinDate,o.lastWorkingDay);
   const grat={enabled:rows.length>0,years,minYears:0,daysPerYear:0,amount:0,note:''};
-  if(!grat.enabled)grat.note='No gratuity rule is set in the policy, so none is paid.';
+  if(simple&&grat.enabled)grat.note='Paid by piece: there is no daily rate, so no gratuity is worked out here. Decide it separately.';
+  else if(!grat.enabled)grat.note='No gratuity rule is set in the policy, so none is paid.';
   else if(!_hexitIsDay(o.joinDate))grat.note='There is no join date on the employee record, so gratuity cannot be worked out.';
   else{
     let hit=null;
@@ -349,12 +369,14 @@ export function hexitSettle(inp){
   if(adv0>advRec)warnings.push('Advance balance '+(adv0-advRec)+' is more than the settlement can recover and stays OUTSTANDING.');
   if(loan0>loanRec)warnings.push('Loan balance '+(loan0-loanRec)+' is more than the settlement can recover and stays OUTSTANDING.');
   if(grat.amount>0||grat.enabled)warnings.push('Gratuity follows the policy table only. Confirm with the accountant before paying.');
+  if(simple&&pendingSalary>0)warnings.push('The piece pay is typed by hand: check it against the piece count and the price before approving.');
   const figures={payFrom:String(o.payFrom||''),payTo:String(o.lastWorkingDay||''),basic:isFinite(basic)?basic:0,workingDays:wd,dailyRate:Math.round(rate*100)/100,
     calendarDays:noPending||errors.length&&!_hexitIsDay(o.payFrom)?0:(_hexitIsDay(o.payFrom)&&_hexitIsDay(o.lastWorkingDay)&&o.payFrom<=o.lastWorkingDay?_hexitNum(o.lastWorkingDay)-_hexitNum(o.payFrom)+1:0),
     payableDays:payable,unpaidDays:isFinite(unpaid)?unpaid:0,unpaidNote:unpaid>0?unpaidNote:'',pendingSalary,
     gratuity:grat,gross,
     advance:{balance:adv0,recovered:advRec,outstanding:adv0-advRec},loan:{balance:loan0,recovered:loanRec,outstanding:loan0-loanRec},
     other:{amount:other,note:other>0?otherNote:''},deductions:advRec+loanRec+other,net};
+  if(simple)figures.pieceSimple={pay:pendingSalary,note:pendingSalary>0?pieceNote:''};          // only a simple-piece settlement carries this key
   return{ok:errors.length===0,errors,warnings,figures};
 }
 
@@ -362,7 +384,8 @@ export function hexitSettle(inp){
 export function hexitSettlementLines(f){
   f=f||{};
   const L=[];
-  L.push({label:'Pending salary',detail:f.payableDays+' day(s) from '+f.payFrom+' to '+f.payTo+(f.unpaidDays>0?' ('+f.unpaidDays+' unpaid)':'')+' at '+f.dailyRate+' per day',amount:f.pendingSalary,kind:'earn'});
+  if(f.pieceSimple)L.push({label:'Piece pay',detail:'Pieces cut up to '+f.payTo+(f.pieceSimple.note?': '+f.pieceSimple.note:''),amount:f.pendingSalary,kind:'earn'});
+  else L.push({label:'Pending salary',detail:f.payableDays+' day(s) from '+f.payFrom+' to '+f.payTo+(f.unpaidDays>0?' ('+f.unpaidDays+' unpaid)':'')+' at '+f.dailyRate+' per day',amount:f.pendingSalary,kind:'earn'});
   if(f.gratuity&&f.gratuity.amount>0)L.push({label:'Gratuity',detail:f.gratuity.note,amount:f.gratuity.amount,kind:'earn'});
   L.push({label:'Gross settlement',detail:'',amount:f.gross,kind:'sub'});
   if(f.advance&&f.advance.balance>0)L.push({label:'Less: advance recovered',detail:'balance '+f.advance.balance+(f.advance.outstanding>0?', still outstanding '+f.advance.outstanding:''),amount:-f.advance.recovered,kind:'deduct'});
@@ -424,12 +447,14 @@ export function hexitPrepareBuild(prev,input,by,byName,at,ctx){
   const o=input&&typeof input==='object'?input:{};
   const conflicts=hexitSlipConflicts(ctx.slips,o.payFrom,prev.lastWorkingDay);
   if(conflicts.length){const c=conflicts[0];return{error:'A '+c.status+' payslip ('+c.start+' to '+c.end+') already covers days the settlement would pay, so they would be paid twice. Start the settlement the day after it, or deal with that payslip first.'};}
+  const simple=emp.payType==='piecesimple';                       // simple piece pay: the pay is typed (piecePay, pieceNote), the basic on the record is not used
   const r=hexitSettle({basic:emp.basicSalary,workingDays:ctx.workingDays,payFrom:o.payFrom,lastWorkingDay:prev.lastWorkingDay,unpaidDays:o.unpaidDays,unpaidNote:o.unpaidNote,
     advanceBalance:emp.advanceBalance,loanBalance:emp.loanBalance,otherDeduction:o.otherDeduction,otherNote:o.otherNote,joinDate:emp.joinDate,
-    holidays:ctx.holidays,gratuity:pol.gratuity});
+    holidays:ctx.holidays,gratuity:pol.gratuity,pieceSimple:simple,piecePay:o.piecePay,pieceNote:o.pieceNote});
   if(!r.ok)return{error:r.errors[0],errors:r.errors};
   const settlement={state:'prepared',net:r.figures.net,figures:r.figures,warnings:r.warnings,
-    input:{payFrom:String(o.payFrom),unpaidDays:r.figures.unpaidDays,unpaidNote:r.figures.unpaidNote,otherDeduction:r.figures.other.amount,otherNote:r.figures.other.note},
+    input:Object.assign({payFrom:String(o.payFrom),unpaidDays:r.figures.unpaidDays,unpaidNote:r.figures.unpaidNote,otherDeduction:r.figures.other.amount,otherNote:r.figures.other.note},
+      simple?{piecePay:r.figures.pieceSimple.pay,pieceNote:r.figures.pieceSimple.note}:{}),
     policy:{workingDays:r.figures.workingDays,gratuity:pol.gratuity},
     preparedBy:String(by),preparedByName:String(byName||'').slice(0,60),preparedAt:Number(at)||0,approvedBy:'',approvedByName:'',approvedAt:0};
   const data=_hexitStamp(prev,{settlement},_hexitAuditRow('settlement:prepare','Net '+r.figures.net,by,byName,at),at);

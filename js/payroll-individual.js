@@ -270,6 +270,7 @@ async function pindOtTxSummary(tx,ot,eLive){
   }
   return hshiftOtSummary(eLive,ot.otDays,map,hshiftPolicy(ot.raw),{unread:ot.unread,workingDays:ot.wd});
 }
+const PIND_ZERO_PAY_TEXT='This payslip pays PKR 0. Type the reason first (why nothing is paid), then approve it: a paid payslip locks the period.';
 const PIND_OT_UNREAD_TEXT='Overtime could not be read for this period (a punch day or the approvals did not load), so none is paid on this draft. Save it as a draft, then try again later: it cannot be approved on a guess.';
 
 // ── approve what you saw ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -407,6 +408,7 @@ async function _pindSave(empId,periodStart,input,opts){
       existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
       piece?{piece:Object.assign({},piece.ctx,{adjustment:adjRes.adjustment})}:{},otSum?{overtime:otSum}:{}));
     if(r.problems&&r.problems.length)throw _pindErr(r.problems[0].code,r.problems[0].message);
+    if(approve&&isSimple&&pcoreSimpleNeedsZeroReason(r))throw _pindErr('zero-pay-reason',PIND_ZERO_PAY_TEXT);      // a payslip of PKR 0 is approved only with a typed reason
     // Approve what the approver SAW: the screen sends the money it displayed; if the figures worked out here (from the employee record,
     // attendance and policy as they are now) differ, nothing is approved and the screen shows the new figures (review A2).
     if(approve&&opts.seen&&typeof opts.seen==='object'){
@@ -492,9 +494,11 @@ async function _pindApprove(slipId,opts){
     const dd=live.deductionDetail,e=eSnap.data();
     if((live.payType==='piece')!==!!piece)throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
     if((live.payType==='piecesimple')!==(e.payType==='piecesimple'))throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
+    if((live.payType==='piece')!==(e.payType==='piece'))throw _pindErr('stale','This person\'s pay type changed after this payslip was made. Save it again (Recalculate) before approving.');
     if(live.payType==='piecesimple'){      // simple piece pay: the stored lines must still add up to the pay they carry
       const sp=pcoreSimplePieceLines(live.pieceSimpleLines);
       if(!sp.ok||sp.gross!==Math.round(Number(live.pieceSimpleGross))||sp.gross!==Math.round(Number(live.grossSalary)))throw _pindErr('changed','The piece lines on this payslip do not add up to its pay — recalculate it before approving.');
+      if(pcoreSimpleNeedsZeroReason(live))throw _pindErr('zero-pay-reason',PIND_ZERO_PAY_TEXT);
     }
     if(piece){
       const why=pindPieceTxCheck(piece,pieceCur,Object.assign({},emp0,e,{_id:empId}));
@@ -1503,11 +1507,14 @@ function pindPiecePdfData(slip){
     passCount:Array.isArray(slip.piecePassIds)?slip.piecePassIds.length:0};
 }
 
-/* Simple piece pay ('piecesimple'): the payslip's variant lines in the shape the print engine's piece block draws (data.piece with simple:true; the engine
-   prints the first 8 lines, then one row for the rest). null for any other payslip. */
+/* Simple piece pay ('piecesimple'): the payslip's variant lines in the shape the print engine's piece block draws (data.piece with simple:true). EVERY line goes
+   across with its FULL name (the engine wraps it, flows onto a second page when needed, and prints "Variant N" for a name its font cannot draw); price as text
+   (rateText, up to 4 decimals). zeroReason = the typed reason of a payslip of PKR 0. null for any other payslip. */
 function pindSimplePiecePdfData(slip){
   if(!slip||slip.payType!=='piecesimple'||!Array.isArray(slip.pieceSimpleLines))return null;
   const n=v=>Math.round(Number(v)||0);
-  const lines=slip.pieceSimpleLines.filter(l=>l&&typeof l==='object').map(l=>({articleCode:String(l.variant||'').slice(0,20),unit:'piece',ratePaisa:n(l.pricePaisa),qty:n(l.qty),amount:n(l.amount)}));
-  return{simple:true,lines:lines.slice(0,30),more:0,moreAmount:0,gross:n(slip.pieceSimpleGross!==undefined?slip.pieceSimpleGross:slip.grossSalary),adjustment:null,unrated:0,flags:[],passCount:0};
+  const lines=slip.pieceSimpleLines.filter(l=>l&&typeof l==='object').map((l,i)=>({n:i+1,articleCode:String(l.variant||''),unit:'piece',ratePaisa:n(l.pricePaisa),rateText:pcoreSimplePriceText(l),qty:n(l.qty),amount:n(l.amount)}));
+  const out={simple:true,lines,more:0,moreAmount:0,gross:n(slip.pieceSimpleGross!==undefined?slip.pieceSimpleGross:slip.grossSalary),adjustment:null,unrated:0,flags:[],passCount:0};
+  if(typeof slip.zeroPayReason==='string'&&slip.zeroPayReason.trim())out.zeroReason=slip.zeroPayReason.trim().slice(0,200);
+  return out;
 }

@@ -61,7 +61,7 @@ module.exports=async function(){
     bad('a quantity over the limit',[L('A',1000001,'5')],'piecesimple-qty');
     bad('a missing quantity on a row that has a name',[L('A','','5')],'piecesimple-qty');
     bad('a negative price',[L('A',1,'-5')],'piecesimple-price');
-    bad('a price with 3 decimals',[L('A',1,'1.234')],'piecesimple-price');
+    bad('a price with 5 decimals',[L('A',1,'1.23456')],'piecesimple-price');
     bad('a text price',[L('A',1,'five')],'piecesimple-price');
     bad('an infinite price',[L('A',1,Infinity)],'piecesimple-price');
     bad('a NaN price',[L('A',1,NaN)],'piecesimple-price');
@@ -162,15 +162,15 @@ module.exports=async function(){
   {
     const src=fs.readFileSync(path.join(ROOT,'js','payroll-individual.js'),'utf8');
     const a=src.indexOf('function pindSimplePiecePdfData'),body=src.slice(a,src.indexOf('\n}\n',a)+3);
-    const ctx=vm.createContext({});vm.runInContext(body+';this.f=pindSimplePiecePdfData;',ctx);
+    const ctx=vm.createContext({pcoreSimplePriceText:F.pcoreSimplePriceText});vm.runInContext(body+';this.f=pindSimplePiecePdfData;',ctx);
     const d=slip(EMP(),[L('Hoodie',100,'10'),L('Tee',200,'5')]);
     const out=ctx.f(d);
     s.eq('simple:true, two lines, gross 2000',J([out.simple,out.lines.length,out.gross]),J([true,2,2000]));
-    s.eq('a line is the variant, price in paisa, pieces and amount',J(out.lines[0]),J({articleCode:'Hoodie',unit:'piece',ratePaisa:1000,qty:100,amount:1000}));
+    s.eq('a line is its number, the FULL variant, the price (paisa and text), pieces and amount',J(out.lines[0]),J({n:1,articleCode:'Hoodie',unit:'piece',ratePaisa:1000,rateText:'10.00',qty:100,amount:1000}));
     s.eq('null for a fixed payslip',ctx.f({payType:'fixed'}),null);
     s.eq('null for a slip with no lines array',ctx.f({payType:'piecesimple'}),null);
     const pe=fs.readFileSync(path.join(ROOT,'js','print-engine.js'),'utf8');
-    s.ok('the print engine draws simple lines in the piece block (8 lines, then "+N more")',/P\.simple === true \? 8 : 4/.test(pe));
+    s.ok('the print engine draws EVERY simple line (_psSimpleRows), not 8 then "+N more"',/function _psSimpleRows/.test(pe)&&!/P\.simple === true \? 8 : 4/.test(pe));
     const hr=fs.readFileSync(path.join(ROOT,'js','hrm.js'),'utf8');
     s.ok('hrm.js hands a piecesimple payslip to the print data',/slip\.payType==='piecesimple'&&typeof pindSimplePiecePdfData==='function'/.test(hr));
   }
