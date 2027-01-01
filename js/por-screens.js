@@ -6,7 +6,7 @@ const _PRS_DONE='When is it done?';
 // For each place: whom to ask and what. who: the name that stands with the place.
 const PRS_ASK=Object.freeze({draft:{ask:'Whoever made it',q:'Start or stop?'},cutting:{ask:'Kashif',q:'Is it cut?'},cut:{ask:'Mustafa',q:'Where did these go?'},printing:{who:'Asghar',ask:'Asghar',q:_PRS_DONE},
   embroidery:{who:'Nisa',ask:'Nisa',q:_PRS_DONE},sublimation:{who:'Aqib',ask:'Aqib',q:_PRS_DONE},stitching:{ask:'Stitching',q:_PRS_DONE},dye:{who:'Febknit',ask:'Febknit',q:_PRS_DONE},
-  qc:{ask:'QC',q:'What is missing?'},warehouse:{who:'Umair',ask:'Umair',q:'Is it counted?'},unknown:{ask:'Mustafa',q:'Where is it?'}});
+  qc:{ask:'QC',q:'What is missing?'},warehouse:{ask:'Warehouse',q:'Is it counted?'},unknown:{ask:'Mustafa',q:'Where is it?'}});
 const PRS_LOTS=20,PRS_BIG=24;       // over 20 stuck: the 10 worst first. Over 24 in one place: rows
 const _prsPcs=l=>l.reduce((t,f)=>t+porPieces(f),0);
 const _prsIsStuck=f=>f.stuck==='stuck';
@@ -332,7 +332,7 @@ const _PRS_DO={
 };
 if(typeof document!=='undefined'&&document.addEventListener){
   document.addEventListener('click',e=>{
-    if(document.body.classList.contains('prs-menu')&&(!_prsRoot()||!e.target.closest('#sidebar,.topbar')))return _prsMenu(false);
+    if(document.body.classList.contains('prs-menu')&&(!_prsRoot()||!e.target.closest('#sidebar,.topbar,#kit-shell')))return _prsMenu(false);
     const r=_prsRoot();if(!r||!r.contains(e.target))return;
     const b=e.target.closest('[data-do]');
     if(b&&!b.disabled&&!(_prsBusy&&/^(save|to|day|step|drop)$/.test(b.dataset.do)))return _PRS_DO[b.dataset.do](b.dataset.v,b);

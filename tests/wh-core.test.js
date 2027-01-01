@@ -17,7 +17,7 @@ const po=o=>Object.assign({id:'PO-901',fbKey:'PO-901',name:'Tee',code:'GT1',flow
   packingReceipts:[{receiptId:'r1',size:'S',qty:10,ts:iso('2026-12-28')},{receiptId:'r1',size:'M',qty:25,ts:iso('2026-12-28')},{receiptId:'r1',size:'L',qty:5,ts:iso('2026-12-28')}],
   qcDispositions:[{size:'S',kind:'passed',qty:10,ts:iso('2027-01-01')},{size:'M',kind:'passed',qty:25,ts:iso('2027-01-01')},{size:'L',kind:'passed',qty:5,ts:iso('2027-01-01')}],oversell:false},o);
 const shut=o=>po(Object.assign({poStatus:'complete',currentStage:'completed',qcReconClosedAt:at('2027-01-04'),stockTransfers:stn(1,'2027-01-02',A).concat(stn(2,'2027-01-03',B))},o));
-const U={u:'umair',name:'Umair'},M={u:'mustafa',name:'Mustafa'};
+const U={u:'umair',name:'Umair',job:'warehouse'},M={u:'mustafa',name:'Mustafa',job:'boss'};
 
 function run(o){
   const c=core(o),S=p=>c('whiState',p),mile=p=>{const f=c('porFull',p,null,{now:NOW});return[f.mile.id,f.days,f.stuck,f.live?'live':'old'].join(' ');};
@@ -72,7 +72,7 @@ function run(o){
     'QC changed the paper while he counted: refused':[err(add(two,I(1,{S:9,M:20},{S:9,M:20}))),'stale'],
     'another paper, one from before, a cancelled PO: refused':[[add(two,I(7,A,A)),add(po({stockTransfers:stn(1,'2026-12-29',A)}),I(1,A,A)),add(po({poStatus:'cancelled',stockTransfers:two.stockTransfers}),I(1,A,A))].map(err).join(),'refused,refused,refused'],
     'half pieces, minus, no sizes: refused':[[{S:1.5},{S:-1},{}].map(m=>err(add(two,I(1,A,m)))).join(),'invalid,invalid,invalid'],
-    'only the four receive':[['umair','afnan','ammar','mustafa','claude','faizan','kashif',''].map(u=>err(add(two,I(1,A,A),{u:u,name:u}))).join(),'ok,ok,ok,ok,forbidden,forbidden,forbidden,forbidden'],
+    'only the warehouse and the three receive, by job and not by name':[['warehouse','boss','',undefined,'owner'].map(j=>err(add(two,I(1,A,A),{u:'umair',name:'Umair',job:j}))).join(),'ok,ok,forbidden,forbidden,forbidden'],
     'take back: his own within a day, then only the three':[(()=>{const p=po({stockTransfers:two.stockTransfers,whIn:[r1]}),e={id:'u1',what:'undo',undo:'w1',why:'wrong size'},t=r1.at;return[add(p,e,U,t+3600000),add(p,e,U,t+25*3600000),add(p,e,M,t+25*3600000),add(po({stockTransfers:two.stockTransfers,whIn:[Object.assign({},r1,{by:'mustafa'})]}),e,U,t+1000)].map(err).join();})(),'ok,forbidden,ok,forbidden'],
     'take back needs a reason, and happens once':[(()=>{const l=[r1,{id:'u0',what:'undo',undo:'w1',why:'x',at:r1.at+5,by:'umair'}];return[add(po({stockTransfers:two.stockTransfers,whIn:[r1]}),{id:'u1',what:'undo',undo:'w1',why:'  '},M),add(po({stockTransfers:two.stockTransfers,whIn:l}),{id:'u1',what:'undo',undo:'w1',why:'y'},M)].map(err).join();})(),'invalid,same'],
     'after a take back it can be received again':[(()=>{const l=[r1,{id:'u0',what:'undo',undo:'w1',why:'x',at:r1.at+5,by:'umair'}],r=add(po({stockTransfers:two.stockTransfers,whIn:l}),I(1,A,{S:9,M:20}));return r.list.length;})(),3],
@@ -134,7 +134,7 @@ module.exports=async function(){
     ['a count that waited on a device while the batch was received and taken back: refused, a count made after that is not',"if(typeof seen==='number'&&","if(false&&"],
     ['QC changed the paper between the first and the second count: no size stays locked, every size is held against the new paper',"c.first&&!_whiSame(_whiMap(c.sent),sent)?","false?"],
     ['QC changed the paper while he counted: refused',"if(!_whiSame(b.sent,_whiMap(e.sent)))","if(false)"],
-    ['only the four receive',"if(!whiMay(who.u,e.what==='tu'?'tu':'in'))","if(false)"],
+    ['only the warehouse and the three receive, by job and not by name',"if(!whiMay(who.job,e.what==='tu'?'tu':'in'))","if(false)"],
     ['take back: his own within a day, then only the three',"&&now-(porMs(e.at)||0)<=WHI_OWN_MS",""],
     ['overselling, part went over before this screen: that part stands as sent',"_whiPlus(_whiPlus(due,old),","_whiPlus(due,"],
     ['Done in TU: only the three, only the numbers that are due now',"if(!_whiSame(S.tu.due,_whiMap(e.sizes)))","if(false)"],

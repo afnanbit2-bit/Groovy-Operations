@@ -152,7 +152,7 @@ module.exports=async function(){
     ['back, also after a reload: sent once with the same id, and it leaves the list',"sent++;_whiDrop(x.n);","sent++;"],
     ['QC changed the paper meanwhile: not saved, said, the entry stays',"Object.assign({},y,{bad:r.error})","null"],
     ['saved: one entry in one transaction, nothing else on the PO changes, no other record',"{whIn:r.list}","{whIn:r.list,currentStage:'done'}"],
-    ['the test login sees everything and saves nothing',"if(!whiMay(a.u,e.what==='tu'?'tu':'in'))return","if(false)return"],
+    ['the test login sees everything and saves nothing',"if(!whiMay(a.job,e.what==='tu'?'tu':'in'))return","if(false)return"],
     ['another person on the device has his own list',"'groovy-whi-'+k+':'+_phActor().u","'groovy-whi-'+k"],
     ['an STN number opens its batch, though two wait and the document has another name',"if(!po){const s=await getDocs","if(false){const s=await getDocs"]
   ]){

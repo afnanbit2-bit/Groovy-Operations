@@ -809,6 +809,8 @@ function _pslipPaintNotes(st,v){
     const t=st.kind==='approved'?'Balances changed since this payslip was made. Unapprove it, then Recalculate.':'Balances changed since this payslip was made. Recalculate.';
     const w=_pslipEl('div','pslip-warn',t);w.id='ps-stale';w.setAttribute('role','alert');n.appendChild(w);
   }
+  const hold=_pslipHolidayHold(st);
+  if(hold){const w=_pslipEl('div','pslip-warn',hold);w.id='ps-holiday-hold';w.setAttribute('role','alert');n.appendChild(w);}
   const due=_pslipDueNote(st);
   if(due){const w=_pslipEl('div','pslip-warn',due);w.id='ps-due-note';n.appendChild(w);}
   // Phase E (plan 5.3): the stored reference income is not what the paid weeks give now (an owner updates it on the profile; never automatic)
@@ -824,6 +826,11 @@ function _pslipPaintNotes(st,v){
   }
 }
 
+// Why Approve is off because of a holiday date nobody has confirmed yet, or ''. The approval itself checks it again on the server.
+function _pslipHolidayHold(st){
+  if(!st.can||!st.period||(st.kind!=='preview'&&st.kind!=='draft')||typeof hshiftPayHoldText!=='function')return'';
+  return hshiftPayHoldText(typeof hrmPolicies!=='undefined'&&hrmPolicies?hrmPolicies.holidays:null,st.period.periodStart,st.period.periodEnd);
+}
 // enable / disable the inputs and the buttons from the state (called after every change)
 function _pslipApplyEnabled(st){
   const r=st.refs,edit=_pslipEditable(st);
@@ -832,7 +839,8 @@ function _pslipApplyEnabled(st){
   const b=r.btn||{};
   const capBad=_pslipCapBlocked(st);       // a ticked override with no reason blocks Save draft, Approve and Recalculate
   if(b.save){b.save.disabled=st.busy||stale||!st.emp||capBad;b.save.title=capBad?'Type the reason for lifting the cap first.':'';}
-  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad;b.approve.title=capBad?'Type the reason for lifting the cap first.':'';}
+  const hold=_pslipHolidayHold(st);         // a holiday of this period is still expected
+  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad||!!hold;b.approve.title=capBad?'Type the reason for lifting the cap first.':hold;}
   if(b.recalc){b.recalc.disabled=st.busy||!st.emp||capBad;b.recalc.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.unapprove)b.unapprove.disabled=st.busy;
   if(b.check){const why=_pslipCheckWhy(st);b.check.disabled=st.busy||!!why;b.check.title=why;}

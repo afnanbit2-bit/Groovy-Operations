@@ -3684,6 +3684,25 @@ input.acct-sel{flex:1 1 160px}
 .acct-chip.ok{background:var(--accent-success-soft);color:var(--accent-success)}
 .acct-chip.warn{background:var(--accent-warning-soft);color:var(--accent-warning)}
 .acct-chip.urgent{background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+/* Store Accounts, js/acct-view.js: totals above and below a list, and what stops a month close */
+.acct-sum{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 12px;background:var(--surface-2);color:var(--text);font-size:13px}
+.acct-sum.top{border-bottom:1px solid var(--border)}
+.acct-sum.end{border-top:1px solid var(--border)}
+.acct-sum-n{flex:0 0 auto}
+.acct-sum dl{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0 0 0 auto}
+.acct-sum dt{font-size:12px;color:var(--muted)}
+.acct-sum dd{margin:0;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.acct-sum-t{flex:1 0 100%;font-size:12.5px;color:var(--muted)}
+.acct-cv{margin-bottom:14px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.acct-cv-n{padding:10px 12px;font-size:14px;font-weight:700;background:var(--surface-2)}
+.acct-cv-say{padding:10px 12px;font-size:14px;background:var(--accent-urgent-soft);color:var(--accent-urgent)}
+.acct-cv ul{list-style:none;margin:0;padding:0}
+.acct-cv li{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:10px 12px;border-top:1px solid var(--border);font-size:14px}
+.acct-cv li.hit{box-shadow:inset 3px 0 var(--accent-urgent)}
+.acct-cv li .acct-chip{justify-self:start}
+.acct-cv li div span{display:block;font-size:13px;color:var(--muted);line-height:1.45}
+.acct-cv li button{min-height:44px}
+@media(max-width:600px){.acct-sum dl{margin:0;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.acct-sum-n{flex-basis:100%}.acct-cv li{grid-template-columns:84px minmax(0,1fr)}.acct-cv li button{grid-column:1/-1;width:100%}}
 .acct-pager{display:flex;justify-content:center;align-items:center;gap:12px;padding:10px;font-size:13px;color:var(--muted)}
 .acct-table.cons input{width:84px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:14px;background:var(--surface);color:var(--text);text-align:right;font-family:inherit}
 .acct-table.cons input.note{width:160px;text-align:left}
@@ -6676,6 +6695,9 @@ html.ph-fullscreen{overflow:hidden;overscroll-behavior:none}
 body.ph-fullscreen .ph-tk-bar{display:flex;position:fixed;top:0;left:0;right:0;height:var(--ph-tk-bar);z-index:121;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
 body.ph-fullscreen .ph-tk-rail{display:flex;position:fixed;top:var(--ph-tk-bar);left:0;bottom:0;width:var(--ph-tk-rail-w);z-index:121;flex-direction:column;gap:2px;padding:10px 8px;overflow-x:hidden;overflow-y:auto;background:var(--surface);border-right:1px solid var(--border);transition:width .22s cubic-bezier(.4,0,.2,1);overscroll-behavior:contain}
 #main-content.ph-takeover{position:fixed;top:var(--ph-tk-bar,52px);left:var(--ph-tk-rail-w,232px);right:0;bottom:auto;height:calc(100vh - var(--ph-tk-bar,52px));height:calc(100dvh - var(--ph-tk-bar,52px));z-index:120;background:var(--bg);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;transition:left .22s cubic-bezier(.4,0,.2,1)}
+/* a kit list or dialog is drawn inside the page area: lift the area over the bar and the rail (121) while one is open */
+#main-content.ph-takeover:has([data-slot=sheet-content]){z-index:130}
+#main-content.ph-takeover:has([data-slot=dialog-content]){z-index:130}
 .ph-tk-exit,.ph-tk-toggle{font-family:inherit;font-size:14px;font-weight:600;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;min-height:36px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .ph-tk-exit:hover,.ph-tk-toggle:hover{border-color:var(--muted)}
 .ph-tk-exit:active,.ph-tk-toggle:active{background:var(--soft)}
@@ -7693,6 +7715,96 @@ body.pd-fullscreen .topbar,body.pd-fullscreen #sidebar,body.pd-fullscreen #mob-n
   .wrt-log-row .wrt-log-b{grid-column:1/-1}
 }
 /* warehouse-returns END */
+/* receive-stock START (Dec 2026): Receive stock, a section of the fulfilment page (js/receive-stock.js). Its colours are the kit's (ui-kit Studio), kept to this block; every selector is .whr. */
+.whr{--w-card:oklch(1 0 0);--w-foreground:oklch(0.18 0 0);--w-primary:oklch(0.2 0 0);--w-primary-foreground:oklch(0.985 0 0);--w-muted:oklch(0.94 0 0);--w-muted-foreground:oklch(0.46 0 0);--w-destructive:oklch(0.42 0.18 25);--w-destructive-soft:oklch(0.95 0.03 25);--w-destructive-soft-foreground:oklch(0.4 0.15 25);--w-warning-soft:oklch(0.96 0.05 88);--w-warning-soft-foreground:oklch(0.42 0.09 70);--w-success-soft:oklch(0.95 0.04 155);--w-success-soft-foreground:oklch(0.38 0.09 155);--w-border:oklch(0.88 0 0);--w-input:oklch(0.6 0 0);}
+html[data-theme=dark] .whr{--w-card:oklch(0.205 0 0);--w-foreground:oklch(0.95 0 0);--w-primary:oklch(0.93 0 0);--w-primary-foreground:oklch(0.18 0 0);--w-muted:oklch(0.26 0 0);--w-muted-foreground:oklch(0.74 0 0);--w-destructive:oklch(0.55 0.2 25);--w-destructive-soft:oklch(0.28 0.07 25);--w-destructive-soft-foreground:oklch(0.87 0.09 25);--w-warning-soft:oklch(0.3 0.06 85);--w-warning-soft-foreground:oklch(0.88 0.1 85);--w-success-soft:oklch(0.28 0.06 155);--w-success-soft-foreground:oklch(0.86 0.1 155);--w-border:oklch(0.32 0 0);--w-input:oklch(0.58 0 0);}
+.whr{max-width:64rem;display:grid;gap:12px;color:var(--w-foreground);font-size:15px;line-height:1.5;min-width:0}
+.whr *{box-sizing:border-box}
+.whr button,.whr input{font:inherit;color:inherit}
+.whr h2{font-size:16px;margin:0 0 6px}
+.whr-col,.whr-side{display:grid;gap:12px;align-content:start;min-width:0}
+#whr-top:empty{display:none}
+.whr-card{background:var(--w-card);border:1px solid var(--w-border);border-radius:10px;padding:14px;min-width:0}
+.whr-card label,.whr-card label+*{text-transform:none;letter-spacing:0}
+.whr .whr-btn{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--w-border);background:var(--w-card);color:var(--w-foreground);cursor:pointer;font-weight:500}
+.whr .whr-btn:disabled{opacity:.45;cursor:default}
+.whr .whr-pri{background:var(--w-primary);color:var(--w-primary-foreground);border-color:var(--w-primary)}
+.whr .whr-inp{width:100%;min-height:44px;border:1px solid var(--w-input);border-radius:8px;background:var(--w-card);padding:0 12px}
+.whr :is(button,input):focus-visible{outline:2px solid var(--w-foreground);outline-offset:2px}
+.whr .whr-scan{height:56px;font-size:18px;border:2px solid var(--w-foreground)}
+.whr .whr-pcs{width:110px}
+.whr-last{margin-top:10px;border-radius:8px;padding:12px;background:var(--w-muted)}
+.whr-last.ok{background:var(--w-success-soft);color:var(--w-success-soft-foreground)}
+.whr-last.bad{background:var(--w-destructive-soft);color:var(--w-destructive-soft-foreground)}
+.whr-last.ask{background:var(--w-warning-soft);color:var(--w-warning-soft-foreground)}
+.whr-last b{font-size:17px}
+.whr-r{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.whr-n{text-align:right;font-size:13px;white-space:nowrap}
+.whr-code{overflow-wrap:anywhere}
+.whr-big{font-size:38px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.whr-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.whr-gap{margin-top:12px}
+.whr-how{font-size:13px;color:var(--w-muted-foreground)}
+.whr-mut{color:var(--w-muted-foreground)}
+.whr-art{border-top:1px solid var(--w-border);padding:12px 0 4px}
+.whr-art:first-child,.whr .whr-fold:first-child,.whr-rec:first-child{border-top:0;padding-top:0}
+.whr-art header{display:flex;justify-content:space-between;gap:10px;font-weight:600}
+.whr-art header .whr-how{font-weight:400}
+.whr-art header>span,.whr-fold>span:last-child{white-space:nowrap}
+.whr-ln{display:grid;grid-template-columns:44px 1fr auto auto;gap:8px;align-items:center;padding:6px 0}
+.whr-ln>b{font-size:16px}
+.whr-ln.new{background:var(--w-success-soft);border-radius:8px;margin:0 -8px;padding:6px 8px}
+.whr .whr-rm{border:0;background:none;min-height:44px;padding:0 10px;margin-right:20px;color:var(--w-muted-foreground);cursor:pointer;border-radius:8px}
+.whr .whr-fold{display:flex;width:100%;justify-content:space-between;gap:10px;align-items:center;border:0;border-top:1px solid var(--w-border);background:none;min-height:52px;padding:6px 0;cursor:pointer;text-align:left;font-weight:600}
+.whr-q{display:flex;gap:4px;align-items:center}
+.whr .whr-q .whr-btn{width:44px;padding:0;font-size:18px}
+.whr .whr-q input{width:58px;min-height:44px;padding:0;text-align:center;border:1px solid var(--w-input);border-radius:8px;background:var(--w-card);font-weight:600;font-variant-numeric:tabular-nums}
+.whr-say{display:flex;justify-content:space-between;align-items:center;gap:10px;border-radius:8px;padding:8px 12px;margin-bottom:10px;background:var(--w-muted)}
+.whr-say.bad{background:var(--w-destructive-soft);color:var(--w-destructive-soft-foreground)}
+.whr-say.ask{background:var(--w-warning-soft);color:var(--w-warning-soft-foreground);flex-wrap:wrap}
+#whr-top .whr-say{margin:0}
+#whr-fail{flex:1 1 100%}
+#whr-fail:empty{display:none}
+#whr-fail .whr-say{margin:0}
+.whr-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.whr .whr-seg button{min-height:44px;border:1px solid var(--w-input);border-radius:8px;background:var(--w-card);cursor:pointer}
+.whr .whr-seg button[aria-pressed=true]{background:var(--w-primary);color:var(--w-primary-foreground);font-weight:600}
+.whr .whr-seg.need button{border:2px solid var(--w-destructive)}
+.whr-need{color:var(--w-destructive-soft-foreground);font-size:14px;margin-top:4px}
+.whr-tot{display:flex;justify-content:space-between;align-items:baseline}
+.whr-tot .whr-big{font-size:34px}
+.whr-bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;justify-content:space-between;margin-top:12px}
+.whr-bar .whr-btn{flex:1}
+.whr-t2{display:none}
+.whr-t2 b{font-size:22px;font-variant-numeric:tabular-nums}
+.whr-pick{display:grid;gap:8px;margin-top:10px}
+.whr .whr-pick>.whr-btn{text-align:left;padding:8px 12px}
+.whr-rec{border-top:1px solid var(--w-border);font-size:14px}
+.whr .whr-rec-b{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;min-height:52px;padding:6px 0;border:0;background:none;text-align:left;cursor:pointer}
+.whr-rec-b .whr-how{display:block}
+.whr-rec-b>b{white-space:nowrap}
+.whr-rec-in{display:grid;gap:8px;padding:2px 0 12px;overflow-wrap:anywhere}
+@media(min-width:900px){.whr{grid-template-columns:minmax(0,1fr) 340px;gap:16px}.whr-side{position:sticky;top:16px;align-self:start}}
+@media(max-width:899px){.whr{padding-bottom:84px}.whr-tot{display:none}.whr-t2{display:block}
+  .whr-bar{position:fixed;left:0;right:0;bottom:var(--w-nav,0px);z-index:90;margin:0;padding:10px 12px;background:var(--w-card);border-top:1px solid var(--w-border)}}
+@media(max-width:520px){.whr-ln{grid-template-columns:auto 1fr auto;row-gap:0}.whr-ln .whr-q{grid-row:1;grid-column:3}.whr .whr-ln .whr-rm{grid-row:2;grid-column:1/3;justify-self:start;margin:0;padding:0 10px 0 0}
+  .whr-ln .whr-how{grid-row:2;grid-column:3;text-align:right}.whr .whr-acts .whr-btn{flex:1;padding:0 8px;white-space:nowrap}}
+/* On a phone the app's bug button would sit on Save or on a + : it is left out on this one page. */
+@media(max-width:899px){body:has(#whr) #bug-report-fab{display:none!important}}
+.whr.whr-tabs{display:block;margin-bottom:12px;padding-bottom:0}
+.whr-tabs .whr-seg{margin:0;max-width:26rem}
+#whr-cmp{grid-template-columns:minmax(0,1fr)}
+.whr-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.whr-tiles .whr-card{display:grid;gap:4px}
+.whr-cr{display:grid;grid-template-columns:minmax(0,2fr) 60px 80px 80px 110px minmax(0,1.4fr);gap:4px 12px;align-items:start;border-top:1px solid var(--w-border);padding:10px 0;margin-top:10px;font-variant-numeric:tabular-nums}
+.whr-cr+.whr-cr{margin-top:0}
+.whr-cr>div>.whr-how,.whr-ca>b{display:block}
+.whr-ca{overflow-wrap:anywhere}
+.whr-cd b{border-radius:6px;padding:1px 8px;margin-left:-8px}
+.whr-cr.short .whr-cd b{background:var(--w-destructive-soft);color:var(--w-destructive-soft-foreground)}
+.whr-cr.over .whr-cd b{background:var(--w-warning-soft);color:var(--w-warning-soft-foreground)}
+@media (max-width:759px){#whr-cmp .whr-r{flex-wrap:wrap}.whr-tiles{gap:8px}.whr-tiles .whr-card{padding:10px}.whr-tiles .whr-big{font-size:26px}.whr-cr{grid-template-columns:repeat(3,minmax(0,1fr))}.whr-ca,.whr-cd,.whr-cp{grid-column:1/-1}.whr-cn{align-self:end}}
+/* receive-stock END */
 
 /* payroll-phase-b START */
 /* Payroll Phase B (js/payroll-individual.js, js/payslip-screen.js): the Due and All staff tabs, the paid-through strip, the payslip screen. Tokens only.
@@ -8920,6 +9032,32 @@ html.aa-on .gpn-drawer{top:30px}
   html.aa-on #main-content.ph-takeover,html.aa-on body.ph-fullscreen.ph-rail-min #main-content.ph-takeover{height:calc(100vh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px);height:calc(100dvh - var(--ph-tk-bar,52px) - var(--ph-tk-dock) - env(safe-area-inset-bottom) - 30px)}
   html.aa-on .tb-drawer{top:30px;height:calc(100vh - 30px);height:calc(100dvh - 30px)}
 }
+
+/* ── The new menu (js/app-shell.js, kit screen Shell; off for everyone) ──
+   body.kshell = it is on screen: today's top bar, side menu and phone bar are hidden, never removed (every entry of the new menu presses theirs).
+   The top bar stays 52px, so everything that sticks at 52px still does. The full-screen pages keep the whole window, as today. */
+#kit-shell{flex-shrink:0;--shell-left:var(--kshell-w);--shell-z:100}
+body.kshell{--kshell-w:304px;--sidebar:var(--kshell-w)}
+body.kshell.kshell-rail{--kshell-w:56px}
+body.kshell :is(.topbar,#sidebar,#mob-nav){display:none!important}
+body.kshell .app-body{padding-left:var(--kshell-w);transition:padding-left .2s linear}
+html.aa-on #kit-shell{--shell-top:30px}
+#kit-shell>[data-base-ui-portal]{position:relative;z-index:1100}
+body.kshell:not(.si-fullscreen):not(.ph-fullscreen):not(.pd-fullscreen):not(.board-fullscreen) #bug-report-fab{display:none!important}   /* it is a button in the new top bar; a full-screen page has no top bar, so there it stays */
+body.kshell.prs-menu #scr-app:has(#main-content>#prs)~#bug-report-fab{display:none!important}
+body:is(.si-fullscreen,.ph-fullscreen,.pd-fullscreen,.board-fullscreen) #kit-shell{display:none}
+body.kshell:is(.si-fullscreen,.ph-fullscreen,.pd-fullscreen,.board-fullscreen) .app-body,body.kshell:has(#main-content>#prs) .app-body{padding-left:0}
+body.kshell:not(.prs-menu):has(#main-content>#prs) #kit-shell{display:none}
+body.kshell.prs-menu:has(#main-content>#prs) #kit-shell{--shell-z:1002;position:absolute!important;height:0}
+#kshell-note{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:4px 4px 10px;font-size:14px;line-height:1.4}
+#kshell-note button{min-height:40px}
+@media (max-width:639px){
+  body.kshell,body.kshell.kshell-rail{--kshell-w:0px}
+  body.kshell .app-body{transition:none}
+}
+@media (min-width:601px) and (max-width:639px){body.kshell .app-body{padding-bottom:72px}body.kshell .cash-action-bar{bottom:62px}}
+@media (prefers-reduced-motion:reduce){body.kshell .app-body{transition:none}}
+@media print{#kit-shell{display:none!important}body.kshell .app-body{padding:0}}
 
 /* ph-mod-monitor START */
 /* Production Ops ▸ Monitor and Overview (js/ph-mod-monitor.js). Tokens only: no literal colour in this block. Text >= 12px (chrome) / 13px (content). */

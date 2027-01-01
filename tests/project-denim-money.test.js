@@ -96,6 +96,9 @@ async function checks(){
 
   s.section('the Payments and Statement tabs, and the print sheet (DOM)');
   const dom=E.dom;
+  // The fixture parcels are from Dec 2026 and the print sheet starts on "this month": pin the app's day to one in that month,
+  // or from 1 Jan 2027 the sheet is empty and the test finds no rows to print.
+  R('pdPktDay=function(){return "2026-12-18";}');
   R('pdSetView("payments")');await settle();
   s.ok('Payments: KPI strip, state chips, CPR chips, range button, print button',dom.byClass(dom.main,'pdv2-mn-kpi').length===3&&dom.byClass(dom.main,'pd-fchip').length>3&&!!dom.find('pd-pay-range')&&!!dom.find('pd-pay-print')&&dom.byClass(dom.main,'pdv2-mn-cs').length>0);
   dom.click(dom.find('pd-pay-range'));await settle();

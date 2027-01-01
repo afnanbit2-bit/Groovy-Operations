@@ -6,7 +6,6 @@
      {id, what:'tu', sizes:{S:+n or -n}, day, at, by, byName}                                                                            these pieces were corrected in Tradeunleashed
    Nothing is stored that can be added up. The screen and the saves: js/wh-receive.js. docs/claude/warehouse-receiving.md */
 const WHI_FROM='2026-12-30';   // the release day. A batch booked before it is "before this screen": never waited for, never listed
-const WHI_USERS=Object.freeze(['umair','afnan','ammar','mustafa']),WHI_BOSS=Object.freeze(['afnan','ammar','mustafa']);
 const WHI_OWN_MS=24*3600000;   // so long a person may take back his own receipt
 const WHI_MAX=400;             // entries on one PO
 const _WHI_ORDER=['XXS','XS','S','M','L','XL','2XL','XXL','3XL','XXXL','4XL','5XL'],_WHI_ALIAS={XXL:'2XL',XXXL:'3XL','2XL':'XXL','3XL':'XXXL',ONE:'One size','ONE SIZE':'One size'};
@@ -109,16 +108,17 @@ function whiStep(c,sent){
 }
 
 /* ── adding to the list ── */
-const whiMay=(u,what)=>(what==='tu'?WHI_BOSS:WHI_USERS).indexOf(u)>=0;
-const whiMayUndo=(e,u,now)=>WHI_BOSS.indexOf(u)>=0||e.what==='in'&&e.by===u&&whiMay(u,'in')&&now-(porMs(e.at)||0)<=WHI_OWN_MS;
-/* The one gate for every save, on the PO as the server has it now. e: the new entry without its stamp. who: {u,name}. now: when he pressed.
+// job: what a person does here, never who he is. 'warehouse' receives, 'boss' does everything, anything else only looks. js/wh-receive.js (whiJob) reads it from the login
+const whiMay=(job,what)=>job==='boss'||job==='warehouse'&&what==='in';
+const whiMayUndo=(e,who,now)=>whiMay(who.job,'undo')||e.what==='in'&&e.by===who.u&&whiMay(who.job,'in')&&now-(porMs(e.at)||0)<=WHI_OWN_MS;
+/* The one gate for every save, on the PO as the server has it now. e: the new entry without its stamp. who: {u,name,job}. now: when he pressed.
    seen: only for an entry that waited on a device: how long the list was when he pressed (the list only grows).
    -> {list}: write this as whIn | {same:true}: it is saved already | {code, error} */
 function whiAdd(po,e,who,now,seen){
   const no=(code,error)=>({code:code,error:error});if(!_porObj(po))return no('missing','This PO is not on file any more.');
   const log=_porList(po.whIn),S=whiState(po),out={};
   if(log.some(x=>x.id===e.id))return{same:true};
-  if(!whiMay(who.u,e.what==='tu'?'tu':'in'))return no('forbidden',e.what==='tu'?'Only Afnan, Ammar and Mustafa mark this.':'Only the warehouse, Afnan, Ammar and Mustafa receive pieces.');
+  if(!whiMay(who.job,e.what==='tu'?'tu':'in'))return no('forbidden',e.what==='tu'?'Only Afnan, Ammar and Mustafa mark this.':'Only the warehouse, Afnan, Ammar and Mustafa receive pieces.');
   if(e.what==='in'){
     const b=S.batches.find(x=>x.stn===e.stn&&!x.gone),n=Object.values(e.sizes||{});
     if(porStageOf(po)==='cancelled')return no('refused','This PO is cancelled. Tell Mustafa before you put the pieces away.');
@@ -132,7 +132,7 @@ function whiAdd(po,e,who,now,seen){
   }else if(e.what==='undo'){
     const t=log.find(x=>x.id===e.undo&&(x.what==='in'||x.what==='tu'));if(!t)return no('refused','That entry is not on this PO.');
     if(log.some(x=>x.what==='undo'&&x.undo===e.undo))return{same:true};
-    if(!whiMayUndo(t,who.u,now))return no('forbidden',t.what==='tu'?'Only Afnan, Ammar and Mustafa take this back.':'After 24 hours, or for the receipt of somebody else, ask Mustafa to take it back.');
+    if(!whiMayUndo(t,who,now))return no('forbidden',t.what==='tu'?'Only Afnan, Ammar and Mustafa take this back.':'After 24 hours, or for the receipt of somebody else, ask Mustafa to take it back.');
     if(!_porStr(e.why).trim())return no('invalid','Write why it is taken back.');
   }else if(e.what==='tu'){
     if(!whiSum(Object.fromEntries(Object.entries(S.tu.due).map(x=>[x[0],Math.abs(x[1])]))))return no('stale','There is nothing to correct in TU for this PO now.');

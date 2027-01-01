@@ -8,7 +8,10 @@ const _WHI_DAYS=90,_WHI_TWICE_MS=300,_WHI_OLD_MS=10*60000;   // the same code wi
 const _WHI_TABS=[['todo','To receive'],['got','Received'],['diff','Differences'],['tu','For TU']];
 const _whi={host:null,door:'',view:'todo',open:null,stn:'',q:'',msg:null,busy:false,saving:false,err:'',pos:new Map(),bars:{},ask:[],lastCode:'',lastAt:-1e9,keyAt:0,readAt:0,line:Promise.resolve(),more:false,range:'today',from:'',to:'',undo:'',why:''};
 
-const whiCanSave=()=>whiMay(_phActor().u,'in');
+/* The job comes from the role and from the check that guards Production Ops, so a new name needs no change here. The test login passes that check to look, never to save. */
+const whiJob=()=>typeof qaCanLook==='function'&&qaCanLook()||!session?'':session.role==='fulfillment'?'warehouse':phCanManage(session.u)?'boss':'';
+const _whiWho=()=>Object.assign({},_phActor(),{job:whiJob()});
+const whiCanSave=()=>whiMay(whiJob(),'in');
 const whiCanSee=()=>whiCanSave()||typeof qaCanLook==='function'&&qaCanLook();   // the test login looks, every save refuses it
 
 /* ── what this device keeps: the unsaved counts, and the entries that wait for the internet ── */
@@ -36,8 +39,8 @@ const _whiWaitIn=stn=>whiWaiting().find(x=>x.e.what==='in'&&x.e.stn===stn)||null
 
 /* ── the saves: never throw, {ok, po} | {ok, kept} | {ok:false, code, error} ── */
 async function _whiWrite(fb,e,now,seen){
-  const a=_phActor();let po=null;
-  if(!whiMay(a.u,e.what==='tu'?'tu':'in'))return _phFail('forbidden','This account can only look.');
+  const a=_whiWho();let po=null;
+  if(!whiMay(a.job,e.what==='tu'?'tu':'in'))return _phFail('forbidden','This account can only look.');
   if(_phOffline())return _phFail('offline','No connection.');
   try{
     await _phSilent(true,()=>runTransaction(db,async tx=>{
@@ -279,7 +282,7 @@ function _whiDiffView(){
 }
 const _whiChanged=b=>JSON.stringify(_whiTrim(_whiMap(b.got.sent)))!==JSON.stringify(b.sent);
 function _whiTuView(){
-  const l=_whiDue(),due=l.filter(x=>x.S.tu.kind!=='unknown'),not=l.filter(x=>x.S.tu.kind==='unknown'),boss=whiMay(_phActor().u,'tu'),out=[];
+  const l=_whiDue(),due=l.filter(x=>x.S.tu.kind!=='unknown'),not=l.filter(x=>x.S.tu.kind==='unknown'),boss=whiMay(whiJob(),'tu'),out=[];
   out.push(_whiEl('p','whi-mute','Tradeunleashed (TU) writes the stock. '+(boss?'Correct these pieces there, then press Done in TU.':'Afnan, Ammar or Mustafa correct these pieces there. You have nothing to do here.')));
   if(!due.length)out.push(_whiEmpty('Nothing to correct in TU.'));
   else out.push(_whiEl('div','whi-cards',due.map(x=>{
@@ -294,7 +297,7 @@ function _whiTuView(){
 }
 
 /* ── one PO ── */
-const _whiMayBack=e=>whiMayUndo(e,_phActor().u,Date.now());
+const _whiMayBack=e=>whiMayUndo(e,_whiWho(),Date.now());
 function _whiBack(id){_whi.undo=id;_whi.why='';_whiPaint();const i=document.getElementById('whi-why');if(i){i.focus();if(i.scrollIntoView)i.scrollIntoView({block:'center'});}}
 function _whiInput(id,cls,at){const i=_whiEl('input','whi-in '+cls,[],Object.assign({id:id,type:'text',autocomplete:'off'},at));return i;}
 function _whiCountPanel(po,b){

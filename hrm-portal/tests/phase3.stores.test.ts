@@ -1,6 +1,7 @@
 // Phase 3 stores over the fake adapter and the fake feed: what is written (and what is not) with each flag, who may write, the payslip guard,
 // and a worker's reads. A "real" (non-dev) session is used so the flags come from the environment, exactly as in a production build.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pinMidMonthDay } from './pinDay'
 import { createPinia, setActivePinia } from 'pinia'
 import { __setSessionForTest } from '@/auth/session'
 import { __setAdapterForTest, __setAttendanceSourceForTest } from '@/data/provider'
@@ -14,6 +15,8 @@ import { useAttendanceStore } from '@/stores/attendance'
 import { useRequestsStore } from '@/stores/requests'
 import { useReportsStore } from '@/stores/reports'
 import * as S from '@/logic/shifts'
+
+pinMidMonthDay()
 
 const day = (n: number) => new Date(Date.now() + 5 * 3600000 + n * 86400000).toISOString().slice(0, 10)
 const W = (f: FakeAdapter) => f.calls.filter((c) => c.op === 'set' || c.op === 'add' || c.op === 'update')

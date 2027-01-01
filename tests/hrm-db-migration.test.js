@@ -269,14 +269,18 @@ module.exports = async function () {
     let n = 0; const real = b.writeBatch;
     b.writeBatch = async (c, d) => { if (++n >= 2) throw Object.assign(new Error('boom ' + SECRET_CNIC + ' ' + SECRET_NAME + ' ' + SECRET_PAY), { code: 'weird-' + 13 }); return real(c, d); };
     const secrets = [SECRET_CNIC, SECRET_NAME, String(SECRET_PAY), '1700000000', '24.8', '67'];
+    // The short secrets ('67', '24.8') can also occur inside the random temp folder name that the tool prints as the checkpoint path
+    // (mkdtemp makes a different one every run), which failed this section by chance. Take that folder out of the text before matching:
+    // everything else in the output is still searched for every secret.
+    const noTmp = (t) => t.split(tmp).join('<tmp>');
     const run1 = await run(['--project', P, '--copy', '--yes', '--collections', 'employees', '--checkpoint', f], { '(default)': a, 'hrm-db': b });
-    s.ok('an unexpected error that quotes secrets is reported by CODE only' + (run1.code === 1 ? '' : run1.text), run1.code === 1 && /code weird-13/.test(run1.text) && secrets.every((x) => run1.text.indexOf(x) < 0));
+    s.ok('an unexpected error that quotes secrets is reported by CODE only' + (run1.code === 1 ? '' : run1.text), run1.code === 1 && /code weird-13/.test(run1.text) && secrets.every((x) => noTmp(run1.text).indexOf(x) < 0));
     s.ok('the checkpoint holds no values', secrets.every((x) => fs.readFileSync(f, 'utf8').indexOf(x) < 0));
     b.writeBatch = real;
     const run2 = await run(['--project', P, '--copy', '--yes', '--collections', 'employees', '--checkpoint', f], { '(default)': a, 'hrm-db': b });
-    s.ok('the resumed run output holds no values', run2.code === 0 && secrets.every((x) => run2.text.indexOf(x) < 0));
+    s.ok('the resumed run output holds no values', run2.code === 0 && secrets.every((x) => noTmp(run2.text).indexOf(x) < 0));
     const run3 = await run(['--project', P], { '(default)': a, 'hrm-db': b });
-    s.ok('the dry-run output holds no values', secrets.every((x) => run3.text.indexOf(x) < 0));
+    s.ok('the dry-run output holds no values', secrets.every((x) => noTmp(run3.text).indexOf(x) < 0));
     const thrown = await run(['--project', P], { '(default)': a, 'hrm-db': b }, { deps: { openDb: () => { throw Object.assign(new Error('init ' + SECRET_CNIC), { code: 'x' }); } } });
     s.ok('an error thrown while opening a database is code-only too', thrown.code === 1 && thrown.text.indexOf(SECRET_CNIC) < 0);
   }

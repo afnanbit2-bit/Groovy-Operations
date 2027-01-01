@@ -160,7 +160,7 @@ module.exports=async function(){
   t('Project Denim (view-only role)',"pdv2rlRole()",'qa');
   t('New PO form',"poCanCreateNow()",true);
   t('Production Ops: every tab a manager has, the Cutting tab first',"phTabsFor()[0].id==='cutting'&&phTabsFor().map(x=>x.id).join()===phTabsFor('afnan').map(x=>x.id).join()",true);
-  t('Warehouse, From QC: the section and the tab',"_fulfillCanReceive()&&phTabsFor().some(x=>x.id==='warehouse')",true);
+  t('Warehouse, From QC: the section and the tab',"_fulfillCanFromQc()&&phTabsFor().some(x=>x.id==='warehouse')",true);
   t('Vendor gate pass: the button and the form',"vgpSeesMake({flow:2,id:'PO-1'},'dye')",true);
   t('Store Accounts: bills of outside work vendors',"_acctSeesOutside()",true);
   s.ok('Color Library is in the QA sidebar',(navIds.claude||[]).includes('color-library'));

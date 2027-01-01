@@ -276,6 +276,34 @@ module.exports=async function(){
     s.ok('…and paints the new figure',/₨2,50,000/.test(app.el('main-content').innerHTML));
   }
 
+  s.section('first open: the page does not wait for the drawer read, which starts beside the ma_* reads (31 Dec 2026)');
+  {
+    // REAL timers on purpose: the 12 second cap must not be what lets the page through. The Store Accounts read answers only when the test lets it.
+    const order=[];let release;const gate=new Promise(r=>{release=r;});
+    const {app,S}=mkApp({seed:seed2,page:'ma-money',globals:{loadAccountsData:()=>{order.push('mirror');return gate;},_acctBalances:()=>({cash:200000}),_acctLoadErr:null}});
+    app.run("maRenderPage('ma-money')");
+    const first=app.el('main-content').innerHTML;
+    s.ok('the first paint says "Loading Master Accounts" and shows the skeleton',/Loading Master Accounts/.test(first)&&/gv-skel/.test(first)&&/role="status"/.test(first));
+    s.eq('the Store Accounts read was started at once, before any ma_* read was even issued (beside them, not after)',J([order.length,S.reads.length]),J([1,0]));
+    await new Promise(r=>setTimeout(r,60));
+    s.ok('the ma_* reads were all issued while the Store Accounts read was still out',S.reads.length>=14&&app.run('maLoaded')===true&&order.length===1);
+    const painted=app.el('main-content').innerHTML;
+    s.ok('the page painted from the ma_* reads alone (a Store Accounts read that has not answered holds nothing)',!/gv-skel/.test(painted)&&/ma-page/.test(painted)&&!/Loading Master Accounts/.test(painted));
+    s.ok('…and the drawer figure is marked "not read — still being read", never a zero',/drawer not read — still being read/.test(painted)&&app.run("_maCtx().holders.find(h=>h.code==='1010').balance")===null);
+    release();
+    await new Promise(r=>setTimeout(r,30));
+    const after=app.el('main-content').innerHTML;
+    s.ok('when the Store Accounts read lands the page is painted again with the figure and its "as of"',/drawer read from Store Accounts as of \d\d:\d\d/.test(after)&&!/drawer not read/.test(after)&&app.run("_maCtx().holders.find(h=>h.code==='1010').balance")===200000);
+    s.eq('one Store Accounts read in all',order.length,1);
+  }
+  {
+    // A read that never answers: the page is there at once and stays marked; the 12 second cap (above) only settles the mark later.
+    const {app}=mkApp({seed:seed2,page:'ma-money',globals:{loadAccountsData:()=>new Promise(()=>{}),_acctBalances:()=>({cash:1}),_acctLoadErr:null}});
+    app.run("maRenderPage('ma-money')");
+    await new Promise(r=>setTimeout(r,60));
+    s.ok('a Store Accounts read that never answers: the Money page is up within the ma_* read time, marked "not read"',app.run('maLoaded')===true&&!/gv-skel/.test(app.el('main-content').innerHTML)&&/drawer not read — still being read/.test(app.el('main-content').innerHTML));
+  }
+
   /* ── 3. Waiting handovers are not moved on the 30-day panel ──────────── */
   s.section('the 30-day panel counts a waiting handover where it came from (not moved)');
   {
