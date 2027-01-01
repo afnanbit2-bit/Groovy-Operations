@@ -1955,3 +1955,4 @@
 - A name that truly belongs (a new login in USER_DEFS) is added to the list by hand, in a pull request that says why.
 - Gotcha: git conflict markers that name a `claude/...` branch count as the test login. Finish the merge first, then run it.
 - Names that are not in this repository: only through the local variable NAME_GUARD_EXTRA, never in a file.
+- 1 Jan 2027: firestore.hrm.rules empReadOwn and psReadOwn now carry `!isFulfil()` like firestore.rules (fulfilment login is refused its own employee record and slip). Draft, not published, flag off. Compiled 96949 -> 97023 B. No md5 pin covers this file.

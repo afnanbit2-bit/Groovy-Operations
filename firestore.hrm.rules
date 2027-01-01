@@ -98,7 +98,7 @@ return isOwner()
 || !dk(rqd(), rsd()).hasAny(empSelfKeys());
 }
 function empReadOwn(id) {
-return signedIn()
+return signedIn() && !isFulfil()
 && ( empIsMine(rsd()) || rtk().get('empId', '') == id );
 }
 function psExt(d) { return d.get('paidExternally', false) == true; }
@@ -117,7 +117,7 @@ return isOwner() || d.get('pieceAdjustment', null) == old.get('pieceAdjustment',
 }
 function psReadOwn() {
 let e = rsg('employeeId', '');
-return signedIn() && e is string && e.size() > 0
+return signedIn() && !isFulfil() && e is string && e.size() > 0
 && ( rtk().get('empId', '') == e
 || empIsMine(get(dp('employees', e)).data) );
 }
