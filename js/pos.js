@@ -54,6 +54,7 @@ async function _posRunLoads(jobs){
   const failed=[];
   settled.forEach((r,i)=>{
     if(r.status==='fulfilled'){
+      jobs[i].cached=!!(r.value&&r.value.metadata&&r.value.metadata.fromCache);   // the device answered, not the server: js/vendor-accounts.js counts no money from it
       try{jobs[i].apply(r.value);}catch(e){console.warn('[loadData] could not apply '+jobs[i].name+':',e);}
     }else{
       failed.push({job:jobs[i],err:r.reason});

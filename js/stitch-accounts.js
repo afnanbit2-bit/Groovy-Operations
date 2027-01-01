@@ -40,6 +40,9 @@ async function _staSave(run,done){
 }
 
 /* ── the page ── */
+/* The same page as a part of the menu Accounts (js/accounts.js), for the owners and Mustafa; the stitching login has it in Stitching. staNow: this week, for its Overview; null: not read. */
+const staInAccounts=()=>stbPays()||_phQaSelf();
+function staNow(){const m=stbMoney(),book=stbBook();return m&&stmWeeks(stmLines(m.pos,book),book,Date.now()).find(w=>w.now);}
 /* Opening the accounts reads them again when they are old. */
 function staRead(again){stbRead(again).then(_phsPaint);}
 function _staWait(box,key){
@@ -175,7 +178,7 @@ function _staPos(box,book,lines){
 /* From anywhere: the rates of this article. Without a group: the list, with the article in the search. */
 function staRates(code){
   const g=stbBook()&&stmGroupOf(stbBook(),code);
-  Object.assign(_sta,{tab:'rates',group:g?g.id:null,rates:'all',msg:null,find:''});_phs.tab='accounts';_phs.q=g?'':code;phsRender(_phs.host);
+  Object.assign(_sta,{tab:'rates',group:g?g.id:null,rates:'all',msg:null,find:''});_phs.tab='accounts';_phs.q=g?'':code;phsRender(_phs.host,_phs.only);
 }
 /* From the Product Library. */
 async function staGo(code){_phs.open=null;window.showPage(PH_PAGE_ID);phGoTab('stitching');await stbLoad();staRates(code);}

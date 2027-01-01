@@ -1798,8 +1798,8 @@
 - A PO opened from Production Ops stays inside: `phOpenPO` (js/ph-ui.js), called by `openPODetail`; `_prs.out` is its Close. `poeOpen` without a box opens the Cutting tab there. `_poRedraw` (js/pos.js) after a save.
 - Garment dye with a gate pass: pieces QC counts while Febknit has the lot do not end it (`dyeOut`, js/por-core.js); the pass coming back does. With a word only, the next count ends it.
 ## Gotchas
-- Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
-- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec). `rules-emulator-acct-outside.js` needs the patched text and was not run in this join.
+- (Published after all: 30 Dec 2026, 12:20 UTC, live 5f331437, see LEDGER.md on rules-live-log. With the vendor accounts Mustafa records there and has no form in Store Accounts; the published rule stays as it is.) Written on 28 Dec: Mustafa's bills need the rules patch (`acctOutNew`, `acctOutOwn`): the live text of 28 Dec (md5 86e04865) has none of it, so on the real database his save is refused with a plain message. The test copy does not enforce rules.
+- Emulator poflow on the live text: 158 pass, 1 "fails" (it looks for `pofEntryKeys` by name; the live text has short names since 28 Dec).
 
 # Bundles are decided at the cutting table (branch claude/project-thread-tx6ecx, 28 Dec 2026, sw v571)
 - Decision (Afnan): the app never decides or suggests how many pieces go in a bundle. No bundle size, no Split button, no example number. Do not bring one back.
@@ -1915,6 +1915,51 @@
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
 
+# Vendor accounts (branch claude/project-thread-wqzrp7, 30 Dec 2026, sw v599)
+### Goal
+- Accounts of the outside vendors for Afnan, Ammar and Mustafa: rule draft, arithmetic, proof server, reader and saver, Store > Accounts without them, and the screen Accounts > Vendors. Reference: docs/claude/vendor-accounts.md.
+### Decisions (Afnan, 30 Dec)
+- Units as the PO states, then the final cut, which the bill follows by itself; any of the three enters a price; it is remembered per product and process and never changes an old bill; Mustafa's payment counts at once. Adjustments: plus or minus, always on a bill, with a reason. The four leave Store > Accounts for everyone.
+- 15:12: "no current accounts, just ask for proof of payment; if cash is selected it stays as paid in cash"; "not talking about master accounts yet". So a payment has a method, proof is required unless cash, and the Master Accounts link is parked (patch and README in the project files, vendor-accounts/parked-master-accounts).
+- Ours: one collection `vendor_book`; the vendor's own row holds its start day and opening; one proof per payment, the replaced one stays in the history; the file goes up before the save; proof is private or refused; a bill with live adjustments is voided only after they are cancelled; every login knows a moved vendor by `acct_vendors.moved` (day, time, who; no money).
+### Files
+- New: js/vendor-accounts-core.js, js/vendor-accounts-data.js, netlify/functions/vendor-proof.js, rules-candidates/vendor-book.edits.json, docs/claude/vendor-accounts.md, tests vendor-accounts-core, vendor-accounts-data, vendor-proof, rules-emulator-vendor-book.js. Changed: js/store-accounts.js (moved vendors; Mustafa's rights there deleted with their emulator test), netlify/functions/ma-backup.js (one name). js/ma-core.js, js/master-accounts.js and js/print-engine.js are as on main.
+- The screen: new js/vendor-accounts.js, css/vendor-accounts.css, tests/vendor-accounts-screen.test.js, tests/vendor-accounts-seed.js. Changed: js/shared.js (menu, phone menu, page), js/product-library-edit.js (one line), index.html, sw.js, tests/smoke-layout.js (two pages; its contrast check now reads oklch).
+- js/vendor-accounts-data.js: `vadAuto` reads the POs it acts on again, so an old open tab cannot take a bill back to old pieces.
+### After the two testers (31 Dec, sw v608; reports in the project files, vendor-accounts/scenarios)
+- Causes confirmed: `vadAuto` cleared its running mark before it was set; a payment checked only the copy in memory; the dye vendor came from the library in memory; a bill's day was the day somebody looked.
+- Done: vadNews and touch; To check list; other vendor, no charge, change date; hand line and PO with one number; price for one bill only (`once`); take-off up to the whole bill; set-up day empties the amount; only what moved is read; gate pass counts and the take-off they offer; left to pay in parts; To pay filter; five Excel sheets.
+- Bill day = PO day in `vacBillDay` (Decided, Afnan, 31 Dec). Older dyed POs without a vendor count as Febknit's.
+- Changed outside the module: `dyeVendor` on the PO (js/po-work-core.js), `vgpJobs(po,plain)` (js/vendor-pass.js).
+- Not built, by the brief: a fifth vendor, one job split between two vendors, M4 to M8.
+### Afnan's seven changes (31 Dec, sw v610)
+- Decided by Afnan: a bill carries the PO's date; a PO on a paid invoice is locked for Mustafa, only Afnan or Ammar change it; no Cancel buttons, a cross; decisions in one line.
+- New: js/vendor-invoices.js (vin, pure), js/vendor-accounts-views.js (Decisions, invoices), print variant `vendor-invoice` in js/print-engine.js, tests/vendor-invoice-pdf.test.js. Changed: core (lock, `vacSame`, `vacKeep`, `vacAppDid`), data (`vadInvoice`, `vadInvoiceUpdate`, `vadSave` checks `same`), screen, css, rule draft.
+- Rule draft: 252,009 B of 256,000 compiled; with the fabric draft of claude/project-thread-gfiqkz 255,361 B, 639 B free. Both fit, nothing else does.
+- Ours: bills are not paid one by one while on an open invoice, except by the menu; voiding the payment of an invoice cancels the invoice; several at once are saved one by one; the dates of an invoice go by the bill's date.
+- Gotcha: the rule update of a bill must choose `vbTouch` or `vbBill` by `edits` first, else the 1,000 expression limit is hit. `doc.__groovyOut===true` (not truthy): the fake doc of the golden print tests answers every property.
+### Last round after the second run (31 Dec, sw v611)
+- Done: PO not back or in Decisions starts unticked on Make invoice (`vacWork`, `vinWait`); how much of an invoice is for work not back, older unpaid POs (`under` in `vinPdf`); a PO cancelled or deleted on an open invoice stops the payment until Update (`vinGone`); owners' Decisions after payment (`short`, `keepshort`, `keepgone`); Record payment offers the open invoice; paying more than owed is asked; `pieces` on an adjustment; Read again on the invoice; phone layout; To pay switch beside the tabs.
+- Many cancelled invoices: the rule reads the earlier invoice of each bill and one save may read 20 documents, so more than 17 are refused with a message (`vinMake`).
+- Slow page: `vacPrice` went through the whole book for every line. `_vacPrices` looks at the bills of that product only.
+- `#vna-cal` (hidden box of the calendar) was as wide as the page and made it scroll sideways: its css was weaker than the one for text boxes.
+- The rule draft is unchanged.
+### Main joined again, release prepared (31 Dec, sw v612)
+- Main has new-look Store Accounts screens, switched off (`_acctKit...Model`, js/store-accounts.js). They read the lists `_acctHideOutside` leaves, so the four stay out. Two repairs: moved vendors are not in the "outside work" list of `_acctKitVendorsModel`; Mustafa's recording and `outNote` are gone from `_acctKitVendorModel` and StoreVendor.tsx. Test: acct-outside ("new look").
+- ui-kit/src/logic/accounts.js is used by its test only, no screen reads it. If a screen ever does, give it the lists after `_acctHideOutside`, and the unlisted payments for the balances.
+- Nothing else on main touches the printing bills, ph-core, the Product Library or the gate pass.
+- Rule request prepared in the project files (vendor-accounts/release), not in this repo. Nothing published.
+### Gotchas
+- 31 Dec, sw v605: `getDocs` and `getDoc` answer from the device's copy when offline (persistent cache). `_vadServer` (js/vendor-accounts-data.js) refuses it for the vendor accounts; js/pos.js notes `cached` per read.
+- css/grvy-studio.css is now linked in the app; every rule in it is under `.grvy-studio`.
+- A payment above what is owed is allowed and shows as "paid ahead".
+- The rule is LIVE since 1 Jan 2027 10:34 UTC (live md5 6c7a330bc6d44c46761f5054f5f815b2, rollback ROLLBACK-live-20270101-1034utc-98f43525.rules on rules-live-log) and in `firestore.rules`: `vendor_book`, `acct_vendors.moved` and 16 short helpers, token for token as live (the read of acct_vendors is written out, `isQaRead() || (signedIn())`, for tests/qa-read-guard.test.js; live says `qin()`, the same). `firestore.rules` was different from live before this too (written-out form, 9 HRM blocks that only live has); that is unchanged.
+- Proof needs CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Netlify. Not checked from here whether they are set; without them only cash payments can be saved.
+- `propose.js` run by hand says CONFLICT on the shortened live text: it does not pass `READABLE_DIR` (folder with the READABLE files of rules-live-log) to publish.js; the workflow does.
+- `printing_billing` (js/embellishments.js, not changed): its "Net Payable" is shown only in Embellishments and is in no other total, but it is a second figure for the same work.
+### Next
+- Steps in order: RELEASE.md in the project files, vendor-accounts/release (rule, Cloudinary keys, merge, set-up by an owner). Waits for Afnan's word.
+
 # Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
 
 # Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v610: main has v603)
@@ -1950,6 +1995,25 @@
 - Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
+
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v620)
+### Goal
+- One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
+### Decisions
+- "Today" (`ma-overview`) is a tab beside Overview: it is a whole page that repaints itself. No total of all parts. Overview saves nothing. Nobody gains or loses a page.
+- Who keeps Vendors is one list, by login: `ACCT_OUTSIDE_USERS` and `_ACCT_SUPER_USERS` (js/store-accounts.js); the vendor-accounts files hold no names (name guard). Not `phCanManage`: it lets the test login in. Not the role: Arfat is a manager too.
+- `netlify/functions/vendor-proof.js` keeps one name, allowed in tests/name-guard-allow.json: no server helper is these three (`MA_OWNER_EMAILS` is the owners). tests/vendor-proof.test.js holds server, app and rule equal.
+### Files
+- New: js/accounts.js, css/accounts.css, docs/claude/accounts.md, tests/accounts.test.js.
+- Changed: js/shared.js (old menu code deleted), js/master-accounts.js (`maGate`, `_maLockedPage`; `maNavItems`, `_MA_PARENT` deleted), js/vendor-accounts.js (full screen in the title row, `_vnaFullB`), js/store-accounts.js ("Store vendors"), index.html (`#acn-bar`), sw.js, ui-kit shell (`accounts` under Work), tests and the menu golden of arfat and raees.
+### Gotchas
+- On a wide screen `.app-body` is a grid while the bar is shown, and the menu is sticky with its own scroll: never `scrollIntoView` in it, that moves the page.
+- `acnShow` runs inside `showPage` for every page: it must not throw.
+- `maLoad` no longer waits for the store book (PR #325), so the Store block of Overview waits for `_maMirrorBusy`; without it Refresh kept the old store figures. tests/accounts.test.js.
+- An invoice number follows the day it is made: one for December made on 1 January is `AP-2701-...`.
+- If the rule of `vendor_book` is ever taken back, Vendors and its block on Overview say "The database did not let this login read the vendor accounts"; everything else works (walked).
+### Next
+- The rule is live; next is the merge to main.
 
 ## Name guard (roles, step 1, 31 Dec 2026)
 - tests/name-guard.test.js + tests/name-guard-allow.json: a new hard-coded login or person's name in the rules files, js/, netlify/ or hrm-portal/src/ fails CI. Tests only, no served file, no sw bump.
@@ -1999,18 +2063,21 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 and urgent units and accounts on 1 Jan 2027, sw v617; not live)
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2, urgent units, accounts and the review fixes on 1 Jan 2027, merged with main, sw v622; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
 ### Decisions
-- Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. No rules change (repo and live `pofGeneralOk` checked).
+- Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. Who may write it is a drafted rule (rules-candidates/stitch-entries.edits.json).
 - Writes: the stitching login + afnan, ammar, mustafa (`phCanStitch`, js/ph-data.js: stage `stitching` or manager; main's name guard refuses a name list). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
 - QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
 - No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
 - Repairs are look only: QC writes both ends in `qcDispositions`.
 - Round 2 (owner, 1 Jan): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
 - Accounts (1 Jan): collection `stitch_book`, docs/claude/stitching-accounts.md. Which group an article is in stands in one document (`codes`), so it is never in two. Earnings are worked out, never stored on a PO. Rates count from a lock on; old work is filled in by the first lock.
-- Accounts: rule is a draft (rules-candidates/stitch-book.edits.json, 181 emulator cases). It fits alone (254,219 B), NOT together with the fabric suppliers' draft (257,266 of 256,000) until diet step 3 is live. Publish the rule before the code.
+- Three rule drafts, all needed before the code goes live: urgent-units, stitch-book, stitch-entries. On live 6c7a330b (252,009 B, the vendor book is in it) all three make 255,812 of 256,000 B: they fit, nothing else does. With diet step 3: 228,274 B.
+- Review fixes (1 Jan): the rate of a PO = its first receipt as WRITTEN + the group its article was in then (`codes.of` keeps the moves); `codes.open` names the one opening balance; amounts only from a server answer with "Read at"; an entry whose answer was lost is compared, never silently "Saved"; corrections have their own column.
+- Urgent units: earliest day first, then oldest; lines that arrived keep their pieces (`_urgCame`, read along); a line for any size or PO leaves what another line names. `urgMarks` is new, no other call changed.
+- Accounts > Stitching (main's one Accounts entry) is the same screen: `phsRender(host,true)`, `staInAccounts`, `staNow`.
 - No conversion for round-1 entries (`out` without `made`): none was ever live.
 - Urgent units (owner, 1 Jan): own collection `urgent_units`, one document a line, first tab of Stitching; QC and the warehouse show the same lines, the warehouse adds too. `open` is a field so that only open lines are read. "Enough" never closes a line: a person presses Arrived; no undo of that.
 - Days are working days (owner, 1 Jan): Sunday off, or HR's work days of `stitching` while shift timings are switched on there; a day off counts when work was written on it.
@@ -2023,7 +2090,6 @@
 - Urgent units: js/urgent-core.js, js/urgent-save.js (shared with QC and the warehouse, manual in the header), js/ph-mod-urgent.js, tests/urgent-units.test.js, tests/rules-emulator-urgent.js, rules-candidates/urgent-units.edits.json; small: stitch-core.js (`stcWeek`, `o.units`), ph-mod-stitching.js, ph-i18n.js, stitching.css.
 ### Gotchas
 - Rules: the live text has short names, edits are written against `live/READABLE-<md5>.rules` on `rules-live-log`. `propose.js` here does not pass `READABLE_DIR`, so its own preview of such an edit fails with "Function not found"; the workflow passes it.
-- Urgent rule: +784 B compiled on live 6c7a330b (252,793 B of 256,000). Together with the Fabric suppliers draft 255,840 B: publish the squeezed rules first.
 - `porEvents` wants the PO's own vendor passes, not `allPasses`.
 - Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
 - A vendor return has a total, no sizes: the boxes stay empty then.
@@ -2033,6 +2099,6 @@
 - At merge: the QC branch and the trims branch both touch stitch-core.js and ph-mod-stitching.js; `s.fin` now means stitched, `s.sent` handed over.
 - Chrome logs a focus warning for the scan box inside a closed frame; harmless, only in the test copy's frame.
 ### Next
-- Publish the urgent units rule BEFORE the code (owner approves). Until then the tab says it could not be read and nothing else changes. After it is live: add `urgent_units` to `PB_COLLECTIONS` in js/prod-backup.js.
+- Publish the three rules BEFORE the code (owner approves). Until then Urgent units and Accounts say it could not be read and nothing else changes. After it is live: add `urgent_units` to `PB_COLLECTIONS` in js/prod-backup.js.
 - The Urdu words of `urg.*` need a reader.
-- Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
+- Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR (main is merged, take it in again if it moved), live check with a real scanner.

@@ -8,16 +8,16 @@ const VGP_JOBS=[['printing','Printing','Asghar Printing',/print/i],['embroidery'
 const VGP_MAKERS=['afnan','ammar','mustafa'];   // and the QC logins (phCanQc, js/ph-data.js)
 
 /* The outside jobs of a PO in the order the pieces travel: [{kind,label,vendor,at}]. at: 'cut' = it takes the cut pieces, before stitching; 'qc' = the garment dye, it takes what QC received;
-   'dye' = it waits until the garment dye is back. On a garment dye PO a job is 'dye' unless New PO marked it after:'cut'. */
-function vgpJobs(po){
+   'dye' = it waits until the garment dye is back. On a garment dye PO a job is 'dye' unless New PO marked it after:'cut'. plain: the vendors by the PO alone, whatever the Product Library holds in memory (the vendor accounts). */
+function vgpJobs(po,plain){
   if(!po||po.flow!==2)return[];
-  const dye=po.work&&po.work.dye,own=Array.isArray(po.jobs)&&po.jobs.length?po.jobs:VGP_JOBS.filter(j=>j[0]!=='dye'&&po.work&&po.work[j[0]]).map(j=>({kind:j[0],vendor:_vgpLibVendor(po.code,j[0])})),seen={dye:true};
+  const lib=kind=>plain?'':_vgpLibVendor(po.code,kind),dye=po.work&&po.work.dye,own=Array.isArray(po.jobs)&&po.jobs.length?po.jobs:VGP_JOBS.filter(j=>j[0]!=='dye'&&po.work&&po.work[j[0]]).map(j=>({kind:j[0],vendor:lib(j[0])})),seen={dye:true};
   const one=(j,at)=>{
     const d=VGP_JOBS.find(x=>x[0]===j.kind),v=typeof j.vendor==='string'?j.vendor.trim().slice(0,120):'';
     return{kind:j.kind,label:d[1],vendor:v&&!/^(unknown|not known|none|-+)$/i.test(v)?v:d[2],at};
   };
   const l=own.filter(j=>j&&VGP_JOBS.some(d=>d[0]===j.kind)&&!seen[j.kind]&&(seen[j.kind]=true)).map(j=>one(j,dye&&j.after!=='cut'?'dye':'cut'));
-  return dye?[...l.filter(j=>j.at==='cut'),one({kind:'dye',vendor:dye.vendor||_vgpLibVendor(po.code,'dye')},'qc'),...l.filter(j=>j.at==='dye')]:l;
+  return dye?[...l.filter(j=>j.at==='cut'),one({kind:'dye',vendor:po.dyeVendor||dye.vendor||lib('dye')},'qc'),...l.filter(j=>j.at==='dye')]:l;
 }
 /* The job whose pass is made when the PO goes live, or null: only one that starts from the cut. */
 function vgpFirst(po){const j=vgpJobs(po)[0];return j&&j.at==='cut'?j:null;}

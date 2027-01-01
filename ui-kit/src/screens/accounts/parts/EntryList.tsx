@@ -13,7 +13,7 @@ export type EntryListActions = { back: () => void; open: (id: string) => void; s
 export const pkr = (n: number) => (n < 0 ? '−' : '') + '₨' + Math.abs(Math.round(n || 0)).toLocaleString('en-PK')
 
 export default function EntryList({ vm, actions }: { vm: EntryListVm; actions: EntryListActions }) {
-  const back = <Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Vendors</Button>
+  const back = <Button variant="ghost" size="sm" onClick={actions.back}><ArrowLeft /> Store vendors</Button>
   if (!vm.found) return <Card><CardContent className="space-y-2 text-center"><p className="text-muted-foreground py-4 text-sm">{vm.kind === 'runner' ? 'Runner' : 'Category'} not found.</p>{back}</CardContent></Card>
   const rows = vm.rows || [], name = vm.name || '', runner = vm.kind === 'runner'
   const empty = runner ? `No floats given to ${name} yet.` : 'Nothing recorded under this category yet. A purchase’s Category, or a float’s, puts it here.'

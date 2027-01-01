@@ -66,6 +66,7 @@ const MA_BACKUP_COLLECTIONS = [
   'ma_accounts', 'ma_sv_accounts', 'ma_parties', 'ma_items', 'ma_settings', 'ma_commitments',
   'ma_counters', 'ma_feedback', 'ma_journal', 'ma_transfer', 'ma_counts', 'ma_closes',
   'ma_audit', 'ma_backups', 'ma_shares', 'ma_cpr', 'ma_collection', 'ma_claims', 'ma_runs',
+  'vendor_book',
   'ma_std_costs', 'ma_std_base',
   'postex_orders', 'wh_sales', 'acct_entries', 'acct_vendors', 'acct_meter_logs',
   'acct_settings', 'acct_closes', 'shopify_orders', 'stitch_book'

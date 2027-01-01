@@ -1,6 +1,6 @@
 # Stitching > Accounts (1 Jan 2027; built on a branch, not live, its rule is a draft)
 
-What the stitching floor earned, what was paid, what is still to pay, and the rates it comes from. Seen by the stitching login, Mustafa and the two owners; the test login looks. Nobody else sees a rate or an amount on any screen, paper or export, and the tab is not drawn for them.
+What the stitching floor earned, what was paid, what is still to pay, and the rates it comes from. Seen by the stitching login, Mustafa and the two owners; the test login looks. The two owners, Mustafa and the test login find the same page under Accounts > Stitching (docs/claude/accounts.md). Nobody else sees a rate or an amount on any screen, paper or export, and the tab is not drawn for them.
 
 - Files: `js/stitch-money.js` (`stm`, all money rules, pure), `js/stitch-book.js` (`stb`, reads and saves), `js/stitch-accounts.js` (`sta`, the tab, the part on the product page), the accounts part of `css/stitching.css`, `stitch-statement` in `js/print-engine.js`, words `sta.*` in `js/ph-i18n.js`.
 - Who (`js/stitch-book.js`): `stbSees` = `phCanStitch()` or the test login; `stbPays` = the managers of Production Ops; `stbOwns` = `phIsOwner()`. No list of names.

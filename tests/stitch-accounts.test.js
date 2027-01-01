@@ -177,6 +177,17 @@ module.exports=async function(){
     s.ok('nothing of it on a PO',!MONEY.test(J(d.f.store.get('pos/PO-130')))&&!/ops|paisa/.test(J(d.f.store.get('pos/PO-130'))));
   }
 
+  s.section('the same page as a part of the menu Accounts');
+  for(const u of [M,OWNER,QA]){
+    const d=await screen(u),n=d.f.st.reads.length;d.a.run("phsRender(document.getElementById('main-content'),true)");await tick();
+    s.ok(u.u+': the accounts and nothing else of Stitching',/Rs 322\.20/.test(d.txt())&&!d.btn(/^(To sew|Menu|Urgent units.*)$/).length&&d.dom.byClass(d.host(),'phs').length===1,d.txt());
+    s.eq('only the book and the POs are read for it',J(d.f.st.reads.slice(n)),J(['getDocs stitch_book','getDocs pos where']));
+    s.ok('the test login has no button that saves',u!==QA||!d.btn(/^(Record a payment|Correct the balance|Take back)$/).length);
+    await d.press(/^Rates/);d.type('phs-scan','hoodie');await tick();s.ok('the box searches, and a group opens in place',/Hoodies/.test(d.txt())&&!/Tees/.test(d.txt()));await d.press('Hoodies');s.ok('still the page of Accounts',!!d.dom.find('phs-a-op-overlock')&&d.a.run('_phs.only')===true);
+    d.a.run("__go=[];window.showPage=x=>__go.push(x);phGoTab=x=>__go.push(x);phsOpen('PO-130')");s.eq('a PO opens in Stitching',d.a.run('__go.join()+" "+_phs.open'),d.a.run('PH_PAGE_ID')+',stitching PO-130');
+  }
+  for(const u of [W,...OTHERS]){const d=await screen(u),b=d.book();d.a.run("phsRender(document.getElementById('main-content'),true)");await tick();s.ok(u.u+': the page refuses'+(u===W?', he has it in Stitching':''),!MONEY.test(d.txt())&&(u===W||d.book()===b),d.txt());}
+
   s.section('the server refuses the book (its rule is not live yet)');
   {
     const d=await screen(M,{refuse:true});await d.acc();

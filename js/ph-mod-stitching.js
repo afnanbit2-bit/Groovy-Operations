@@ -1,7 +1,7 @@
 /* ph-mod-stitching.js: Stitching, the second tab of Production Ops: what came to the machines, what is being sewn, what is stitched, what went to QC. Prefix: phs.
-   phsRender(host) draws the whole screen; it fills the window, the button Menu brings the bar and the tabs of Production Ops back (css/stitching.css). The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
+   phsRender(host, only) draws the whole screen (only: nothing but its Accounts, as a page of the menu Accounts, js/accounts.js); it fills the window, the button Menu brings the bar and the tabs of Production Ops back (css/stitching.css). The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
    Refresh reads the open POs, their gate passes and the marks again. Who writes: phCanStitch (js/ph-data.js); QC and the test login only look. docs/claude/po-flow.md, "Stitching". */
-const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'},acc_week:{p:'wk'},acc_po:{p:'month'}},week:undefined,busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
+const _phs={host:null,only:false,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'},acc_week:{p:'wk'},acc_po:{p:'month'}},week:undefined,busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
 const PHS_TABS=['urgent','sew','labels','repairs','qc','output'],PHS_PERIODS=['today','week','month','all','dates'],PHS_MANY=200;   // PHS_MANY: rows drawn of a list that only grows
 
 /* ── small parts ── */
@@ -42,6 +42,7 @@ const _phsMark=id=>{const r=phMarkOf(id);return r&&r.marks;};
 /* ── opening ── */
 const _phsScroll=()=>document.getElementById('main-content');
 function phsOpen(id,lot){
+  if(_phs.only)return phsGo(id);
   const m=_phsScroll(),po=allPOs.find(p=>p.id===id);if(!po)return;
   if(!_phs.open)_phs.top=m?m.scrollTop:0;
   if(!(history.state&&history.state.phs))history.pushState({phs:1},'');               // the browser's Back comes back to the lists, it does not leave the app
@@ -95,6 +96,7 @@ async function phsFind(){
 /* The open new-style POs, their gate passes and the marks again, nothing else. */
 async function phsRefresh(){
   if(_phs.busy)return;
+  if(_phs.only)return staRead(true);
   _phs.busy=true;_phs.msg=null;_phs.bundles={};_phsPaint();
   if(_phs.tab==='accounts')staRead(true);
   try{
@@ -331,9 +333,9 @@ function _phsPaint(){
   ref.disabled=_phs.busy;phI18nSet(ref,phI18nD(_phs.busy?'shell.refreshing':'cutting.refresh'));
   phClear(box);
   const failed=_posLoadFailed||[];
-  if(!allPOs.length&&(_posLoadAt===null||failed.includes('pos'))){box.appendChild(_phsNote(_posLoadAt===null?'':'bad',phI18nD(_posLoadAt===null?'cutting.loading':'cutting.no_pos')));return;}
-  if(failed.includes('gatepasses'))said.appendChild(_phsNote('bad',_phsD('no_passes')));
-  _phsWaits(said);
+  if(!_phs.only&&!allPOs.length&&(_posLoadAt===null||failed.includes('pos'))){box.appendChild(_phsNote(_posLoadAt===null?'':'bad',phI18nD(_posLoadAt===null?'cutting.loading':'cutting.no_pos')));return;}
+  if(!_phs.only&&failed.includes('gatepasses'))said.appendChild(_phsNote('bad',_phsD('no_passes')));
+  if(!_phs.only)_phsWaits(said);
   if(_phs.msg){const p=said.appendChild(_phsNote(_phs.msg.kind,_phs.msg.text));if(_phs.msg.old){const old=_phs.msg.old,b=phEl('button','phs-btn',phI18nD('cutting.open_page'));b.addEventListener('click',()=>window.openPODetail(old));p.appendChild(b);}}
   if(_phs.ask){
     const a=_phs.ask,p=_phsNote('warn',a.text);p.appendChild(_phsBtn('key','yes_save',()=>_phsSave(Object.assign({},a.x,{extra:true}))));p.appendChild(_phsBtn('quiet','no_check',()=>{_phs.ask=null;_phsPaint();}));
@@ -341,7 +343,8 @@ function _phsPaint(){
   }
   const po=_phs.open&&_phsPo();
   if(_posLoadAt===null&&po&&stcBlind(po))said.appendChild(_phsNote('warn',_phsD('passes_wait')));
-  if(po){_phsActs(tabs,po);_phsOne(box,po);}
+  if(_phs.only){if(staInAccounts()){_phsWhen(when);staDraw(box);}else box.appendChild(_phsNote('',_staD('only_these')));}
+  else if(po){_phsActs(tabs,po);_phsOne(box,po);}
   else{
     const pos=_phsPos(),plan=phuPlan(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,units:urgMarks(phuPlan(tab)),span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={urgent:urgState().lines?plan.length:'?',sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
     PHS_TABS.concat(stbSees()?'accounts':[]).forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;if(t==='urgent')phuLoad();if(t==='accounts')staRead();_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
@@ -357,21 +360,23 @@ const _phsScan=typeof scbBox==='function'?scbBox({id:'phs-scan',get:()=>_phs.q,s
 const _phsTyping=()=>/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'');
 /* The work days of stitching in the HR settings (the copy every login may read). Not read: every day but Sunday. */
 async function _phsWeek(){const r=await gvdRead('hrm_public',{id:'shifts'});if(r.ok&&r.rows[0]){_phs.week=stcWeek(r.rows[0]);_phsPaint();}}
-function phsRender(host){
-  _phs.host=host;phuLoad();if(_phs.tab==='accounts')staRead();
-  if(!_phs.asked){_phs.asked=true;phLoadAll({only:['marks']}).then(()=>_phsPaint());_phsWeek();if(stcWaiting().some(x=>!x.bad))stcSend();}
+function phsRender(host,only){
+  if(only)Object.assign(_phs,{tab:'accounts',open:null});
+  Object.assign(_phs,{host,only:!!only});if(_phs.tab==='accounts')staRead();
+  if(!only)phuLoad();
+  if(!only&&!_phs.asked){_phs.asked=true;phLoadAll({only:['marks']}).then(()=>_phsPaint());_phsWeek();if(stcWaiting().some(x=>!x.bad))stcSend();}
   const inp=phEl('input','phs-in');Object.assign(inp,{id:'phs-scan',type:'text',autocomplete:'off',value:_phs.q,placeholder:phI18nAttr(phI18nD('cutting.scan_ph'))});inp.setAttribute('aria-label',phI18nAttr(phI18nD('cutting.scan_ph')));
   inp.oninput=()=>{_phsScan.input(inp);if(!_phs.open){_phs.msg=null;_phsPaint();}};inp.onkeydown=ev=>_phsScan.key(ev,inp);inp.onblur=()=>_phsScan.cancel();
   const ref=phEl('button','phs-btn');ref.id='phs-refresh';ref.setAttribute('type','button');ref.addEventListener('click',phsRefresh);
   const said=phEl('div','phs-said'),tabs=phEl('div','phs-tabs'),when=phEl('div','phs-when'),body=phEl('div','phs-body'),menu=_phsBtn('','menu',()=>phsMenu(!document.body.classList.contains('phs-menu')));menu.id='phs-menu';when.id='phs-when';said.id='phs-said';said.setAttribute('role','status');tabs.id='phs-tabs';body.id='phs-body';
-  phClear(host).appendChild(phEl('div','phs grvy-studio',null,[phEl('div','phs-top',null,[menu,inp,tabs,when,ref,said]),body]));
+  phClear(host).appendChild(phEl('div','phs grvy-studio',null,[phEl('div','phs-top',null,[only?null:menu,inp,tabs,when,ref,said]),body]));
   _phsPaint();
   if(poFlowIsPc()&&!_phsTyping())inp.focus();
 }
 // The bar and the tabs of Production Ops over the page, until the next press anywhere else.
 const phsMenu=on=>document.body.classList.toggle('phs-menu',on);
 if(typeof phRegisterTab==='function'){
-  phRegisterTab('stitching',{render:phsRender});
+  phRegisterTab('stitching',{render:host=>phsRender(host)});
   window.addEventListener('popstate',()=>{if(_phs.open&&document.getElementById('phs-scan'))_phsLists();});
   phAddEscapeGuard(()=>{
     if(!document.getElementById('phs-scan'))return false;
