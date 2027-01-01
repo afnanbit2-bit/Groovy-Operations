@@ -49,7 +49,7 @@ export const STATE_CHIP: Record<SlipState | 'none' | 'blocked', { label: string;
  * zeros are expected there. It is only for the case where attendance should count but nothing was found. The slip's own `attendance` block says which reason it was.
  */
 export function attendanceWarning(s: Row | null | undefined): string {
-  if (!s || s.payType === 'piece') return ''
+  if (!s || s.payType === 'piece' || s.payType === 'piecesimple') return ''
   const a: Row = s.attendance && typeof s.attendance === 'object' ? s.attendance : {}
   if (a.treatment === 'piece' || a.treatment === 'ignored') return ''
   if (n(s.presentDays) || n(s.lateDays) || n(s.lateAbsentEquivalent) || n(s.effectiveAbsentDays)) return ''

@@ -404,6 +404,7 @@ export async function approveSlip(env: PayEnv, slipId: string, opts: { expectedR
     const period = _payDocPeriod(mem)
     if (!period) return refusal('bad-period', 'This payslip has no pay period.')
     if (mem.payType === 'piece') return refusal('piece-in-main', PIECE_IN_MAIN_TEXT)
+    if (mem.payType === 'piecesimple') return refusal('piece-in-main', PIECE_SIMPLE_IN_MAIN_TEXT)
     if (overtimeCounts(emp0, period, lists.policies)) return refusal('ot-in-main', OT_IN_MAIN_TEXT)
     const slips = await fetchSlips(env.store, empId)
     if (slips.some((x) => x._id !== slipId && x.status === 'paid' && (() => { const xp = _payDocPeriod(x); return !!xp && _paySamePeriod(xp, period) })()))
@@ -534,6 +535,8 @@ export async function unapproveSlip(env: PayEnv, slipId: string, opts: { expecte
 // ================================================================================================================
 // save a draft / recalculate a draft (js/payroll-individual.js _pindSave, the non-approve branch)
 // ================================================================================================================
+export const PIECE_SIMPLE_IN_MAIN_TEXT = 'Piece-rate payslips (pieces x price) are approved in GRVY Ops, HRM, Payroll: the pieces and prices are typed there. Nothing was changed. (Paying an approved one works here.)'
+export const PIECE_SIMPLE_DRAFT_IN_MAIN_TEXT = 'Piece-rate payslips (pieces x price) are made in GRVY Ops, HRM, Payroll: the pieces cut and the price of each variant are typed there. Nothing was changed.'
 export const PIECE_DRAFT_IN_MAIN_TEXT = 'Piece payslips are made in GRVY Ops, HRM, Payroll for now: a piece draft re-reads every gate pass, rate and cutting master name. Nothing was changed.'
 export const OT_DRAFT_IN_MAIN_TEXT = 'Overtime counts for this pay period, and a draft with overtime has to read each day with its overtime approval. A draft saved here would leave the overtime out, so it is not saved. Make this one in GRVY Ops, HRM, Payroll. Nothing was changed.'
 export const NO_READER_TEXT = 'The attendance of this period cannot be read from this page (no attendance reader is connected). Nothing was changed.'
@@ -630,6 +633,7 @@ export async function saveDraft(env: PayEnv, empId: string, periodStart: string,
     const period = pp._payPeriodOf(empCycle, periodStart)
     if (!period || period.periodStart !== periodStart) return refusal('bad-period', `That is not the start of a pay period for ${emp0.name || 'this person'}.`)
     if (emp0.payType === 'piece') return refusal('piece-in-main', PIECE_DRAFT_IN_MAIN_TEXT)
+    if (emp0.payType === 'piecesimple') return refusal('piece-in-main', PIECE_SIMPLE_DRAFT_IN_MAIN_TEXT)
     if (overtimeCounts(emp0, period, lists.policies)) return refusal('ot-in-main', OT_DRAFT_IN_MAIN_TEXT)
     if (env.exitGuard) {
       const xg = await env.exitGuard(empId, period)

@@ -328,7 +328,8 @@ async function _pindSave(empId,periodStart,input,opts){
   const win=pcoreAttendanceWindow(period,today,pol);
   let att=null,failedDays=[];
   const isPiece=emp0.payType==='piece';                          // Phase E: a piece payslip is not paid for time: no attendance is read for it
-  try{if(!isPiece){const a=await _pindAttendance(emp0,win,today);att=a.att;failedDays=a.failedDays;}}
+  const isSimple=emp0.payType==='piecesimple';                   // simple piece pay: the typed lines (input.pieceSimpleLines) are the pay; no attendance, no overtime
+  try{if(!isPiece&&!isSimple){const a=await _pindAttendance(emp0,win,today);att=a.att;failedDays=a.failedDays;}}
   catch(e){
     // A read that throws blocks APPROVAL (it cannot be approved on a guess), not a draft (review B8, plan decision 9): the draft is
     // saved with every counted day recorded as unread, which keeps Approve off until it is recalculated.
@@ -356,7 +357,7 @@ async function _pindSave(empId,periodStart,input,opts){
   const piece=isPiece?await pindPiecePrepare(empId,period,slips):null;
   const adjRes=isPiece?pindPieceAdjustment(input,existing&&existing.pieceAdjustment,Date.now()):null;
   // Shift timings Phase 3: overtime in force for this period and this person (null otherwise); an unread one cannot be approved
-  const ot=isPiece?null:await pindOtPrepare(emp0,period,today);
+  const ot=(isPiece||isSimple)?null:await pindOtPrepare(emp0,period,today);
   if(approve&&ot&&ot.unread)return _pindNo('ot-unread',PIND_OT_UNREAD_TEXT);
 
   const out=await runTransaction(hdb,async tx=>{
@@ -400,6 +401,7 @@ async function _pindSave(empId,periodStart,input,opts){
     // the money comes from the employee record AS IT IS NOW (the balances may have moved since the page loaded)
     const eLive=Object.assign({},emp0,eSnap.data(),{_id:empId});
     if(piece){const why=pindPieceTxCheck(piece,pieceCur,eLive);if(why)throw _pindErr('stale',why);}      // Phase E: anything that moved since the read
+    if((eLive.payType==='piecesimple')!==isSimple)throw _pindErr('stale','This person\'s pay type changed while you were saving. Reload the page.');
     const now=Date.now();
     const r=pcoreComputeSlip(eLive,att,pol,period,input,Object.assign({today,loans,advances:advRecs,user,now,rev:liveRev+1,
       existing:live?Object.assign({},live,{_id:targetId}):null,slipId:targetId,failedDays},dedCtx,purPlan?{purchases:purPlan.ctx}:{},
@@ -468,7 +470,7 @@ async function _pindApprove(slipId,opts){
   // Phase E: a stored PIECE draft is approved only when it is exactly what the server's gate passes, rates and locks give now
   const piece=mem.payType==='piece'?await pindPiecePrepare(empId,period,slips):null;
   // Shift timings Phase 3: what overtime pays NOW (null when it is not in force); a stored draft is approved only when it holds exactly that
-  const otNow=mem.payType==='piece'?null:await pindOtPrepare(emp0,period,_payTodayPkt());
+  const otNow=(mem.payType==='piece'||mem.payType==='piecesimple')?null:await pindOtPrepare(emp0,period,_payTodayPkt());
   if(otNow&&otNow.unread)throw _pindErr('ot-unread',PIND_OT_UNREAD_TEXT);
   const patch=await runTransaction(hdb,async tx=>{
     await _pindHolidayHold(tx,period);
@@ -489,6 +491,11 @@ async function _pindApprove(slipId,opts){
       throw _pindErr('att-unread','Attendance could not be read for some days when this payslip was made. Save it again (Recalculate) before approving.');
     const dd=live.deductionDetail,e=eSnap.data();
     if((live.payType==='piece')!==!!piece)throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
+    if((live.payType==='piecesimple')!==(e.payType==='piecesimple'))throw _pindErr('stale','This payslip changed type while you were approving it. Reload the page.');
+    if(live.payType==='piecesimple'){      // simple piece pay: the stored lines must still add up to the pay they carry
+      const sp=pcoreSimplePieceLines(live.pieceSimpleLines);
+      if(!sp.ok||sp.gross!==Math.round(Number(live.pieceSimpleGross))||sp.gross!==Math.round(Number(live.grossSalary)))throw _pindErr('changed','The piece lines on this payslip do not add up to its pay — recalculate it before approving.');
+    }
     if(piece){
       const why=pindPieceTxCheck(piece,pieceCur,Object.assign({},emp0,e,{_id:empId}));
       if(why)throw _pindErr('stale',why);
@@ -1109,7 +1116,7 @@ async function pindRenderStaff(host){
       const tr=_pindEl('div','pind-row',null,{role:'row','data-emp':id});
       tr.appendChild(_pindEl('div','pind-c pind-c-person pind-person',e.name||id));
       tr.appendChild(_pindEl('div','pind-c pind-c-cycle',HRM_PAY_CYCLES[plan.cycle]?HRM_PAY_CYCLES[plan.cycle].label:plan.cycle));
-      tr.appendChild(_pindEl('div','pind-c pind-c-paytype',e.payType==='piece'?'Piece rate':'Fixed salary'));
+      tr.appendChild(_pindEl('div','pind-c pind-c-paytype',e.payType==='piece'?'Piece rate':e.payType==='piecesimple'?'Piece rate (pieces × price)':'Fixed salary'));
       const pc=_pindEl('div','pind-c pind-c-payable');
       pc.appendChild(_pindEl('span','pind-chip '+(plan.payable?'pind-chip-ok':'pind-chip-no'),plan.payable?'Yes':(PIND_NOT_PAYABLE[plan.reason]||plan.reason)));
       tr.appendChild(pc);
@@ -1494,4 +1501,13 @@ function pindPiecePdfData(slip){
     adjustment:a?{amount:n(a.amount),reason:String(a.reason||'').slice(0,200)}:null,
     unrated:Array.isArray(slip.pieceUnrated)?slip.pieceUnrated.length:0,flags:Array.isArray(slip.pieceFlags)?slip.pieceFlags.slice(0,4).map(String):[],
     passCount:Array.isArray(slip.piecePassIds)?slip.piecePassIds.length:0};
+}
+
+/* Simple piece pay ('piecesimple'): the payslip's variant lines in the shape the print engine's piece block draws (data.piece with simple:true; the engine
+   prints the first 8 lines, then one row for the rest). null for any other payslip. */
+function pindSimplePiecePdfData(slip){
+  if(!slip||slip.payType!=='piecesimple'||!Array.isArray(slip.pieceSimpleLines))return null;
+  const n=v=>Math.round(Number(v)||0);
+  const lines=slip.pieceSimpleLines.filter(l=>l&&typeof l==='object').map(l=>({articleCode:String(l.variant||'').slice(0,20),unit:'piece',ratePaisa:n(l.pricePaisa),qty:n(l.qty),amount:n(l.amount)}));
+  return{simple:true,lines:lines.slice(0,30),more:0,moreAmount:0,gross:n(slip.pieceSimpleGross!==undefined?slip.pieceSimpleGross:slip.grossSalary),adjustment:null,unrated:0,flags:[],passCount:0};
 }

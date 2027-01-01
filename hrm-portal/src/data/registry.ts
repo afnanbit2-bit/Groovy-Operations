@@ -145,7 +145,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
       absent_days: 'effectiveAbsentDays', daily_rate: 'dailyRate', absent_deduction: 'absentDeduction', gross_pay: 'grossSalary', advance_deduction: 'advanceDeduction',
       loan_deduction: 'loanDeduction', purchase_deduction: 'purchasingDeduction', other_deductions: 'otherDeductions', other_note: 'otherNote',
       total_deduction: 'totalDeductions', net_pay: 'netPayable', paid_on: 'paidOn', paid_via: 'paidVia', paid_by: 'paidBy', deduction_detail: 'deductionDetail',
-      manual_adjustments: 'manualAdjustments', piece_adjustment: 'pieceAdjustment', piece_pay: 'pieceGross', overtime_pay: 'overtimePay', attendance: 'attendance',
+      manual_adjustments: 'manualAdjustments', piece_adjustment: 'pieceAdjustment', piece_pay: 'pieceGross', piece_simple_gross: 'pieceSimpleGross', overtime_pay: 'overtimePay', attendance: 'attendance',
     },
   },
   // leave_requests: js/hrm-leave.js header (document), firestore.rules:1519 (worker read = employeeUsername + '@groovy.op' == email, so the
@@ -548,7 +548,7 @@ export const REGISTRY: Record<string, DoctypeDef> = {
     fields: identity(['absentDeduction', 'actualAbsentDays', 'advanceDeduction', 'approvedAt', 'approvedBy', 'approvedByName', 'attendance', 'basicSalary', 'checkedAt', 'checkedBy', 'checkedByName', 'checkedNet', 'createdAt', 'createdBy', 'createdVia', 'creditIds', 'cycle', 'dailyRate', 'deductionDetail', 'department', 'designation',
       'earlyAbsentEquivalent', 'earlyLeaves', 'effectiveAbsentDays', 'employeeId', 'employeeName', 'excusesUnread', 'grossSalary', 'id', 'lateAbsentEquivalent', 'lateDays', 'loanDeduction', 'loanVariable', 'manualAdjustments', 'missingOutAbsentEquivalent', 'missingOuts', 'month', 'monthlyBasic',
       'netPayable', 'notes', 'otherDeductions', 'otherNote', 'overtime', 'overtimeMinutes', 'overtimePay', 'overtimeUnread', 'paidBy', 'paidOn', 'paidVia', 'paidWithoutCheck', 'paidWithoutCheckAt', 'paidWithoutCheckBy', 'paidWithoutCheckByName', 'paidWithoutCheckReason', 'payDay', 'payType', 'paygrade', 'payrollRunId', 'periodEnd', 'periodLabel', 'periodStart', 'pieceAdjustment', 'pieceAliasKey', 'pieceAttention',
-      'pieceBasis', 'pieceFlags', 'pieceGross', 'pieceLines', 'piecePassIds', 'pieceUnrated', 'presentDays', 'purchaseIds', 'purchaseRefund', 'purchasingDeduction', 'rev', 'status', 'totalDeductions', 'updatedAt', 'updatedBy', 'workingDays',
+      'pieceBasis', 'pieceFlags', 'pieceGross', 'pieceLines', 'piecePassIds', 'pieceSimpleGross', 'pieceSimpleLines', 'pieceUnrated', 'presentDays', 'purchaseIds', 'purchaseRefund', 'purchasingDeduction', 'rev', 'status', 'totalDeductions', 'updatedAt', 'updatedBy', 'workingDays',
       'paidAt', 'appliedLoans', 'appliedAdvances', 'applied', 'handedOverBy', 'paidExternally', 'outside', 'run', 'totalWorkingDays']),
     staffSet: true,
     staffTx: true,
