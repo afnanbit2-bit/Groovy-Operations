@@ -147,25 +147,29 @@ module.exports=async function(){
     s.ok('the value of 60 bundles stays small (under 12 KB)',J(Array.from({length:60},(x,i)=>Object.assign({id:'B'+i,size:'S',qty:20},E(sheet()).value))).length<12000);
   }
 
-  s.section('5. due date reader: first lot + 3 working days, fallback the live day');
+  s.section('5. due date reader: first lot + 3 working days; no lot = no due date, nothing late');
   {
     const a=load('qcteam');
     const I=(po,recon,lots,today,policy)=>a.run('JSON.parse(JSON.stringify(qcv1DueInfo('+J(po)+','+J(recon)+','+J(lots)+','+J(policy)+','+J(today)+')))');
     const recon={status:'locked',cutLock:{lockedAt:Date.UTC(2026,11,30,5,0)}};
     let r=I(PO,recon,[{day:'2027-01-04',status:'live'},{day:'2027-01-06',status:'live'}],'2027-01-05');
-    s.ok('first lot Mon 4 Jan -> due Thu 7 Jan; amber (5 working days since the live day); 2 days left',r.due==='2027-01-07'&&r.status==='amber'&&r.daysLeft===2&&r.from==='first_lot',J(r));
+    s.ok('first lot Mon 4 Jan -> due Thu 7 Jan; ok (1 working day since the first lot); 2 days left',r.due==='2027-01-07'&&r.status==='ok'&&r.daysLeft===2&&r.from==='first_lot',J(r));
+    r=I(PO,recon,[{day:'2027-01-04',status:'live'}],'2027-01-07');
+    s.ok('amber at 3 working days after the first lot (Thu 7 Jan), 0 days left',r.status==='amber'&&r.daysLeft===0,J(r));
     r=I(PO,recon,[{day:'2027-01-02',status:'void'},{day:'2027-01-05',status:'live'}],'2027-01-05');
     s.eq('a void lot is not the first lot',r.due,'2027-01-08');
-    r=I(PO,recon,[],'2027-01-01');
-    s.ok('no lot yet: counts from the live day (Wed 30 Dec + 3 working days = Sat 2 Jan)',r.due==='2027-01-02'&&r.from==='live'&&r.daysLeft===1,J(r));
+    r=I(PO,recon,[{at:Date.UTC(2027,0,4,3,0),status:'live'}],'2027-01-05');
+    s.eq('a lot with only `at` (ms) counts from that day',r.due,'2027-01-07');
     r=I(PO,recon,[],'2027-01-06');
-    s.ok('four days late (Wed 6 Jan): daysLeft -4, red',r.daysLeft===-4&&r.status==='red',J(r));
-    r=I(PO,null,[],'2027-01-01');
-    s.ok('no recon: the PO\'s cut day is the live day',r.due!==null&&r.from==='live',J(r));
+    s.ok('no lot yet: NO due date, not late, whatever the cut-lock says',r.due===null&&r.status==='not_started'&&r.daysLeft===null&&r.from===''&&r.label==='Starts when the first lot arrives',J(r));
+    r=I(PO,null,[],'2027-03-01');
+    s.ok('no lot, no recon, months later: still not started',r.due===null&&r.status==='not_started',J(r));
+    r=I(PO,recon,[{day:'2027-01-04',status:'live'}],'2027-01-11');
+    s.ok('seven days after the first lot (Mon 11 Jan): red, 4 days late',r.status==='red'&&r.daysLeft===-4,J(r));
     r=I(PO,Object.assign({},recon,{status:'closed'}),[{day:'2027-01-04'}],'2027-01-05');
     s.ok('a closed recon: status closed, no days left',r.status==='closed'&&r.daysLeft===null&&r.due==='2027-01-07');
-    r=I({id:'PO-1'},null,[],'2027-01-05');
-    s.ok('nothing to count from: all null',r.due===null&&r.status===null&&r.daysLeft===null);
+    r=I(null,null,[],'2027-01-05');
+    s.ok('no PO: all null',r.due===null&&r.status===null&&r.daysLeft===null);
     r=I(PO,recon,[{data:{day:'2027-01-04',status:'live'}}],'2027-01-05',{delayTargetDays:1});
     s.eq('lots may come as {data}; the policy delay counts',r.due,'2027-01-05');
   }

@@ -402,18 +402,21 @@ function qcfAddWorkdays(liveDay,n){
   for(let i=0;i<k;i++){d=phWorkdayNext(phDayAdd(d,1),QCF_CAL);if(d===null)return null;}
   return d;
 }
-// The QC due date counts from the FIRST LOT date + the delay target in working days (1 Jan 2027, Ammar). No lot yet (firstLotDay missing or not a day)
-// -> it counts from the live date, as before. No dispatch date yet (it follows later). Third argument is optional: old callers are unchanged.
-function qcfDueBase(liveDay,firstLotDay){const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);return f||phDay(liveDay);}
-function qcfDueDate(liveDay,policy,firstLotDay){const p=qcfPolicyValidate(policy);return qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays);}
-// status: 'ok' | 'amber' (working days since live >= the delay target) | 'red' (calendar days since live >= stuckDays, as ph-core's stuck rule).
-// Amber and red are unchanged (they still count from the live day); only `due` counts from the first lot when firstLotDay is given.
-function qcfDueStatus(liveDay,today,policy,firstLotDay){
+// The QC clock starts at the FIRST LOT date (the earliest live po_qc_lots `day`, else its `at`; ph-write.js phQcBuildLot) + the delay target in working days
+// (Sundays off). With no lot yet there is NO due date and nothing can be late: there is no cut-lock or cut-date fallback (1 Jan 2027, coordinator's pick).
+// qcfDueDate(firstLotDay,policy) -> 'YYYY-MM-DD', or null when there is no first lot (or it is not a day).
+const QCF_NOT_STARTED_LABEL='Starts when the first lot arrives';
+function qcfDueDate(firstLotDay,policy){const p=qcfPolicyValidate(policy);const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);return f?qcfAddWorkdays(f,p.ok?p.value.delayTargetDays:QCF_POLICY_DEFAULTS.delayTargetDays):null;}
+// qcfDueStatus(firstLotDay,today,policy): no first lot -> {due:null,status:'not_started',daysLeft:null,label}. Otherwise 'ok' | 'amber' (working days since the FIRST LOT >= the
+// delay target, 3) | 'red' (calendar days since the FIRST LOT >= stuckDays: red counts from the first lot too, not from any live or cut day).
+function qcfDueStatus(firstLotDay,today,policy){
+  const f=firstLotDay===undefined||firstLotDay===null||firstLotDay===''?null:phDay(firstLotDay);
+  if(!f)return{due:null,status:'not_started',daysLeft:null,label:QCF_NOT_STARTED_LABEL};
   const p=qcfPolicyValidate(policy),pol=p.ok?p.value:QCF_POLICY_DEFAULTS;
-  const wd=phWorkdaysBetween(liveDay,today,QCF_CAL),cd=phDaysBetween(phDay(liveDay),phDay(today));
+  const wd=phWorkdaysBetween(f,today,QCF_CAL),cd=phDaysBetween(f,phDay(today));
   if(wd===null||cd===null)return{status:null,workdays:null,days:null,due:null};
   const status=cd>=pol.stuckDays?'red':(wd>=pol.delayTargetDays?'amber':'ok');
-  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(qcfDueBase(liveDay,firstLotDay),pol.delayTargetDays)};
+  return{status:status,workdays:wd,days:cd,due:qcfAddWorkdays(f,pol.delayTargetDays)};
 }
 
 // ── 7. The roster and the PIN (logic only) ────────────────────────────────

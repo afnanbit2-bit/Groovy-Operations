@@ -1994,3 +1994,8 @@
 - Tests: tests/qc-v1-build.test.js, tests/qc-v1-handover.test.js; kit got o.fault / o.checks / o.pin on dispose, receive, transfer, legacyReceive.
 - Gotcha: existing qc-v1-writers sort tests now pass a fault (required when ON). sw.js v621.
 - Gaps: stock_transfers stays 'booked' (no receiver writer), no B-stock carton sign-off, no count-out-of-ironing, no A-stock box count, no complaint writer, no STN Draft state.
+
+## QC due date, cut-lock/cut-date fallback dropped (1 Jan 2027, coordinator's pick)
+- Decision: QC clock = FIRST LOT day (earliest live po_qc_lots `day`, else `at`; js/ph-write.js phQcBuildLot) + 3 working days (Sun off). No lot = no due date, nothing late.
+- Changed: qcfDueDate(firstLotDay,policy) -> day|null; qcfDueStatus(firstLotDay,today,policy) -> {due:null,status:'not_started',daysLeft:null,label:'Starts when the first lot arrives'} with no lot; amber >=3 workdays, red >= stuckDays calendar days, BOTH from the first lot. qcfDueBase removed. qcv1DueInfo same; cutLock/cutAt/cutDate fallback deleted.
+- Gotcha: arg order of qcfDueDate/qcfDueStatus changed (live day dropped). Tests updated: qc-v1-build, qc-v1-scenarios, qc-v1-stamp, qc-v1-due-pin. sw.js v622.

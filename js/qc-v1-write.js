@@ -367,9 +367,10 @@ function qcv1PackWho(po,u,pin,now,where){
 }
 
 /* ── due date, for a screen to read ───────────────────────────────────────────────────────────────────────── */
-// po, recon (po_qc_recon doc or null), lots (the PO's po_qc_lots docs, a lot may come as {data}), policy (or undefined), today (ms or day). The due date counts from the FIRST
-// LOT day + the delay target in working days; with no lot yet it counts from the live day. LIVE DAY (assumption, no single field exists): the day the cut was locked for QC
-// (recon.cutLock.lockedAt, else cutAt), else the PO's cut day. -> {due:'YYYY-MM-DD'|null, status:'ok'|'amber'|'red'|'closed'|null, daysLeft:number|null (negative = late), from:'first_lot'|'live'|''}
+// po, recon (po_qc_recon doc or null), lots (the PO's po_qc_lots docs, a lot may come as {data}), policy (or undefined), today (ms or day). The QC clock starts at the FIRST LOT day
+// (earliest live lot: its `day`, else its `at`; ph-write.js phQcBuildLot) + the delay target in working days. Amber at >=3 working days after the first lot; red at the policy's
+// stuck-after days, counted from the first lot too. No lot yet = NO due date and nothing can be late (no cut-lock or cut-date fallback).
+// -> {due:'YYYY-MM-DD'|null, status:'not_started'|'ok'|'amber'|'red'|'closed'|null, daysLeft:number|null (negative = late), from:'first_lot'|'', label?}
 function qcv1DueInfo(po,recon,lots,policy,today){
   const none={due:null,status:null,daysLeft:null,from:''};
   if(!po||typeof po!=='object'||typeof phDay!=='function')return none;
@@ -380,14 +381,12 @@ function qcv1DueInfo(po,recon,lots,policy,today){
     const d=phDay(x.day!==undefined?x.day:x.at);
     if(d&&(first===null||d<first))first=d;
   });
-  const lk=recon&&recon.cutLock&&typeof recon.cutLock==='object'?recon.cutLock:null;
-  const live=(lk&&(phDay(lk.lockedAt)||phDay(lk.cutAt)))||phDay(po.cutAt)||phDay(po.cutDate)||null;
-  const base=live||first;
   const t=phDay(today);
-  if(!base||!t)return none;
-  const st=qcfDueStatus(base,t,policy,first||undefined);
+  if(!t)return none;
+  const st=qcfDueStatus(first,t,policy);
+  if(!first)return{due:st.due,status:st.status,daysLeft:null,from:'',label:st.label};
   if(!st||!st.due)return none;
   const left=phDaysBetween(t,st.due);
-  if(recon&&recon.status==='closed')return{due:st.due,status:'closed',daysLeft:null,from:first?'first_lot':'live'};
-  return{due:st.due,status:st.status,daysLeft:left,from:first?'first_lot':'live'};
+  if(recon&&recon.status==='closed')return{due:st.due,status:'closed',daysLeft:null,from:'first_lot'};
+  return{due:st.due,status:st.status,daysLeft:left,from:'first_lot'};
 }

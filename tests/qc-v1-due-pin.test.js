@@ -30,7 +30,8 @@ module.exports=async function(){
   s.eq('7 calendar days is red',st('2027-01-04','2027-01-11').status,'red');
   s.eq('stuckDays from the policy (5)',st('2027-01-04','2027-01-09','{stuckDays:5}').status,'red');
   s.eq('due is reported',st('2027-01-04','2027-01-04').due,'2027-01-07');
-  s.eq('junk day -> null status',String(st('x','2027-01-04').status),'null');
+  s.eq('junk or missing first-lot day -> not_started, no due date',st('x','2027-01-04').status+'|'+String(st('x','2027-01-04').due),'not_started|null');
+  s.eq('good first lot, junk today -> null status',String(st('2027-01-04','x').status),'null');
   const b=load({'js/qc-flow.js':x=>x.replace('offWeekdays:Object.freeze([0])','offWeekdays:Object.freeze([])')});
   s.ok('break: Sunday counted as a working day is caught',b.run('qcfDueDate("2027-01-01")')!=='2027-01-05');
   s.section('7. PIN');
