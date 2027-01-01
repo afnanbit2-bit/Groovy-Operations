@@ -2,7 +2,7 @@
 'use strict';
 const {boot,po2,NOW}=require('./po-entry-ui-kit');
 const J=JSON.stringify,DAY=864e5,T=NOW-10*DAY;
-const FILES=['js/production.js','js/por-core.js','js/po-registry.js','js/po-track.js','js/stitch-core.js','js/stitch-save.js','js/piece-core.js','js/stitch-money.js','js/stitch-book.js','js/ph-mod-stitching.js','js/stitch-accounts.js'];
+const FILES=['js/gvd-core.js','js/gvd-io.js','js/production.js','js/por-core.js','js/po-registry.js','js/po-track.js','js/stitch-core.js','js/stitch-save.js','js/piece-core.js','js/stitch-money.js','js/stitch-book.js','js/urgent-core.js','js/urgent-save.js','js/ph-mod-stitching.js','js/ph-mod-urgent.js','js/stitch-accounts.js'];
 // every login that is not one of the four of the accounts, and the test login
 const OTHERS=[['uzaib','viewer',['cutting']],['haris','worker',['qc']],['faizan','packing',[]],['shahmeer','worker',[]],['umair','fulfillment',[]],['raees','store',[]],['abbas','worker',['washing']],['asghar','worker',['printing']],['arfat','manager',null],['sami','csr_lead',[]],['newcomer','worker',[]]].map(([u,role,stages])=>({uid:'x-'+u,u,name:u,role,stages,email:u+'@groovy.op'}));
 const OWNER={uid:'o1',u:'afnan',name:'Afnan',role:'owner',stages:null,email:'afnan@groovy.op'},QA={uid:'qa',u:'claude',name:'Claude (QA)',role:'qa',qa:true,stages:[],email:'claude@groovy.op'};

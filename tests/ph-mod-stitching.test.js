@@ -28,23 +28,23 @@ module.exports=async function(){
       live('PO-138',{stitch:[ev('in','sew',{S:60,M:60},{day:'2026-12-05'}),...both('sew',{S:60,M:60},{},{day:'2026-12-10'})]}),
       live('PO-135',{qcDispositions:[{id:'a',kind:'rafu',size:'S',qty:4,ts:T}],packingReceipts:[{receiptId:'r',size:'S',qty:60,ts:T,by:'faizan'}]})];
     const d=await screen(all,{passes:[pass('G1','PO-132','Printing'),pass('G2','PO-133','Garment dye',Object.assign({dest:'Febknit'},back()))]});
-    s.eq('the sub-tabs with their counts',J(d.dom.byClass(d.host(),'phs-tog').map(b=>b.textContent)),J(['To sew3','Labels1','Repairs1','At QC1','Output','Accounts']));
+    s.eq('the sub-tabs with their counts',J(d.dom.byClass(d.host(),'phs-tog').map(b=>b.textContent)),J(['Urgent units0','To sew3','Labels1','Repairs1','At QC1','Output','Accounts']));
     const row=id=>d.dom.all(d.host(),n=>n.tagName==='LI'&&n.textContent.includes(id)).map(n=>n.textContent)[0]||'';
     s.ok('a row: urgent, the reason of the stop, the numbers, the days',/Stopped: Machine down/.test(row('PO-131'))&&/Urgent/.test(row('PO-131'))&&/60 short/.test(row('PO-131'))&&/120Sent here60Received60Still sewing0Stitched, waiting0Handed to QC/.test(row('PO-131'))&&/Since today/.test(row('PO-131'))&&/10 days here/.test(row('PO-130')),row('PO-131'));
     s.ok('at a vendor: under "Not here yet", with where it is',/Not here yet \(1\)/.test(d.txt())&&/120 still at Asghar Printing \(Printing\)/.test(row('PO-132')),row('PO-132'));
     s.ok('an old-style PO and one QC counted are not in it',!/PO-134|PO-135/.test(d.txt()));
     await d.press(/^Labels/);s.ok('Labels: the garment dye PO',/PO-133/.test(d.txt())&&!/PO-130/.test(d.txt())&&/Still here/.test(d.txt())&&!/Still sewing/.test(d.txt()));
     await d.press(/^Repairs/);s.ok('Repairs: what QC marked, and that QC writes the return',/PO-135Rafu/.test(d.txt())&&/QC writes/.test(d.txt()),d.txt());
-    await d.press(/^At QC/);s.ok('At QC: handed over in full, with start, last drop, days and pieces a day',/PO-138/.test(d.txt())&&/120Handed to QC5 DecStart10 DecLast to QC6Days20Pieces a day/.test(d.txt())&&!/PO-131/.test(d.txt()),d.txt());
+    await d.press(/^At QC/);s.ok('At QC: handed over in full, with start, last drop, days and pieces a day',/PO-138/.test(d.txt())&&/120Handed to QC5 DecStart10 DecLast to QC5Work days24Pieces a day/.test(d.txt())&&!/PO-131/.test(d.txt()),d.txt());
     const pick=v=>{const p=d.dom.find('phs-when-pick');p.value=v;p.onchange();};
     s.eq('it starts with this month',d.dom.find('phs-when-pick').value,'month');pick('today');s.ok('another choice',!/PO-138/.test(d.txt()));
     await d.press('Output');s.eq('Output has its own choice: 7 days',d.dom.find('phs-when-pick').value,'week');
-    s.ok('by day and by PO, with start, last drop, days, pieces a day',/14 Dec60000/.test(d.txt())&&/10 Dec01200120/.test(d.txt())&&/PO-138Black Hoodie012001205 Dec10 Dec620/.test(d.txt()),d.txt());
+    s.ok('by day and by PO, with start, last drop, days, pieces a day',/14 Dec60000/.test(d.txt())&&/10 Dec01200120/.test(d.txt())&&/PO-138Black Hoodie012001205 Dec10 Dec524/.test(d.txt()),d.txt());
     pick('dates');s.eq('two dates, filled with the days that were shown',J(['from','to'].map(k=>d.dom.find('phs-'+k).value)),'["2026-12-08","2026-12-14"]');
     const f=d.dom.find('phs-from');f.value='2026-12-11';f.onchange();s.ok('they narrow it',!/PO-138/.test(d.txt())&&/PO-131/.test(d.txt()));
     await d.press(/^To sew/);s.eq('To sew shows all',d.dom.find('phs-when-pick').value,'all');pick('week');s.ok('with days: by start, and how many have none yet',/PO-131/.test(d.txt())&&!/PO-130/.test(d.txt())&&/3 not received yet/.test(d.txt()),d.txt());
     await d.press(/^At QC/);s.eq('each tab kept its choice',d.dom.find('phs-when-pick').value,'today');await d.press(/^Repairs/);s.ok('Repairs has none',!d.dom.find('phs-when-pick'));
-    s.ok('only the marks were read',d.f.st.reads.every(k=>/po_marks/.test(k)),d.f.st.reads.join());
+    s.eq('read: the marks, the open urgent units, the work days of stitching',J(d.f.st.reads.slice().sort()),J(['getDoc hrm_public/shifts','getDocs po_marks','getDocs urgent_units where']));
   }
 
   s.section('the scan box');
@@ -104,7 +104,7 @@ module.exports=async function(){
     const day=d.dom.find('phs-day-in');s.eq('the day is today',J([day.value,day.max]),'["2026-12-14","2026-12-14"]');day.value='2026-12-08';day.onchange();
     await d.press('Received: 118');
     s.eq('saved, for that day',J([d.log('PO-130').map(e=>[e.what,e.sizes,e.day]),d.said()]),J([[['in',{S:60,M:58},'2026-12-08']],'Saved.']));
-    s.ok('the start date, the days, and the log says which day',/Received 8 DecDay 7/.test(d.txt())&&/For 8 Dec/.test(d.txt()),d.txt());s.eq('the next entry is for today again',d.dom.find('phs-day-made').value,'2026-12-14');
+    s.ok('the start date, the days, and the log says which day',/Received 8 DecWork day 6/.test(d.txt())&&/For 8 Dec/.test(d.txt()),d.txt());s.eq('the next entry is for today again',d.dom.find('phs-day-made').value,'2026-12-14');
     s.ok('the difference is shown at once',/2 short/.test(d.txt()));
     d.type('phs-made-S','30');d.type('phs-bad-S','2');await d.press('Stitched: 32');
     s.eq('stitched, with damaged ones',J([d.log('PO-130')[1].what,d.log('PO-130')[1].sizes,d.log('PO-130')[1].bad]),'["made",{"S":30},{"S":2}]');
@@ -177,7 +177,7 @@ module.exports=async function(){
   {
     const d=await screen([live('PO-132',PR)]);
     d.f.put('gatepasses/G1',pass('G1','PO-132','Printing',back()));d.f.put('pos/PO-141',live('PO-141'));d.f.st.reads.length=0;await d.a.run('phsRefresh()');
-    s.ok('the POs, their gate passes and the marks again, nothing else',/PO-141/.test(d.txt())&&!/Not here yet/.test(d.txt())&&d.f.st.reads.every(k=>/^getDocs? (pos|gatepasses|po_marks)/.test(k)),d.f.st.reads.join()+d.txt());
+    s.ok('the POs, their gate passes and the marks and the urgent units again, nothing else',/PO-141/.test(d.txt())&&!/Not here yet/.test(d.txt())&&d.f.st.reads.every(k=>/^getDocs? (pos|gatepasses|po_marks|urgent_units)/.test(k)),d.f.st.reads.join()+d.txt());
     d.f.st.offline=true;await d.a.run('phsRefresh()');s.ok('no internet: the old list stays and it says so',/list from before/.test(d.said())&&/PO-141/.test(d.txt()));
     d.a.run("_posLoadFailed=['gatepasses'];_phsPaint()");s.ok('gate passes unread: said',/gate passes could not be read/i.test(d.said()));
   }
