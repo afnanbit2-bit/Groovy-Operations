@@ -2,6 +2,8 @@
    Plain CommonJS with JSDoc types, so the node test runner and the Netlify functions load it with require().
    ROLES ARE DATA: who holds which role is read from the live user document (resolveRoles), never from a typed email or
    username. This directory must hold no email address at all (tests/policy-roles.test.js fails if one appears).
+   Not the company role table: that is js/roles-core.js (docs/claude/roles.md), whose codes travel in the token. This list stays
+   separate because loan approval reads the LIVE user document. tests/roles-copies.test.js ties each name here to its codes there.
 
    Today only `loans` is real. Its approval rules copy what the app does now (firestore.hrm.rules loans, hrm-portal stores/loans.ts):
      - an owner or an HR approver may approve a PENDING loan;

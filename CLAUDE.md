@@ -121,6 +121,7 @@ A slimmed code graph of this repo is committed at `code-map/graph.json` (code st
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
 | Bridge courier (oyeah.pk): booking, cancel, label, sync | docs/claude/bridge-courier.md | netlify/lib/bridge-core.js, bridge-* functions, bridge_parcels |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
+| Roles, not names: the role table, grants, token codes | docs/claude/roles.md | js/roles-core.js, role-grant.js, who may do what |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |
 | Rules PUBLISH protocol + live ledger (both sessions) | docs/claude/rules-publish-protocol.md | before ANY `firestore.rules` publish |
 | Rules publish from GitHub: owner setup (key, Environment) | docs/claude/rules-publish-setup.md | setting up or debugging the publish workflow |
