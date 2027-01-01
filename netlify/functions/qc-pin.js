@@ -81,7 +81,10 @@ async function doVerify(admin, db, c, body, event, nowMs) {
     const stamp = core.signStamp({ employeeId: person, name: core.person(person).name, role: core.person(person).role, station: c.user, iat: nowMs, exp: nowMs + core.STAMP_TTL_MS }, secret);
     return srv.json(200, { ok: true, stamp, expiresAt: nowMs + core.STAMP_TTL_MS });
   }
-  if (out.result === 'locked') return ERR(423, 'This PIN is locked. Ask the QC manager.', 'locked');
+  if (out.result === 'locked') {
+    const until = typeof out.record.lockUntil === 'number' ? out.record.lockUntil : null;   // a timed lock (too many wrong tries in a few minutes) or null = a manager must reset it
+    return srv.json(423, Object.assign({ ok: false, code: 'locked', error: until ? 'Too many wrong tries. Wait 15 minutes, or ask the QC manager.' : 'This PIN is locked. Ask the QC manager.' }, until ? { until } : {}));
+  }
   if (out.result === 'no_pin') return ERR(409, 'No PIN is set yet. Ask the QC manager.', 'no_pin');
   return ERR(401, 'Wrong PIN.', 'wrong');
 }
@@ -106,13 +109,13 @@ async function doSetOrReset(admin, db, c, body, event, nowMs, isReset) {
   return srv.json(200, { ok: true });
 }
 
-async function doStatus(admin, db, c) {
+async function doStatus(admin, db, c, nowMs) {
   if (!core.isManager(c.user)) return ERR(403, 'Only a manager sees this.');
   const ids = Object.keys(core.ROSTER);
   const snaps = await Promise.all(ids.map(p => db.collection(PINS).doc(p).get()));
   const rows = ids.map((p, i) => {
     const d = snaps[i].exists ? snaps[i].data() || {} : {};
-    return { employeeId: p, name: core.ROSTER[p].name, role: core.ROSTER[p].role, hasPin: typeof d.hash === 'string' && d.hash !== '', locked: d.lockedAt !== null && d.lockedAt !== undefined };
+    return { employeeId: p, name: core.ROSTER[p].name, role: core.ROSTER[p].role, hasPin: typeof d.hash === 'string' && d.hash !== '', locked: d.lockedAt !== null && d.lockedAt !== undefined && !(typeof d.lockUntil === 'number' && nowMs >= d.lockUntil) };
   });
   return srv.json(200, { ok: true, people: rows });
 }
@@ -136,7 +139,7 @@ const handler = async function (event) {
       case 'verify': return await doVerify(admin, db, c, body, event, nowMs);
       case 'set': return await doSetOrReset(admin, db, c, body, event, nowMs, false);
       case 'reset': return await doSetOrReset(admin, db, c, body, event, nowMs, true);
-      case 'status': return await doStatus(admin, db, c);
+      case 'status': return await doStatus(admin, db, c, nowMs);
       case 'people': return await doPeople(c);
       default: return ERR(400, 'Unknown action.');
     }

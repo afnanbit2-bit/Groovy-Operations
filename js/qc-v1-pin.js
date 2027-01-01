@@ -3,7 +3,7 @@
    5-minute stamp {employeeId, stamp} that every v1 writer takes as `opts.pin`. The PIN is typed and checked by the SERVER at EVERY save (Ammar's rule; outside review 3,
    finding 6): nothing is kept between saves, so a wrong PIN can never ride on an earlier right one.
      qcv1GetPin(opts)   -> {ok:true, pin:{employeeId, stamp}, expiresAt} | {ok:false, code, error}
-                           opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT LATER (the keypad); a test passes a fake.
+                           opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT (the keypad; or registers it once with qcv1SetKeypad); a test passes a fake.
                            opts.employeeId  only a hint for the keypad (who is expected); the PIN is asked and sent to the server every time.
                            opts.now / opts.fetch / opts.idToken: test seams (default Date.now, fetch, auth.currentUser.getIdToken()).
      qcv1PinAdmin.set(employeeId, pin) / .reset(employeeId) / .status() / .people()   the PINs screen's calls (people = the by-name list; the QC manager cannot read `employees`); the server decides who may (qcfCanManagePin is checked first to save a trip).
@@ -21,6 +21,11 @@ function qcv1PinNeeded(u){
   const w=u===undefined?_qcv1PinStation():u;
   return typeof qcv1On==='function'&&qcv1On(w)&&typeof qcfStampRequired==='function'&&qcfStampRequired(w)===true;
 }
+// The keypad a screen registers ONCE (qcv1SetKeypad(fn); fn = the same async ({employeeId?, station, reason?}) -> {employeeId, pin} | null as opts.askPin). A writer called without opts.pin on a login that needs one
+// (bstockAssign, see js/production.js) asks through qcv1GetPin, which uses it when no opts.askPin is given. Nothing is kept but the function.
+let _qcv1Keypad=null;
+function qcv1SetKeypad(fn){_qcv1Keypad=typeof fn==='function'?fn:null;}
+function qcv1KeypadReady(){return typeof _qcv1Keypad==='function';}
 function qcv1ForgetPins(){}   // no stamp or PIN is kept between saves (finding 6); see the header
 
 // The one transport. body has no PIN logging anywhere: the request text lives in this function only. -> {ok:true, data} | {ok:false, code, error, status}
@@ -40,7 +45,7 @@ async function _qcv1PinPost(action,fields,o){
   try{j=await r.json();}catch(e){j={};}
   if(r.ok&&j&&j.ok===true)return{ok:true,data:j,status:r.status};
   const st=r.status||0,code=j&&typeof j.code==='string'?j.code:'';
-  if(code==='locked'||st===423)return fail('locked','This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
+  if(code==='locked'||st===423)return fail('locked',typeof j.until==='number'?'Too many wrong PINs. This PIN is locked for 15 minutes. Wait, or ask the QC manager to reset it.':'This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
   if(code==='wrong')return fail('wrong','Wrong PIN. Try again.',st);
   if(code==='no_pin'||st===409)return fail('no_pin','No PIN is set for this person yet. Ask the QC manager.',st);
   if(st===429)return fail('throttled','Too many tries in a minute. Wait a minute, then try again.',st);
@@ -54,9 +59,10 @@ async function qcv1GetPin(opts){
   const station=_qcv1PinStation();
   if(!station)return fail('signin','Sign in first.');
   {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(station):null;if(cr)await cr;}
-  if(typeof o.askPin!=='function')return fail('invalid','The PIN keypad is not connected.');
+  const ask=typeof o.askPin==='function'?o.askPin:_qcv1Keypad;
+  if(typeof ask!=='function')return fail('invalid','The PIN keypad is not connected.');
   let ans=null;
-  try{ans=await o.askPin({employeeId:typeof o.employeeId==='string'?o.employeeId:'',station:station,reason:o.reason||''});}catch(e){return fail('cancelled','The PIN was not entered.');}
+  try{ans=await ask({employeeId:typeof o.employeeId==='string'?o.employeeId:'',station:station,reason:o.reason||''});}catch(e){return fail('cancelled','The PIN was not entered.');}
   if(!ans||typeof ans!=='object')return fail('cancelled','The PIN was not entered.');
   const now=_qcv1PinNow(o);   // the keypad may have been open for minutes: the fallback expiry uses the time NOW
   const emp=typeof ans.employeeId==='string'?ans.employeeId:(typeof o.employeeId==='string'?o.employeeId:'');

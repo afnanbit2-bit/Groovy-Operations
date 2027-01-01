@@ -38,6 +38,7 @@ const _qcBusy={};
 function _qcBusyStart(key){if(_qcBusy[key])return false;_qcBusy[key]=true;return true;}
 function _qcBusyEnd(key){delete _qcBusy[key];}
 function _qcRefusal(msg){const e=new Error(msg);e.qcRefuse=true;return e;}
+function _qcPinRefusal(msg){const e=_qcRefusal(msg);e.qcPin=true;return e;}   // a refusal because the PIN is missing, wrong or cancelled (bstockAssign answers code 'pin')
 function _qcRand4(){const a='0123456789abcdefghijklmnopqrstuvwxyz';let r=a.charAt(Math.floor(Math.random()*10));for(let i=0;i<3;i++)r+=a.charAt(Math.floor(Math.random()*a.length));return r;}   // always holds a digit
 // The time of a QC save: with the QC flow v1 switch on, the server-synced time (js/qc-v1-write.js qcv1Now, read after qcv1ClockReady); else Date.now() exactly as before.
 function _qcNowMs(){const w=typeof qcv1Now==='function'&&typeof session!=='undefined'&&session?qcv1Now(session.u):null;return w===null||w===undefined?Date.now():w;}
@@ -685,18 +686,22 @@ window.qcCalcRemain=function(pending){
 };
 window.qcRecord=async function(fbKey,opts){
   opts=opts||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} from netlify/functions/qc-pin.js; the screen passes it once it asks for the PIN
-  if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
+  // QC flow v1 (switch on): a screen that is not the old form passes its numbers as ARGUMENTS, opts.size and opts.buckets {passed,rafu,washing,alteration,bstock}, and gets a RESULT back
+  // ({ok:true,dispId,entryId,total,already?} | {ok:false,code,error}); the old form (switch off, or no opts.buckets) reads the size and the fields from the page and answers nothing, exactly as before.
+  const byArgs=opts.buckets!==undefined&&opts.buckets!==null&&typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  const RES=function(r){return byArgs?r:undefined;};
+  if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return RES({ok:false,code:'forbidden',error:'View only — your account cannot record QC.'});}
   {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
-  if(!po){showToast('PO not found.',true);return;}
-  const size=_qcSize;if(!size){showToast('Pick a size.',true);return;}
+  if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
+  const size=byArgs&&typeof opts.size==='string'&&opts.size?opts.size:_qcSize;if(!size){showToast('Pick a size.',true);return RES({ok:false,code:'invalid',error:'Pick a size.'});}
   const entries=[];let sum=0;
-  QC_BUCKETS.forEach(b=>{const q=parseInt(document.getElementById('qc-in-'+b.key)?.value)||0;if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
-  if(!sum){showToast('Enter at least one quantity.',true);return;}
+  QC_BUCKETS.forEach(b=>{const q=byArgs?(parseInt(opts.buckets[b.key])||0):(parseInt(document.getElementById('qc-in-'+b.key)?.value)||0);if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
+  if(!sum){showToast('Enter at least one quantity.',true);return RES({ok:false,code:'invalid',error:'Enter at least one quantity.'});}
   const fv=typeof qcv1SortFault==='function'?qcv1SortFault(po,session.u,entries,opts.fault):null;   // QC flow v1 (switch off or an older PO = null): a bucket that is not plain QC Passed needs a fault type
-  if(fv&&fv.error){showToast(fv.error,true);return;}
-  if(_qcOfflineRefused())return;
-  const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
+  if(fv&&fv.error){showToast(fv.error,true);return RES({ok:false,code:'invalid',error:fv.error});}
+  if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
+  const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   let idemKey=null;
   try{
@@ -733,12 +738,13 @@ window.qcRecord=async function(fbKey,opts){
       tx.update(poRef,patch);
     });
     if(idemKey)_qcIdemDone(idemKey);
-    if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return;}
+    if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return RES({ok:true,already:true,dispId:dispId,entryId:entryId,total:sum});}
     _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
-  }catch(e){if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}}
+    return RES({ok:true,dispId:dispId,entryId:entryId,total:sum});
+  }catch(e){if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}return RES({ok:false,code:e&&e.qcRefuse?'refused':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 // QC R0 (17 Dec 2026): what is still open in rework for one size, GROUP by group. A group is one disposition row that sent pieces to
@@ -783,22 +789,25 @@ function _qcReworkRows(groups,from,fixed,failed,entryId,size,ts,by,stamp){
 // the first save ("already saved") instead of resolving more pieces.
 window.qcResolveRework=async function(fbKey,dest,opts){
   opts=opts||{};
-  if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
+  // QC flow v1 (switch on): a screen that passes opts.fixed / opts.failed (and opts.size) gets a RESULT back ({ok:true,entryId,qty,already?} | {ok:false,code,error}); the old form answers nothing, as before.
+  const byArgs=(opts.fixed!==undefined||opts.failed!==undefined)&&typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  const RES=function(r){return byArgs?r:undefined;};
+  if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return RES({ok:false,code:'forbidden',error:'View only — your account cannot record QC.'});}
   {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
-  if(!po){showToast('PO not found.',true);return;}
-  const size=opts.size||_qcRwSize;if(!size){showToast('Pick a size.',true);return;}
+  if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
+  const size=opts.size||_qcRwSize;if(!size){showToast('Pick a size.',true);return RES({ok:false,code:'invalid',error:'Pick a size.'});}
   let fixed=0,failed=0;
   if(opts.fixed!==undefined||opts.failed!==undefined){fixed=Math.max(0,parseInt(opts.fixed)||0);failed=Math.max(0,parseInt(opts.failed)||0);}
   else{const q=parseInt(opts.qty!=null?opts.qty:document.getElementById('qc-rw-qty')?.value)||0;if(dest==='barcode')fixed=q;else failed=q;}
   const qty=fixed+failed;
-  if(qty<=0){showToast('Enter a quantity.',true);return;}
+  if(qty<=0){showToast('Enter a quantity.',true);return RES({ok:false,code:'invalid',error:'Enter a quantity.'});}
   const from=opts.from&&_QC_RW_BUCKETS.indexOf(opts.from)>-1?opts.from:'';
-  if(opts.from&&!from){showToast('Pick rafu, washing or alteration.',true);return;}
+  if(opts.from&&!from){showToast('Pick rafu, washing or alteration.',true);return RES({ok:false,code:'invalid',error:'Pick rafu, washing or alteration.'});}
   const v1=typeof qcv1Rework==='function'?qcv1Rework(po,session.u,{fixed,failed,fault:opts.fault,pin:opts.pin,note:opts.note,opId:opts.opId}):null;   // QC flow v1 (switch off = null)
-  if(v1&&v1.error){showToast(v1.error,true);return;}
-  if(_qcOfflineRefused())return;
-  const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
+  if(v1&&v1.error){showToast(v1.error,true);return RES({ok:false,code:'invalid',error:v1.error});}
+  if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
+  const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||(from+'/'+fixed+'/'+failed));if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});   // a second press of the SAME entry while it saves does nothing
   try{
     const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
     const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
@@ -824,13 +833,14 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       }
       tx.update(poRef,patch);
     });
-    if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return;}
+    if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return RES({ok:true,already:true,entryId:entryId,qty:qty});}
     _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?' ('+from+')':''}`:`${qty} → ${fixed?'barcode':'bstock'}`;
     await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
     showToast(fixed&&failed?`${fixed} ${size} fixed, ${failed} failed → B-stock ✓`:`${qty} ${size} resolved → ${fixed?'Barcode':'B-stock'} ✓`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
-  }catch(e){_qcFailToast(e);}
+    return RES({ok:true,entryId:entryId,qty:qty,fixed:fixed,failed:failed});
+  }catch(e){_qcFailToast(e);return RES({ok:false,code:e&&e.qcRefuse?'refused':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 
@@ -1044,16 +1054,26 @@ function _bstockBoxedMap(live,freshItems){
 }
 window.bstockAssign=async function(fbKey,size,opts){
   opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read
-  if(_qcQaRefused())return;
-  if(_qcRoleRefused())return;
-  const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
+  // QC flow v1 (switch ON only): the writer ANSWERS a result, {ok:true,itemId,cartonId,size,qty} | {ok:false,code,error}; the existing screen's call (two arguments, the numbers read from the page) is the same call.
+  // A missing PIN is asked through the keypad the screen registered (qcv1SetKeypad); no keypad = one plain refusal, code 'pin', nothing written. Switch off: no answer and no PIN, exactly as before.
+  const byRes=typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  const RES=function(r){return byRes?r:undefined;};
+  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});
+  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.'});
+  const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
-  if(qty<=0){showToast('Enter a quantity.',true);return;}
-  if(!cartonSel){showToast('Choose or create a carton.',true);return;}
-  if(_qcOfflineRefused())return;
-  const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return;
+  if(qty<=0){showToast('Enter a quantity.',true);return RES({ok:false,code:'invalid',error:'Enter a quantity.'});}
+  if(!cartonSel){showToast('Choose or create a carton.',true);return RES({ok:false,code:'invalid',error:'Choose or create a carton.'});}
+  if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved; your numbers are kept. Try again when you are back online.'});
+  const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   try{
+    if(byRes&&opts.pin===undefined&&typeof qcv1PinNeeded==='function'&&qcv1PinNeeded(session.u)){
+      if(typeof qcv1KeypadReady!=='function'||!qcv1KeypadReady())throw _qcPinRefusal('Boxing B-stock needs your PIN, and this screen has no PIN keypad yet. Nothing was boxed.');
+      const g=await qcv1GetPin({reason:'box B-stock'});
+      if(!g.ok)throw _qcPinRefusal(g.error||'The PIN was not entered. Nothing was boxed.');
+      opts=Object.assign({},opts,{pin:g.pin});
+    }
     const floor=cartonSel==='__new__'?await _ctnFloorNow():0;   // first, as before: a list that cannot be trusted refuses before anything is read or written
     const freshItems=await _bstockFreshItems('poId',po.id);
     if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
@@ -1112,7 +1132,8 @@ window.bstockAssign=async function(fbKey,size,opts){
     await logActivity('B-stock boxed',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`).catch(()=>{});
     showToast(`${qty} ${size} → ${cartonId} ✓`);
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
-  }catch(e){_qcFailToast(e);}
+    return RES({ok:true,itemId:itemId,cartonId:cartonId,size:size,qty:qty});
+  }catch(e){_qcFailToast(e);return RES({ok:false,code:e&&e.qcPin?'pin':e&&e.qcRefuse?'refused':e&&e.code==='permission-denied'?'permission':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 // QC M0: the carton and ALL its lines change in ONE commit (it used to be a carton write then a loop of line writes, so a failure

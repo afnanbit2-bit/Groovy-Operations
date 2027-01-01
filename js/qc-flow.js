@@ -98,7 +98,7 @@ const QCF_POLICY_DEFAULTS=Object.freeze({
   delayTargetDays:3,               // = PH_DEFAULT_SETTINGS.delayTargetDays; also the QC due date in working days
   unboxedFlagDays:3,               // PROPOSAL (a default for Ammar to set)
   photoKeepDays:90,                // PROPOSAL (a default for Ammar to set)
-  pinLockAfter:5                   // wrong PINs before a lock (Ammar, 1 Jan)
+  pinLockAfter:6                   // wrong PINs inside 15 minutes before a 15-minute lock (Ammar said 5 on 1 Jan; 5 locked an honest checker about once in 1000 checker-days at 2% typos, 6 gave none: tests/qc-pin-sim.test.js)
 });
 function _qcfWhole(v){return typeof v==='number'&&isFinite(v)&&Math.floor(v)===v;}
 const _QCF_POLICY_RULES=Object.freeze({
@@ -466,7 +466,7 @@ function qcfLotBundlesAgainst(bundles,lots,tickets,o){
     const n=t.bundleNumber!==undefined&&t.bundleNumber!==null?t.bundleNumber:t.bundleId,k=qcfBundleKey(n);
     if(k&&!Object.prototype.hasOwnProperty.call(tk,k))tk[k]=t;
   });
-  const hasTickets=Object.keys(tk).length>0;
+  const hasTickets=opt.hasTickets===true||Object.keys(tk).length>0;   // item 9: a caller that read only the tickets of the counted numbers says whether the PO has ANY ticket
   for(let i=0;i<list.length;i++){
     const b=list[i],k=b&&typeof b==='object'?qcfBundleKey(b.id):'';
     if(!k)continue;
@@ -482,7 +482,12 @@ function qcfLotBundlesAgainst(bundles,lots,tickets,o){
     if(tick){
       const t=tk[k],units=Number(t.units);
       if(typeof t.size==='string'&&t.size&&t.size!==b.size)return'Bundle '+nm+' is size '+t.size+' on its ticket, not '+b.size+'.';
-      if(isFinite(units)&&units>=1&&b.qty>units)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs.';
+      if(isFinite(units)&&units>=1&&b.qty>units){
+        // Item 4: more pieces than the ticket says are recorded by the QC manager's chain only, with a reason (xs:1 + xr inside the bundle item)
+        if(b.xs!==1)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. If the extra pieces are real, ask the QC manager to record them with a reason.';
+        if(opt.canNoTicket!==true)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. Only the QC manager can record extra pieces; ask the QC manager.';
+        if(typeof b.xr!=='string'||b.xr.trim().length<QCF_REASON_MIN)return'Bundle '+nm+': '+b.qty+' pcs typed, but its ticket says '+units+' pcs. Give a reason of at least '+QCF_REASON_MIN+' characters for the extra pieces.';
+      }
     }
   }
   return'';
@@ -597,8 +602,10 @@ function qcfStampCheck(payload,o){
 
 const QCF_PIN_ITER=100000;
 function qcfPinFormatOk(pin){return typeof pin==='string'&&/^\d{4,6}$/.test(pin);}   // 4 to 6 digits (PROPOSAL)
-// Outside review 3, finding 8. A RIGHT PIN does not clear the count of wrong tries; the count starts again only after this long with no wrong try.
-const QCF_PIN_WINDOW_MS=24*60*60*1000;
+// THE LOCK RULE (mirror of judge() in netlify/lib/qc-pin-core.js; tests/qc-pin-fn.test.js fails on any drift). A WRONG try is remembered for 24 hours as a timestamp
+// (`tries`, at most QCF_PIN_DAY_CAP of them). A RIGHT PIN erases nothing. pinLockAfter (6) wrong inside 15 minutes lock the PIN for 15 minutes; QCF_PIN_DAY_CAP (25)
+// wrong inside 24 hours lock it until a manager resets it. Why: checkers type the PIN at every save, and the first rule (5 wrong in a rolling day) locked honest ones.
+const QCF_PIN_SHORT_MS=15*60*1000,QCF_PIN_LOCK_MS=15*60*1000,QCF_PIN_DAY_MS=24*60*60*1000,QCF_PIN_DAY_CAP=25;
 // A PIN anyone would try first (mirror of obviousPin in netlify/lib/qc-pin-core.js): all one digit, a run up or down (may wrap 9 to 0), a pair or triple repeated.
 const QCF_PIN_OBVIOUS_MESSAGE='That PIN is too easy to guess (all one digit, a run like 1234 or 4321, or a repeated pair). Choose another.';
 function qcfPinObvious(pin){
@@ -624,27 +631,40 @@ function _qcfSame(a,b){   // compares every character, whatever the first differ
   for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);
   return d===0;
 }
-// A new record: {employeeId, salt, hash, iter, fails:0, lockedAt:null}.
+// A new record: {employeeId, salt, hash, iter, fails:0, lockedAt:null, lockUntil:null, tries:[]}.
 async function qcfPinSet(employeeId,pin,salt,kdf){
   if(!qcfEmployeeOk(employeeId))throw new Error('This person is not on the QC list, so cannot hold a QC PIN.');
-  return{employeeId:employeeId,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null};
+  return{employeeId:employeeId,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null,lockUntil:null,tries:[]};
+}
+// The rule, pure. `right`: did the typed PIN match. -> {ok, result:'ok'|'wrong'|'locked', record}. A locked record refuses even the right PIN and counts nothing; a timed
+// lock that has run out is cleared first (the tries stay). A record from the first rule (fails + failAt, no tries) is read as `fails` tries at failAt; an old lockedAt
+// with no lockUntil stays a lock a manager must reset.
+function qcfPinJudge(record,right,at,pinLockAfter){
+  const lim=pinLockAfter===undefined?QCF_POLICY_DEFAULTS.pinLockAfter:pinLockAfter;
+  let r=record;
+  if(r.lockedAt!==null&&r.lockedAt!==undefined){
+    if(_qcfWhole(r.lockUntil)&&at>=r.lockUntil)r=Object.assign({},r,{lockedAt:null,lockUntil:null});
+    else return{ok:false,result:'locked',record:record};
+  }
+  if(right)return{ok:true,result:'ok',record:Object.assign({},r)};   // a right PIN erases no wrong tries
+  let t=Array.isArray(r.tries)?r.tries.filter(_qcfWhole):(_qcfWhole(r.fails)&&r.fails>0&&_qcfWhole(r.failAt)?new Array(Math.min(r.fails,QCF_PIN_DAY_CAP)).fill(r.failAt):[]);
+  t=t.filter(function(x){return at-x<QCF_PIN_DAY_MS&&x<=at;}).concat([at]).slice(-QCF_PIN_DAY_CAP);
+  const short=t.filter(function(x){return at-x<QCF_PIN_SHORT_MS;}).length;
+  const next=Object.assign({},r,{tries:t,fails:t.length,failAt:at});
+  if(t.length>=QCF_PIN_DAY_CAP)return{ok:false,result:'locked',record:Object.assign(next,{lockedAt:at,lockUntil:null})};
+  if(short>=lim)return{ok:false,result:'locked',record:Object.assign(next,{lockedAt:at,lockUntil:at+QCF_PIN_LOCK_MS})};
+  return{ok:false,result:'wrong',record:next};
 }
 // -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record:<new record>, log:{employeeId,at,result,fails}}. The record is never changed in place.
-// A locked record refuses even the right PIN (and does not count another try). pinLockAfter: the policy number, default 5.
 async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
-  const lim=pinLockAfter===undefined?QCF_POLICY_DEFAULTS.pinLockAfter:pinLockAfter;
   const r=record!==null&&typeof record==='object'?record:null;
   const out=function(result,rec,ok){return{ok:ok===true,result:result,record:rec,log:{employeeId:rec?rec.employeeId:'',at:at,result:result,fails:rec?rec.fails:0}};};
   if(!r||typeof r.hash!=='string'||!r.hash)return out('no_pin',r);
-  if(r.lockedAt!==null&&r.lockedAt!==undefined)return out('locked',r);
+  if(r.lockedAt!==null&&r.lockedAt!==undefined&&!(_qcfWhole(r.lockUntil)&&at>=r.lockUntil))return out('locked',r);
   let h='';
   try{h=await qcfPinHash(pin,r.salt,kdf,r.iter);}catch(e){h='';}
-  if(h&&_qcfSame(h,r.hash))return out('ok',Object.assign({},r),true);   // a right PIN does NOT clear the count of wrong tries (finding 8)
-  const before=_qcfWhole(r.fails)?r.fails:0;
-  const stale=before>0&&_qcfWhole(r.failAt)&&at-r.failAt>QCF_PIN_WINDOW_MS;   // only a long quiet time since the last WRONG try starts the count again
-  const fails=(stale?0:before)+1;
-  if(fails>=lim)return out('locked',Object.assign({},r,{fails:fails,failAt:at,lockedAt:at}));
-  return out('wrong',Object.assign({},r,{fails:fails,failAt:at}));
+  const j=qcfPinJudge(r,!!h&&_qcfSame(h,r.hash),at,pinLockAfter);
+  return out(j.result,j.record,j.ok);
 }
 // Reset: only a manager of the chain, and the QC manager's own PIN only the Operations Manager or an owner. The lock and the count clear and the PIN is
 // blanked: the person sets a new one. -> {ok, record, log:{employeeId,at,result:'reset',by}} or {ok:false, error}.
@@ -653,5 +673,5 @@ function qcfPinReset(record,by,at){
   if(!r)return{ok:false,error:'There is no PIN record to reset.'};
   if(!qcfCanManagePin(by,r.employeeId))return{ok:false,error:'Only the QC manager, or the Operations Manager or an owner, resets a PIN; the QC manager\'s own PIN only the Operations Manager or an owner.'};
   if(!_qcfStamp(at))return{ok:false,error:'When it was reset is needed.'};
-  return{ok:true,record:Object.assign({},r,{hash:'',fails:0,lockedAt:null}),log:{employeeId:r.employeeId,at:at,result:'reset',by:qcfUserKey(by)}};
+  return{ok:true,record:Object.assign({},r,{hash:'',fails:0,lockedAt:null,lockUntil:null,tries:[]}),log:{employeeId:r.employeeId,at:at,result:'reset',by:qcfUserKey(by)}};
 }

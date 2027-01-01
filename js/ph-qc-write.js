@@ -126,6 +126,30 @@ async function _phQcwBundlesFresh(poId){
     return{ok:true,rows:rows};
   }catch(e){const i=typeof phErrInfo==='function'?phErrInfo(e):{};return{ok:false,error:(i&&(i.message||i.code))||'read failed'};}
 }
+// QC flow v1 (switch on), review 3 item 9: the tickets of the bundles being counted, and whether the PO has ANY ticket. A PO of more than 400 bundles cannot be read whole (_phQcwBundlesFresh stops at
+// 400), and a new lot never needs more than its own (at most 60) numbers: one `in` query per 30 numbers on the ticket's bundleNumber, plus one read of one ticket for "has tickets at all".
+// -> {ok, rows, any} | {ok:false, error}. A number that is not digits (or not on a ticket) returns no row; qcfLotBundlesAgainst then refuses it when `any` is true.
+async function _phQcwBundlesFor(poId,list){
+  try{
+    const nums=[];
+    (Array.isArray(list)?list:[]).forEach(function(b){
+      const k=typeof qcfBundleKey==='function'&&b&&typeof b==='object'?qcfBundleKey(b.id):'';
+      if(/^[0-9]{1,9}$/.test(k)&&nums.indexOf(Number(k))<0)nums.push(Number(k));
+    });
+    const rows=[],seen={};
+    const one=async function(q){
+      const snap=await _phWithTimeout(getDocs(q),PH_READ_TIMEOUT_MS);
+      if(_phFromCache(snap))throw _phCacheError();
+      return((snap&&snap.docs)||[]).map(function(d){return Object.assign({},d.data(),{_id:d.id});}).filter(function(r){return r&&r.poId===poId;});
+    };
+    const col=collection(db,'bundles'),jobs=[one(query(col,where('poId','==',poId),limit(1)))];
+    for(let i=0;i<nums.length;i+=30)jobs.push(one(query(col,where('poId','==',poId),where('bundleNumber','in',nums.slice(i,i+30)))));
+    const out=await Promise.all(jobs);
+    let any=out[0].length>0;
+    for(let j=1;j<out.length;j++)out[j].forEach(function(r){if(!seen[r._id]){seen[r._id]=1;rows.push(r);any=true;}});
+    return{ok:true,rows:rows,any:any};
+  }catch(e){const i=typeof phErrInfo==='function'?phErrInfo(e):{};return{ok:false,error:(i&&(i.message||i.code))||'read failed'};}
+}
 // The pos patch of a close: the classic completeQC fields (only when `cls.write`) + the two additive keys.
 function phQcClosePosPatch(po,rc,ctx,cls){
   const now=_phNowOf(ctx);
@@ -225,7 +249,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
       const lr=await _phQcwLotsFresh(poId);
       if(!lr.ok)return _phFail('unread',lr.error);
       // QC flow v1 (null with the switch off: no read is made): the PO's bundle tickets, for the bundle checks inside the transaction
-      const tkt=bc.bundles&&typeof qcv1LotTickets==='function'?await qcv1LotTickets(a.u,poId,_phQcwBundlesFresh):null;
+      const tkt=bc.bundles&&typeof qcv1LotTickets==='function'?await qcv1LotTickets(a.u,poId,_phQcwBundlesFor,bc.bundles):null;
       if(tkt&&!tkt.ok)return _phFail('unread',tkt.error);
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let out=null;
@@ -261,7 +285,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
-        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bnd,ls.sizes,lr.rows,tkt?tkt.rows:null,sg):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
+        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bnd,ls.sizes,lr.rows,tkt?tkt.rows:null,sg,tkt?tkt.any:undefined):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         let lotBundles=bnd;
@@ -355,7 +379,9 @@ async function phQcVoidLot(lotId,reason,opts){
         if(!_phQcwOpenStatus(r))throw _phRefuse('refused','The QC reconciliation of '+poId+' is '+r.status+'. '+(r.status==='closed'?'An owner can reopen it first.':''));
         if(o.expectedRev!=null&&r.rev!==o.expectedRev)throw _phRefuse('stale','The QC reconciliation of '+poId+' was changed by someone else (revision '+r.rev+'). Reload it.',{rev:r.rev});
         const mv=phQcMoveProblem(r.status,r.status,'void',a.u);if(mv)throw _phRefuse('forbidden',mv);
-        if(!phCanManage(a.u)){
+        // QC flow v1 (switch on, review 3 item 4): the QC manager's chain (qcv1VoidAnyOk) may void a lot of a new-style PO whoever counted it; null with the switch off = as before
+        const vAny=typeof qcv1VoidAnyOk==='function'?qcv1VoidAnyOk(a.u,o.pin,now):false;
+        if(!phCanManage(a.u)&&!vAny){
           if(L.by!==a.u)throw _phRefuse('forbidden','Only a manager can void a lot someone else received.');
           if(now-(typeof L.at==='number'?L.at:0)>PHQC_VOID_WINDOW_MS)throw _phRefuse('forbidden','Your lot is more than 24 hours old; only a manager can void it now.');
         }
@@ -365,6 +391,7 @@ async function phQcVoidLot(lotId,reason,opts){
         // QC flow v1 (switch off or an older PO = null, nothing changes): a void is a save too, so it needs the PIN of the person who does it (outside review 3, finding 7)
         const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
         if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
+        if(vAny&&!phCanManage(a.u)&&!sg)throw _phRefuse('forbidden','Only a manager can void a lot of an older PO that someone else received.');
         // QC M3: the lot's entry document (flow:2 lots saved since M3) is voided in this same transaction
         let eref=null;
         if(po.flow===2&&typeof qcwLotEntryId==='function'){
@@ -380,7 +407,10 @@ async function phQcVoidLot(lotId,reason,opts){
             else throw _phRefuse('refused',dp);
           }
         }
+        // QC flow v1 (review 3 item 4): voiding ONE bundle (qcv1VoidBundle) is refused while pieces counted since are sorted or booked; the guard is null for an ordinary lot void and with the switch off
+        {const bg=typeof qcv1VoidBundleGuard==='function'&&typeof o.qcvBundle==='string'?qcv1VoidBundleGuard(po,L,o.qcvBundle):null;if(bg)throw _phRefuse('refused',bg);}
         const hdata={lotId:lotId,seq:L.seq,total:L.total,sizes:_phIsObj(L.sizes)?L.sizes:{}};
+        if(typeof o.qcvBundle==='string'&&o.qcvBundle&&typeof qcv1VoidBundleGuard==='function')hdata.bundle=o.qcvBundle.slice(0,40);
         if(overridden)hdata.override=true;
         if(sg&&sg.employeeId){hdata.employeeId=sg.employeeId;hdata.person=sg.byName;}
         const h=phBuildHistoryRow({type:'qc_lot_voided',from:r.status,to:r.status,reason:why,data:hdata},ctx);

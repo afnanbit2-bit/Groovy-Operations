@@ -23,7 +23,8 @@ const USERS={
   shahmeer:{uid:'u6',u:'shahmeer',name:'Shahmeer',role:'worker',stages:['qc'],email:'shahmeer@groovy.op'},
   arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
   qcteam:{uid:'u7',u:'qcteam',name:'QC Team',role:'worker',stages:['qc'],email:'qcteam@groovy.op'},          // the two shared department logins (QC flow v1; only used with the switch mutation)
-  packing:{uid:'u8',u:'packing',name:'Packing Team',role:'packing',email:'packing@groovy.op'}
+  packing:{uid:'u8',u:'packing',name:'Packing Team',role:'packing',email:'packing@groovy.op'},
+  umair:{uid:'u9',u:'umair',name:'Umair',role:'fulfillment',email:'umair@groovy.op'}   // Fulfilment: counts received STNs (js/qc-recv-write.js)
 };
 const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
 /* one clock for the whole simulated factory: Date.now() moves 1 s per call unless frozen (the same-millisecond scenarios) */

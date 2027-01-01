@@ -3,7 +3,7 @@
 // PINs belong to an EMPLOYEE (roster below, mirror of QCF_ROSTER), not to a login: the two shared department logins (qcteam, packing) are where a
 // person signs in, and the stamp names the person: {employeeId, name, role, station, iat, exp}.
 // This MIRRORS the pure browser module js/qc-flow.js (section 1 roles, section 7 roster + PIN): same role map, same salted PBKDF2
-// (sha256, 32 bytes, hex, 100000 iterations, salt >= 16 chars), same 5-wrong-tries lock (QCF_POLICY_DEFAULTS.pinLockAfter), same
+// (sha256, 32 bytes, hex, 100000 iterations, salt >= 16 chars), same lock rule (5 wrong in 15 min = 15 min lock, 20 wrong in 24 h = manager reset; see LOCK RULE below), same
 // record {user,salt,hash,iter,fails,lockedAt} and the same log entry {user,at,result,fails}. js/qc-flow.js is a classic browser
 // script that Netlify does not bundle, so this is the minimal mirror; tests/qc-pin-fn.test.js loads both and fails on any drift.
 // Nothing here logs, and no PIN or hash is ever put in an error message.
@@ -11,10 +11,19 @@
 const crypto = require('crypto');
 
 const ITER = 100000;
-const LOCK_AFTER = 5;
-// Outside review 3, finding 8: wrong tries are counted for the PIN, not for the sign-in. A RIGHT PIN no longer clears the count (it used to, so an attacker could
-// alternate four guesses with the real person's sign-ins for ever). The count starts again only when more than this long has passed since the last WRONG try.
-const LOCK_WINDOW_MS = 24 * 60 * 60 * 1000;
+// THE LOCK RULE (Jan 2027, replaces the 24 h count of commit 328247e8, which locked honest checkers: they type the PIN at every save, hundreds a day).
+// A WRONG try is remembered for 24 hours as a timestamp (at most DAY_CAP of them, on the qc_pins record: `tries`, flat numbers). A RIGHT PIN erases nothing; old tries
+// just age out. Two limits:
+//   SHORT  LOCK_AFTER (6) wrong tries inside SHORT_WINDOW_MS (15 min)  -> locked for SHORT_LOCK_MS (15 min), then free again (lockUntil).
+//   DAY    DAY_CAP (25)  wrong tries inside DAY_WINDOW_MS (24 h)       -> locked until a manager resets the PIN (lockUntil null).
+// So one PIN can be guessed at most 25 times in any 24 hours by anyone, whoever signs in in between (24 without ever being locked): trying every 4-digit PIN takes over a year,
+// every 6-digit PIN over a century. An honest day of 300 saves at 2% typos has about 6 wrong tries; 1000 simulated days x 6 checkers at 2% gave no lockout (tests/qc-pin-sim.test.js).
+// 5 in 15 minutes (the first idea) locked honest checkers about once in 1000 checker-days at 2% typos, so the short limit is 6.
+const LOCK_AFTER = 6;
+const SHORT_WINDOW_MS = 15 * 60 * 1000;
+const SHORT_LOCK_MS = 15 * 60 * 1000;
+const DAY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAY_CAP = 25;
 const STAMP_TTL_MS = 5 * 60 * 1000;      // a stamp is good for 5 minutes
 const MIN_SECRET = 32;
 
@@ -98,28 +107,43 @@ function same(a, b) {
 async function newRecord(employeeId, pin) {
   if (!employeeOk(employeeId)) throw new Error('This person is not on the QC list, so cannot hold a QC PIN.');
   const salt = crypto.randomBytes(16).toString('hex');
-  return { employeeId, salt, hash: await hashPin(pin, salt), iter: ITER, fails: 0, lockedAt: null };
+  return { employeeId, salt, hash: await hashPin(pin, salt), iter: ITER, fails: 0, lockedAt: null, lockUntil: null, tries: [] };
 }
 const whole = v => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
-// -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record, log:{user,at,result,fails}}. Same rules as qcfPinCheck.
-async function checkPin(record, pin, at, lim) {
+// The rule, pure and synchronous. `right`: did the typed PIN match. -> {ok, result:'ok'|'wrong'|'locked', record}. Same rule as qcfPinJudge in js/qc-flow.js.
+// A locked record refuses even the right PIN and counts nothing. A timed lock that has run out is cleared first (the tries stay). A record from the first rule
+// (fails + failAt, no tries list) is read as `fails` tries at failAt; an old lockedAt with no lockUntil stays a lock a manager must reset.
+function judge(record, right, at, lim) {
   const limit = lim === undefined ? LOCK_AFTER : lim;
+  let r = record;
+  if (r.lockedAt !== null && r.lockedAt !== undefined) {
+    if (whole(r.lockUntil) && at >= r.lockUntil) r = Object.assign({}, r, { lockedAt: null, lockUntil: null });
+    else return { ok: false, result: 'locked', record };
+  }
+  if (right) return { ok: true, result: 'ok', record: Object.assign({}, r) };   // a right PIN erases no wrong tries
+  let t = Array.isArray(r.tries) ? r.tries.filter(whole) : (whole(r.fails) && r.fails > 0 && whole(r.failAt) ? new Array(Math.min(r.fails, DAY_CAP)).fill(r.failAt) : []);
+  t = t.filter(x => at - x < DAY_WINDOW_MS && x <= at).concat([at]).slice(-DAY_CAP);
+  const short = t.filter(x => at - x < SHORT_WINDOW_MS).length;
+  const next = Object.assign({}, r, { tries: t, fails: t.length, failAt: at });
+  if (t.length >= DAY_CAP) return { ok: false, result: 'locked', record: Object.assign(next, { lockedAt: at, lockUntil: null }) };
+  if (short >= limit) return { ok: false, result: 'locked', record: Object.assign(next, { lockedAt: at, lockUntil: at + SHORT_LOCK_MS }) };
+  return { ok: false, result: 'wrong', record: next };
+}
+// -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record, log:{employeeId,at,result,fails}}. Same rules as qcfPinCheck.
+async function checkPin(record, pin, at, lim) {
   const r = record !== null && typeof record === 'object' ? record : null;
   const out = (result, rec, ok) => ({ ok: ok === true, result, record: rec, log: { employeeId: rec ? rec.employeeId : '', at, result, fails: rec ? rec.fails : 0 } });
   if (!r || typeof r.hash !== 'string' || !r.hash) return out('no_pin', r);
-  if (r.lockedAt !== null && r.lockedAt !== undefined) return out('locked', r);
+  const locked = r.lockedAt !== null && r.lockedAt !== undefined && !(whole(r.lockUntil) && at >= r.lockUntil);
+  if (locked) return out('locked', r);
   let h = '';
   try { h = await hashPin(pin, r.salt, r.iter); } catch (_) { h = ''; }
-  if (h && same(h, r.hash)) return out('ok', Object.assign({}, r), true);   // a right PIN does NOT clear the count of wrong tries (finding 8)
-  const before = whole(r.fails) ? r.fails : 0;
-  const stale = before > 0 && whole(r.failAt) && at - r.failAt > LOCK_WINDOW_MS;   // only a long quiet time since the last WRONG try starts the count again
-  const fails = (stale ? 0 : before) + 1;
-  if (fails >= limit) return out('locked', Object.assign({}, r, { fails, failAt: at, lockedAt: at }));
-  return out('wrong', Object.assign({}, r, { fails, failAt: at }));
+  const j = judge(r, !!h && same(h, r.hash), at, lim);
+  return out(j.result, j.record, j.ok);
 }
 // Reset: the lock and the count clear and the PIN is blanked (the person then has no PIN until a manager sets one).
-function resetRecord(record) { return Object.assign({}, record, { hash: '', fails: 0, lockedAt: null }); }
+function resetRecord(record) { return Object.assign({}, record, { hash: '', fails: 0, lockedAt: null, lockUntil: null, tries: [] }); }
 
 // ── The stamp: base64url(JSON) + '.' + base64url(HMAC-SHA256) ─────────────
 const b64 = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -156,5 +180,5 @@ function verifyStamp(stamp, secret, nowMs) {
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, LOCK_WINDOW_MS, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
+module.exports = { ITER, LOCK_AFTER, SHORT_WINDOW_MS, SHORT_LOCK_MS, DAY_WINDOW_MS, DAY_CAP, judge, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };

@@ -181,14 +181,14 @@ function qcv1StampFor(po,u,pin,now){
 // and bundle pieces that do not add up to the lot's sizes are refused (review leads 1 and 2; qcfLotBundlesAgainst, qcfLotBundlesOk in js/qc-flow.js).
 // Review 2: finding 3 - a PO that already has live BY-SIZE lots (counted the old way, before the switch) is finished the old way: a bundle lot on it is refused and a by-size lot is
 // accepted (null). Finding 2 - who = the stamp of this save ({role}); bundles without a ticket (nt:1) are for the QC manager's chain only (qcfLotBundlesAgainst).
-function qcv1LotProblem(po,u,bundles,sizes,lots,tickets,who){
+function qcv1LotProblem(po,u,bundles,sizes,lots,tickets,who,anyTicket){
   if(!_qcv1Flow2(po)||!qcv1On(u))return null;
   const old=qcfOldStyleLots(lots);
   if(old.length)return Array.isArray(bundles)&&bundles.length?'This PO was already counted by size, without bundle numbers (lot '+old[0]+'), the old way. Finish this PO the old way: count the rest by size, with no bundle numbers. To count by bundle instead, a manager must first void the by-size lots.':null;
   const r=qcfLotBundlesOk(po.flow,bundles,sizes);
   if(!r.ok)return r.error;
   const role=who&&typeof who.role==='string'?who.role:'';
-  return qcfLotBundlesAgainst(bundles,lots,tickets,{canNoTicket:QCF_CLOSE_CHAIN.indexOf(role)>-1||qcfCanCloseFull(u)})||null;
+  return qcfLotBundlesAgainst(bundles,lots,tickets,{canNoTicket:QCF_CLOSE_CHAIN.indexOf(role)>-1||qcfCanCloseFull(u),hasTickets:anyTicket===true})||null;   // anyTicket: the PO has tickets although only the counted ones were read (item 9)
 }
 // phQcAddLot, INSIDE the transaction: the lot's cleaned bundles plus, for a bundle the caller marked `noTicket:true` (its ticket was lost), nt:1 and nr (the reason, 120 characters at most).
 // phQcCleanBundles keeps only id, size and qty; the two extra keys live inside the bundle item (no new rule: the rules only ask for a list of at most 60). Switch off / older PO: unchanged.
@@ -196,15 +196,80 @@ function qcv1NoTicketKeep(po,u,raw,clean){
   if(!_qcv1Flow2(po)||!qcv1On(u)||!Array.isArray(raw)||!Array.isArray(clean)||raw.length!==clean.length)return clean;
   return clean.map(function(b,i){
     const x=raw[i];
-    if(!x||typeof x!=='object'||x.noTicket!==true)return b;
-    return Object.assign({},b,{nt:1,nr:typeof x.noTicketReason==='string'?x.noTicketReason.trim().slice(0,120):''});
+    if(!x||typeof x!=='object')return b;
+    const add={};
+    if(x.noTicket===true){add.nt=1;add.nr=typeof x.noTicketReason==='string'?x.noTicketReason.trim().slice(0,120):'';}
+    if(x.extra===true){add.xs=1;add.xr=typeof x.extraReason==='string'?x.extraReason.trim().slice(0,120):'';}   // review 3 item 4: more pieces than the ticket, recorded with a reason (QC manager's chain only: qcfLotBundlesAgainst)
+    return Object.keys(add).length?Object.assign({},b,add):b;
   });
 }
 // phQcAddLot, BEFORE the transaction: the PO's bundle tickets, read once, only when the switch is on for this login. null = nothing to read; else {ok, rows} | {ok:false, error}.
-async function qcv1LotTickets(u,poId,read){
+async function qcv1LotTickets(u,poId,read,bundles){
   if(!qcv1On(u))return null;
-  const r=await read(poId);
-  return r&&r.ok?{ok:true,rows:r.rows}:{ok:false,error:'The bundle tickets of '+poId+' could not be read'+(r&&r.error?' ('+r.error+')':'')+'. Nothing was saved.'};
+  const r=await read(poId,bundles);   // item 9: only the tickets of the bundles being counted (+ whether the PO has any), never the whole PO
+  return r&&r.ok?{ok:true,rows:r.rows,any:r.any}:{ok:false,error:'The bundle tickets of '+poId+' could not be read'+(r&&r.error?' ('+r.error+')':'')+'. Nothing was saved.'};
+}
+
+/* ── void ONE bundle, then count it again in full (review 3 item 4; Ammar: "void and recount a partly counted bundle") ────────────────────────────────────────────
+   A lot document can never be edited (the rules let a live lot change only status / voidedAt / voidedBy / voidReason), so ONE bundle line cannot be taken out of a lot. What the QC
+   manager voids is the LOT that holds the bundle; qcv1VoidBundle finds it by the bundle number and hands back the OTHER bundles of that lot, so the screen can count them again
+   together with the corrected bundle (a bundle counted alone sits in a lot of its own and has no others). Who: the QC manager's chain (QC manager, Operations Manager, owner): by login
+   (qcfCanCloseFull) or by the stamp of a person of that role on a shared login. Rules: the lot / sort void is allowed to the QC manager's login by the v2 rules plus two edits of
+   isProdOpsManager() -> (isProdOpsManager() || isQcManager()) in phqcLotVoidOk and qcEntryVoidOk (+40 B compiled); without them only owners, Mustafa and the login that counted the lot
+   (within 24 h) can void, and the rules refuse anyone else's lot with permission-denied. */
+function qcv1VoidAnyOk(u,pin,now){
+  if(!qcv1On(u))return false;
+  if(qcfCanCloseFull(u))return true;
+  const w=qcv1Who(u,pin,now);
+  return!w.error&&QCF_CLOSE_CHAIN.indexOf(w.role)>-1;
+}
+function _qcv1RowMs(e){
+  if(!e||typeof e!=='object')return NaN;
+  const v=e.ts!==undefined?e.ts:e.at;
+  return typeof v==='number'?v:typeof v==='string'?Date.parse(v):NaN;
+}
+// Inside phQcVoidLot's transaction: pieces of the bundle's size counted SINCE this lot (a sort, a rework, B-stock, a booking of that size, net of what was voided) may hold pieces
+// of this bundle (a sort is per size, not per bundle), so the bundle is not voided until they are undone: nothing may end up sorted or booked twice. null = nothing in the way.
+function qcv1VoidBundleGuard(po,L,bundleNo){
+  if(!_qcv1Flow2(po)||!L||typeof L!=='object')return null;
+  const key=qcfBundleKey(bundleNo);
+  const b=(Array.isArray(L.bundles)?L.bundles:[]).find(function(x){return x&&typeof x==='object'&&qcfBundleKey(x.id)===key;});
+  if(!b)return'Bundle '+String(bundleNo).slice(0,40)+' is not on lot '+String(L.id||'')+'.';
+  const INIT=['passed','rafu','washing','alteration','bstock'],since=typeof L.at==='number'?L.at:0;
+  const mine=function(e){return e&&e.size===b.size;};
+  const late=function(e){const ms=_qcv1RowMs(e);return!isFinite(ms)||ms>=since;};
+  let sorted=0,moved=0;
+  (Array.isArray(po.qcDispositions)?po.qcDispositions:[]).forEach(function(e){if(mine(e)&&INIT.indexOf(e.kind)>-1&&late(e))sorted+=Number(e.qty)||0;});
+  (Array.isArray(po.stockTransfers)?po.stockTransfers:[]).forEach(function(e){if(mine(e)&&late(e))moved+=Number(e.qty)||0;});
+  if(sorted>0)return'Bundle '+String(b.id)+' (size '+b.size+') was counted, and '+sorted+' pcs of size '+b.size+' have been sorted since. Those pieces may be this bundle\'s. Undo those sorts first (open the sort and void it, or undo the rework), then void the bundle.';
+  if(moved>0)return'Bundle '+String(b.id)+' (size '+b.size+') was counted, and '+moved+' pcs of size '+b.size+' have been booked on a stock transfer since. Undo the transfer first, then void the bundle.';
+  return null;
+}
+// qcv1VoidBundle(poId, bundleNo, reason, opts{pin, expectedRev, now, actor, rand}) -> {ok:true, lotId, bundle:{id,size,qty,...}, others:[bundle items of the same lot to count again], rev, lot, recon, historyId}
+// | {ok:false, code, error}. codes: invalid, forbidden, pin, refused (nothing counted / sorted since), offline, stale, unread, missing, failed.
+async function qcv1VoidBundle(poId,bundleNo,reason,opts){
+  const o=opts!==null&&typeof opts==='object'?opts:{},fail=function(code,error){return{ok:false,code:code,error:error};};
+  const a=typeof _phActor==='function'?_phActor(o):{u:(typeof session!=='undefined'&&session&&session.u)||'',name:''};
+  if(!qcv1On(a.u))return fail('forbidden','The new QC flow is not switched on for this login, so a single bundle cannot be voided here.');
+  if(typeof phQcVoidLot!=='function'||typeof _phQcwLotsFresh!=='function')return fail('missing','The lot void writer did not load.');
+  if(typeof poId!=='string'||!/^PO-[0-9]{3,}$/.test(poId))return fail('invalid','Not a PO id: '+String(poId).slice(0,40));
+  const key=qcfBundleKey(bundleNo);
+  if(!key)return fail('invalid','Enter the bundle number.');
+  const why=typeof reason==='string'?reason.trim().slice(0,500):'';
+  if(why.length<QCF_REASON_MIN)return fail('invalid','A reason of at least '+QCF_REASON_MIN+' characters is needed to void a bundle.');
+  {const cr=qcv1ClockReady(a.u);if(cr)await cr;}
+  const w=qcv1Who(a.u,o.pin,_qcv1NowOf(a.u,o));
+  if(w.error)return fail('pin',w.error);
+  if(!(qcfCanCloseFull(a.u)||QCF_CLOSE_CHAIN.indexOf(w.role)>-1))return fail('forbidden','Only the QC manager (or the Operations Manager or an owner) can void a bundle. Ask them.');
+  const lr=await _phQcwLotsFresh(poId);
+  if(!lr.ok)return fail('unread',lr.error);
+  const at=qcfBundlesCounted(lr.rows)[key];
+  const L=at?lr.rows.find(function(r){return r.id===at;}):null;
+  const b=L?L.bundles.find(function(x){return x&&qcfBundleKey(x.id)===key;}):null;
+  if(!L||!b)return fail('refused','Bundle '+String(bundleNo).trim().slice(0,40)+' is not counted on a live lot of '+poId+' (it was not counted, or it is already voided).');
+  const res=await phQcVoidLot(L.id,why,Object.assign({},o,{qcvBundle:key}));
+  if(!res||res.ok!==true)return res||fail('failed','The void did not answer.');
+  return Object.assign({},res,{bundle:b,others:L.bundles.filter(function(x){return x!==b;})});
 }
 
 /* ── the missing-bundle decision ──────────────────────────────────────────────────────────────────────────── */
@@ -325,7 +390,7 @@ window.qcUndoRework=async function(entryId,reason,opts){
       if(!ps||!ps.exists())throw _qcRefusal('PO '+poId+' does not exist.');
       const live=ps.data()||{},orig=Object.assign({},es.data()||{},{id:entryId});
       if(!_qcv1Flow2(live)||orig.poId!==poId)throw _qcRefusal('That entry does not belong to a new-style '+poId+'.');
-      const who=typeof qcwVoidWho==='function'?qcwVoidWho(orig,u,now):'';if(who)throw _qcRefusal(who.replace('void','undo'));
+      const who=typeof qcwVoidWho==='function'?qcwVoidWho(orig,u,now,false):'';if(who)throw _qcRefusal(who.replace('void','undo'));
       const r=qcfReworkUndo([orig],{target:entryId,reason:reason,by:u,byName:pin.byName||session.name,byUid:uid,at:now,dev:_qcwDev(),
         po:{code:live.code,name:live.name,cutMaster:live.cutMaster||(live.cutEntry&&live.cutEntry.master)||'',qcStartedAt:live.qcStartedAt}});
       if(!r.ok)throw _qcRefusal(r.error);
