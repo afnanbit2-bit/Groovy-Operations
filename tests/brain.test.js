@@ -72,7 +72,7 @@ module.exports=async function(){
       const {QA_EMAIL,QA_UID}=require('../netlify/lib/bridge-core.js');
       const TK=Object.assign({t_qa:{uid:QA_UID,email:QA_EMAIL},t_qa_other:{uid:'someone-else',email:QA_EMAIL}},TOKENS);
       const st={tokens:TK};const up=loadFn('netlify/functions/brain-upload.js',st);const br=loadFn('netlify/functions/brain.js',st);
-      const big=PAGE.replace('const D="x"','const D="'+require('crypto').randomBytes(700000).toString('base64')+'"');
+      const big=PAGE.replace('const D="x"','const D="'+Array.from(require('crypto').randomBytes(1000000),(b,i)=>i%40===39?' ':String.fromCharCode(97+b%26)).join('')+'"');
       const r=await run(up,post(body(big)),5000);
       s.eq('upload 200',r.status,200);
       s.ok('a page this size is split into more than one chunk, all under 1 MB',r.body.parts>1&&Object.keys(st.docs).every(k=>J(st.docs[k]).length<900000),J(r.body));
