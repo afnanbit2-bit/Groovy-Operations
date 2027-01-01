@@ -96,7 +96,7 @@ async function phsFind(){
 async function phsRefresh(){
   if(_phs.busy)return;
   _phs.busy=true;_phs.msg=null;_phs.bundles={};_phsPaint();
-  if(_phs.tab==='accounts')stbLoad(true).then(_phsPaint);
+  if(_phs.tab==='accounts')staRead(true);
   try{
     await _ponPosNow();
     await Promise.all([porPassesAgain(allPOs.filter(p=>!stcWhyNot(p)&&vgpJobs(p).length).map(p=>p.id)),phLoadAll({only:['marks'],force:true}),phuLoad(true)]);
@@ -344,7 +344,7 @@ function _phsPaint(){
   if(po){_phsActs(tabs,po);_phsOne(box,po);}
   else{
     const pos=_phsPos(),plan=phuPlan(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,units:urgByPo(phuPlan(tab)),span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={urgent:urgState().lines?plan.length:'?',sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
-    PHS_TABS.concat(stbSees()?'accounts':[]).forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;if(t==='urgent')phuLoad();_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
+    PHS_TABS.concat(stbSees()?'accounts':[]).forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;if(t==='urgent')phuLoad();if(t==='accounts')staRead();_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
     _phsWhen(when);
     if(_phs.tab==='urgent')phuTab(box,plan);else if(_phs.tab==='accounts')staDraw(box);else if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);
   }
@@ -358,7 +358,7 @@ const _phsTyping=()=>/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{
 /* The work days of stitching in the HR settings (the copy every login may read). Not read: every day but Sunday. */
 async function _phsWeek(){const r=await gvdRead('hrm_public',{id:'shifts'});if(r.ok&&r.rows[0]){_phs.week=stcWeek(r.rows[0]);_phsPaint();}}
 function phsRender(host){
-  _phs.host=host;phuLoad();
+  _phs.host=host;phuLoad();if(_phs.tab==='accounts')staRead();
   if(!_phs.asked){_phs.asked=true;phLoadAll({only:['marks']}).then(()=>_phsPaint());_phsWeek();if(stcWaiting().some(x=>!x.bad))stcSend();}
   const inp=phEl('input','phs-in');Object.assign(inp,{id:'phs-scan',type:'text',autocomplete:'off',value:_phs.q,placeholder:phI18nAttr(phI18nD('cutting.scan_ph'))});inp.setAttribute('aria-label',phI18nAttr(phI18nD('cutting.scan_ph')));
   inp.oninput=()=>{_phsScan.input(inp);if(!_phs.open){_phs.msg=null;_phsPaint();}};inp.onkeydown=ev=>_phsScan.key(ev,inp);inp.onblur=()=>_phsScan.cancel();

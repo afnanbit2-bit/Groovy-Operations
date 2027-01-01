@@ -7,8 +7,9 @@
    Who: phCanStitch (js/ph-data.js). docs/claude/po-flow.md, "Stitching". */
 
 /* ── kept on this device: a JSON value for each user. False: the device keeps nothing ── */
-const _stcKeep={wait:{k:'groovy-stc-wait:',raw:null,v:[]},typed:{k:'groovy-stc-typed:',raw:null,v:{}}};
+const _stcKeep={wait:{k:'groovy-stc-wait:',raw:null,v:[]},typed:{k:'groovy-stc-typed:',raw:null,v:{}}},_stcHere={};   // _stcHere: what is typed, by user, when the device keeps nothing: it stays as long as the page is open
 function _stcKept(name){
+  if(name==='typed'&&_stcHere[_phActor().u])return _stcHere[_phActor().u];
   const x=_stcKeep[name],raw=(()=>{try{return localStorage.getItem(x.k+_phActor().u);}catch(e){return null;}})();
   if(raw===null)return name==='wait'?[]:{};
   if(raw!==x.raw){x.raw=raw;try{x.v=JSON.parse(raw);}catch(e){x.v=name==='wait'?[]:{};}}
@@ -23,7 +24,7 @@ function stcType(id,lot,row,q){
   if(!q&&!x[row])return;
   if(q)x[row]=q;else delete x[row];
   if(Object.keys(x).length)all[k]=x;else delete all[k];
-  _stcKeepSet('typed',all);
+  _stcHere[_phActor().u]=_stcKeepSet('typed',all)?null:all;
 }
 
 /* ── entries that wait: [{id (the PO), entry, seen (the last entry the person saw), bad:{code,key,p,error} (why it was refused)}] ── */

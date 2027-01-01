@@ -4412,7 +4412,7 @@ function _renderMaStatementHolder(doc, data) {
 
 /**
  * stitch-statement — the account of Stitching for some days, black and white, A4 portrait. Every figure comes worked out from
- * js/stitch-accounts.js (_staPrint), in paisa: data = { range, rows:[[day, what, earned, paid, balance]], late:[[what, paisa]], known,
+ * js/stitch-accounts.js (_staPrint), in paisa: data = { range, rows:[[day, what, earned, paid, corrections, balance]], late:[[what, paisa]], known,
  *   opening, earned, paid, corr, closing, closingSay, none:{n, codes}, printedOn, printedBy }
  */
 function _renderStitchStatement(doc, data) {
@@ -4423,9 +4423,9 @@ function _renderStitchStatement(doc, data) {
     ['Corrections', rs(data.corr)], [data.closingSay, rs(Math.abs(data.closing))]]);
   _prMaTable(doc, {
     size: 9, continued: 'Stitching account, ' + data.range,
-    cols: [{ h: 'Date', w: 72 }, { h: 'What', w: 'flex', wrap: true }, { h: 'Earned', w: 76, a: 'right' }, { h: 'Paid', w: 76, a: 'right' }, { h: 'Balance', w: 82, a: 'right' }],
-    rows: data.rows.map(function (r, i) { return { cells: [r[0], r[1], rs(r[2]), rs(r[3]), rs(r[4])], strong: !i }; })
-      .concat({ cells: ['', data.closingSay, '', '', rs(Math.abs(data.closing))], strong: true, rule: true })
+    cols: [{ h: 'Date', w: 68 }, { h: 'What', w: 'flex', wrap: true }, { h: 'Earned', w: 72, a: 'right' }, { h: 'Paid', w: 72, a: 'right' }, { h: 'Corrections', w: 66, a: 'right' }, { h: 'Balance', w: 78, a: 'right' }],
+    rows: data.rows.map(function (r, i) { return { cells: r.slice(0, 2).concat(r.slice(2).map(rs)), strong: !i }; })
+      .concat({ cells: ['', data.closingSay, rs(data.earned), rs(data.paid), rs(data.corr), rs(data.closing)], strong: true, rule: true })
   });
   doc.__groovyY += 8;
   if (data.none.n) _prMaNote(doc, data.none.n + ' pieces have no rate yet and are not in these amounts: ' + data.none.codes.join(', ') + '.', { color: PRINT_COLORS.text });

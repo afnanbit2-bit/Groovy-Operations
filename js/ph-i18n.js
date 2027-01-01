@@ -1076,6 +1076,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('sta.loading','Reading the accounts...','حساب پڑھا جا رہا ہے...');
   A('sta.not_read','The accounts could not be read. Stitching itself works as always.','حساب پڑھا نہیں جا سکا۔ سلائی کا کام ویسے ہی چلتا رہے گا۔');
   A('sta.old','The accounts could not be read again just now. These figures may be old.','حساب ابھی دوبارہ نہیں پڑھا جا سکا۔ یہ رقمیں پرانی ہو سکتی ہیں۔');
+  A('sta.no_money','The accounts could not be read from the server just now, so no amounts are shown. Stitching itself works as always.','حساب ابھی سرور سے پڑھا نہیں جا سکا، اس لیے کوئی رقم نہیں دکھائی جا رہی۔ سلائی کا کام ویسے ہی چلتا رہے گا۔');
+  A('sta.read_at','Read at {day}','{day} کو پڑھا گیا');
   A('sta.retry','Try again','دوبارہ کوشش کریں');
   A('sta.only_these','Only the stitching incharge, Mustafa and the owners see this page.','یہ صفحہ صرف سلائی انچارج، مصطفیٰ اور مالکان دیکھتے ہیں۔');
   /* the week */
@@ -1111,6 +1113,8 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('sta.late_row','{what} of {day}','{what}، {day}');
   A('sta.taken_back','Taken back','واپس لیا گیا');
   A('sta.back_row','{day}, {rs}, taken back by {who}: {why}','{day}، {rs}، {who} نے واپس لیا: {why}');
+  A('sta.before','Not counted, from before {day}','{day} سے پہلے کا، نہیں گنا گیا');
+  A('sta.before_row','{day}, {rs}, {what}','{day}، {rs}، {what}');
   A('sta.print','Print','پرنٹ');
   A('sta.excel','Excel','ایکسل');
   /* payment, correction */
@@ -1193,7 +1197,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('sta.lock','Lock','لاک کریں');
   A('sta.save_lock','Save and lock','محفوظ کر کے لاک کریں');
   A('sta.wait_note','Afnan or Ammar locks them. Only locked rates count.','عفنان یا عمار کے لاک کرنے کا انتظار ہے۔ صرف لاک ریٹ گنے جاتے ہیں۔');
-  A('sta.wait_note_old','Afnan or Ammar locks the new rates. Until then the old ones count.','نئے ریٹ عفنان یا عمار لاک کریں گے۔ تب تک پرانے ریٹ گنے جاتے ہیں۔');
+  A('sta.wait_note_old','Afnan or Ammar locks them. Until then the rates of the last lock count, for the articles that were in it.','عفنان یا عمار انہیں لاک کریں گے۔ تب تک پچھلے لاک کے ریٹ گنے جاتے ہیں، ان آرٹیکل کے لیے جو اس میں تھے۔');
   A('sta.none_note','Write a rate for every operation, or press Not used. Then it can be locked.','ہر کام کا ریٹ لکھیں یا "نہیں لگتا" دبائیں۔ پھر لاک ہو سکتا ہے۔');
   A('sta.locked_note','These rates count for POs received from the day they were locked. A PO that had no rate before gets them too.','یہ ریٹ لاک ہونے کے دن سے وصول ہونے والے پی او پر لگتے ہیں۔ جس پی او کا پہلے ریٹ نہیں تھا اسے بھی یہی ملتے ہیں۔');
   A('sta.history','Locked before','پہلے لاک ہوئے');
@@ -1204,8 +1208,9 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   /* why not */
   A('sta.no_right','This login cannot save this.','یہ لاگ ان یہ محفوظ نہیں کر سکتا۔');
   A('sta.no_net','No internet. It is not saved. What you typed is still here; save it again when the internet is back.','انٹرنیٹ نہیں ہے۔ یہ محفوظ نہیں ہوا۔ آپ کا لکھا ہوا یہیں ہے؛ انٹرنیٹ آنے پر دوبارہ محفوظ کریں۔');
-  A('sta.no_rule','The database does not take the stitching accounts yet. Nothing was saved. What you typed is still here.','ڈیٹا بیس ابھی سلائی کا حساب نہیں لیتا۔ کچھ محفوظ نہیں ہوا۔ آپ کا لکھا ہوا یہیں ہے۔');
-  A('sta.not_saved','It could not be saved. What you typed is still here; try again.','محفوظ نہیں ہو سکا۔ آپ کا لکھا ہوا یہیں ہے؛ دوبارہ کوشش کریں۔');
+  A('sta.no_rule','The database did not allow it. Nothing was saved. Look if the date and time of this device are right, then try again. If they are right, this login may not save it.','ڈیٹا بیس نے اجازت نہیں دی۔ کچھ محفوظ نہیں ہوا۔ دیکھیں کہ اس فون یا کمپیوٹر کی تاریخ اور وقت ٹھیک ہیں، پھر دوبارہ کوشش کریں۔ اگر ٹھیک ہیں تو یہ لاگ ان اسے محفوظ نہیں کر سکتا۔');
+  A('sta.unsure','The internet broke while saving. It is not sure if it was saved. Press Refresh and look first. What you typed is still here.','محفوظ کرتے وقت انٹرنیٹ ٹوٹ گیا۔ معلوم نہیں محفوظ ہوا یا نہیں۔ پہلے ریفریش دبا کر دیکھ لیں۔ آپ کا لکھا ہوا یہیں ہے۔');
+  A('sta.was','Saved already: {rs} for {day}. What is typed now is not saved. Press Save again only if it is one more entry. If the saved one is wrong, take it back.','پہلے سے محفوظ ہے: {rs}، {day}۔ جو ابھی لکھا ہے وہ محفوظ نہیں ہوا۔ دوبارہ محفوظ صرف تب دبائیں جب یہ ایک اور اندراج ہو۔ جو محفوظ ہے وہ غلط ہو تو اسے واپس لیں۔');
   A('sta.stale','Not saved: {who} changed this group a moment ago. The saved rates stand beside yours now. Look at them, then save again.','محفوظ نہیں ہوا: {who} نے ابھی یہ گروپ بدلا ہے۔ محفوظ ریٹ اب آپ کے ریٹ کے ساتھ لکھے ہیں۔ دیکھ لیں، پھر دوبارہ محفوظ کریں۔');
   A('sta.in_other','Not saved: {code} was put into the group {group} a moment ago. Take it out here, or save again to move it.','محفوظ نہیں ہوا: {code} ابھی گروپ {group} میں ڈالا گیا ہے۔ اسے یہاں سے نکالیں، یا منتقل کرنے کے لیے دوبارہ محفوظ کریں۔');
   A('sta.moved','Not saved: {code} was moved a moment ago. Look again, then save.','محفوظ نہیں ہوا: {code} ابھی منتقل ہوا ہے۔ دوبارہ دیکھیں، پھر محفوظ کریں۔');
@@ -1213,6 +1218,7 @@ function phI18nNoticeReset(){_phI18nNoticeState='';}
   A('sta.no_codes','Tick at least one article.','کم از کم ایک آرٹیکل چنیں۔');
   A('sta.no_rate_num','{op}: write rupees, like 12 or 12.50. For nothing, press Not used.','{op}: روپے لکھیں، جیسے 12 یا 12.50۔ اگر کچھ نہیں تو "نہیں لگتا" دبائیں۔');
   A('sta.no_full','A rate is missing, so it cannot be locked yet.','ایک ریٹ باقی ہے، اس لیے ابھی لاک نہیں ہو سکتا۔');
+  A('sta.no_rate_row','{op} has no rate. Write one, or press Not used. Then it can be locked.','{op} کا ریٹ نہیں لکھا۔ ریٹ لکھیں یا "نہیں لگتا" دبائیں۔ پھر لاک ہو سکتا ہے۔');
   A('sta.no_op_name','Write the name of the operation.','کام کا نام لکھیں۔');
   A('sta.no_op_twice','This operation is there already.','یہ کام پہلے سے ہے۔');
   A('sta.no_amount','Write an amount in rupees, like 5000 or 5000.50.','رقم روپے میں لکھیں، جیسے 5000 یا 5000.50۔');

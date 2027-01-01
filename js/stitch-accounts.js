@@ -1,7 +1,7 @@
 /* js/stitch-accounts.js: the tab "Accounts" of Stitching: the week's ledger, what each PO cost, the rates. Prefix: sta. Loaded after js/ph-mod-stitching.js, which draws it into its page (staDraw) and lends its
    small parts (phs...). The money rules are in js/stitch-money.js, the reads and saves in js/stitch-book.js. Only who stbSees() says gets it; nothing is read before somebody opens it. The scan box of Stitching
-   is the search here, its date control the days. Typed and not saved yet stays on this device (stcType). docs/claude/stitching-accounts.md. */
-const _sta={tab:'week',form:'',group:null,find:'',msg:null,busy:false,undo:'',pos:'all',rates:'all',rows:200};
+   is the search here, its date control the days. An amount is shown only when the book and every PO came from the server (stbMoney), with the time. Typed and not saved yet stays on this device (stcType). docs/claude/stitching-accounts.md. */
+const _sta={tab:'week',form:'',ids:{},group:null,find:'',msg:null,busy:false,undo:'',pos:'all',rates:'all',rows:200};
 const STA_TABS=['week','po','rates'],_STA='~accounts';
 
 /* ── small parts ── */
@@ -36,25 +36,27 @@ async function _staSave(run,done){
   const r=await run();_sta.busy=false;
   if(r.ok&&done)done();
   _sta.msg=r.ok?{kind:'ok',text:_staD('saved')}:{kind:'bad',text:phI18nD(r.key,r.p),code:r.code};
-  _phsPaint();return r.ok;
+  _phsPaint();return r;
 }
 
 /* ── the page ── */
+/* Opening the accounts reads them again when they are old. */
+function staRead(again){stbRead(again).then(_phsPaint);}
+function _staWait(box,key){
+  const no=stbWhy()==='no';box.appendChild(_phsNote(no?'bad':'',_staD(no?key:'loading')));
+  if(no)box.lastChild.appendChild(_staBtn('','retry',()=>{staRead(true);_phsPaint();}));
+}
 function staDraw(box){
-  const book=stbBook();
-  if(!book){
-    if(!stbFailed())stbLoad().then(_phsPaint);
-    box.appendChild(_phsNote(stbFailed()?'bad':'',_staD(stbFailed()?'not_read':'loading')));
-    if(stbFailed())box.lastChild.appendChild(_staBtn('','retry',()=>{stbLoad(true).then(_phsPaint);_phsPaint();}));
-    return;
-  }
+  const book=stbBook(),money=stbMoney();
+  if(!money&&!stbWhy())staRead();
+  if(!book)return _staWait(box,'not_read');
   const wait=book.groups.filter(g=>g.codes.length&&g.state==='wait').length,bar=_staPick(STA_TABS,_sta.tab,k=>_staD('tab_'+k),k=>Object.assign(_sta,{tab:k,msg:null,undo:''}));
   if(wait)bar.lastChild.appendChild(phEl('b','phs-count',String(wait)));
-  bar.classList.add('phs-acc-tabs');bar.appendChild(phEl('span','phs-mute',_staD('only_these')));box.appendChild(bar);
+  bar.classList.add('phs-acc-tabs');bar.appendChild(phEl('span','phs-mute',null,[money?phEl('b','',_staD('read_at',{day:_phsDay(money.at,true)})):null,phEl('span','',_staD('only_these'))]));box.appendChild(bar);
   if(stbFailed())box.appendChild(_phsNote('bad',_staD('old')));
   if(_sta.msg)box.appendChild(_phsNote(_sta.msg.kind,_sta.msg.text));
-  const pos=allPOs.filter(p=>p&&p.stitch);                                            // what the server has; entries that still wait on this device are not money yet
-  ({week:_staWeek,po:_staPos,rates:_staRates})[_sta.tab](box,book,stmLines(pos,book));
+  if(!money&&_sta.tab!=='rates')return _staWait(box,'no_money');
+  ({week:_staWeek,po:_staPos,rates:_staRates})[_sta.tab](box,book,stmLines(money?money.pos:[],book));   // entries that still wait on this device are not money yet
 }
 /* Escape closes the group that is open, then the form. */
 function staEscape(){
@@ -72,30 +74,32 @@ const _staBal=p=>_staD(p>0?'to_pay':p<0?'ahead':'all_paid');
 const _staTile=(label,p,cls)=>phEl('span','phs-num '+(cls||''),null,[phEl('b','',stmRs(p)),phEl('span','',label)]);
 const _staWeekSay=w=>_phsDate(w.from)+' - '+_phsDate(w.to);
 function _staWeek(box,book,lines){
-  const now=Date.now(),weeks=stmWeeks(lines,book,now),span=_phsSpanOf('acc_week')||[weeks[weeks.length-1].from,weeks[0].to],r=_phs.range.acc_week,can={pay:stbPays(),adj:stbOwns()};
-  const list=phEl('section','phs-acc-weeks',null,[phEl('h2','',_staD('weeks')),_staTable('',[[_staD('week')],[_staD('earned'),'n'],[_staD('paid'),'n'],[_staD('balance'),'n']],weeks.slice(0,_sta.rows).map(w=>{
+  const now=Date.now(),weeks=stmWeeks(lines,book,now),span=_phsSpanOf('acc_week')||[weeks[weeks.length-1].from,weeks[0].to],r=_phs.range.acc_week,can={pay:stbPays(),adj:stbOwns()},corr=weeks.some(w=>w.corr);
+  const list=phEl('section','phs-acc-weeks',null,[phEl('h2','',_staD('weeks')),_staTable('',[[_staD('week')],[_staD('earned'),'n'],[_staD('paid'),'n'],...corr?[[_staD('corr'),'n']]:[],[_staD('balance'),'n']],weeks.slice(0,_sta.rows).map(w=>{
     const b=phEl('button','phs-no',_staWeekSay(w)),on=w.from===span[0]&&w.to===span[1];b.setAttribute('type','button');if(on)b.setAttribute('aria-current','true');
     b.addEventListener('click',()=>{_phs.range.acc_week={p:'dates',from:w.from,to:w.to};_sta.msg=null;_phsPaint();});
-    return{cls:on?'sum':'',cells:[[b,w===weeks[0]&&!on?phEl('span','phs-mute',_staD('now')):null,w.none?_phsTag('warn',_staD('no_rate')):null],stmRs(w.earned),stmRs(w.paid),stmRs(w.bal)]};
+    return{cls:on?'sum':'',cells:[[b,w.now&&!on?phEl('span','phs-mute',_staD('now')):null,w.none?_phsTag('warn',_staD('no_rate')):null],stmRs(w.earned),stmRs(w.paid),...corr?[stmRs(w.corr)]:[],stmRs(w.bal)]};
   }))]);
   if(span[0]>span[1]){box.appendChild(_phsNote('bad',_phsD('dates_wrong')));box.appendChild(list);return;}
   const L=stmLedger(lines,book,span),main=phEl('section','phs-acc-main'),acts=phEl('div','phs-bar',null,[
     can.pay?_staBtn(_sta.form==='pay'?'':'key','pay',()=>_staOpen('pay')):null,can.adj?_staBtn('','adj',()=>_staOpen('adj')):null,_staBtn('','print',()=>_staPrint(L)),_staBtn('','excel',()=>_staExcel(L))]);
   main.appendChild(phEl('div','phs-ph',null,[phEl('h2','',_staWeekSay(L)),acts]));
-  if(can[_sta.form])main.appendChild(_staForm(book,weeks[0].bal));
+  if(can[_sta.form])main.appendChild(_staForm(weeks.find(w=>w.now).bal));
   main.appendChild(phEl('div','phs-nums phs-acc-sum',null,[_staTile(_staD('opening'),L.opening),_staTile(_staD('earned'),L.earned),_staTile(_staD('paid'),L.paid),_staTile(_staD('corr'),L.corr),_staTile(_staBal(L.closing),Math.abs(L.closing),'on')]));
   _staNone(main,L.none);
-  const line=(day,what,plus,minus,bal,cls)=>({cls,cells:[_phsDate(day),what,plus,minus,bal]}),rows=[line(L.from,[phEl('b','',_staD('opening'))],'','',stmRs(L.opening),'sum')];
-  L.rows.forEach(x=>rows.push(line(x.day,_staWhat(x),x.paisa>0?stmRs(x.paisa):x.paisa===null?[_staNo(stmCode(x.po.code),_staD('no_rate'))]:'',x.paisa<0?stmRs(-x.paisa):'',stmRs(x.bal))));
-  const up=L.rows.reduce((a,x)=>a+Math.max(0,x.paisa||0),0),down=L.rows.reduce((a,x)=>a+Math.max(0,-x.paisa||0),0);
-  rows.push(line(L.to,[phEl('b','',_staBal(L.closing))],stmRs(up),stmRs(down),stmRs(L.closing),'sum'));
-  main.appendChild(_staTable('phs-acc-ledger',[[_staD('date')],[_staD('what')],[_staD('earned'),'n'],[_staD('paid'),'n'],[_staD('balance'),'n']],rows));
+  const line=(cls,day,what,cols,bal)=>({cls,cells:[_phsDate(day),what,...cols,stmRs(bal)]}),rows=[line('sum',L.from,[phEl('b','',_staD('opening'))],['','',''],L.opening)];
+  L.rows.forEach(x=>rows.push(line('',x.day,_staWhat(x),x.paisa===null?[[_staNo(stmCode(x.po.code),_staD('no_rate'))],'','']:_staCols(x).map(p=>p===null?'':stmRs(p)),x.bal)));
+  rows.push(line('sum',L.to,[phEl('b','',_staBal(L.closing))],[L.earned,L.paid,L.corr].map(stmRs),L.closing));
+  main.appendChild(_staTable('phs-acc-ledger',[[_staD('date')],[_staD('what')],[_staD('earned'),'n'],[_staD('paid'),'n'],[_staD('corr'),'n'],[_staD('balance'),'n']],rows));
   if(!L.rows.length)main.appendChild(_phsNote('',_staD('nothing')));
   if(L.late.length)main.appendChild(phEl('section','phs-panel',null,[phEl('h2','',_staD('late')),phEl('ul','',null,L.late.map(x=>phEl('li','phs-log',null,[phEl('span','',null,[phEl('b','',_staLateSay(x)),_staLot(x.po,x.lot)]),phEl('b','',(x.paisa>0?'+ ':'')+stmRs(x.paisa))]))),phEl('p','phs-mute',_staD('late_note',{was:stmRs(L.known)}))]));
+  if(book.before.length)main.appendChild(phEl('section','phs-panel',null,[phEl('h2','',_staD('before',{day:_phsDate(book.start)})),phEl('ul','',null,book.before.map(x=>phEl('li','phs-log','',[phEl('span','phs-mute',_staD('before_row',{day:_phsDate(x.day),rs:stmRs(x.paisa),what:_staKind({k:x.t,x})}))])))]));
   const gone=book.pays.concat(book.adjs).filter(x=>x.back&&x.day>=L.from&&x.day<=L.to);
   if(gone.length)main.appendChild(phEl('section','phs-panel',null,[phEl('h2','',_staD('taken_back')),phEl('ul','',null,gone.map(x=>phEl('li','phs-log','',[phEl('span','phs-mute',_staD('back_row',{day:_phsDate(x.day),rs:stmRs(x.paisa),who:x.back.byName||x.back.by,why:x.back.why}))])))]));
   box.appendChild(phEl('div','phs-acc',null,[main,list]));
 }
+// The amount of a line in its own column: earned, paid, corrections
+const _staCols=x=>[x.k==='work'?x.paisa:null,x.k==='pay'?-x.paisa:null,x.k==='adj'?x.paisa:null];
 const _staLateSay=x=>x.k==='work'?_staD(x.n?'late_work':'late_rate',{po:x.po.id,n:x.n,day:_phsDate(x.week)}):_staD('late_row',{what:_staKind(x),day:_phsDate(x.x.day)});
 const _staKind=x=>_staD(x.k==='pay'?'pay_'+x.x.how:x.x.open?'opening':'corr_row');
 /* The middle cell of a line: the work of a PO, or a payment or correction with the way to take it back. */
@@ -115,29 +119,34 @@ const _staUndoBtn=r=>_phsBtn('quiet','take_back',()=>{_sta.undo=r.id;_phsPaint()
 /* ── a payment, a correction, the opening balance ── */
 function _staOpen(kind){
   _sta.form=_sta.form===kind?'':kind;_sta.msg=null;
-  if(_sta.form&&!_staTyped(kind))_staKeep(kind,{id:stbId(kind),day:'',rs:'',how:'cash',sign:'plus',note:''});   // the id is there before the first try: pressed twice is saved once
-  _phsPaint();const f=document.getElementById('phs-a-rs');if(f)f.focus();
+  if(_sta.form&&!_staTyped(kind))_staKeep(kind,{day:'',rs:'',how:'cash',sign:'plus',note:''});
+  _sta.ids[kind]=_sta.ids[kind]||(_staTyped(kind)||{}).tried||stbId(kind);              // there before the first try, so pressed twice is saved once; of this page alone, but one whose answer was lost is kept
+  staRead();_phsPaint();const f=document.getElementById('phs-a-rs');if(f)f.focus();
 }
-function _staForm(book,bal){
+function _staForm(bal){
   const kind=_sta.form,t=_staTyped(kind),today=porDay(Date.now()),pay=kind==='pay',open=!pay&&t.sign==='open',put=(k,v)=>{t[k]=v;_staKeep(kind,t);},after=phEl('p','phs-mute'),row=()=>{
     const p=stmPaisa(t.rs);
-    return Object.assign({id:t.id,t:kind,day:t.day||today,paisa:p===null?null:t.sign==='minus'||open&&t.ahead?-p:p,note:String(t.note||'').trim()},pay?{how:t.how}:open?{open:true}:{});
+    return Object.assign({id:_sta.ids[kind],t:kind,day:t.day||today,paisa:p===null?null:t.sign==='minus'||open&&t.ahead?-p:p,note:String(t.note||'').trim()},pay?{how:t.how}:open?{open:true}:{});
   },left=()=>{const r=row(),b=bal+(pay?-1:1)*(r.paisa||0);phI18nSet(after,r.paisa&&!open?b<0?_staD('ahead_by',{rs:stmRs(-b)}):_staD('after',{rs:stmRs(b)}):'');};
-  const say=k=>_staD(pay?k:k==='open'?'open':k),go=()=>_staSave(async()=>{const r=row(),no=stmEntryWhy(r,book,Date.now());return no?{ok:false,key:no.key,p:no.p}:stbEntry(r);},()=>{_staKeep(kind,null);_sta.form='';});
+  const say=k=>_staD(pay?k:k==='open'?'open':k),shut=()=>{_staKeep(kind,null);delete _sta.ids[kind];_sta.form='';},go=async()=>{
+    const r=await _staSave(()=>stbEntry(row()),shut);
+    if(r.code==='unsure')put('tried',_sta.ids[kind]);
+    if(r.code==='was'){_sta.ids[kind]=stbId(kind);put('tried','');}                     // told what is saved: the next press is one more entry
+  };
   const money=_staMoney(_staIn('rs',_staD('amount'),t.rs,v=>{put('rs',v);left();},{maxLength:14})),day=_staIn('day',_staD('day'),t.day||today,v=>put('day',v),{type:'date',max:today}),note=_staIn('note',_staD(pay||open?'note':'reason'),t.note,v=>put('note',v),{maxLength:300});
   note.lastChild.onkeydown=money.lastChild.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();go();}};left();
   const ahead=open?phEl('label','phs-tick',null,[Object.assign(phEl('input',''),{type:'checkbox',id:'phs-a-ahead',checked:!!t.ahead,onchange:ev=>put('ahead',ev.target.checked)}),phEl('span','',_staD('open_ahead'))]):null;
   return phEl('section','phs-panel phs-acc-form',null,[phEl('h2','',_staD(kind)),_staPick(pay?['cash','bank']:['plus','minus','open'],pay?t.how:t.sign,say,k=>put(pay?'how':'sign',k)),open?phEl('p','phs-mute',_staD('open_note')):null,
-    phEl('div','phs-fields',null,[day,money,note]),ahead,after,phEl('div','phs-bar',null,[_staBtn('key',_sta.busy?'saving':'save',go),_phsBtn('quiet','cancel',()=>{_staKeep(kind,null);_sta.form='';_sta.msg=null;_phsPaint();})])]);
+    phEl('div','phs-fields',null,[day,money,note]),ahead,after,phEl('div','phs-bar',null,[_staBtn('key',_sta.busy?'saving':'save',go),_phsBtn('quiet','cancel',()=>{shut();_sta.msg=null;_phsPaint();})])]);
 }
 
 /* ── paper and Excel ── */
-// The ledger as plain English text, for both: [date, what, earned, paid, balance], the amounts in paisa or null.
+// The ledger as plain English text, for both: [date, what, earned, paid, corrections, balance], the amounts in paisa or null.
 function _staSheet(L){
   const day=d=>_phsDate(d)+' '+d.slice(0,4);
-  return{range:day(L.from)+' to '+day(L.to),rows:[[day(L.from),'Opening balance',null,null,L.opening],...L.rows.map(x=>{
+  return{range:day(L.from)+' to '+day(L.to),rows:[[day(L.from),'Opening balance',null,null,null,L.opening],...L.rows.map(x=>{
     const r=x.x||{},what=x.k==='work'?[x.po.id,x.lot==='labels'&&'labels',x.po.name,x.n+' pcs'+(x.v?' at '+stmRs(stmSum(x.v.ops,x.lot)):', no rate yet')+(x.bad?', '+x.bad+' damaged':'')]:[String(_staKind(x)),r.note];
-    return[day(x.day),what.filter(Boolean).join(', '),x.paisa>0?x.paisa:null,x.paisa<0?-x.paisa:null,x.bal];
+    return[day(x.day),what.filter(Boolean).join(', '),..._staCols(x),x.bal];
   })],late:L.late.map(x=>[String(_staLateSay(x)),x.paisa])};
 }
 function _staPrint(L){
@@ -146,7 +155,7 @@ function _staPrint(L){
 }
 function _staExcel(L){
   const s=_staSheet(L),rs=p=>p===null?'':p/100;
-  return _fabXlsx([['Stitching account',s.range],[],['Date','What','Earned (Rs)','Paid (Rs)','Balance (Rs)'],...s.rows.map(r=>[r[0],r[1],...r.slice(2).map(rs)]),[],['',String(_staBal(L.closing)),'','',rs(Math.abs(L.closing))],...L.none.n?[['',L.none.n+' pieces have no rate yet: '+L.none.codes.join(', ')]]:[]],'Stitching',`stitching-${L.from}-to-${L.to}`);
+  return _fabXlsx([['Stitching account',s.range],[],['Date','What','Earned (Rs)','Paid (Rs)','Corrections (Rs)','Balance (Rs)'],...s.rows.map(r=>[r[0],r[1],...r.slice(2).map(rs)]),['','Total',rs(L.earned),rs(L.paid),rs(L.corr),rs(L.closing)],[],['',String(_staBal(L.closing)),'','','',rs(Math.abs(L.closing))],...L.none.n?[['',L.none.n+' pieces have no rate yet: '+L.none.codes.join(', ')]]:[]],'Stitching',`stitching-${L.from}-to-${L.to}`);
 }
 
 /* ── what each PO cost ── */
@@ -178,7 +187,7 @@ function _staArts(book,lines){
   Object.keys(book.of).concat(lines.filter(l=>!l.off).map(l=>stmCode(l.po.code))).forEach(c=>{if(c&&!o.has(c))o.set(c,_staArt(c));});
   return{list:[...o.values()],state:A.state};
 }
-const _staRateSay=p=>p===undefined?'?':p?stmRs(p):_staD('not_used');
+const _staRateSay=p=>p==null?'?':p?stmRs(p):_staD('not_used');
 function _staRates(box,book,lines){
   const A=_staArts(book,lines);
   if(_sta.group){if(book.groups.some(g=>g.id===_sta.group)||_staTyped(_sta.group))return _staGroup(box,book,A.list);_sta.group=null;}
@@ -208,7 +217,7 @@ function _staInto(id){Object.assign(_sta,{group:id,find:'',msg:null});_phsPaint(
 function _staNew(name,codes,was){
   const id=stbId('g');_staKeep(id,{rev:0,name:name||'',q:was?_staQ(was.ops):{},add:Object.fromEntries(codes.map(c=>[c,was?was.id:''])),drop:[],show:codes});_staInto(id);
 }
-const _staQ=ops=>Object.fromEntries(Object.keys(ops).map(k=>[k,ops[k]?stmNum(ops[k]):0]));
+const _staQ=ops=>Object.fromEntries(Object.keys(ops).map(k=>[k,ops[k]?stmNum(ops[k]):ops[k]===0?0:'']));
 /* One group: its rates on the left, its articles on the right. */
 function _staGroup(box,book,arts){
   const id=_sta.group,g=book.groups.find(x=>x.id===id)||{id,name:'',rev:0,ops:{},codes:[],locked:[],last:null,draft:null,state:'none'},can=phCanStitch(),t=Object.assign({rev:g.rev,name:g.name,q:_staQ(g.ops),add:{},drop:[]},_staTyped(id));
@@ -217,6 +226,7 @@ function _staGroup(box,book,arts){
   const back=()=>{Object.assign(_sta,{group:null,msg:null});_phsPaint();},ticked=c=>c in t.add||g.codes.includes(c)&&!t.drop.includes(c),codes=[...new Set(g.codes.concat(t.show||[],Object.keys(t.add)))],now=codes.filter(ticked);
   const save=lock=>_staSave(async()=>{
     const r=stmReadOps(t.q);if(r.bad.length)return{ok:false,key:'sta.no_rate_num',p:{op:_staOp(r.bad[0])}};
+    if(lock&&r.empty.length)return{ok:false,key:'sta.no_rate_row',p:{op:_staOp(r.empty[0])}};
     if(!now.length)return{ok:false,key:'sta.no_codes'};
     if(_staTyped(id)){
       const s=await stbSaveGroup({id,rev:t.rev,name:t.name,ops:r.ops,add:t.add,drop:t.drop});
@@ -254,7 +264,7 @@ function _staGroup(box,book,arts){
   const tick=c=>{
     const a=by.get(c)||_staArt(c),on=ticked(c),i=phEl('input',''),other=stmGroupOf(book,c);i.type='checkbox';i.id='phs-a-c-'+c;i.checked=on;i.disabled=!can||_sta.busy;
     i.onchange=()=>{const add=Object.assign({},t.add);if(g.codes.includes(c))put({drop:on?t.drop.concat(c):t.drop.filter(x=>x!==c)});else{if(on)delete add[c];else add[c]=book.of[c]||'';put({add,show:[...new Set((t.show||[]).concat(c))]});}_phsPaint();};
-    return phEl('li','phs-acc-art',null,[phEl('label','phs-tick',null,[i,phEl('span','phs-pic',null,[_phsImg((a.images||[])[0],160)]),phEl('span','phs-name',null,[phEl('b','',c),phEl('span','phs-mute',[a.name,a.colour].filter(Boolean).join(' · ')),other&&other.id!==id?_phsTag('warn',_staD('in_group',{group:other.name})):null])]),
+    return phEl('li','phs-acc-art',null,[phEl('label','phs-tick',null,[i,phEl('span','phs-pic',null,[_phsImg((a.images||[])[0],160)]),phEl('span','phs-name',null,[phEl('b','',c),phEl('span','phs-mute',[a.name,a.colour].filter(Boolean).join(' · ')),other&&other.id!==id?_phsTag('warn',_staD('in_group',{group:other.name})):other&&g.last&&!g.last.codes.includes(c)?_staMark('wait'):null])]),
       can&&g.codes.includes(c)&&g.codes.length>1&&!_staTyped(id)?_staBtn('quiet','own_rate',()=>_staNew((a.name?a.name+' ':'')+c,[c],g)):null]);
   };
   const right=phEl('section','phs-panel phs-acc-arts',null,[phEl('h2','',_staD('articles',{n:now.length}))]);
