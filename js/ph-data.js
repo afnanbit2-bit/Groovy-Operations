@@ -72,10 +72,12 @@ const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris 
 function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 
-/* Stitching (js/ph-mod-stitching.js, js/stitch-save.js): who writes what came to the machines and what was finished. By username: the stitching login and the managers.
-   To change who enters, change this one list. The QC logins and QA look only; nobody else has the tab. The live rules let any of these logins update a live PO. */
-const _PH_STITCH_USERS=Object.freeze(['waqas'].concat(_PH_MANAGE_USERS));
-function phCanStitch(u){return _PH_STITCH_USERS.indexOf(_phWho(u))>-1;}
+/* Stitching (js/ph-mod-stitching.js, js/stitch-save.js): who writes what came to the machines and what was stitched: whoever has the stage 'stitching' (USER_DEFS, js/auth.js) and the managers.
+   The QC logins and QA look only; nobody else has the tab. The live rules let any of these logins update a live PO. */
+function phCanStitch(u){
+  const w=_phWho(u),d=w===_phSessionU()?session:typeof USER_DEFS==='undefined'?null:USER_DEFS.find(x=>x.u===w);
+  return _PH_MANAGE_USERS.indexOf(w)>-1||!!d&&Array.isArray(d.stages)&&d.stages.indexOf('stitching')>-1;
+}
 function phSeesStitch(u){return phCanStitch(u)||phCanQc(u)||_phQaSelf(u);}
 
 /* ── The collections and their bounds ─────────────────────────────────── */
