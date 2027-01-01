@@ -60,6 +60,12 @@ const ok = (n, c, x) => { if (c) good++; else bad++; console.log((c ? 'ok   ' : 
     ok(T + ' lot by size with two bundles', (await live(P.notStarted)).some(x => x.total === 24 && x.bundles.length === 2), await alerts(p));
     await tap(p, /^Ask the QC manager to close/); await pin(p, 'haris'); ok(T + ' asked', ((await rig.db.get('pos/' + P.notStarted)).qcAsk || {}).recv === 36 && /The QC manager is asked/.test(await txt(p)), await alerts(p));
 
+    if (login === 'qcteam') {   // a bundle whose ticket was lost: the QC manager's PIN only
+      await go(p, 'ck-recv', P.notStarted); await p.selectOption('#qcsck-sz-size', tk[2].size); await p.fill('#qcsck-sz-n', '3'); await p.fill('#qcsck-sz-nos', 'X77'); await p.locator('.qcs button', { hasText: /^Ticket lost/ }).click(); await p.fill('#qcsck-sz-why', 'torn off in washing'); await fits(p, T + ' lost ticket');
+      await tap(p, /^Save lot by size/); await pin(p, 'haris'); ok(T + ' a lost ticket refuses a checker', /Only the QC manager/.test(await alerts(p)) && (await live(P.notStarted)).length === 2, await alerts(p));
+      await tap(p, /^Save lot by size/); await p.waitForSelector('.qcs-pin'); await p.locator('.qcs-pin .qcs-pinwho button').click(); await pin(p, 'shahmeer'); ok(T + ' and takes the QC manager', (await live(P.notStarted)).some(x => x.total === 3 && /Shahmeer/.test(x.byName)), await alerts(p));
+    }
+
     await go(p, 'ck-sort', P.readyToSort); const M = p.locator('.qcs-card', { hasText: 'Save sort · size M' });
     await M.locator('button', { hasText: 'Some pieces go another way' }).click(); await p.fill('#qcsck-g-M-1', '5');
     await M.locator('.qcs-seg3').nth(0).locator('button', { hasText: 'Passed' }).click(); await M.locator('.qcs-seg3').nth(1).locator('button', { hasText: 'Rework' }).click();

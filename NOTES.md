@@ -2163,3 +2163,24 @@
 - F2 (js/qc-flow.js qcfBundleKey, qcfLotBundlesAgainst(...,o), qcfLotBundlesOk seen-key; js/qc-v1-write.js qcv1LotProblem(...,who), qcv1NoTicketKeep; js/ph-qc-write.js `bnd`): key ignores case, spaces, '#', leading 'B' and zeros. A PO WITH tickets refuses a number on none. Lost ticket: bundle `noTicket:true` + `noTicketReason` (5+ chars) -> stored inside the bundle item as nt:1 + nr (<=120); only qc_manager stamp or a login in QCF_CLOSE_CHAIN. A PO with no tickets keeps accepting typed numbers.
 - F3 (qcfOldStyleLots, qcv1LotProblem): a PO with live by-size lots (no bundles) refuses bundle lots ("finish the old way") and accepts by-size lots; voiding them opens the bundle flow. Not done (switch-off must equal main): refusing an old-style lot on a PO already counted by bundle when the switch is OFF.
 - Gotcha: suites with made-up bundle numbers (B1, BS, 501) now call dropTickets(S) (tests/qc-m0-kit.js); review-leads lead 2 keeps tickets; its "no ticket = lenient" assertion now expects a refusal.
+
+## QC flow v1, the screens (2 Jan 2027, branch claude/qc-v1-screens, switch still OFF)
+- Goal: one screen per job in the QC Department, per role, over the existing writers. With the switch off nothing of it shows.
+- Files touched: js/qc-v1-ui.js (shell, menu per role, PIN box, qcsSave), js/qc-v1-checker.js, js/qc-v1-manager.js, js/qc-v1-po.js, js/qc-v1-packing.js (also Older POs), js/qc-v1-receive.js, css/qc-v1.css; tests/qc-v1-{ui,checker,manager,po,packing,receive}.test.js.
+- Decisions (the save contract, header of js/qc-v1-ui.js has the details):
+  - Every save goes through qcsSave and ends as saved, refused (nothing saved) or NOT KNOWN. Not known is never called "Not saved": the server is asked (qcsCheck kinds), that save is locked, "Check again" stays until there is an answer.
+  - Writers that answer with a toast only (sort, rework, STN, box, older receipt) are called through qcsEar.
+  - qcsOp(draft, contents): one id per contents. Same contents = same id = a retry finds the first save. Changed contents = new id.
+  - An "already saved" answer counts only if the record on the server is live and the same as typed.
+  - A PO that cannot be read is listed as "Not read", never as 0.
+  - A bundle number on no ticket is refused unless "Ticket lost" and a reason are given; the QC manager's PIN is needed.
+  - A PO with live lots by size (no bundle numbers, qcfOldStyleLots) is finished by size; no bundle is opened on it.
+- Gotchas:
+  - Compare bundle numbers only with qcfBundleKey. The screens print "B-5"; the stored number is "5": typed "B-5" is turned back first.
+  - The writers' own retry ids for STN and sort work only on flow:2 POs with the switch on, and only while the page lives. After a reload the read-back (qcsCheck) is what finds the save.
+  - Every qcsSave({...}) needs a check: (a test reads the source for it). Exceptions: the PIN admin and the arrival count.
+  - Void and reopen do not store the PIN person yet; the dialogs say so.
+  - The Urdu texts are not checked by a reader yet.
+  - Counting an arrival has no writer yet (qcv1RecvCount): the screen says it is not ready.
+- How to run the browser rig (made-up data, local emulators, Chrome): set QC_RIG_TOOLS to a folder with playwright-core, firebase-tools and firebase-admin (header of tests/e2e-qc/screens-rig.js), then `node tests/e2e-qc/screens-walk-<checker|manager|packing|receive|lost>.js [--rules repo|open]`. 'open' allows every save and proves nothing about firestore.rules. screens-walk-lost.js cuts the network between the commit and its reply.
+- Next: writers that take arguments and return a result for sort, rework, STN, box and older receipt; the person on void and reopen; the arrival writer.
