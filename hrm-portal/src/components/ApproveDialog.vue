@@ -6,7 +6,7 @@ import Dialog from './Dialog.vue'
 import { checkUsername } from '@/logic/username'
 import { SIGNUP_ROLES, SIGNUP_ROLE_LABELS, type SignupRole } from '@/api/signup'
 
-const props = defineProps<{ name: string; requestId: string; suggested: SignupRole; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string }>()
+const props = defineProps<{ name: string; requestId: string; suggested: SignupRole; availability: (u: string, id: string) => Promise<boolean>; busy?: boolean; error?: string; /** names of the ticked roles; null = the roles area is off, nothing about roles is said */ roles?: string[] | null }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'approve', v: { role: SignupRole; username: string }): void }>()
 
 const role = ref<SignupRole>(props.suggested)
@@ -60,6 +60,7 @@ function go() {
       <div id="se-uok" class="se-ok" aria-live="polite" data-testid="username-ok">{{ avail === 'yes' && local.ok ? 'Username is available.' : avail === 'checking' ? 'Checking.' : '' }}</div>
       <p class="se-note">Cannot be changed after approval.</p>
       <p class="se-note">3 to 20 characters. Lowercase letters, digits, dot and underscore only. On activation the worker sees the username read-only, then chooses a password.</p>
+      <p v-if="roles" class="se-note" data-testid="approve-roles"><template v-if="roles.length">Roles: <b>{{ roles.join(', ') }}</b>. They start at the first sign-in.</template><template v-else>No roles ticked: a plain account with no department pages.</template></p>
       <p v-if="error" class="se-err" role="alert" data-testid="approve-error">{{ error }}</p>
     </div>
     <template #footer>

@@ -19,11 +19,14 @@ import { whyOff } from '@/data/offReasons'
 const session = useSession()
 import * as X from '@/logic/exits'
 import LoaderLogo from '@/components/LoaderLogo.vue'
+import LeaverRoles from '@/components/LeaverRoles.vue'
+import { useKitPart } from '@/lib/kit'
 
 const xs = useExitsStore()
 const ps = useDefsStore()
 const toast = useToast()
-const tab = ref<'open' | 'closed' | 'void' | 'start' | 'policy'>('open')
+const tab = ref<'open' | 'closed' | 'void' | 'start' | 'policy' | 'roles'>('open')
+const leaverOn = useKitPart('Roles:leaver', xs.canManage) // off: no tab, and closing an exit asks nothing more
 const dlg = ref<'' | 'start' | 'edit' | 'move' | 'tick' | 'close'>('')
 const target = ref('')
 const toStatus = ref('')
@@ -32,6 +35,7 @@ const tickDone = ref(true)
 const text = ref('')
 const err = ref('')
 const form = ref({ employeeId: '', type: 'resignation', noticeGivenDate: '', lastWorkingDay: '', reason: '', noticeNote: '' })
+const rolesNote = ref('') // what became of the person's roles after a close
 const grat = ref('')
 const gratWhy = ref('')
 onMounted(async () => {
@@ -60,12 +64,17 @@ function show(d: typeof dlg.value, id = '') {
   if (d === 'edit' && r) form.value = { employeeId: r.employeeId, type: r.type, noticeGivenDate: r.noticeGivenDate, lastWorkingDay: r.lastWorkingDay, reason: r.reason, noticeNote: r.noticeNote || '' }
   dlg.value = d
 }
-async function run(p: Promise<{ ok: boolean; message: string }>) {
+async function run(p: Promise<{ ok: boolean; message: string; roles?: Promise<string | null> }>) {
   const r = await p
   if (r.ok) {
     toast(r.message)
     dlg.value = ''
     if (tab.value === 'start') tab.value = 'open'
+    void r.roles?.then((t) => {
+      if (!t) return
+      rolesNote.value = t
+      toast(t)
+    })
   } else err.value = r.message
 }
 const startGo = () => run(xs.start(form.value.employeeId, { type: form.value.type, noticeGivenDate: form.value.noticeGivenDate, lastWorkingDay: form.value.lastWorkingDay, reason: form.value.reason, noticeNote: form.value.noticeNote }))
@@ -102,9 +111,10 @@ async function saveGrat() {
       <div v-if="!xs.pol.active" class="bn amber" role="status" data-testid="exit-off"><span>Employee exit is switched off. No exit can be started or changed. An owner turns it on in Policy Engine (Employee Exit Active). Cases already saved are shown below.</span></div>
       <div v-if="xs.pol.invalid.length" class="bn red" role="alert"><span>These exit policy values are not usable and are treated as not set: {{ xs.pol.invalid.join(', ') }}.</span></div>
       <div class="tabs" role="tablist">
-        <button v-for="t in ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1]] as const).filter((x) => x[0] !== 'start' || !session.isQa.value)" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span v-if="t[2] >= 0" class="tc">{{ t[2] }}</span></button>
+        <button v-for="t in ([['open', 'In progress', xs.groups.open.length], ['closed', 'Closed', xs.groups.closed.length], ['void', 'Void', xs.groups.void.length], ['start', 'Start an exit', -1], ['policy', 'Settlement policy', -1], ['roles', 'Roles and login', -1]] as const).filter((x) => (x[0] !== 'start' || !session.isQa.value) && (x[0] !== 'roles' || leaverOn))" :key="t[0]" class="tab" :class="{ on: tab === t[0] }" role="tab" type="button" :data-tab="t[0]" :aria-selected="tab === t[0]" @click="tab = t[0]">{{ t[1] }}<span v-if="t[2] >= 0" class="tc">{{ t[2] }}</span></button>
       </div>
 
+      <div v-if="rolesNote" class="bn blue" role="status" data-testid="roles-note"><span>{{ rolesNote }}</span><button v-if="leaverOn && tab !== 'roles'" class="btn out sm" type="button" @click="tab = 'roles'">Open the login task</button></div>
       <template v-if="tab === 'open' || tab === 'closed' || tab === 'void'">
         <div class="sc-list" data-testid="exit-list">
           <article v-for="r in shown" :key="r._id" class="sc-ac" :data-exit="r._id">
@@ -147,6 +157,8 @@ async function saveGrat() {
           <button class="btn pri" type="button" :disabled="!xs.pol.active || !xs.startable.length || session.isQa.value" @click="show('start')">Start an exit</button>
         </div>
       </section>
+
+      <LeaverRoles v-else-if="tab === 'roles'" :key="rolesNote" :rows="xs.rows" @close-exit="show('close', $event)" />
 
       <section v-else class="kcard" data-testid="policy-tab">
         <div class="kch"><b>Settlement policy</b></div>
