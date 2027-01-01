@@ -880,7 +880,7 @@ export type OtReason = '' | 'piece' | 'no_grade' | 'grade'
 export function otEligible(emp: unknown, policies: unknown): { eligible: boolean; reason: OtReason } {
   const pol = norm(policies)
   const e: Rec = (emp as Rec) || {}
-  if (e.payType === 'piece') return { eligible: false, reason: 'piece' }
+  if (e.payType === 'piece' || e.payType === 'piecesimple') return { eligible: false, reason: 'piece' }
   const r = gradeRank(e.paygrade)
   if (!r) return { eligible: false, reason: 'no_grade' }
   if (r >= gradeRank(pol.ot.minGrade)) return { eligible: false, reason: 'grade' }
@@ -891,7 +891,7 @@ export function otNoGrade(employees: unknown[]): Array<{ id: string; name: strin
   const out: Array<{ id: string; name: string; department: string; grade: string }> = []
   ;(employees || []).forEach((x) => {
     const e: Rec = x as Rec
-    if (!e || e.status === 'inactive' || e.payType === 'piece') return
+    if (!e || e.status === 'inactive' || e.payType === 'piece' || e.payType === 'piecesimple') return
     if (gradeRank(e.paygrade)) return
     out.push({ id: e._id || e.id || '', name: e.name || '', department: String(e.department == null ? '' : e.department).trim(), grade: String(e.paygrade == null ? '' : e.paygrade).trim() })
   })
