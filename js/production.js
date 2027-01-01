@@ -447,7 +447,6 @@ window.bookTransfer=async function(fbKey){
     if(dupId){
       if(idemKey)_qcIdemDone(idemKey);
       showToast(`${dupId} was already booked ✓ — nothing more was booked and no new transfer number was used.`);
-      if(typeof loadData==='function'){try{await loadData();}catch(_le){}}
     }else{
     const transferId=made.id;
     if(idemKey)_qcIdemDone(idemKey);
