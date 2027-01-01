@@ -71,7 +71,7 @@ body.ph-fullscreen #main-content.ph-takeover:has(.phs){--ph-tk-bar:0px;--ph-tk-r
 .phs .phs-no:hover{text-decoration:underline;text-underline-offset:3px}
 .phs-name{display:grid;overflow-wrap:anywhere}
 .phs-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:4px 8px}
-.phs-num{display:grid;white-space:nowrap;text-align:center;font-size:13px;line-height:1.25;color:var(--muted-foreground)}
+.phs-num{display:grid;align-content:start;text-align:center;font-size:13px;line-height:1.25;color:var(--muted-foreground)}
 .phs .phs-num b{color:var(--foreground);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
 .phs .phs-num.on b{font-weight:800}
 

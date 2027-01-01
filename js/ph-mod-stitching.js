@@ -239,7 +239,7 @@ function _phsInfo(po,r){
   const s=r.s,Q=porQc(po),cut=stcSum(po.cutQty),day=stcCutDay(po),dl=phEl('dl',''),fact=(key,text)=>{if(text){dl.appendChild(phEl('dt','',_phsD(key)));dl.appendChild(phEl('dd','',text));}},join=(...l)=>l.filter(Boolean).join(', ');
   const pics=['imgFront','imgBack'].map(k=>_phsImg(po[k],400)).filter(Boolean),pic=phEl('button','phs-pics',null,pics);pic.id='phs-pic';pic.setAttribute('type','button');pic.setAttribute('aria-label',phI18nAttr(_phsD('pics_large')));pic.addEventListener('click',()=>_phsLarge('pics'));
   const made=porDay(po.createdAt||po.ts),two=po.fabric2&&po.fabric2.type;
-  fact('k_colour',po.finishedColour&&po.finishedColour!==po.colour?[po.colour,po.finishedColour].filter(Boolean).join(' → '):po.colour);
+  if(po.finishedColour&&po.finishedColour!==po.colour)fact('k_colour',[po.colour,po.finishedColour].filter(Boolean).join(' → '));
   fact('k_fabric',join(po.fabric,two));
   fact('k_pieces',Number(po.qty)?_phsD('ordered_cut',{a:po.qty,b:cut}):_phsD('cut_n',{b:cut}));
   fact('k_cut',join(_phsDate(day),po.cutMaster||po.cutEntry&&po.cutEntry.master));
