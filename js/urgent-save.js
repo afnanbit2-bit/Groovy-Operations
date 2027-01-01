@@ -2,7 +2,7 @@
    it needs no list of POs and no file of Stitching. Nothing here throws. An answer that is a refusal is {ok:false, code, error (English), key, p (js/ph-i18n.js)}.
 
    READING (nothing is followed live: read when the screen opens, and when somebody presses Refresh)
-     await urgLoad(force)       the open lines, at most URG_MAX, the oldest first, and for urgPlan those that arrived since the oldest of them was written. Not again within 5 minutes unless force. -> urgState()
+     await urgLoad(force)       the open lines, at most URG_MAX, the oldest first, and for urgPlan those that arrived since the oldest of them was written. Not again within 5 minutes of a good read unless force. -> urgState()
      urgState()                 {lines: [...] or null (never read), err: '' or why the last read failed, more: there are open lines that did not fit, busy}. After a failed read the lines are the older ones.
      await urgLoadClosed()      {ok, lines}: those that arrived or were taken back, written in the last URG_DAYS days, the newest first.
      await urgPics(codes)       the pictures of articles you have none for, one read for each code, once. urgPic(code): its address, or ''.
@@ -15,6 +15,7 @@
      await plibArticlesLoad(), then urgFind(plibArticles().list, typed): the product list. It is kept on the device and only what changed since is read; every product once in 12 hours.
      await urgAdd()             saves the form: all its lines or none. {ok, n, was}: was: lines that an earlier try had saved with other numbers (they stay as they are: say so). Then the form is empty.
                                 No internet: {ok:false, code:'offline'}, nothing is saved, the form stays. It is NOT sent later by itself.
+                                The internet broke on the way: code 'unsure', it may be saved. The form and its ids stay, so saving again compares and never doubles.
    ENDING
      await urgClose(line, 'done')         the units arrived.
      await urgClose(line, 'back', why)    taken back, with a reason. */
@@ -35,7 +36,7 @@ function urgLoad(force){
   return _urg.busy=(async()=>{
     const r=await gvdRead('urgent_units',{where:[['open','==',true]],limit:URG_MAX+1});    // the id begins with the time, so these are the oldest
     const c=r.ok&&r.rows.length?await gvdRead('urgent_units',{where:[['done.at','>',Math.min(...r.rows.map(l=>l.at))]],orderBy:['done.at','desc'],limit:URG_MAX}):{ok:true,rows:[]};
-    _urg.at=Date.now();_urg.err=!r.ok?r.err:c.ok?'':c.err;
+    _urg.err=!r.ok?r.err:c.ok?'':c.err;_urg.at=_urg.err?0:Date.now();
     if(r.ok){_urg.lines=r.rows.slice(0,URG_MAX);_urg.more=r.rows.length>URG_MAX;if(c.ok)_urgCame=c.rows;}
     _urg.busy=null;return urgState();
   })();
@@ -69,7 +70,8 @@ async function _urgTx(fn){
   catch(e){
     const r=_phFromError(e);if(r.key)return r;
     if(r.code==='permission')return _urgNo('permission','urg.no_rule');
-    return r.code==='offline'||_phOffline()||/network|failed to fetch/i.test(r.detail||'')?_urgNo('offline','urg.no_net'):_urgNo('failed','urg.failed',{why:r.detail||r.error});
+    _urg.at=0;                                                                        // it may be saved: the next load looks
+    return r.code==='offline'||_phOffline()||/network|failed to fetch/i.test(r.detail||'')?_urgNo('unsure','sta.unsure'):_urgNo('failed','urg.failed',{why:r.detail||r.error});
   }
 }
 const _urgPut=(id,data)=>{

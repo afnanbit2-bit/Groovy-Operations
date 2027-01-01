@@ -134,8 +134,13 @@ module.exports=async function(){
     const r=await d.later('urgAdd');s.eq('it says it is not saved and keeps what was typed',J([r.ok,r.code,d.all().length,d.call('urgDraft').rows[0].units]),'[false,"offline",0,"40"]');
     s.ok('also over a reload',/"units":"40"/.test(d.store['groovy-urg-draft:umair']));
     d.a.ctx.session=WHO.afnan;s.eq('for this login only',d.call('urgDraft').rows.length,0);d.a.ctx.session=WHO.umair;
-    d.a.run('navigator.onLine=true');d.f.st.offline=true;s.eq('the browser did not know it was offline',J([(await d.later('urgAdd')).code,d.call('urgDraft').rows.length]),'["offline",1]');
+    d.a.run('navigator.onLine=true');d.f.st.offline=true;s.eq('the browser did not know it was offline: nobody knows if it is saved',J((r=>[r.code,r.key,d.call('urgDraft').rows.length])(await d.later('urgAdd'))),'["unsure","sta.unsure",1]');
     d.f.st.offline=false;s.eq('back on',(await d.later('urgAdd')).ok,true);
+    const lose=()=>d.a.run("(()=>{const t=runTransaction;runTransaction=async(...a)=>{runTransaction=t;await t(...a);throw Object.assign(new Error('The service is currently unavailable.'),{code:'unavailable'});};})()");
+    d.fill([['GX7',5]]);lose();const u=await d.later('urgAdd'),n=d.all().length,keep=d.call('urgDraft').rows;keep[0].units='8';d.call('urgDraftSet',{rows:keep,due:'',note:''});const w=await d.later('urgAdd');
+    s.eq('saved, but the answer was lost; pressed again with another number: compared, one line, and it says what is saved',J([u.key,w.ok,w.was.map(x=>x.units),d.all().length-n,d.all().filter(x=>x.code==='GX7').map(x=>x.units)]),'["sta.unsure",true,[5],0,[5]]');
+    await d.later('urgLoad');const l=d.call('urgState').lines.find(x=>x.code==='GX7');lose();const c=await d.later('urgClose',l,'done');s.eq('the same for Arrived: not sure, and pressed again it is fine',J([c.key,(await d.later('urgClose',l,'done')).ok]),'["sta.unsure",true]');
+    lose();d.fill([['GX8',2]]);await d.later('urgAdd');await d.later('urgLoad');s.eq('after that an ordinary load looks again at once',d.call('urgState').lines.map(x=>x.code).includes('GX8'),true);
   }
 
   s.section('who');
@@ -163,6 +168,7 @@ module.exports=async function(){
     s.eq('back wants a reason, and keeps it',J([(await d.later('urgClose',S.lines[1],'back',' ')).key,(await d.later('urgClose',S.lines[1],'back','not needed')).ok,d.f.store.get('urgent_units/b').back.why,d.all().length]),'["urg.no_why",true,"not needed",3]');
     const many=await page();for(let i=0;i<205;i++)many.f.put('urgent_units/'+String(1000+i),line('x','A1',1));const M=await many.later('urgLoad');s.eq('a bound, and it says so',J([M.lines.length,M.more]),'[200,true]');
     many.f.st.offline=true;const O=await many.later('urgLoad',true);s.ok('a read that fails keeps the older lines and says why',O.lines.length===200&&!!O.err);
+    many.f.st.offline=false;s.eq('the next ordinary load tries again at once',(await many.later('urgLoad')).err,'');const k=many.f.st.reads.length;await many.later('urgLoad');s.eq('and a good read is good for 5 minutes',many.f.st.reads.length,k);
     const P=await page();P.f.put('shopify_articles/A1',{image_url:'https://cdn.shopify.com/a.jpg'});await P.later('urgPics',['A1','A2']);await P.later('urgPics',['A1','A2']);s.eq('pictures: one read for each article, once',J([P.call('urgPic','A1'),P.call('urgPic','A2'),P.f.st.reads.length]),'["https://cdn.shopify.com/a.jpg","",2]');
   }
 
@@ -209,6 +215,7 @@ module.exports=async function(){
     await d.press('Take back');d.type('phs-u-why','wrong');await d.press('Take back');s.eq('taken back with the reason',J(d.f.keys('urgent_units/').map(k=>(d.f.store.get(k).back||{}).why)),J([undefined,'wrong']));
     await d.press('Show closed lines');s.ok('both can be looked up',/Arrived or taken back \(2\)/.test(d.txt())&&/Taken back 14 Dec, Umair: wrong/.test(d.txt()),d.txt());
     d.a.run('navigator.onLine=false');await d.press('Add urgent units');d.type('phs-u-find','ghd012');await d.press(/GHD012Black/);d.type('phs-u-n-'+d.call('urgDraft').rows[0].id,'3');await d.press(/^Save 1/);
+    d.a.run('navigator.onLine=true');d.f.st.offline=true;await d.press(/^Save 1/);s.ok('the internet broke while saving: not sure, look first, and the number stays',/It is not sure if it was saved\. Press Refresh and look first/.test(d.said())&&d.call('urgDraft').rows.length===1,d.said());d.f.st.offline=false;d.a.run('navigator.onLine=false');await d.press(/^Save 1/);
     s.ok('no internet: not saved, the number is still in its box',/It is not saved/.test(d.said())&&d.dom.find('phs-u-n-'+d.call('urgDraft').rows[0].id).value==='3');
   }
 

@@ -2063,7 +2063,7 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2, urgent units, accounts and the review fixes on 1 Jan 2027, merged with main, sw v622; not live)
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2, urgent units, accounts and the review fixes on 1 Jan 2027, merged with main, sw v623; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
 ### Decisions
@@ -2077,6 +2077,8 @@
 - Three rule drafts, all needed before the code goes live: urgent-units, stitch-book, stitch-entries. On live 6c7a330b (252,009 B, the vendor book is in it) all three make 255,812 of 256,000 B: they fit, nothing else does. With diet step 3: 228,274 B.
 - Review fixes (1 Jan): the rate of a PO = its first receipt as WRITTEN + the group its article was in then (`codes.of` keeps the moves); `codes.open` names the one opening balance; amounts only from a server answer with "Read at"; an entry whose answer was lost is compared, never silently "Saved"; corrections have their own column.
 - Urgent units: earliest day first, then oldest; lines that arrived keep their pieces (`_urgCame`, read along); a line for any size or PO leaves what another line names. `urgMarks` is new, no other call changed.
+- Urgent saves: internet broken on the way = code 'unsure' with the words `sta.unsure` (only 'offline' before sending is surely not saved); the same id compares, never doubles. A failed read, or an unsure save, makes the next ordinary load read at once.
+- QC sees our list only as the tab of Production Ops > Stitching (`phSeesStitch`, js/ph-data.js); js/qc-dept.js has no list of ours.
 - Accounts > Stitching (main's one Accounts entry) is the same screen: `phsRender(host,true)`, `staInAccounts`, `staNow`.
 - No conversion for round-1 entries (`out` without `made`): none was ever live.
 - Urgent units (owner, 1 Jan): own collection `urgent_units`, one document a line, first tab of Stitching; QC and the warehouse show the same lines, the warehouse adds too. `open` is a field so that only open lines are read. "Enough" never closes a line: a person presses Arrived; no undo of that.
