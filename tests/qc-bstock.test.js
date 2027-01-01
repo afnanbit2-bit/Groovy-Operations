@@ -251,7 +251,7 @@ module.exports=async function(){
     const css=/\/\* qc-bstock START \*\/([\s\S]*?)\/\* qc-bstock END \*\//.exec(read('css/main.css'))[1];
     s.ok('no colour typed in: variables, and the hue of a label',!/#[0-9a-f]{3,8}\b(?![^{]*\{)/i.test(css.replace(/#bstock-tab-content/g,''))&&!/rgba?\(/.test(css));
     const js=read('js/qc-bstock.js'),used=[...new Set((js.match(/data-qcb="([a-z]+)"/g)||[]).map(x=>x.slice(10,-1)).concat((js.match(/_qcb(?:Btn|Toggle)\('([a-z]+)'/g)||[]).map(x=>/'(.*)'/.exec(x)[1])))];
-    const known=a.run('Object.keys(_QCB_DO)').concat(['num','fnum','fword','scan','carton']);
+    const known=a.run('Object.keys(_QCB_DO)').concat(['num','fnum','fword','scan','carton','ftype']);
     s.eq('every button and field on the screens has something behind it',J(used.filter(x=>known.indexOf(x)<0)),'[]');
     s.eq('and nothing is behind a button that is not there',J(known.filter(x=>used.indexOf(x)<0)),'[]');
   }

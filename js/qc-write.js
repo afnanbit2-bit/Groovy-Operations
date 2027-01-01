@@ -73,12 +73,14 @@ function qcwBuild(poId,po,ctx,f){
   const cm=po.cutMaster||(po.cutEntry&&po.cutEntry.master)||'';
   if(typeof cm==='string'&&cm)d.cutMaster=cm.slice(0,60);
   d.firstRecvAt=typeof po.qcStartedAt==='number'?po.qcStartedAt:(f.firstRecvAt||ctx.now);
-  if(type==='receive'){d.lotId=f.lotId;d.sizes=JSON.parse(JSON.stringify(f.sizes||{}));}
+  if(type==='receive'){d.lotId=f.lotId;d.sizes=JSON.parse(JSON.stringify(f.sizes||{}));
+    if(Array.isArray(f.bundles)&&f.bundles.length)d.bundles=JSON.parse(JSON.stringify(f.bundles));}   // QC flow v1: a new lot's bundle numbers (the v2 rules: a list of at most 60)
   else{
     const bk=Object.keys(f.buckets||{});
     if(!bk.length||bk.some(function(k){return QCW_BUCKETS.indexOf(k)<0;}))return{error:'a disposition entry names only the five buckets'};
     d.size=f.size;d.buckets=JSON.parse(JSON.stringify(f.buckets));
   }
+  if(typeof f.note==='string'&&f.note.trim())d.note=f.note.trim().slice(0,200);   // QC flow v1: the person's tag "[emp ...]" (the v2 rules: note up to 200)
   return{id:f.id,data:d};
 }
 // the PO's qcEntryCount after one more entry

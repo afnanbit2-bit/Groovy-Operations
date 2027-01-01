@@ -5,10 +5,11 @@
 const {suite}=require('./harness');
 const kit=require('./qc-dye-kit'),{USERS}=require('./qc-m0-kit'),{world,person,PO,DAY,CLOCK,J}=kit;
 USERS.waqas={uid:'u-waqas',u:'waqas',name:'Waqas',role:'worker',stages:['stitching'],email:'waqas@groovy.op'};
+let V1=false;   // the whole chain runs twice: with the switch of QC flow v1 off, and on
 const sum=m=>Object.values(m||{}).reduce((a,n)=>a+(Number(n)||0),0),add=(...l)=>{const o={};l.forEach(m=>Object.entries(m||{}).forEach(([k,n])=>{o[k]=(o[k]||0)+(Number(n)||0);}));return o;};
 
 async function chain(s,name,po){
-  const S=world(Object.assign({stitch:[],packingReceipts:[],liveAt:CLOCK.t-5*DAY},po)),P={};for(const u of ['waqas','haris','faizan','mustafa'])P[u]=await person(S,u);
+  const S=world(Object.assign({stitch:[],packingReceipts:[],liveAt:CLOCK.t-5*DAY},po)),P={};for(const u of ['waqas','haris','faizan','mustafa'])P[u]=await person(S,V1&&{haris:'qcteam',faizan:'packing'}[u]||u,{v1:V1});
   P.waqas.app.run('_posLoadAt=Date.now();');
   const sync=()=>Promise.all(Object.values(P).map(p=>p.sync())),live=()=>S.get('pos/'+PO),log=()=>live().qcLog||[],passes=()=>S.colKeys('gatepasses').map(k=>S.get(k));
   let n=0;
@@ -43,12 +44,16 @@ async function chain(s,name,po){
   let e=0;const st=(what,lot,sizes,x)=>{const l=live().stitch||[],last=l[l.length-1];return P.waqas.go('stcSave('+J(PO)+','+J(Object.assign({id:'ST'+(++e),what,lot,at:CLOCK.t,by:'waqas',byName:'Waqas',day:new Date(CLOCK.t).toISOString().slice(0,10)},sizes?{sizes}:{},x))+','+J(last?last.id:null)+')');};
   const refuse=async(what,r,why)=>{const no=await r;s.ok(name+': refused, '+what,!no.ok&&why.test(no.msg||no.error||''),J(no).slice(0,300));};
   const makePass=(who,kind,q)=>who.go('vgpMake('+J(PO)+',vgpJobs(allPOs.find(p=>p.id==='+J(PO)+')).find(j=>j.kind==='+J(kind)+'),'+J(q)+')');
-  const back=(d,o)=>d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(o)+')',o);
+  const back=(d,o)=>{if(V1)o=Object.assign({pin:d.pin()},o);return d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(o)+')',o);};
   return{S,P,step,st,refuse,makePass,back,live,log,passes,sync,where,last:()=>'ST'+e};
 }
 
 module.exports=async function(){
-  const s=suite('qc-chain');
+  const s0=suite('qc-chain');
+  for(V1 of[false,true]){const t=V1?'switch on, ':'';await run({section:x=>s0.section(t+x),ok:(x,...a)=>s0.ok(t+x,...a),eq:(x,...a)=>s0.eq(t+x,...a)});}
+  return s0;
+};
+async function run(s){
 
   s.section('(i) a plain PO');
   {
@@ -125,7 +130,7 @@ module.exports=async function(){
 
   s.section('(iv) old stock, one piece of each result');
   {
-    const S=world(),h=await person(S,'haris'),its=()=>S.colKeys('bstock_items').map(k=>S.get(k));
+    const S=world(),h=await person(S,V1?'qcteam':'haris',{v1:V1}),its=()=>S.colKeys('bstock_items').map(k=>S.get(k));
     const one=async(size,result,f)=>{h.app.run('Object.assign(_qcbDr().old,'+J({code:'GWH501',name:'Washed Hoodie',size,qty:'1',result})+');'+(f?'_qcbDr().f.o='+J([{f,n:1}])+';':''));return h._classic('old','window.qcbOldSave()');};
     s.ok('three saves',(await one('S','good')).ok&&(await one('M','repair','Hole')).ok&&(await one('L','bgrade','Stain')).ok,h.toast());
     const T=h.app.run('JSON.stringify(qcbOldSums(allBstockItems,_qcbDay(Date.now())).today)');
@@ -136,23 +141,22 @@ module.exports=async function(){
 
   s.section('a late piece that QC asks for and a manager approves');
   {
-    const S=world(),h=await person(S,'haris'),m=await person(S,'mustafa'),L=()=>S.get('pos/'+PO).qcLog;const sync=()=>Promise.all([h.sync(),m.sync()]);
+    const S=world(),h=await person(S,V1?'qcteam':'haris',{v1:V1}),m=await person(S,'mustafa',{v1:V1}),L=()=>S.get('pos/'+PO).qcLog;const sync=()=>Promise.all([h.sync(),m.sync()]);
     await h.lot({S:80,M:20},['ST-1']);await sync();await h.lot({M:60,L:40},['ST-2']);await sync();
     let r=await h.makePass({S:'79',M:'80',L:'40'});await sync();
     r=await h.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcsNewId())');s.ok('asked',r.ok&&r.asked);
     const n=S.log.length;m.app.ctx.__rq=S.colKeys('gatepass_edit_requests').map(k=>S.get(k));m.app.run('allGPEditRequests=__rq;');
     r=await m.go('gpeApprove(allGPEditRequests[0].id)');const e=L().slice(-1)[0];
     s.ok('approved: the pass, the request and the line are ONE save',r.ok&&S.get('gatepasses/'+S.colKeys('gatepasses')[0].split('/')[1]).totalUnits===200&&S.log.slice(n).some(x=>x.paths.includes('pos/'+PO)&&x.paths.some(p=>p.startsWith('gatepasses/'))&&x.paths.some(p=>p.startsWith('gatepass_edit_requests/'))),J(r).slice(0,300));
-    s.eq('who, old and new count, and who asked',J([e.what,e.by,e.from,e.to,e.asked,typeof e.at]),J(['late','mustafa',199,200,'Haris','number']));
+    s.eq('who, old and new count, and who asked',J([e.what,e.by,e.from,e.to,e.asked,typeof e.at]),J(['late','mustafa',199,200,V1?'QC Team':'Haris','number']));
   }
 
-  s.section('each guard taken out once: a check must fail');
-  {
+  if(!V1){
+    s.section('each guard taken out once: a check must fail');
     const S=world(),b=await person(S,'haris',{mut:{'js/production.js':[["const no=qcsPassStop(live,size,fixed);if(no)throw _qcRefusal(no);",""]]}});await b.lot({S:80,M:20},['ST-1']);await b.sync();await b.dispose(PO,'S',{rafu:2});await b.sync();
     const g=S.get('pos/'+PO).qcDispositions[0].id,r=await b._classic('x','window.qcResolveRework('+J(PO)+',null,'+J({size:'S',src:g,round:1,fixed:1})+')');
     s.ok('without the stop a repaired piece would pass before the dye',r.ok);
     const S2=world(),p=await person(S2,'haris',{mut:{'js/vendor-pass.js':[["if(wait)stop(wait);",""]]}});await p.lot({S:80,M:20},['ST-1']);await p.sync();
     s.ok('without the lot rule a half lot would leave',(await p.makePass({S:'80',M:'20'})).ok);
   }
-  return s;
-};
+}

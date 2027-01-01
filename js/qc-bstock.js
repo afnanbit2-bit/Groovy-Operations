@@ -128,9 +128,63 @@ function qcbBackBuild(live,o){
   row('rework_to_bstock',o.failed,F.faults.length?{faults:F.faults}:{});
   return{rows,log:o.again?{id:o.entryId,what:'again',src:g.id,size:o.size,qty:o.again,at:o.now,by:o.u,byName:o.by,day:_qcbDay(o.now)}:null};
 }
-const QCB_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
+/* QC flow v1 (js/qc-flow.js) asks one of its nine fault types for a piece that failed its repair. Our labels keep their own words on the row; this is the type the entry carries. A label that is not here
+   has none: the screen shows the choice, which stands on 'other'. */
+const QCB_V1_TYPE=Object.freeze({hole:'fabric',stain:'fabric','oil mark':'fabric','fabric line':'fabric','open seam':'stitching','skipped stitch':'stitching','loose thread':'stitching','crooked stitching':'stitching',
+  'wrong size':'size_article',twisted:'shape','neck or rib':'shape','wrong shade':'shade','print fault':'print','embroidery fault':'print'});
+const QCB_V1_WORDS=Object.freeze({other:'Other',stitching:'Stitching',fabric:'Fabric',shape:'Shape',shade:'Shade',print:'Print or embroidery',size_article:'Size or article',measured_pieces:'Measurements',count:'Count'});
+// The type of a list of faults: the fault on the most pieces that has one; '' = none of them has.
+function qcbV1Type(faults){return _qcbList(faults).filter(x=>QCB_V1_TYPE[qcbFaultKey(x.f)]).sort((a,b)=>_qcbNum(b.n)-_qcbNum(a.n)).map(x=>QCB_V1_TYPE[qcbFaultKey(x.f)])[0]||'';}
+// The id of the second entry of one save: always the same for the same first id, so a second press finds both.
+function _qcbV1Second(opId){const A='0123456789abcdefghijklmnopqrstuvwxyz';return String(opId).replace(/[A-Za-z0-9]$/,c=>A[(A.indexOf(c.toLowerCase())+1)%36]);}
+/* One save of a repair with QC flow v1 on: null (switch off) | {error} | {who, list:[{outcome, qty, opId, v1}]}. One entry for each outcome; "repair again" has none, it stays a line of the qcLog. */
+function qcbV1Parts(po,u,o,entryId){
+  if(typeof qcv1On!=='function'||!po||po.flow!==2||!qcv1On(u)||!qcwLogs(po,u))return null;
+  const who=qcv1Who(u,o.pin,Date.now());if(who.error)return{error:who.error};
+  const fixed=_qcbWhole(o.fixed),failed=_qcbWhole(o.failed),list=[];
+  for(const[outcome,qty]of[['fixed',fixed],['failed',failed]]){
+    if(!qty)continue;
+    const opId=list.length?_qcbV1Second(entryId):entryId,bad=outcome==='failed';
+    const v1=qcv1Rework(po,u,{fixed:bad?0:qty,failed:bad?qty:0,fault:bad?qcbV1Type(o.faults)||o.type||'other':undefined,pin:o.pin,note:bad?qcbFaultsText(o.faults):'',opId});
+    if(!v1||v1.error)return{error:v1&&v1.error||'This save could not be prepared. Reload the page.'};
+    list.push({outcome,qty,opId,v1});
+  }
+  return{who,list};
+}
+/* Inside the transaction: the rows and the entries of such a save. Both entries and the PO are one transaction; qcEntryCount goes up by one, which is what the rules compare for each entry.
+   -> {rows, log, docs:[{id,data}]} or {error} */
+function qcbV1Build(live,poId,parts,o){
+  const by=parts.who.byName||o.by,rows=[],docs=[];
+  for(const x of parts.list){
+    const b=qcbBackBuild(Object.assign({},live,{qcDispositions:_qcbList(live.qcDispositions).concat(rows)}),Object.assign({},o,{by,entryId:x.opId,fixed:x.outcome==='fixed'?x.qty:0,failed:x.outcome==='failed'?x.qty:0,again:0}));
+    if(b.error)return b;
+    const d=qcv1ReworkDoc(poId,live,x.opId,x.v1,o.now,o.size,x.qty);if(d.error)return d;
+    b.rows.forEach(r=>rows.push(Object.assign(r,qcv1RowExtra(x.v1),{entry:d.id})));docs.push(d);   // entry: this result can be taken back (qcUndoRework)
+  }
+  return{rows,docs};
+}
+// The repair results that can be taken back: [{entry, size, qty, kind, at, by, u}], the newest first.
+function qcbV1Results(po){
+  const rows=_qcbList(po&&po.qcDispositions);
+  return rows.filter(e=>e.entry&&_qcbNum(e.qty)>0&&!rows.some(x=>x.voidOf&&x.id==='QCV-'+e.id)).map(e=>({entry:e.entry,size:e.size,qty:e.qty,kind:e.kind,at:_qcbAt(e),by:e.by,u:e.u,round:e.round})).sort((a,b)=>b.at-a.at);
+}
+window.qcbFixUndo=async function(fbKey,entry){
+  const po=_qcLocalPo(fbKey),e=po&&qcbV1Results(po).find(x=>x.entry===entry),bkey='fixundo:'+entry;
+  if(!e){showToast('Already taken back.');return;}
+  const no=qcwVoidWho({by:e.u,at:e.at},session.u,Date.now());if(no){showToast(no.replace('void','take back'),true);return;}
+  if(_qcOfflineRefused()||!_qcBusyStart(bkey))return;
+  try{
+    const a=await poAsk('Take back '+e.qty+' '+(e.kind==='rework_to_barcode'?'fixed':'to B-stock')+', size '+e.size+'? They go back to "In repair".',{field:'text',label:'Why? (5 letters or more)',required:true,ok:'Take back',no:'Cancel'});
+    if(!a||!a.ok)return;
+    if(String(a.value).trim().length<QCF_REASON_MIN){showToast('Write why, '+QCF_REASON_MIN+' letters or more. Nothing was changed.',true);return;}
+    const pin=await qcsPin();if(pin===null)return;
+    const r=await window.qcUndoRework(entry,a.value,pin?{pin}:{});
+    if(!r.ok&&r.code==='pin')qcsPinForget();
+    showToast(r.ok?'Taken back ✓':r.error,!r.ok);if(r.ok)_qcbPaintSort();
+  }finally{_qcBusyEnd(bkey);}
+};
 // Taking an own record back: the same person on the same day, the three at any time.
-function qcbMayUndo(e,u,now){return!!e&&(QCB_MANAGERS.indexOf(u)>-1||(((e.u||e.by)===u)&&e.day===_qcbDay(now)));}
+function qcbMayUndo(e,u,now){return!!e&&(phCanManage(u)||(((e.u||e.by)===u)&&e.day===_qcbDay(now)));}
 window.qcbAgainUndo=async function(fbKey,id){   // the save itself: js/qc-steps.js qcsSave, which judges it on the live PO
   const po=_qcLocalPo(fbKey),e=po&&qcsEntries(po,'again').find(x=>x.id===id),bkey='againundo:'+id;
   if(!e){showToast('Already taken back.');return;}
@@ -146,7 +200,7 @@ window.qcbAgainUndo=async function(fbKey,id){   // the save itself: js/qc-steps.
 function qcbIsOld(it){return!!it&&it.src==='old';}
 // B-stock of one PO that is not in a carton yet: [{size,qty,faults,at}]. boxed = the PO's bstock_items.
 function qcbWaiting(po,boxed){
-  const rows=_qcbList(po.qcDispositions),gone=rows.filter(e=>_qcbNum(e.qty)<0&&e.src).map(e=>e.src),made=qcBstockBySize(po),out=[];
+  const rows=_qcbList(po.qcDispositions),gone=rows.filter(e=>_qcbNum(e.qty)<0&&e.voidOf).map(e=>String(e.id).replace(/^QCV-/,'')),made=qcBstockBySize(po),out=[];
   PO_FLOW_SIZES.forEach(sz=>{
     const mine=_qcbList(boxed).filter(it=>it.size===sz&&!it.voided),n=mine.reduce((a,it)=>a+_qcbNum(it.qty),0),qty=(made[sz]||0)-n;
     if(qty<=0)return;
@@ -486,6 +540,7 @@ function _qcbEditorIn(key){
   const over=fs.find(x=>_qcbNum(x.n)>q);
   if(q&&over)h+='<p class="qcb-warnline" role="alert">'+_qcbIcon(_QCB_I.warn)+'<span>"'+_qcbE(over.f)+'" is on more pieces than there are ('+q+').</span></p>';
   else if(q&&!fs.length)h+='<p class="qcb-warnline">'+_qcbIcon(_QCB_I.warn)+'<span>No fault chosen yet.</span></p>';
+  if(q&&key.slice(0,2)==='b|'&&qcsV1())h+=_qcbTypeHTML(key,fs);
   if(open){
     const chosen=fs.map(x=>qcbFaultKey(x.f));
     h+='<div class="qcb-pal"><div class="qcb-fs">'+qcbFaultLabels(allPOs,allBstockItems).filter(f=>chosen.indexOf(qcbFaultKey(f))<0).map(f=>_qcbFault(f,'data-qcb="fadd" data-k="'+_qcbE(key)+'" data-v="'+_qcbE(f)+'"','button')).join('')+'</div>'
@@ -495,6 +550,12 @@ function _qcbEditorIn(key){
     h+='</div>';
   }
   return h;
+}
+// The fault type of QC flow v1 under the faults of a failed repair: said when our label has one, asked when not. The chosen one is the first option, as in _qcbCarton.
+function _qcbTypeHTML(key,fs){
+  const t=qcbV1Type(fs),slot=key.slice(2);if(t)return'<p class="qcb-dim">Counts as: '+QCB_V1_WORDS[t]+'</p>';
+  const v=(_qcbDr().back[slot]||{}).type||'other',all=[v].concat(QCF_FAULT_TYPES.filter(x=>x!==v)),id='qcb-ty-'+_qcbId(key);
+  return'<label class="qcb-num qcb-sel" for="'+id+'"><span>What kind of fault is it?</span><select id="'+id+'" data-qcb="ftype" data-k="'+_qcbE(slot)+'">'+all.map(x=>'<option value="'+x+'">'+_qcbE(QCB_V1_WORDS[x]||x)+'</option>').join('')+'</select></label>';
 }
 // An open carton for the pieces. The chosen one is always the FIRST option: js/qc-dept.js holds back live updates while a select stands on a later one.
 function _qcbCartonPick(v){
@@ -541,7 +602,7 @@ function _qcbSortLeft(pend,d){
 function qcbRepairCard(po){
   const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcsRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
   let h='<section class="qcb-card"><h2>In repair <span class="qcb-dim">'+n+' piece'+(n===1?'':'s')+'</span></h2>';
-  if(!G.length)return h+'<p class="qcb-dim">Nothing is out for repair.</p></section>';
+  if(!G.length)h+='<p class="qcb-dim">Nothing is out for repair.</p>';
   G.forEach(g=>[1,2].forEach(round=>{
     const left=round===2?g.second:g.more;if(!left)return;
     const k=g.id+'|'+round,d=D.back[k]||{},id=_qcbId(k),days=qcbDays(round===2?g.againAt:g.at,now),fkey='b|'+k;
@@ -555,6 +616,9 @@ function qcbRepairCard(po){
     if(round===2)g.again.forEach(e=>{h+='<p class="qcb-note"><span class="qcb-dim">'+_qcbNum(e.qty)+' sent again '+_qcbE(_bscStampText(e.at))+' by '+_qcbE(e.byName||e.by)+'</span>'+(may&&qcbMayUndo(e,session.u,now)&&g.second>=_qcbNum(e.qty)?_qcbBtn('againundo',{po:po.fbKey,id:e.id},'Take back',{cls:'qcb-small'}):'')+'</p>';});
     h+='</div>';
   }));
+  const R=qcsV1()?qcbV1Results(po):[];
+  if(R.length)h+='<h3 class="qcb-lab">Came back from repair</h3>'+R.slice(0,_qcbCap('fixed')).map(e=>'<p class="qcb-note"><b class="qcb-size">'+_qcbE(e.size)+'</b> <b>'+e.qty+'</b> '+(e.kind==='rework_to_barcode'?'fixed':'to B-stock')+' <span class="qcb-dim">'+_qcbE(_bscStampText(e.at))+' by '+_qcbE(e.by)+'</span>'
+    +(may&&!qcwVoidWho({by:e.u,at:e.at},session.u,now)?_qcbBtn('fixundo',{po:po.fbKey,id:e.entry},'Take back',{cls:'qcb-small',label:'Take back '+e.qty+' '+e.size}):'')+'</p>').join('')+_qcbMore(R,0,'fixed');
   return h+'</section>';
 }
 
@@ -751,7 +815,8 @@ async function _qcbBackSave(d){
   if(!(fixed+failed+again)){showToast('Type how many came back.',true);return;}
   const F=qcbFaultsClean(failed?_qcbFaultsOf('b|'+d.k):[],failed);if(F.error){showToast(F.error,true);return;}
   if(!b.op){b.op='RWR-'+Date.now()+'-'+_qcRand4();_qcbKeep();}   // kept until it is saved: a second press finds the first
-  const ok=await window.qcResolveRework(d.po,null,{size:d.size,src:d.k.slice(0,i),round:Number(d.k.slice(i+1)),fixed,failed,again,faults:F.faults,opId:b.op});
+  const pin=await qcsPin();if(pin===null)return;
+  const ok=await window.qcResolveRework(d.po,null,Object.assign({size:d.size,src:d.k.slice(0,i),round:Number(d.k.slice(i+1)),fixed,failed,again,faults:F.faults,opId:b.op},qcsV1()?{pin,type:b.type}:{}));
   if(ok!==true)return;
   const D=_qcbDr();delete D.back[d.k];delete D.f['b|'+d.k];_qcbKeep();_qcbPaintSort();
 }
@@ -762,7 +827,7 @@ const _QCB_DO={
   more:d=>{_qcbS.n[d.k]=_qcbCap(d.k)+25;_qcbPaintB();},
   fopen:d=>{_qcbS.pal=_qcbS.pal===d.k?'':d.k;_qcbS.near=null;_qcbS.word='';_qcbPaintEd(d.k);},fadd:d=>qcbFaultAdd(d.k,d.v),fnew:d=>qcbFaultNew(d.k),
   fdrop:d=>{const l=_qcbFaultsOf(d.k);l.splice(Number(d.i),1);_qcbSetFaults(d.k,l);_qcbPaintEd(d.k);_qcbFocus('qcb-fo-'+_qcbId(d.k));},
-  size:d=>window.qcPickSize(d.v),sortsave:d=>window.qcRecord(d.k),backsave:d=>_qcbBackSave(d),againundo:d=>window.qcbAgainUndo(d.po,d.id),
+  size:d=>window.qcPickSize(d.v),sortsave:async d=>{const pin=await qcsPin();if(pin!==null)window.qcRecord(d.k,pin?{pin}:{});},backsave:d=>_qcbBackSave(d),againundo:d=>window.qcbAgainUndo(d.po,d.id),fixundo:d=>window.qcbFixUndo(d.po,d.id),
   box:d=>window.bstockAssign(d.po,d.size),boxedit:d=>{_qcbS.edit=d.k;_qcbPaintB();},
   oldset:d=>{const o=_qcbDr().old;o[d.f]=d.v;o.op='';_qcbKeep();_qcbPaintB();},
   oldart:d=>{_qcbS.pick=null;Object.assign(_qcbDr().old,{code:d.v,name:d.n,known:true,size:d.size||'',qty:'1',result:'',op:''});_qcbKeep();_qcbPaintB();},
@@ -778,6 +843,7 @@ function _qcbEvent(ev){
     else if(act==='fword'&&ev.key==='Enter'){ev.preventDefault();qcbFaultNew(d.k);}
     return;
   }
+  if(act==='ftype'&&ev.type==='change'){const D=_qcbDr();(D.back[d.k]=D.back[d.k]||{}).type=el.value;_qcbKeep();el.insertBefore(el.options[el.selectedIndex],el.firstChild);el.selectedIndex=0;return;}
   if(act==='carton'&&ev.type==='change'){
     const D=_qcbDr();if(d.s==='old')D.old.carton=el.value;else (D[d.s][d.k]=D[d.s][d.k]||{}).carton=el.value;_qcbS.carton='';_qcbKeep();
     [...el.options].forEach(o=>{if(o.value===el.value)el.insertBefore(o,el.firstChild);});el.selectedIndex=0;

@@ -1,0 +1,74 @@
+/* QC flow v1, items 6 and 7: the derived QC due date (live + 3 working days, Mon-Sat) and the PIN logic (salted hash behind a kdf parameter,
+   5 wrong tries lock, attempt log, reset by the QC manager). Pure; node's crypto stands in for WebCrypto. */
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
+const harness=require('./harness');
+const {suite}=harness;
+const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+module.exports=async function(){
+  const s=suite('qc-v1-due-pin');
+  const load=(mut)=>{const a=harness.loadApp({files:[]});
+    for(const f of ['js/ph-core.js','js/qc-flow.js']){let src=read(f);if(mut&&mut[f])src=mut[f](src);vm.runInContext(src,a.ctx,{filename:f});}
+    return a;};
+  const a=load();
+  const J=x=>JSON.parse(a.run('JSON.stringify('+x+')'));
+  s.section('6. due date');
+  s.eq('Fri 1 Jan 2027 +3 working days = Tue 5 Jan (Sunday skipped)',a.run('qcfDueDate("2027-01-01")'),'2027-01-05');
+  s.eq('Mon 4 Jan +3 = Thu 7 Jan',a.run('qcfDueDate("2027-01-04")'),'2027-01-07');
+  s.eq('Thu 7 Jan +3 = Mon 11 Jan (Fri, Sat, Mon)',a.run('qcfDueDate("2027-01-07")'),'2027-01-11');
+  s.eq('Saturday is a working day: Wed 6 +3 = Sat 9',a.run('qcfDueDate("2027-01-06")'),'2027-01-09');
+  s.eq('a PKT timestamp works (moment -> day)',a.run('qcfDueDate(Date.UTC(2027,0,1,3,0))'),'2027-01-05');
+  s.eq('junk -> null',a.run('String(qcfDueDate("nope"))'),'null');
+  s.eq('delay target from the policy',a.run('qcfDueDate("2027-01-04",{delayTargetDays:1})'),'2027-01-05');
+  s.eq('bad policy falls back to 3',a.run('qcfDueDate("2027-01-04",{delayTargetDays:-4})'),'2027-01-07');
+  const st=(live,today,p)=>J('qcfDueStatus("'+live+'","'+today+'"'+(p?','+p:'')+')');
+  s.eq('same day is ok',st('2027-01-04','2027-01-04').status,'ok');
+  s.eq('2 working days is ok',st('2027-01-04','2027-01-06').status,'ok');
+  s.eq('3 working days is amber',st('2027-01-04','2027-01-07').status,'amber');
+  s.eq('Sundays do not count: Fri -> Mon is 2 working days, ok',st('2027-01-01','2027-01-04').status,'ok');
+  s.eq('6 calendar days is still amber',st('2027-01-04','2027-01-10').status,'amber');
+  s.eq('7 calendar days is red',st('2027-01-04','2027-01-11').status,'red');
+  s.eq('stuckDays from the policy (5)',st('2027-01-04','2027-01-09','{stuckDays:5}').status,'red');
+  s.eq('due is reported',st('2027-01-04','2027-01-04').due,'2027-01-07');
+  s.eq('junk day -> null status',String(st('x','2027-01-04').status),'null');
+  const b=load({'js/qc-flow.js':x=>x.replace('offWeekdays:Object.freeze([0])','offWeekdays:Object.freeze([])')});
+  s.ok('break: Sunday counted as a working day is caught',b.run('qcfDueDate("2027-01-01")')!=='2027-01-05');
+  s.section('7. PIN');
+  const kdf=(pin,salt,iter)=>new Promise((res,rej)=>crypto.pbkdf2(pin,salt,iter,32,'sha256',(e,k)=>e?rej(e):res(k.toString('hex'))));
+  const A=a.ctx;A.kdf=kdf;
+  const run=async(code)=>{const r=vm.runInContext('(async()=>{'+code+'})()',A);return r;};
+  const SALT='0123456789abcdef0123';
+  s.ok('format: 4 to 6 digits only',a.run('qcfPinFormatOk("1234")&&qcfPinFormatOk("123456")&&!qcfPinFormatOk("123")&&!qcfPinFormatOk("1234567")&&!qcfPinFormatOk("12a4")&&!qcfPinFormatOk(1234)'));
+  const h1=await run('return qcfPinHash("1234","'+SALT+'",kdf)'),h2=await run('return qcfPinHash("1234","'+SALT+'",kdf)'),h3=await run('return qcfPinHash("1234","fedcba9876543210fedc",kdf)');
+  s.ok('same pin + salt = same hash; a different salt gives another',h1===h2&&h1!==h3&&/^[0-9a-f]{64}$/.test(h1));
+  const bad=async(code)=>{try{await run(code);return false;}catch(e){return true;}};
+  s.ok('short salt, bad pin, no kdf refused',await bad('return qcfPinHash("1234","abc",kdf)')&&await bad('return qcfPinHash("12","'+SALT+'",kdf)')&&await bad('return qcfPinHash("1234","'+SALT+'")'));
+  s.ok('the pin is never stored in the record',(await run('const r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","'+SALT+'",kdf);return JSON.stringify(r).indexOf("4821")<0&&r.fails===0&&r.lockedAt===null&&r.employeeId==="EMP-PLACEHOLDER-faizan";')));
+  s.ok('viewer and stranger hold no PIN',await bad('return qcfPinSet("claude","4821","'+SALT+'",kdf)')&&await bad('return qcfPinSet("arfat","4821","'+SALT+'",kdf)'));
+  const out=await run(`
+    let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const log=[];const res=[];
+    let c=await qcfPinCheck(r,"4821",kdf,1);res.push(c.result);log.push(c.log);r=c.record;
+    for(let i=0;i<4;i++){c=await qcfPinCheck(r,"0000",kdf,10+i);res.push(c.result+c.record.fails);log.push(c.log);r=c.record;}
+    const beforeLock=r.lockedAt;
+    c=await qcfPinCheck(r,"0000",kdf,20);res.push(c.result+c.record.fails);log.push(c.log);r=c.record;
+    const lockedAt=r.lockedAt;
+    c=await qcfPinCheck(r,"4821",kdf,30);res.push(c.result+c.record.fails);log.push(c.log);
+    return JSON.stringify({res,beforeLock,lockedAt,log});`);
+  const o=JSON.parse(out);
+  s.eq('sequence: right, 4 wrong, 5th wrong locks, right PIN refused while locked',o.res.join(','),'ok,wrong1,wrong2,wrong3,wrong4,locked5,locked5');
+  s.ok('not locked before the 5th wrong try; locked at its time',o.beforeLock===null&&o.lockedAt===20);
+  s.ok('every try logged with {employeeId,at,result,fails}',o.log.length===7&&o.log.every(l=>l.employeeId==='EMP-PLACEHOLDER-faizan'&&'at' in l&&typeof l.result==='string'&&typeof l.fails==='number'));
+  s.ok('a right PIN resets the fail count',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);let c=await qcfPinCheck(r,"1111",kdf,1);c=await qcfPinCheck(c.record,"4821",kdf,2);return c.ok&&c.record.fails===0;`));
+  s.ok('a record is never changed in place',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const s0=JSON.stringify(r);await qcfPinCheck(r,"1111",kdf,1);return JSON.stringify(r)===s0;`));
+  s.ok('lock limit from the policy (3)',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);for(let i=0;i<3;i++){const c=await qcfPinCheck(r,"1111",kdf,i,3);r=c.record;}return r.lockedAt===2;`));
+  s.ok('no PIN set -> no_pin',await run(`const c=await qcfPinCheck({employeeId:"EMP-PLACEHOLDER-faizan",hash:"",fails:0,lockedAt:null},"4821",kdf,1);return c.result==="no_pin"&&!c.ok;`));
+  s.ok('a malformed pin is a wrong try, not a throw',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);const c=await qcfPinCheck(r,"x",kdf,1);return c.result==="wrong"&&c.record.fails===1;`));
+  s.ok('reset by the QC manager clears the lock and blanks the PIN; entry logged',await run(`let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);r.lockedAt=5;r.fails=5;const x=qcfPinReset(r,"shahmeer",99);return x.ok&&x.record.lockedAt===null&&x.record.fails===0&&x.record.hash===""&&x.log.result==="reset"&&x.log.by==="shahmeer"&&r.lockedAt===5;`));
+  s.ok('Mustafa and owners may reset (fallback)',a.run('["mustafa","afnan","ammar"].every(u=>qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan",hash:"x",fails:5,lockedAt:1},u,1).ok)'));
+  s.ok('a checker may not reset, nor the QA account',a.run('!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"haris",1).ok&&!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"claude",1).ok&&!qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan"},"faizan",1).ok'));
+  s.ok('a reset record can take a new PIN (check says no_pin until then)',await run(`const x=qcfPinReset({employeeId:"EMP-PLACEHOLDER-faizan",salt:"${SALT}",hash:"abc",fails:5,lockedAt:1},"shahmeer",1);const c=await qcfPinCheck(x.record,"4821",kdf,2);return c.result==="no_pin";`));
+  const b2=load({'js/qc-flow.js':x=>x.replace('if(fails>=lim)','if(fails>=lim+1)')});
+  const b2c=b2.ctx;b2c.kdf=kdf;
+  s.ok('break: lock one try late is caught',!(await vm.runInContext(`(async()=>{let r=await qcfPinSet("EMP-PLACEHOLDER-faizan","4821","${SALT}",kdf);for(let i=0;i<5;i++){const c=await qcfPinCheck(r,"1111",kdf,i);r=c.record;}return r.lockedAt===4;})()`,b2c)));
+  return s;
+};

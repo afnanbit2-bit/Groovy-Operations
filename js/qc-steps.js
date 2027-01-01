@@ -84,10 +84,11 @@ function _qcsSorted(po){   // {kind:{S:n}}
    garment dye, they are in the lot. A result row carries the repair it came back from (round 1 or 2); one without it is taken off the first, so a third repair can never slip in. The one place for this rule. */
 function qcsRepairs(po){
   const rows=_qcsList(po&&po.qcDispositions),isRes=e=>e.kind==='rework_to_barcode'||e.kind==='rework_to_bstock',sum=(l,f)=>l.filter(f).reduce((n,e)=>n+_qcsN(e.qty),0);
+  const roundOf=x=>x.voidOf?(rows.find(y=>'QCV-'+y.id===x.id)||x).round:x.round;   // a row that takes a result back names no round (js/qc-v1-write.js qcUndoRework): it has that of the row it takes back
   const L=qcsEntries(po),gs=rows.filter(e=>QCS_REPAIR.includes(e.kind)&&_qcsN(e.qty)>=0).map(e=>{
     const mine=x=>x.src===e.id&&x.size===e.size;
     return{row:e,qty:_qcsN(e.qty)+sum(rows,x=>mine(x)&&QCS_REPAIR.includes(x.kind)&&_qcsN(x.qty)<0),again:L.filter(x=>x.what==='again'&&mine(x)),
-      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&x.round===2),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
+      done:sum(rows,x=>mine(x)&&isRes(x)),done2:sum(rows,x=>mine(x)&&isRes(x)&&roundOf(x)===2),mendQ:sum(L,x=>x.what==='mended'&&mine(x))};
   }).filter(g=>g.qty>0);
   const loose={};rows.filter(e=>isRes(e)&&!gs.some(g=>g.row.id===e.src&&g.row.size===e.size)).forEach(e=>_qcsAdd(loose,{[e.size]:e.qty}));   // old results name no group: they are taken off the oldest
   gs.forEach(g=>{const z=g.row.size,t=Math.min(Math.max(0,g.qty-g.done),Math.max(0,loose[z]||0));g.done+=t;loose[z]=(loose[z]||0)-t;});
@@ -290,23 +291,88 @@ function qcsSheet(po,kind,x,o){
     cols:back?['Sent','Back','Passed']:['Sent','Counted','Passed'],faults:(o.faults||[]).slice(0,5),tail:back?['Wrong shade','Damaged','Missing']:['Repair','B-stock'],
     rows:sizes.map(s=>({size:s,sent:String((items[s]||0)+(bad[s]||0))})),total:String(_qcsSum(items)+_qcsSum(bad)),productImage:po.imgFront||'',barcode:o.barcode||null,printedAt:o.printedAt||'',printedBy:o.by||''};
 }
+/* ── who is saving: the PIN of QC flow v1 ───────────────────────────────────────────────────────────────────────────────────────────
+   With that switch on (js/qc-v1-write.js) a save by a QC login carries the stamp netlify/functions/qc-pin.js signs for the person who typed a PIN. Every screen of ours asks through qcsPin, and nowhere
+   else. qcv1PinCheck, should QC flow v1 bring its own box, is used first: it answers {employeeId, stamp} or null. Until then the small box below asks the function.
+   The PIN goes from the field to the function and is kept nowhere. Only the stamp is held, in memory, until it runs out (5 minutes). */
+const qcsV1=()=>typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u)===true;
+let _qcsHeld=null;   // {u, name, pin:{employeeId, stamp}, until}
+const qcsPinHeld=()=>_qcsHeld&&typeof session!=='undefined'&&session&&_qcsHeld.u===session.u&&_qcsHeld.until>Date.now()?_qcsHeld:null;
+function qcsPinForget(){_qcsHeld=null;}
+// -> undefined (this save needs none) | {employeeId, stamp} | null (the person gave none)
+async function qcsPin(){
+  if(!qcsV1()||!qcfStampRequired(session.u)||_phOffline())return undefined;
+  const had=qcsPinHeld();if(had)return had.pin;
+  if(typeof qcv1PinCheck==='function')return(await qcv1PinCheck())||null;
+  return _qcsPinBox(session.u);
+}
+// The person behind one save -> null (none needed) | {employeeId, byName} | {error}. o.pin: a stamp that was asked for already.
+async function _qcsWho(o){
+  if(o&&o.who!==undefined)return o.who;
+  if(!qcsV1())return null;
+  const pin=o&&o.pin?o.pin:await qcsPin();if(pin===null)return{error:_QCS_NOPIN};
+  const w=qcv1Who(session.u,pin,Date.now());if(w.error)qcsPinForget();return w;
+}
+const _QCS_NOPIN='No PIN was entered.';
+function _qcsPinBox(u){
+  if(typeof document==='undefined'||!document.body||document.getElementById('qcs-pin'))return Promise.resolve(null);
+  const people=qcfEmployeeIds().filter(id=>qcfMayActUnder(id,u)).map(qcfPerson);
+  if(!people.length){if(typeof showToast==='function')showToast('Nobody on the QC list may save under the login "'+u+'". Ask an owner to put this login on the list.',true);return Promise.resolve(null);}
+  return new Promise(resolve=>{
+    const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;},wrap=el('div','po-dlg'),card=el('div','po-dlg-card');
+    wrap.id='qcs-pin';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');wrap.setAttribute('aria-labelledby','qcs-pin-t');wrap.appendChild(card);
+    const t=el('div','po-dlg-msg','Who is saving this?');t.id='qcs-pin-t';card.appendChild(t);
+    const field=(text,f)=>{const l=el('label','po-dlg-label',text);l.appendChild(f);card.appendChild(l);return f;};
+    const who=field('Name',el('select','po-dlg-input'));who.id='qcs-pin-who';people.forEach(p=>{const o=el('option','',p.name);o.value=p.employeeId;who.appendChild(o);});
+    const pin=field('PIN',el('input','po-dlg-input'));pin.id='qcs-pin-in';pin.type='password';pin.inputMode='numeric';pin.maxLength=6;pin.setAttribute('autocomplete','one-time-code');
+    const say=el('div','qcs-pin-say');say.id='qcs-pin-say';say.setAttribute('role','alert');card.appendChild(say);
+    const row=el('div','po-dlg-row'),no=el('button','btn btn-outline','Cancel'),ok=el('button','btn btn-primary','Save');no.type=ok.type='button';ok.id='qcs-pin-ok';row.appendChild(no);row.appendChild(ok);card.appendChild(row);
+    let busy=false,over=false;
+    const end=r=>{if(over)return;over=true;pin.value='';document.removeEventListener('keydown',key,true);if(wrap.parentNode)wrap.parentNode.removeChild(wrap);resolve(r);};
+    const go=async()=>{
+      if(busy)return;const typed=pin.value,id=who.value;pin.value='';
+      if(!/^\d{4,6}$/.test(typed)){say.textContent='A PIN is 4 to 6 digits.';pin.focus();return;}
+      busy=true;ok.disabled=true;say.textContent='';const r=await _qcsPinAsk(id,typed);busy=false;ok.disabled=false;if(over)return;
+      if(!r.ok){say.textContent=r.error;pin.focus();return;}
+      const p={employeeId:id,stamp:r.stamp};_qcsHeld={u,name:qcfPerson(id).name,pin:p,until:Math.min(Number(r.expiresAt)||0,Date.now()+300000)-15000};end(p);
+    };
+    const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();end(null);}else if(e.key==='Enter'&&e.target===pin){e.preventDefault();go();}};
+    ok.addEventListener('click',go);no.addEventListener('click',()=>end(null));document.addEventListener('keydown',key,true);
+    document.body.appendChild(wrap);pin.focus();
+  });
+}
+// One question to the function -> {ok, stamp, expiresAt} | {ok:false, error}. Nothing typed is ever part of an error or a log.
+async function _qcsPinAsk(employeeId,pin){
+  try{
+    const idToken=await auth.currentUser.getIdToken(),r=await fetch('/.netlify/functions/qc-pin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'verify',idToken,employeeId,pin})});
+    const j=await r.json().catch(()=>null);
+    if(j&&j.ok===true&&typeof j.stamp==='string')return j;
+    return{ok:false,error:j&&typeof j.error==='string'&&j.error?j.error:'The PIN could not be checked. Try again.'};
+  }catch(e){return{ok:false,error:'The PIN could not be checked: no answer. Try again.'};}
+}
+// "Saving as Haris", with a way to change the person while the stamp still holds (a shared login). null when nobody typed a PIN yet.
+function qcsPinEl(){
+  const h=qcsPinHeld();if(!h||!qcsV1())return null;
+  const e=document.createElement('div'),b=document.createElement('button');e.className='qcs-as';e.appendChild(document.createTextNode('Saving as '+h.name));
+  b.type='button';b.textContent='Change';b.setAttribute('aria-label','Change who is saving');b.addEventListener('click',()=>{qcsPinForget();if(e.parentNode)e.parentNode.removeChild(e);});e.appendChild(b);return e;
+}
 /* ── the writer: never throws, {ok, already?, entry, po} or {ok:false, code, error} ── */
 function qcsNewId(){return'QF-'+Date.now()+'-'+_phRand(4,'0123456789abcdefghijklmnopqrstuvwxyz');}
 const _qcsMay=()=>typeof qcdCan==='function'&&qcdCan('receive')===true;   // the QC logins and the three managers; never the test login
 const _QCS_NO='Only QC, Afnan, Ammar and Mustafa can save this.';
 // The entry as it is stored: only what this kind of entry carries, with who and when.
-function _qcsClean(e,now){
+function _qcsClean(e,now,who){
   const a=_phActor({}),keys={batch:['lotId','stitchIds'],lotdone:['have','want','why'],dyeback:['passId','good','bad','shade','faults','back'],route:['to'],after:['sizes','stitchIds'],late:['passId','from','to','asked'],miss:['passId','qty'],mended:['src','size','qty'],again:['src','size','qty'],undo:['undo','why']}[e.what]||[];
   const x={id:String(e.id||''),what:e.what};
   keys.forEach(k=>{let v=e[k];if(v===undefined||v===null)return;if(typeof v==='string')v=v.trim().slice(0,300);else if(_qcsObj(v))v=_qcsPos(v);else if(Array.isArray(v)){if(!v.length)return;v=v.slice(0,60);}x[k]=v;});
-  return Object.assign(x,{at:now,by:a.u,byName:a.name,day:phDay(now)});
+  return Object.assign(x,{at:now,by:a.u,byName:who&&who.byName||a.name,day:phDay(now)},who&&who.employeeId?{emp:who.employeeId}:{});
 }
 /* Inside a transaction: the live PO with this entry judged. {already} or {list, entry, po}. passes: undefined = read them here. */
-async function _qcsJudge(tx,poId,e,now,passes){
+async function _qcsJudge(tx,poId,e,now,passes,who){
   const s=await tx.get(doc(db,'pos',poId)),po=s&&s.exists()?Object.assign({},s.data(),{id:poId}):null;if(!po)throw _phRefuse('missing',poId+' is not on file any more.');
   const list=Array.isArray(po.qcLog)?po.qcLog:[];if(list.some(x=>x&&x.id===e.id))return{already:true,list,po};
   const all=passes||(qcsIsDye(po)?await vgpTxPasses(tx,poId,po):[]),no=qcsCheck(po,e,all,now);if(no)throw _phRefuse('refused',no);
-  const entry=_qcsClean(e,now);return{entry,list:list.concat(entry),po,passes:all};
+  const entry=_qcsClean(e,now,who);return{entry,list:list.concat(entry),po,passes:all};
 }
 function _qcsHold(poId,list){   // the copies on this page; the live listeners bring the same (js/qc-live.js)
   if(typeof qclIsLive==='function'&&qclIsLive()&&typeof qclSeen==='function'&&qclSeen(poId)>0)return;
@@ -319,15 +385,16 @@ const _qcsMapText=m=>qcsSizes(m).map(k=>k+' '+m[k]).join(' · ');
 const _qcsBusy={};
 /* Adds one entry. e.id is made by the form before its first try (qcsNewId), so pressing again after a lost answer finds it and saves nothing twice. */
 async function qcsSave(poId,e,o){
-  const now=o&&typeof o.now==='number'?o.now:Date.now();
   if(!_qcsMay())return _phFail('forbidden',_QCS_NO);
   if(!e||!e.id)return _phFail('invalid','The entry has no id.');
   if(_phOffline())return _phFail('offline','No internet. Nothing is saved yet; your numbers stay here. Press again when it is back.');
+  const who=await _qcsWho(o);if(who&&who.error)return _phFail('pin',who.error);
   if(_qcsBusy[poId])return _phFail('busy','Still saving. Wait a moment.');
+  const now=o&&typeof o.now==='number'?o.now:Date.now();
   _qcsBusy[poId]=true;
   try{
     let r=null;
-    await _phSilent(true,()=>_qcsRun(async tx=>{r=null;const j=await _qcsJudge(tx,poId,e,now);r=j;if(!j.already)tx.update(doc(db,'pos',poId),{qcLog:j.list});}));
+    await _phSilent(true,()=>_qcsRun(async tx=>{r=null;const j=await _qcsJudge(tx,poId,e,now,undefined,who);r=j;if(!j.already)tx.update(doc(db,'pos',poId),{qcLog:j.list});}));
     _qcsHold(poId,r.list);if(!r.already)_phLog(_QCS_SAID[e.what],poId+' - '+_qcsText(r.entry));
     return{ok:true,already:!!r.already,entry:r.entry||r.list.find(x=>x.id===e.id),list:r.list};
   }catch(x){return x&&x.vgp?_phFail('offline',x.message):_phFromError(x);}
@@ -340,6 +407,7 @@ async function qcsSaveBack(poId,e,o){
   o=o||{};if(!_qcsMay())return _phFail('forbidden',_QCS_NO);
   if(_phOffline())return _phFail('offline','No internet. Nothing is saved yet; your numbers stay here. Press again when it is back.');
   const n=_qcsSum(e.good)+_qcsSum(e.bad);if(!n)return qcsSave(poId,e,o);
+  const who=await _qcsWho(o);if(who&&who.error)return _phFail('pin',who.error);o.who=who;
   let live;try{live=await vgpChain(poId);}catch(x){return _phFail('offline',`Could not read ${poId} and its gate pass. Nothing was saved.`);}
   if(!live.po)return _phFail('missing',poId+' is not on file any more.');
   const po=Object.assign({},live.po,{id:poId}),had=_qcsList(po.qcLog).find(x=>x.id===e.id);if(had){_qcsHold(poId,po.qcLog);return{ok:true,already:true,entry:had,list:po.qcLog};}
@@ -350,7 +418,7 @@ async function qcsSaveBack(poId,e,o){
   try{
     let r=null;const stop=(c,t)=>{throw Object.assign(new Error(t),{gpCode:c});};
     const also={reads:async(tx,pass)=>{
-      try{r=await _qcsJudge(tx,poId,e,now,[pass]);}catch(x){if(x&&x.phRefusal)stop('qcs',x.phRefusal.error);throw x;}
+      try{r=await _qcsJudge(tx,poId,e,now,[pass],who);}catch(x){if(x&&x.phRefusal)stop('qcs',x.phRefusal.error);throw x;}
       if(r.already)stop('qcs-had','Saved already.');
       if(n-Math.max(0,qcsDye(r.po,[pass],now).unseen)!==back)stop('qcs','Somebody changed the gate pass meanwhile. Look at the numbers and save again.');
     },writes:tx=>{tx.update(doc(db,'pos',poId),{qcLog:r.list});}};

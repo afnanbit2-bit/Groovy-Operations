@@ -1982,3 +1982,17 @@
 - New `netlify/functions/shopify-order-refresh-auto-background.js` + schedule `*/15 * * * *` in netlify.toml + tests/order-refresh-auto.test.js. Runs the button's lib call (doc `order_refresh_now`, manual, stored days) until `complete`; starts a 365-day run only if the doc is absent and 16:00-22:00 UTC. Lease doc `order_refresh_auto`; kill switch env `ORDER_REFRESH_AUTO=off`. Runbook section 10.
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
+
+## Name guard: QC seeded roster (allow-list entries, Jan 2027)
+- tests/name-guard-allow.json `nameTables` now has js/qc-flow.js (QCF_PEOPLE) and netlify/lib/qc-pin-core.js (PEOPLE): 7 logins, 1 each.
+- Why: QC roles are seeded by username (the PIN/close chain needs a role per login). These two are the ONLY places in QC code holding names; everything else uses roles (qcfRolesOf, QCF_ROLES, session.role).
+- Why two: Netlify cannot load browser scripts, so qc-pin-core.js mirrors the table; tests/qc-pin-fn.test.js ("same people, strongest role...") fails if they drift.
+- Rule: a new QC login is added to both tables AND to these counts by hand; never add a name elsewhere in QC code.
+
+## QC flow v1, 1 Jan 2027 decisions (employee PIN, stamp on every save, bundles, bells, due date) — branch claude/project-thread-ivken1, switch qcFlowV1 still OFF
+- PINs keyed by EMPLOYEE id: QCF_ROSTER (js/qc-flow.js) = ROSTER (netlify/lib/qc-pin-core.js), placeholder ids EMP-PLACEHOLDER-<name>; stamp {employeeId,name,role,station,iat,exp}. QC manager's own PIN: ops manager/owner only.
+- Station logins qcteam/packing are in QCF_PEOPLE + PEOPLE (roles qc_station/packing_station) but NOT in ph-data _PH_QC_USERS / USER_DEFS / rules-mirrored lists: go-live step (qc-rules/GO-LIVE-ACCOUNTS.md).
+- Stamp is RECORDED, NOT PROVEN by the rules: byName "Haris (QC Team)" + note "[emp <id>]"; history rows data.employeeId; rework rows on the PO carry emp + fault. Server-verified proof = later.
+- Stamp required for stations + personal checker logins on lot, sort (qcRecord opts.pin), rework, undo, ask; optional for manager/owner logins. New lot of a flow 2 PO needs bundles (qcfLotBundlesOk); receive entry stores `bundles`.
+- window.qcRecordBundleDecision writes pos history qc_bundle_decision {decision,bundles,note}. Bells by role: qcfBellRecipients (shahmeer, mustafa, afnan, ammar). qcfDueDate(live,policy,firstLotDay).
+- Screen call sites still to pass the stamp / bundles: see the thread report. sw.js v616. Gotcha: name-guard counts for js/qc-flow.js + qc-pin-core.js raised (roster names).

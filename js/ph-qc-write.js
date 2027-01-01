@@ -230,6 +230,9 @@ async function _phQcwAddLotOnce(poId,input,opts){
         // QC M0: a lot with THIS id already exists (a double press, or a retry of a save that did commit): answer "already saved", write nothing
         const fixedId=phQcLotId(poId,now,o.rand);
         if(fixedId){const ex=await tx.get(doc(db,'po_qc_lots',fixedId));if(ex&&typeof ex.exists==='function'&&ex.exists()){out={already:true,lotId:fixedId,lot:ex.data()||{},rev:r&&typeof r.rev==='number'?r.rev:0,recon:r};return;}}
+        // QC flow v1 (switch off or an older PO = null, nothing changes): the count is stamped with the person who did it
+        const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+        if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
         if(r){
           if(r.status==='closed')throw _phRefuse('refused','The QC reconciliation of '+poId+' is closed. An owner can reopen it.');
           if(!_phQcwOpenStatus(r))throw _phRefuse('refused','The QC reconciliation of '+poId+' is '+r.status+'.');
@@ -249,18 +252,19 @@ async function _phQcwAddLotOnce(poId,input,opts){
         const pr=phQcLotProblem(lock.sizes,recv.sizes,inp.sizes,tb==='total'?{model:model,tolBasis:'total',tolPct:r&&typeof r.tolPct==='number'?r.tolPct:undefined}:{model:model});
         if(pr)throw _phRefuse('refused',pr);
         const ls=phQcLotSizes(inp.sizes,model);if(ls.error)throw _phRefuse('refused',ls.error);
+        {const bp=typeof qcv1LotProblem==='function'?qcv1LotProblem(po,a.u,bc.bundles,ls.sizes):null;if(bp)throw _phRefuse('invalid',bp);}   // QC flow v1: a new lot names its bundles
         if(po.flow===2){const away=vgpQcWhy(Object.assign({},po,{id:poId}),await vgpTxPasses(tx,poId,po),ls.total,recv.total);if(away)throw _phRefuse('at_vendor',away);}   // pieces still at a vendor cannot be received
         const seq=(r?r.lotCount:0)+1;
         const lot=phQcBuildLot(poId,seq,ls.sizes,ls.total,ctx,{day:day,note:inp.note,src:'qc',bundles:bc.bundles});
         if(lot.error)throw _phRefuse('invalid',lot.error);
-        const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:{lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r}},ctx);
+        const h=phBuildHistoryRow({type:'qc_lot_added',from:r?r.status:'',to:'locked',reason:_phStr(inp.note,500),data:Object.assign({lotId:lot.id,seq:seq,total:ls.total,sizes:ls.sizes,lockedNow:!r},sg&&sg.employeeId?{employeeId:sg.employeeId}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         let rec;
         if(r){
           const patch={lotCount:seq,lastLotAt:now,rev:r.rev+1,updatedAt:now,updatedBy:a.u,updatedByName:_phStr(a.name||a.u,60)};
           tx.update(rref,patch);rec=Object.assign({},r,patch);
         }else{
-          rec=phQcBuildRecon(poId,lock,ctx,Object.assign({lotCount:1,lastLotAt:now},phQcTolFor(po)));
+          rec=phQcBuildRecon(poId,lock,ctx,Object.assign({lotCount:1,lastLotAt:now},phQcTolFor(po,ctx.u)));
           tx.set(rref,rec);
         }
         const mirror=_phQcwMirror(lot.id,ls.sizes,1,ctx);
@@ -272,7 +276,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         // QC M3: a flow:2 save by QC ops also writes ONE entry document (js/qc-write.js), bound to qcEntryCount + 1 on the PO; its id is the lot's (same ms + rand)
         if(typeof qcwLogs==='function'&&qcwLogs(po,a.u)){
           const eid=qcwLotEntryId(lot.id);
-          const eb=eid?qcwBuild(poId,po,{u:a.u,name:a.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total}):{error:'bad lot id'};
+          const eb=eid?qcwBuild(poId,po,{u:a.u,name:ctx.name,now:now},{type:'receive',id:eid,lotId:lot.id,sizes:ls.sizes,total:ls.total,bundles:sg&&!sg.error?bc.bundles:undefined,note:sg&&sg.tag?sg.tag:undefined}):{error:'bad lot id'};
           if(eb.error)throw _phRefuse('invalid',eb.error);
           ppatch.qcEntryCount=qcwNextCount(po);
           tx.set(doc(db,'po_qc_entries',eid),eb.data);
@@ -429,14 +433,16 @@ async function phQcClose(poId,opts){
         if(po.flow===2){
           const l=await vgpTxPasses(tx,poId,po),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
           // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
+          const full=typeof qcv1CloseOn==='function'&&qcv1CloseOn(po,r,a.u);   // QC flow v1: whoever may close any count (the QC manager too) may drop a job
           drop=vgpNotDone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
-          if(drop.length&&!(phCanManage(a.u)&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.');
+          if(drop.length&&!((full?qcfCanCloseFull(a.u):phCanManage(a.u))&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+(full?' If it is not needed, a manager closes the PO with a reason.':' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.'));
           lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
         }
         const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
         if(!rc.ok)throw _phRefuse('refused','The reconciliation of '+poId+' cannot be judged: '+rc.why+'.');
-        let action;
-        if(rc.lossClose){   // everything that can come is in, but the rules count the lost pieces as missing
+        let action,closeWho=null;const v1=typeof qcv1CloseOn==='function'&&qcv1CloseOn(po,r,a.u)&&(rc.phase==='ready'||rc.phase==='short'||rc.phase==='receiving');
+        if(v1){const d=qcv1CloseDecide(po,rc,a.u,o,lostWhy);if(d.error)throw _phRefuse(d.code,d.error);action=d.action;const sgc=qcv1Who(a.u,o.pin,now);if(sgc.error)throw _phRefuse('pin',sgc.error);closeWho=sgc.employeeId?sgc:null;}   // QC flow v1: qcfCloseAuthority decides; a manager's own login need not bring a PIN stamp, one that is brought is kept
+        else if(rc.lossClose){   // everything that can come is in, but the rules count the lost pieces as missing
           action='close_short';
           if(!phCanManage(a.u))throw _phRefuse('forbidden',lostWhy+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.');
         }else if(rc.phase==='ready'){action='close';}
@@ -453,7 +459,8 @@ async function phQcClose(poId,opts){
           if(PHQC_CLOSE_CAUSES.indexOf(cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
           if((Array.isArray(r.overrides)?r.overrides.length:0)>=PHQC_OVERRIDES_MAX)throw _phRefuse('refused','This reconciliation has '+PHQC_OVERRIDES_MAX+' overrides already; no more can be recorded.');
         }
-        const mv=phQcMoveProblem(r.status,'closed',action,a.u);if(mv)throw _phRefuse('forbidden',mv);
+        const mv=v1&&phQcMoveWho(r.status,'closed',action)?null:phQcMoveProblem(r.status,'closed',action,a.u);   // v1: the authority above already decided who
+        if(mv)throw _phRefuse('forbidden',mv);
         // R1: may the classic Final QC fields be written? Judged on the PO as read in THIS transaction; when the answer is yes, every
         // bundle is read again here (reads before writes) and judged again, so a bundle changed since the read is seen.
         let cls=phQcClassicDecision(po,br);
@@ -470,12 +477,13 @@ async function phQcClose(poId,opts){
         const pp=phQcClosePosPatch(po,rc,ctx,cls);
         if(without&&pp['stages.qc.notes'])pp['stages.qc.notes']+='; closed without '+without+': '+reason;
         const classic={written:cls.write===true&&'currentStage' in pp,why:cls.why};
-        const h=phBuildHistoryRow({type:action==='close'?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
-          data:{state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
-            classicWritten:classic.written,classicWhy:_phStr(classic.why,120)}},ctx);
+        const h=phBuildHistoryRow({type:action==='close'||(v1&&!phCanManage(a.u))?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
+          data:Object.assign({state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
+            classicWritten:classic.written,classicWhy:_phStr(classic.why,120)},closeWho?{employeeId:closeWho.employeeId,person:closeWho.byName}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
-        const bells=action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
+        const bells=v1?qcv1BellRows(poId,snap,action,cause,reason,ctx,po.qcStage):action==='close_short'?phQcBellRows('close',poId,'Closed outside 2 %: '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received ('+snap.phase+', '+cause+'). Reason: '+reason,ctx)
           :without?phQcBellRows('close',poId,'Closed without '+without+': '+poId,(a.name||a.u)+' closed '+poId+' at QC with '+snap.total.recv+' of '+snap.total.cut+' received. Reason: '+reason,ctx):[];
+        if(v1&&without)bells.forEach(function(b){const t=b.data.message+_phQcwEsc(' Closed without '+without+'.');if(t.length<=300)b.data.message=t;});
         tx.update(rref,patch);
         tx.update(pref,pp);
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);
@@ -500,6 +508,7 @@ async function phQcAsk(poId,n,opts){
   const o=opts||{},a=_phActor(o),no=_phQcwNeedOps(a.u);if(no)return no;
   if(!PH_PO_ID_RE.test(String(poId)))return _phFail('invalid','Not a PO id: '+poId);
   if(_phOffline())return _phFail('offline','No connection. Nobody was asked.');
+  if(typeof qcv1AskPin==='function'){const pe=qcv1AskPin(a.u,o.pin,_phNowOf(o));if(pe)return _phFail('pin',pe);}   // QC flow v1: a checker brings a PIN stamp
   try{
     return await _phSilent(false,async function(){
       const pref=doc(db,'pos',poId);let q=null,already=false;
@@ -510,6 +519,7 @@ async function phQcAsk(poId,n,opts){
         const old=phQcAsked(po);already=!!old;if(old){q=old;return;}
         if(_phQcwAskRecv(po)!==n.recv)throw _phRefuse('stale','Somebody received more pieces of '+poId+'. Look at the count again.');
         q={at:_phNowOf(o),by:a.u,byName:_phStr(a.name||a.u,60),recv:n.recv,want:n.want,readBy:[]};
+        {const aw=typeof qcv1AskWho==='function'?qcv1AskWho(a.u,o.pin,_phNowOf(o)):null;if(aw){q.byName=_phStr(aw.byName,60);q.employeeId=aw.employeeId;}}   // QC flow v1: the person who asked
         tx.update(pref,{qcAsk:q});
       });
       _phQcwPatchPo(poId,{qcAsk:q});
@@ -520,9 +530,9 @@ async function phQcAsk(poId,n,opts){
 }
 // The bell of a manager: one notice for every open question he did not dismiss. The shape is that of an hrm_notifications row.
 function phQcAskBells(pos,u){
-  return PHQC_BELL_MANAGERS.indexOf(u)<0?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
+  return PHQC_BELL_MANAGERS.indexOf(u)<0&&!(typeof qcv1On==='function'&&qcv1On(u)&&qcfCanCloseFull(u))?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
     const q=p.qcAsk,id=p.id||p.fbKey,d=q.want-q.recv;
-    return{_id:'qcask:'+id,type:'po_qc_ask',title:id+': QC asks you to close it',message:q.byName+' received '+q.recv+' of '+q.want+' pieces of '+(p.name||p.code||id)+', '+Math.abs(d)+(d>0?' short':' over')+'. Close it with a reason, or tell QC what to do.',
+    return{_id:'qcask:'+id,type:'po_qc_ask',title:id+': QC asks you to close it',message:q.byName+' received '+q.recv+' of '+q.want+' pieces of '+(p.name||p.code||id)+(d?', '+Math.abs(d)+(d>0?' short':' over')+'. Close it with a reason, or tell QC what to do.':', all of them. Look at it and close it.'),
       forUser:u,createdAt:q.at,readBy:[],priority:'high',actionUrl:'qc-dept:'+id};
   });
 }

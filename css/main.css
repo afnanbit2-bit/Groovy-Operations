@@ -8878,6 +8878,15 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qdy-badt,.qdy-err{color:var(--destructive-soft-foreground)}
 .qdy-err:not(:empty){background:var(--destructive-soft);border-radius:8px;padding:8px 10px}
 .qdy-err:empty,.qdy-total:empty{display:none}
+.qdy-bundles{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.qdy-bline{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
+.qdy-bline label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.qdy-bundles .qdy-btn{align-self:flex-start}
+.qcs-as{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:14px;margin-bottom:8px}
+.qcs-as button{min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-weight:600}
+.qcs-pin-say{color:var(--accent-urgent);font-weight:600}
+.qcs-pin-say:empty{display:none}
+#qcs-pin label{display:flex;flex-direction:column;gap:5px}
 .qdy-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}
 .qdy-line>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;flex:1 1 220px}
 .qdy-off .qdy-lt{text-decoration:line-through;color:var(--muted-foreground)}

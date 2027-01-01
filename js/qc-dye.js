@@ -270,7 +270,7 @@ async function qdyFormSave(btn){
   if(!r.ok){if(btn){btn.disabled=false;btn.textContent='Save';}f.msg='Not saved. '+(r.error||'');qdyPaint();return r;}
   _qdyKeep(f,true);if(_qdy.form===f)_qdy.form=null;
   _qdy.said=r.asked?'The managers are asked':f.kind==='undo'?'Taken back':'Saved';
-  if(f.kind==='miss'&&!r.already)_gpeNotify(['afnan','ammar','mustafa'],{type:'info',title:`${f.po}: ${r.entry.qty} pieces missing from ${d.vendor}`,message:`${session.name} counted what came back on ${d.pass.id}: ${r.entry.qty} are missing. Open QC Department, Garment dye, and close the pass short.`,relatedTo:f.po,actionUrl:'qc-dept'});
+  if(f.kind==='miss'&&!r.already)_gpeNotify(PHQC_BELL_MANAGERS.slice(),{type:'info',title:`${f.po}: ${r.entry.qty} pieces missing from ${d.vendor}`,message:`${session.name} counted what came back on ${d.pass.id}: ${r.entry.qty} are missing. Open QC Department, Garment dye, and close the pass short.`,relatedTo:f.po,actionUrl:'qc-dept'});
   qdyPaint();qcdPaintTabs();return r;
 }
 // A button that saves one entry with nothing to type.
@@ -296,6 +296,7 @@ function qdyBatchesEl(po,count){
 function qdyCountBatch(id){
   if(!_qdyCan())return false;const po=_qcdPoOf(_qcd.detail),b=po&&qcsBatches(po).find(x=>x.id===id);if(!b||b.linked)return false;
   const cut=qcsSizes(po.cutQty,b.all).filter(k=>(po.cutQty||{})[k]||b.all[k]),f=_qdyForm(_qcd.detail,'batch',Object.fromEntries(cut.map(k=>['n-'+k,String(b.all[k]||0)])),{key:id});
+  if(qcsV1()&&!f.v.bn){f.v.bn=String(cut.length);cut.forEach((k,i)=>Object.assign(f.v,{['b-'+i]:'',['z-'+i]:k,['q-'+i]:f.v['n-'+k]}));}   // one line for each bundle, first one for each size
   _qcdUi.dlg=null;_phqcDlg=null;_qcdUi.sheet={batch:b,sizes:cut,f,bundle:'',size:'',pcs:'',note:'',msg:''};_qcdRepaintDetail();return true;
 }
 function qdySheetEl(d){
@@ -303,26 +304,45 @@ function qdySheetEl(d){
   sh.appendChild(_qdyE('div','qcd-sh-title','Count this batch'));sh.appendChild(_qdyE('p','qdy-mute',`Stitching sent ${S.batch.sent}, ${S.batch.damaged} damaged. The boxes hold both. Change them to what you count.`));
   const diff=_qdyE('p','qdy-total','');diff.setAttribute('role','status');const say=()=>{const m=_qdyRead(f,'n-',S.sizes);if(!m){diff.textContent='Use whole numbers only.';return;}const n=_qdyTot(m),x=n-S.batch.total;diff.textContent=`${n} counted. ${x?`${Math.abs(x)} ${x>0?'more':'fewer'} than stitching said. It can still be saved.`:'The same as stitching said.'}`;};
   const t=_qdyE('table','qdy-t'),ins=[];t.appendChild(_qdyE('thead','','',[_qdyE('tr','','',[_qdyE('th','','')].concat(S.sizes.map(k=>_qdyE('th','qdy-n',k))))]));
+  const many=qcsV1();
   const row=(l,m)=>_qdyE('tr','','',[_qdyE('th','',l)].concat(S.sizes.map(k=>_qdyE('td','qdy-n',String(m[k]||0)))));
-  const cells=S.sizes.map(k=>{const i=document.createElement('input');i.className='qdy-in qdy-num';i.id='qdy-b-'+k;i.type='text';i.inputMode='numeric';i.autocomplete='off';i.value=f.v['n-'+k]||'';i.setAttribute('aria-label','Counted, size '+k);ins.push(i);
+  const cells=many?[]:S.sizes.map(k=>{const i=document.createElement('input');i.className='qdy-in qdy-num';i.id='qdy-b-'+k;i.type='text';i.inputMode='numeric';i.autocomplete='off';i.value=f.v['n-'+k]||'';i.setAttribute('aria-label','Counted, size '+k);ins.push(i);
     i.addEventListener('input',()=>{f.v['n-'+k]=i.value;_qdyKeep(f);say();});i.addEventListener('keydown',ev=>{if(ev.key!=='Enter')return;ev.preventDefault();const n=ins[ins.indexOf(i)+1];if(n){n.focus();n.select();}else sv.focus();});return _qdyE('td','qdy-n','',[i]);});
-  t.appendChild(_qdyE('tbody','','',[row('Good',S.batch.good),S.batch.damaged?row('Damaged',S.batch.bad):null,_qdyE('tr','','',[_qdyE('th','','QC counts')].concat(cells))]));
-  sh.appendChild(_qdyE('div','qdy-scroll','',[t]));sh.appendChild(diff);
+  t.appendChild(_qdyE('tbody','','',[row('Good',S.batch.good),S.batch.damaged?row('Damaged',S.batch.bad):null,many?null:_qdyE('tr','','',[_qdyE('th','','QC counts')].concat(cells))]));
+  sh.appendChild(_qdyE('div','qdy-scroll','',[t]));if(many)sh.appendChild(_qdyBundlesEl(S,say));sh.appendChild(diff);
   const msg=_qdyE('div','qcd-msg'+(S.msg?' qcd-msg-err':''),S.msg);msg.id='qcd-rs-msg';msg.setAttribute('role','alert');sh.appendChild(msg);
   const sv=_qdyBtn('Save count',b=>qdyBatchSave(b),{main:true,act:'batch-save'});sh.appendChild(_qdyE('div','qdy-acts','',[sv,_qdyBtn('Cancel',()=>{_qdyKeep(f,true);qcdSheetClose();},{act:'batch-cancel'})]));say();
   return _qdyE('div','qcd-sheetwrap','',[sh]);
+}
+/* QC flow v1 takes a count by bundle (js/qc-flow.js qcfLotBundlesOk), and stitching writes only sizes: so the person writes the number that is on each bundle. The pieces for each size are the sum of its lines. */
+function _qdyBundles(S){const o=[];for(let i=0;i<Number(S.f.v.bn);i++){const n=_qdyNum(S.f.v['q-'+i]),id=String(S.f.v['b-'+i]||'').trim();if(n||id||n!==n)o.push({id,size:S.f.v['z-'+i],qty:n});}return o;}
+function _qdyBundleSum(S){const m={};_qdyBundles(S).forEach(b=>{m[b.size]=(m[b.size]||0)+b.qty;});S.sizes.forEach(k=>{S.f.v['n-'+k]=String(m[k]===undefined?0:m[k]);});}
+function _qdyBundlesEl(S,say){
+  const f=S.f,box=_qdyE('div','qdy-bundles','',[_qdyE('h3','qdy-h3','What you count, bundle by bundle')]);
+  const field=(i,k,label,num)=>{const e=document.createElement('input');e.className='qdy-in'+(num?' qdy-num':'');e.id='qdy-b'+k+'-'+i;e.type='text';if(num)e.inputMode='numeric';e.autocomplete='off';e.value=f.v[k+'-'+i]||'';e.addEventListener('input',()=>{f.v[k+'-'+i]=e.value;_qdyBundleSum(S);_qdyKeep(f);say();});return _qdyE('label','','',[_qdyE('span','qdy-mute',label),e]);};
+  for(let i=0;i<Number(f.v.bn);i++){
+    const z=document.createElement('select');z.className='qdy-in';z.id='qdy-bz-'+i;const now=f.v['z-'+i];   // the chosen size is the first option, as _qcdDirty wants it
+    [now].concat(S.sizes.filter(k=>k!==now)).forEach(k=>{const o=_qdyE('option','',k);o.value=k;z.appendChild(o);});
+    z.addEventListener('change',()=>{f.v['z-'+i]=z.value;z.insertBefore(z.options[z.selectedIndex],z.firstChild);z.selectedIndex=0;_qdyBundleSum(S);_qdyKeep(f);say();});
+    box.appendChild(_qdyE('div','qdy-bline','',[field(i,'b','Bundle number'),_qdyE('label','','',[_qdyE('span','qdy-mute','Size'),z]),field(i,'q','Pieces',true)]));
+  }
+  box.appendChild(_qdyBtn('Another bundle',()=>{const n=Number(f.v.bn);if(n>=60)return;Object.assign(f.v,{bn:String(n+1),['b-'+n]:'',['z-'+n]:S.sizes[0],['q-'+n]:''});_qdyKeep(f);_qcdRepaintDetail();},{small:true,act:'batch-more'}));
+  _qdyBundleSum(S);return box;
 }
 async function qdyBatchSave(btn){
   const S=_qcdUi.sheet,id=_qcd.detail,key='lot:'+id;if(!_qdyCan()||!S||!S.batch||_qcd.busy[key])return{ok:false,code:'busy'};
   const say=t=>{S.msg=t;const m=document.getElementById('qcd-rs-msg');if(m){m.textContent=t;m.className='qcd-msg qcd-msg-err';}return{ok:false,code:'invalid',error:t};},sizes=_qdyRead(S.f,'n-',S.sizes);
   if(!sizes)return say('Use whole numbers only.');if(!_qdyTot(sizes))return say('Write the pieces you counted.');
   const d=_qcdDetailData(id);if(!d||!d.po)return say('This PO is not loaded.');
+  const bundles=qcsV1()?_qdyBundles(S):null,bad=bundles&&bundles.find(b=>!b.id||!b.qty);if(bad)return say(bad.id?`Bundle ${bad.id}: write its pieces.`:`Write the bundle number of the ${bad.qty} pieces, size ${bad.size}.`);
+  const pin=await qcsPin();if(pin===null)return say('Not saved. '+_QCS_NOPIN);
   _qcd.busy[key]=true;btn.disabled=true;btn.textContent='Saving';
   const m=/^QF-(\d+)-(\w{4})$/.exec(S.f.id);   // the receipt gets the time and letters of the form, kept with its numbers: pressing again finds the same receipt
-  if(!S.at||Date.now()-S.at>240000)S.at=Math.abs(Date.now()-Number(m[1]))<240000?Number(m[1]):Date.now();   // the rules refuse a time older than 5 minutes; the batch itself is counted once in any case
-  let r;try{r=await phQcAddLot(id,{sizes},{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0,now:S.at,rand:m[2],batch:{id:S.f.id,stitchIds:[S.batch.id]}});}catch(e){r={ok:false,error:String(e&&e.message||e)};}
+  if(pin&&!S.at)S.at=Date.now();   // the PIN stamp may not be newer than the receipt
+  if(!S.at||Date.now()-S.at>240000)S.at=pin?Date.now():Math.abs(Date.now()-Number(m[1]))<240000?Number(m[1]):Date.now();   // the rules refuse a time older than 5 minutes; the batch itself is counted once in any case
+  let r;try{r=await phQcAddLot(id,bundles?{sizes,bundles}:{sizes},{expectedRev:d.recon&&typeof d.recon.rev==='number'?d.recon.rev:0,now:S.at,rand:m[2],pin,batch:{id:S.f.id,stitchIds:[S.batch.id]}});}catch(e){r={ok:false,error:String(e&&e.message||e)};}
   delete _qcd.busy[key];
-  if(!r.ok){btn.disabled=false;btn.textContent='Save count';say('Not saved. '+r.error);if(r.code==='stale')_qcdReloadQc();return r;}
+  if(!r.ok){btn.disabled=false;btn.textContent='Save count';say('Not saved. '+r.error);if(r.code==='stale')_qcdReloadQc();if(r.code==='pin'){qcsPinForget();S.at=0;}return r;}
   _qdyKeep(S.f,true);_qcdUi.sheet=null;showToast(r.already?'Saved already.':`Counted ${_qdyTot(sizes)} on ${id}.`);await _qcdAfterSave();_qcdRepaintDetail();return r;
 }
 

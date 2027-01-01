@@ -1,0 +1,163 @@
+/* tests/qc-with-v1.test.js: our QC screens and writers with the switch of QC flow v1 ON (js/qc-v1-write.js QCV1_ALL): repairs, the PIN, taking a repair back, asking and closing. Real writers over the
+   in-memory Firestore (tests/qc-dye-kit.js). The whole chain with the switch on is in tests/qc-chain.test.js. NOT proved here: the rules for the new entry types (they are not in this repository) and the
+   signature of a stamp. */
+'use strict';
+const {suite}=require('./harness');
+const {world,person,stamp,ON,PO,DAY,CLOCK,domkit,J}=require('./qc-dye-kit');
+const sleep=n=>new Promise(r=>setTimeout(r,n||25));
+const PLAIN={work:{},jobs:[],cutQty:{S:60,M:40},sizes:{S:60,M:40},qty:100,stitch:[]};
+module.exports=async function(){
+  const s=suite('qc-with-v1');
+  const live=S=>S.get('pos/'+PO),ents=(S,t)=>S.colKeys('po_qc_entries').map(k=>Object.assign({id:k.split('/')[1]},S.get(k))).filter(e=>!t||e.type===t);
+  const fixOf=(d,o)=>d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(Object.assign({pin:d.pin&&d.pin()},o))+')',o);
+  const open=d=>JSON.parse(d.app.run('JSON.stringify(qcsRepairs(allPOs.find(p=>p.id==='+J(PO)+')).map(g=>[g.more,g.second]))'));
+  const repairs=async(po,bucket)=>{   // 60 S counted, 10 of them out for repair
+    const S=world(Object.assign({},PLAIN,po)),q=await person(S,'qcteam',{v1:true});await q.lot({S:60,M:40});await q.sync();await q.dispose(PO,'S',{[bucket||'rafu']:10});await q.sync();
+    return{S,q,g:live(S).qcDispositions[0].id};
+  };
+
+  s.section('a repair: one entry for each outcome');
+  {
+    const{S,q,g}=await repairs(),n0=live(S).qcEntryCount,c0=S.log.length;
+    let r=await fixOf(q,{size:'S',src:g,round:1,fixed:4,failed:2,again:1,faults:[{f:'Hole',n:2},{f:'Open seam',n:1}],opId:'RWR-1797480000000-ab1z'});await q.sync();
+    const e=ents(S,'rework'),rows=live(S).qcDispositions.slice(1);
+    s.ok('fixed and failed in one save',r.ok,r.msg);
+    s.eq('two entries, each with its own outcome and id',J(e.map(x=>[x.id,x.outcome,x.total,x.fault||'']).sort()),J([[PO+'-W-1797480000000-ab10','failed',2,'fabric'],[PO+'-W-1797480000000-ab1z','fixed',4,'']]));
+    s.ok('the PO and both entries are ONE write, qcEntryCount one higher: what the rules compare for each entry',live(S).qcEntryCount===n0+1&&S.log.slice(c0).filter(x=>x.paths.includes('pos/'+PO)).length===1&&S.log.slice(c0).some(x=>x.paths.filter(p=>p.startsWith('po_qc_entries/')).length===2&&x.paths.includes('pos/'+PO)));
+    s.eq('the rows keep our words, the round and the person',J(rows.map(x=>[x.kind,x.qty,x.round,x.src===g,x.by,x.emp,x.faults||0])),J([['rework_to_barcode',4,1,true,'Haris (QC Team)','EMP-PLACEHOLDER-haris',0],['rework_to_bstock',2,1,true,'Haris (QC Team)','EMP-PLACEHOLDER-haris',[{f:'Hole',n:2},{f:'Open seam',n:1}]]]));
+    s.ok('the entry says who and which faults',e.every(x=>x.byName==='Haris (QC Team)'&&/\[emp EMP-PLACEHOLDER-haris\]$/.test(x.note))&&/Hole 2, Open seam 1/.test(e.find(x=>x.outcome==='failed').note));
+    s.eq('repair again stays our own line, no entry of its own',J([live(S).qcLog.map(x=>[x.what,x.qty,x.byName]),e.length]),J([[['again',1,'Haris (QC Team)']],2]));
+    s.eq('3 may be sent again, 1 is in its last repair',J(open(q)),J([[3,1]]));
+    r=await fixOf(q,{size:'S',src:g,round:1,fixed:4,failed:2,again:1,faults:[{f:'Hole',n:2}],opId:'RWR-1797480000000-ab1z'});
+    s.ok('the same save again: nothing twice',r.already&&ents(S,'rework').length===2&&live(S).qcDispositions.length===3,r.msg);
+    r=await fixOf(q,{size:'S',src:g,round:2,again:1});s.ok('a third repair is refused',!r.ok&&/already repaired twice/.test(r.msg),r.msg);
+  }
+  {
+    const{S,q,g}=await repairs(),p=await person(S,'packing',{v1:true}),o={size:'S',src:g,round:1,fixed:6,opId:undefined};
+    const two=await Promise.all([fixOf(q,o),fixOf(p,o)]);
+    s.ok('two people at once: 6 of 10 once, the other is told',two.filter(r=>r.ok).length===1&&ents(S,'rework').length===1&&/Only 4 pcs/.test(two.find(r=>!r.ok).msg),J(two.map(r=>r.msg)));
+    const a=Object.assign({},o,{fixed:1,failed:1,opId:'RWR-1797480000001-zzzz'}),d=await Promise.all([fixOf(p,a),fixOf(p,a)]);
+    s.ok('pressed twice at once: saved once',d.some(r=>r.ok)&&ents(S,'rework').length===3,J(d.map(r=>r.msg)));
+    p.offline(true);const r=await fixOf(p,{size:'S',src:g,round:1,fixed:1});s.ok('no internet: refused, nothing waits',!r.ok&&!r.hung&&ents(S,'rework').length===3,r.msg);p.offline(false);
+  }
+  {
+    const{q}=await repairs(),types=JSON.parse(q.app.run('JSON.stringify(QCF_FAULT_TYPES)')),map=JSON.parse(q.app.run('JSON.stringify(QCB_FAULTS.map(x=>[x.f,qcbV1Type([x])]))'));
+    s.eq('labels without a fault type of their own: they are asked',J(map.filter(x=>!x[1]).map(x=>x[0])),J(['Zip or button','Label']));
+    s.ok('every other label has one of the nine',map.every(x=>!x[1]||types.includes(x[1])));
+    s.eq('every type has words',J(JSON.parse(q.app.run('JSON.stringify(Object.keys(QCB_V1_WORDS))')).sort()),J(types.slice().sort()));
+    const{S:S2,q:q2,g:g2}=await repairs();await fixOf(q2,{size:'S',src:g2,round:1,failed:1,faults:[{f:'Label',n:1}],type:'count'});await q2.sync();await fixOf(q2,{size:'S',src:g2,round:1,failed:1});
+    s.eq('no type of its own: the choice, else other',J(ents(S2,'rework').map(e=>e.fault).sort()),J(['count','other']));
+  }
+
+  s.section('taking a repair back');
+  const undo=(d,e,w)=>d.go('window.qcUndoRework('+J(e)+','+J(w||'typed wrong')+','+J(d.pin?{pin:d.pin()}:{})+')');
+  {
+    const{S,q,g}=await repairs();await fixOf(q,{size:'S',src:g,round:1,fixed:4,again:3});await q.sync();await fixOf(q,{size:'S',src:g,round:2,fixed:1,failed:2,faults:[{f:'Stain',n:2}]});await q.sync();
+    s.eq('before',J(open(q)),J([[3,0]]));
+    const list=()=>JSON.parse(q.app.run('JSON.stringify(qcbV1Results(allPOs.find(p=>p.id==='+J(PO)+')).map(e=>[e.entry,e.kind,e.round,e.qty]))')),L=list(),of=(k,r)=>L.find(x=>x[1]===k&&x[2]===r)[0];
+    s.eq('the screen lists three results',L.length,3);
+    s.eq('B-stock waiting, with its fault',J(JSON.parse(q.app.run('JSON.stringify(qcbWaiting(allPOs.find(p=>p.id==='+J(PO)+'),[]).map(w=>[w.size,w.qty,w.faults]))'))),J([['S',2,[{f:'Stain',n:2}]]]));
+    let r=await undo(q,of('rework_to_bstock',2));await q.sync();
+    s.ok('the two B-stock pieces go back',r.ok,J(r));
+    s.eq('into their SECOND repair: they cannot be sent a third time',J(open(q)),J([[3,2]]));
+    s.eq('nothing waits for a box, no fault is left behind',q.app.run('JSON.stringify(qcbWaiting(allPOs.find(p=>p.id==='+J(PO)+'),[]))'),'[]');
+    r=await undo(q,of('rework_to_barcode',1));await q.sync();s.eq('the first 4 go back to the first repair',J([r.ok,open(q)]),J([true,[[7,2]]]));
+    s.eq('the list is shorter',list().length,1);
+    r=await undo(q,of('rework_to_barcode',1));s.ok('once only',!r.ok&&/already undone/.test(r.error),J(r));
+    r=await undo(q,of('rework_to_barcode',2),'no');s.ok('a reason is needed',!r.ok&&/reason/.test(r.error));
+    const p=await person(S,'packing',{v1:true});r=await undo(p,of('rework_to_barcode',2));s.ok('not by somebody else',!r.ok&&/someone else/.test(r.error),J(r));
+    const a=await person(S,'afnan',{v1:true});r=await undo(a,of('rework_to_barcode',2));s.ok('a manager may, without a PIN',r.ok,J(r));
+    s.eq('an undo entry for each',ents(S,'rework_undo').length,3);
+    await q.sync();const st=q.app.run('JSON.stringify([qcInReworkBySize(allPOs.find(p=>p.id==='+J(PO)+')).S,_qcReworkGroups(allPOs.find(p=>p.id==='+J(PO)+'),"S").map(x=>x.open)])');s.eq('all 10 are in repair again, in every count',st,J([10,[10]]));
+  }
+  {
+    const{S,q,g}=await repairs();await fixOf(q,{size:'S',src:g,round:1,failed:2});await q.sync();await q.box(PO,'S',2);await q.sync();
+    const r=await undo(q,ents(S,'rework')[0].id);s.ok('boxed B-stock: first out of the box',!r.ok&&/already in B-stock cartons/.test(r.error),J(r));
+  }
+  {
+    const{S,q,g}=await repairs();await fixOf(q,{size:'S',src:g,round:1,fixed:2});await q.sync();await q.dispose(PO,'S',{passed:50});await q.sync();const p=await person(S,'packing',{v1:true});await p.transfer(PO,{S:52});await q.sync();
+    const r=await undo(q,ents(S,'rework')[0].id);s.ok('pieces that left for the warehouse stay',!r.ok&&/already on a stock transfer/.test(r.error),J(r));
+  }
+  {
+    const S=world({qcLog:[{id:'A1',what:'after',sizes:{S:30},at:1,by:'x'}],packingReceipts:[{size:'S',qty:80,ts:new Date(CLOCK.t).toISOString()}]}),q=await person(S,'qcteam',{v1:true});await q.dispose(PO,'S',{rafu:4,passed:27});await q.sync();const g=live(S).qcDispositions.find(x=>x.kind==='rafu').id;
+    const room=()=>q.app.run('qcsPassRoom(allPOs[0],"S")'),r0=room();let r=await fixOf(q,{size:'S',src:g,round:1,fixed:4});
+    s.ok('a dye PO: only what was counted after the dye can pass',!r.ok&&/garment dye/.test(r.msg),r.msg);
+    r=await fixOf(q,{size:'S',src:g,round:1,fixed:3,failed:1});await q.sync();const r1=room();r=await undo(q,ents(S,'rework').find(e=>e.outcome==='fixed').id);await q.sync();
+    s.eq('taking back 3 fixed gives their room back',J([r0,r1,room(),r.ok]),J([3,0,3,true]));
+  }
+
+  s.section('closing');
+  const shut=(d,S,o)=>d.go('phQcClose('+J(PO)+','+J(Object.assign({expectedRev:S.get('po_qc_recon/'+PO).rev},d.pin?{pin:d.pin()}:{},o||{}))+')'),plan=d=>JSON.parse(d.app.run('_gppPassState=()=>({ok:true});JSON.stringify((()=>{const po=allPOs.find(p=>p.id==='+J(PO)+'),rc=phQcReconcile(po,__rc,__lt,{lost:0});return qcdClosePlan(rc,session.u,qcdGate(po));})())'));
+  const data=(d,S)=>{d.app.ctx.__rc=S.get('po_qc_recon/'+PO);d.app.ctx.__lt=S.colKeys('po_qc_lots').map(k=>S.get(k));};
+  for(const[name,m,want]of[['all of them',40,'ready'],['one short, inside the old 2 %',39,'short']]){
+    const S=world(PLAIN),P={};for(const u of['qcteam','packing','shahmeer','mustafa','afnan'])P[u]=await person(S,u,{v1:true});
+    await P.qcteam.lot({S:60,M:m});for(const d of Object.values(P)){await d.sync();data(d,S);}
+    s.eq(name+': the checkers ask, the managers close',J(['qcteam','packing','shahmeer','mustafa','afnan'].map(u=>plan(P[u]).kind)),J(['blocked','blocked',want,want,want]));
+    let r=await shut(P.qcteam,S,{reason:'please close',cause:'other'});s.ok(name+': the writer refuses a checker',!r.ok&&r.code==='forbidden',J(r));
+    r=await P.qcteam.go('phQcAsk('+J(PO)+','+J({recv:60+m,want:100})+','+J({pin:P.qcteam.pin()})+')');s.ok(name+': a checker asks, by name',r.ok&&live(S).qcAsk.byName==='Haris (QC Team)',J(r));
+    for(const d of Object.values(P))await d.sync();
+    s.eq(name+': the question reaches the QC manager, the Operations Manager and the owners',J(Object.keys(P).filter(u=>P[u].app.run('phQcAskBells(allPOs,'+J(u)+').length')===1)),J(['shahmeer','mustafa','afnan']));
+    if(m===39){r=await shut(P.shahmeer,S);s.ok('short: a reason is needed',!r.ok&&/reason/.test(r.error),J(r));r=await shut(P.shahmeer,S,{reason:'one piece lost'});s.ok('and a cause',!r.ok&&/cause/i.test(r.error),J(r));}
+    r=await shut(P.shahmeer,S,m===39?{reason:'one piece lost',cause:'lost_in_line'}:{});
+    s.ok(name+': the QC manager closes, the other three are told',r.ok&&J(r.told.sort())===J(['afnan','ammar','mustafa'])&&live(S).currentStage==='completed',J(r).slice(0,300));
+  }
+  {
+    const S=world(Object.assign({},PLAIN,{work:{dye:{vendor:'Febknit'}}})),q=await person(S,'qcteam',{v1:true}),m=await person(S,'shahmeer',{v1:true});await q.lot({S:60,M:40});for(const d of[q,m]){await d.sync();data(d,S);}
+    s.eq('a dye PO that did not go to the dyer: our rule first, for both',J([plan(q).kind,plan(m).kind,!!plan(m).drop]),J(['none','ready',true]));
+    let r=await shut(m,S);s.ok('the QC manager is stopped by it',!r.ok&&r.code==='job_undone'&&/garment dye/i.test(r.error),J(r));
+    const drop=JSON.parse(m.app.run('JSON.stringify(vgpNotDone(allPOs[0],allPasses).map(j=>j.kind))'));
+    r=await shut(q,S,{drop,reason:'not needed any more'});s.ok('a checker cannot drop the job',!r.ok&&r.code==='job_undone',J(r));
+    r=await shut(m,S,{drop});s.ok('dropping it needs a reason',!r.ok&&/Write why/.test(r.error),J(r));
+    r=await shut(m,S,{drop,reason:'sold undyed'});s.ok('with a reason it closes, and the notice says so',r.ok&&S.colKeys('hrm_notifications').some(k=>/Closed without/.test(S.get(k).message)),J(r).slice(0,300));
+  }
+  {
+    const S=world(PLAIN),off=await person(S,'haris');await off.lot({S:60,M:39});const q=await person(S,'qcteam',{v1:true});await q.sync();data(q,S);
+    s.eq('a count that was open before the switch keeps its 2 %',J([S.get('po_qc_recon/'+PO).tolPct,plan(q).kind]),J([2,'ready']));
+    const r=await shut(q,S);s.ok('and closes the old way',r.ok,J(r));
+  }
+  {
+    const S=world(PLAIN),h=await person(S,'haris'),sh=await person(S,'shahmeer');await h.lot({S:60,M:39});for(const d of[h,sh]){await d.sync();data(d,S);}
+    s.eq('switch off: no PIN, 2 %, QC closes inside it, as today',J([await h.go('qcsPin()')===undefined,S.get('po_qc_recon/'+PO).tolPct,plan(h).kind,plan(sh).kind,h.app.run('qcsPinEl()')]),J([true,2,'ready','ready',null]));
+    s.ok('and no entry of the new kind',(await h.dispose(PO,'S',{rafu:2})).ok&&(await h.sync(),await fixOf(h,{size:'S',src:live(S).qcDispositions[0].id,round:1,fixed:1,failed:1})).ok&&!ents(S,'rework').length&&!live(S).qcDispositions.some(x=>x.entry||x.emp));
+  }
+
+  s.section('the PIN box');
+  {
+    const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),c=q.app.ctx,dom=domkit.install(c),kept={},calls=[];q.app.run('_qcsHeld=null');
+    c.localStorage={getItem:k=>k in kept?kept[k]:null,setItem(k,v){kept[k]=String(v);},removeItem(k){delete kept[k];}};c.auth={currentUser:{getIdToken:async()=>'tok'}};
+    let answer=null;c.fetch=async(u,o)=>{calls.push([u,JSON.parse(o.body)]);if(answer==='down')throw new Error('net 4321');return{json:async()=>answer};};
+    const el=id=>c.document.getElementById(id),key=()=>{const e=el('qcs-pin-in');return e;},type=async v=>{key().value=v;dom.click(el('qcs-pin-ok'));await sleep();await sleep();};
+    let got='?';const ask=()=>{got='?';q.go('qcsPin()').then(r=>{got=r;});return sleep();};
+    await ask();s.eq('the box lists the people of this login',J(dom.all(el('qcs-pin-who'),n=>n.tagName==='OPTION').map(o=>o.textContent)),J(['Haris','Rida','Usman','Shahmeer']));
+    el('qcs-pin-who').value='EMP-PLACEHOLDER-haris';
+    await type('12');s.ok('too short: not even asked',!calls.length&&/4 to 6 digits/.test(el('qcs-pin-say').textContent));
+    answer={ok:false,error:'Wrong PIN.',code:'wrong'};await type('4321');s.ok('a wrong PIN: said, the field is empty, the box stays',got==='?'&&/Wrong PIN/.test(el('qcs-pin-say').textContent)&&key().value==='');
+    answer={ok:false,error:'This PIN is locked. Ask the QC manager.',code:'locked'};await type('4321');s.ok('locked: said',/locked/.test(el('qcs-pin-say').textContent));
+    answer='down';await type('4321');s.ok('no answer: said, without what was typed',/no answer/.test(el('qcs-pin-say').textContent)&&!/4321/.test(el('qcs-pin').textContent));
+    const st=stamp('qcteam');answer={ok:true,stamp:st.stamp,expiresAt:CLOCK.t+300000};await type('4321');
+    s.ok('right: the stamp comes back and the box is gone',J(got)===J(st)&&!el('qcs-pin'),J(got));
+    s.ok('the function gets verify, the person and the sign-in',calls[0][0]==='/.netlify/functions/qc-pin'&&calls[0][1].action==='verify'&&calls[0][1].idToken==='tok'&&calls[0][1].employeeId===st.employeeId);
+    s.ok('the PIN is kept nowhere: not in memory, the device, a notice or the log',![q.app.run('JSON.stringify(_qcsHeld)'),J(kept),J(q.app.state.toasts),q.app.run('JSON.stringify(__act)'),J([...S.docs.values()])].some(t=>/4321/.test(t)));
+    const n=calls.length;await ask();s.ok('the next save within its 5 minutes does not ask',J(got)===J(st)&&calls.length===n);
+    s.ok('and the page says who is saving',/Saving as Haris/.test(q.app.run('qcsPinEl()').textContent));
+    CLOCK.t+=400000;await ask();s.ok('later it asks again',!!el('qcs-pin')&&got==='?');
+    dom.click(dom.all(el('qcs-pin'),x=>x.textContent==='Cancel'&&x.tagName==='BUTTON')[0]);await sleep();s.ok('cancel: no stamp',got===null&&!el('qcs-pin'));
+    const r=q.go('qcsSave('+J(PO)+',{id:"QF-1",what:"lotdone",have:1,want:2,why:"x"})');await sleep();dom.click(dom.all(el('qcs-pin'),x=>x.textContent==='Cancel'&&x.tagName==='BUTTON')[0]);s.ok('a save without a PIN saves nothing',(await r).code==='pin'&&!live(S).qcLog);
+    c.qcv1PinCheck=async()=>({employeeId:'E',stamp:'S'});await ask();s.eq('a box of QC flow v1 itself is used first',J(got),J({employeeId:'E',stamp:'S'}));
+  }
+  {
+    const S=world(PLAIN),q=await person(S,'qcteam',{v1:true}),old=stamp('qcteam',{exp:CLOCK.t-1000});
+    let r=await q.lot({S:5},null,{pin:old});s.ok('a stamp that ran out is refused',!r.ok&&r.code==='pin'&&!S.colKeys('po_qc_lots').length,J(r));
+    r=await q.lot({S:5},null,{pin:stamp('qcteam',{station:'packing'})});s.ok('so is one of another login',!r.ok&&r.code==='pin',J(r));
+    const h=await person(S,'haris',{v1:true});domkit.install(h.app.ctx);
+    s.ok('a personal QC login has nobody in the list of QC flow v1: it is told so and cannot save',await h.go('qcsPin()')===null&&/Nobody on the QC list/.test(h.toast()),h.toast());
+  }
+
+  s.section('each guard taken out once: a check must fail');
+  {
+    const mut={'js/qc-steps.js':[["&&isRes(x)&&roundOf(x)===2)","&&isRes(x)&&x.round===2)"]]},S=world(PLAIN),q=await person(S,'qcteam',{v1:true,mut});await q.lot({S:60,M:40});await q.sync();await q.dispose(PO,'S',{rafu:3});await q.sync();const g=live(S).qcDispositions[0].id;
+    await fixOf(q,{size:'S',src:g,round:1,again:3});await q.sync();await fixOf(q,{size:'S',src:g,round:2,fixed:3});await q.sync();await undo(q,ents(S,'rework')[0].id);await q.sync();
+    s.ok('without the round of a taken-back row a third repair slips in',open(q)[0][0]>0,J(open(q)));
+  }
+  return s;
+};

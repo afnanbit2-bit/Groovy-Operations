@@ -656,7 +656,8 @@ window.qcCalcRemain=function(pending){
   if(el){el.textContent=rem;el.style.color=rem<0?'#dc2626':rem===0?'#16a34a':'#b45309';}
   if(btn){btn.disabled=(sum<=0||rem<0);btn.style.opacity=(sum<=0||rem<0)?'.5':'1';}
 };
-window.qcRecord=async function(fbKey){
+window.qcRecord=async function(fbKey,opts){
+  opts=opts||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} from netlify/functions/qc-pin.js; the screen passes it once it asks for the PIN
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return;}
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return;}
@@ -680,18 +681,20 @@ window.qcRecord=async function(fbKey){
     await _qcTx(async tx=>{
       merged=null;already=false;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
+      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(live,session.u,opts.pin,now):null;   // QC flow v1: the sort is stamped with the person who did it
+      if(sg&&sg.error)throw _qcRefusal(sg.error);
       const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
       const pend=Math.min(qcPendingBySize(live)[size]||0,qcPendingTotal(live));
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const dyeNo=live.flow===2&&live.work&&live.work.dye?qcsPassStop(live,size,entries.filter(e=>e.kind==='passed').reduce((a,e)=>a+e.qty,0)):'';if(dyeNo)throw _qcRefusal(dyeNo);   // garment dye: only what was counted after it can pass (js/qc-steps.js)
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp,live.flow===2&&faults[e.kind]?{faults:faults[e.kind]}:{}));
+      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},live.flow===2&&faults[e.kind]?{faults:faults[e.kind]}:{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
       const patch={qcDispositions:merged};
       if(eref){
         const buckets={};entries.forEach(e=>{buckets[e.kind]=e.qty;});
-        const eb=qcwBuild(fbKey,live,{u:session.u,name:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum});
+        const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum,note:sg&&sg.tag?sg.tag:undefined});
         if(eb.error)throw _qcRefusal(eb.error);
         entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;
         tx.set(eref,eb.data);
@@ -762,25 +765,35 @@ window.qcResolveRework=async function(fbKey,dest,opts){
   if(qty+again<=0){showToast('Enter a quantity.',true);return;}
   const from=opts.from&&_QC_RW_BUCKETS.indexOf(opts.from)>-1?opts.from:'';
   if(opts.from&&!from){showToast('Pick rafu, cleaning or alteration.',true);return;}
+  const parts=opts.src&&typeof qcbV1Parts==='function'?qcbV1Parts(po,session.u,opts,opts.opId=opts.opId||'RWR-'+Date.now()+'-'+_qcRand4()):null;   // a repair of one group with QC flow v1 on: one entry per outcome (js/qc-bstock.js; switch off = null)
+  if(parts&&parts.error){showToast(parts.error,true);return;}
+  const v1=!opts.src&&typeof qcv1Rework==='function'?qcv1Rework(po,session.u,{fixed,failed,fault:opts.fault,pin:opts.pin,note:opts.note,opId:opts.opId}):null;   // QC flow v1 (switch off = null)
+  if(v1&&v1.error){showToast(v1.error,true);return;}
   if(_qcOfflineRefused())return;
   const bkey='rework:'+fbKey+':'+size+':'+(opts.opId||((opts.src||from)+'/'+(opts.round||1)+'/'+fixed+'/'+failed+'/'+again));if(!_qcBusyStart(bkey))return;   // a second press of the SAME entry while it saves does nothing
   try{
     const poRef=doc(db,'pos',fbKey),now=Date.now(),ts=new Date(now).toISOString();
     const entryId=opts.opId||('RWR-'+now+'-'+_qcRand4());
-    let merged=null,already=false,log=null;
+    let merged=null,already=false,log=null,entryCount=null;
     await _qcTx(async tx=>{
-      merged=null;already=false;log=null;
+      merged=null;already=false;log=null;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
       const have=Array.isArray(live.qcDispositions)?live.qcDispositions:[];
       const logNow=Array.isArray(live.qcLog)?live.qcLog:[];
       if(opts.opId&&(have.some(e=>e&&e.dispId===opts.opId)||logNow.some(e=>e&&e.id===opts.opId))){already=true;return;}
       if(opts.src){
-        const b=qcbBackBuild(live,{src:opts.src,round:opts.round,size,fixed,failed,again,faults:opts.faults,entryId,ts,by:session.name,u:session.u,now,stamp:_qcRowStamp(live,now)});
-        if(b.error)throw _qcRefusal(b.error);
+        const q={src:opts.src,round:opts.round,size,fixed,failed,again,faults:opts.faults,entryId,ts,by:parts&&parts.who.byName||session.name,u:session.u,now,stamp:_qcRowStamp(live,now)};
+        const b=qcbBackBuild(live,q);if(b.error)throw _qcRefusal(b.error);
+        const two=parts&&parts.list.length?qcbV1Build(live,fbKey,parts,q):null;if(two){if(two.error)throw _qcRefusal(two.error);b.rows=two.rows;}   // QC flow v1: one 'rework' entry for each outcome, in this transaction
         const no=qcsPassStop(live,size,fixed);if(no)throw _qcRefusal(no);   // garment dye: a repaired piece passes only after the count behind the dye
         const patch={};
         if(b.rows.length)patch.qcDispositions=merged=have.concat(b.rows);
-        if(b.log)patch.qcLog=log=logNow.concat([b.log]);
+        if(b.log)patch.qcLog=log=logNow.concat([parts&&parts.who.employeeId?Object.assign(b.log,{emp:parts.who.employeeId}):b.log]);
+        if(two){
+          for(const d of two.docs){const ex=await tx.get(doc(db,'po_qc_entries',d.id));if(ex&&typeof ex.exists==='function'&&ex.exists())throw _qcRefusal('That repair was recorded already. Nothing was added twice.');}
+          two.docs.forEach(d=>tx.set(doc(db,'po_qc_entries',d.id),d.data));
+          patch.qcEntryCount=entryCount=qcwNextCount(live);
+        }
         tx.update(poRef,patch);
         return;
       }
@@ -789,13 +802,20 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
       const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);
       if(qty>avail)throw _qcRefusal(`Only ${avail} pcs of size ${size}${from?' ('+(from==='washing'?'cleaning':from)+')':''} are in rework now (you entered ${qty}).${_qcLastBy(live.qcDispositions)}`);
-      const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,session.name,_qcRowStamp(live,now));
+      const rows=_qcReworkRows(groups,from,fixed,failed,entryId,size,ts,v1&&v1.byName?v1.byName:session.name,Object.assign(_qcRowStamp(live,now),v1?qcv1RowExtra(v1):{}));
       if(rows.reduce((a,r)=>a+r.qty,0)!==qty)throw _qcRefusal(`Only part of those ${qty} pcs of size ${size} can be traced to a rework batch. Nothing was saved. Reload and try again.`);
       merged=have.concat(rows);
-      tx.update(poRef,{qcDispositions:merged});
+      const patch={qcDispositions:merged};
+      if(v1){   // QC flow v1: ONE rework entry in the same transaction, bound to qcEntryCount + 1
+        const eb=qcv1ReworkDoc(fbKey,live,entryId,v1,now,size,qty);if(eb.error)throw _qcRefusal(eb.error);
+        const eref=doc(db,'po_qc_entries',eb.id),ex=await tx.get(eref);
+        if(ex&&typeof ex.exists==='function'&&ex.exists())throw _qcRefusal('That rework entry was recorded already. Nothing was added twice.');
+        entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;tx.set(eref,eb.data);
+      }
+      tx.update(poRef,patch);
     });
     if(already){showToast('Already saved: that rework entry was recorded a moment ago. Nothing was added twice.');return true;}
-    _qcPatchPo(fbKey,Object.assign({},merged?{qcDispositions:merged}:{},log?{qcLog:log}:{}));
+    _qcPatchPo(fbKey,Object.assign({},merged?{qcDispositions:merged}:{},log?{qcLog:log}:{},entryCount===null?{}:{qcEntryCount:entryCount}));
     const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?' ('+from+')':''}`:`${qty} → ${fixed?'barcode':'bstock'}`;
     if(qty)await logActivity('QC rework resolved',`${po.id} ${size} — ${detail} by ${session.name}`).catch(()=>{});
     if(again)await logActivity('QC repair again',`${po.id} ${size}×${again} by ${session.name}`).catch(()=>{});
