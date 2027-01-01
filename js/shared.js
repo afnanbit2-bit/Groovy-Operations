@@ -999,25 +999,6 @@ function _salesTeamNavHTML(groups){
     </div>`;
 }
 
-// ── Master Accounts ▸ (Sept 2026) ──
-// Afnan and Ammar only (maNavItems() in js/master-accounts.js, which loads
-// AFTER this file — hence typeof, failing CLOSED). Labelled "Master
-// Accounts" because the Store section already carries an "Accounts" item.
-function _maNavSectionHTML(){
-  const items=typeof maNavItems==='function'?maNavItems():[];
-  if(!items.length)return'';
-  const open=String(currentPage||'').startsWith('ma-');
-  const h=items.length*40+8;
-  return`
-    <div class="nav-divider"></div>
-    <div class="nav-item" id="nav-ma-toggle" onclick="window.toggleMaNav()" style="display:flex;justify-content:space-between;align-items:center">
-      <span>Master Accounts</span><span id="ma-nav-arrow" style="font-size:11px;transition:transform .2s">${open?'▾':'▸'}</span>
-    </div>
-    <div id="ma-subnav" data-h="${h}" style="overflow:hidden;transition:max-height .2s;max-height:${open?h+'px':'0'}">
-      ${items.map(i=>`<div class="nav-item" id="nav-${i.id}" onclick="window.showPage('${i.id}')" style="padding-left:22px;font-size:13px">${i.label.replace(/&/g,'&amp;')}</div>`).join('')}
-    </div>`;
-}
-
 // ── Auth ──
 /* ── Creative Hub staged rollout (Sept 2026) ───────────────────────────
    ONE list, six call sites. Notes + Mood Boards are gated by USERNAME — not
@@ -1252,7 +1233,6 @@ function buildNav(){
   const storeSubItems=[];
   if(!isWorker&&!isViewer){
     storeSubItems.push({id:'store-dashboard',label:'Dashboard'});
-    if(typeof _canViewCash==='function'&&_canViewCash())storeSubItems.push({id:'acct-ledger',label:'Accounts'});
     storeSubItems.push({id:'store-inventory',label:'Inventory'});
     storeSubItems.push({id:'store-receive',label:'Receive Stock'});
     storeSubItems.push({id:'store-issue',label:'Issue Stock'});
@@ -1296,7 +1276,7 @@ function buildNav(){
 
   const salesNav=_salesTeamNavHTML(_salesTeamGroups());
 
-  document.getElementById('sidebar').innerHTML=mainNav+_maNavSectionHTML()+salesNav+printNav+storeNav+hrmNav;
+  document.getElementById('sidebar').innerHTML=mainNav+(typeof acnNavHTML==='function'?acnNavHTML():'')+salesNav+printNav+storeNav+hrmNav;
   // ── Mobile bottom nav: 5-button "More" pattern (3 buttons for workers) ──
   _renderMobNav({isOwner,isWorker,isViewer,isStore,om,canPO,printItems,storeSubItems,mainItems});
 }
@@ -1484,7 +1464,7 @@ function _updateMobNavActive(pageId){
     'store-dashboard':'more','store-inventory':'more','store-receive':'more','store-issue':'more','store-log':'more','store-analytics':'more','store-templates':'more','po-issue-list':'more','po-issue-detail':'more','po-edit-inbox':'more','acct-ledger':'more','acct-vendors':'more','acct-vendor':'more','acct-category':'more','acct-runner':'more','acct-consumables':'more','acct-review':'more',
     'activity':'more','monitor':'more','users':'more','bug-tracker':'more','shopify-intel':'more','fulfillment':'more','library':'more','prod-ops':'more','project-denim':'more','qc-dept':'more','order-lookup':'more',
     'mkt-creators':'more','mkt-dispatches':'more','mkt-paid-pr':'more','mkt-reports':'more','mkt-import':'more',
-    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more',
+    'ma-overview':'more','ma-money':'more','ma-holder':'more','ma-in':'more','ma-out':'more','ma-parties':'more','ma-party':'more','ma-ledger':'more','ma-close':'more','vendor-accounts':'more','accounts':'more',
     'creative-hub':'more','notes':'more','note-detail':'more','boards':'more','boards-all':'more','board-canvas':'more',
     // The Board: on the owner/manager phone nav it lives behind More; the
     // designer has direct buttons, which _updateMobNavActive matches first.
@@ -1522,19 +1502,6 @@ window.toggleSalesNav=function(){
   const open=sub.style.maxHeight!=='0px'&&sub.style.maxHeight!=='0';
   sub.style.maxHeight=open?'0':((sub.dataset&&sub.dataset.h)||300)+'px';
   if(arrow)arrow.textContent=open?'▸':'▾';
-};
-window.toggleMaNav=function(){
-  const sub=document.getElementById('ma-subnav');
-  const arrow=document.getElementById('ma-nav-arrow');
-  if(!sub)return;
-  const open=sub.style.maxHeight!=='0px'&&sub.style.maxHeight!=='0';
-  sub.style.maxHeight=open?'0':((sub.dataset&&sub.dataset.h)||300)+'px';
-  if(arrow)arrow.textContent=open?'▸':'▾';
-};
-// Mobile: "Master Accounts ›" in the owner More sheet opens its pages.
-window.openMaSheet=function(){
-  const items=(typeof maNavItems==='function'?maNavItems():[]).map(i=>({iconName:'money',label:i.label,pageId:i.id}));
-  window.openMobSheet('Master Accounts',items);
 };
 // Mobile: "The Sales Team ›" in the More sheet opens every sub-area's pages.
 window.openSalesSheet=function(){
@@ -1630,7 +1597,7 @@ window.openMoreSheet=function(){
   if(typeof pdCanSee==='function'&&pdCanSee())items.push({label:'Project Denim',pageId:'project-denim'}); // no icon — see buildNav()
   if(om)items.push({iconName:'activity',label:'Courier Performance',pageId:'fulfillment'});
   if(typeof olkCanSee==='function'&&olkCanSee())items.push({iconName:'list',label:'Order Lookup',pageId:'order-lookup'});   // Support order lookup (flagged)
-  if(typeof maNavItems==='function'&&maNavItems().length)items.push({iconName:'money',label:'Master Accounts ›',onClick:'window.openMaSheet()'});
+  if(typeof acnMoreItems==='function')items.push(...acnMoreItems());   // the one entry of js/accounts.js
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
   if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
@@ -1658,7 +1625,6 @@ window.openStoreSubSheet=function(){
     {iconName:'tray',label:'Issue Stock',pageId:'store-issue'},
     {iconName:'activity',label:'Stock Log',pageId:'store-log'}
   ];
-  if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
   items.push(
     {iconName:'activity',label:'Analytics',pageId:'store-analytics'},
     {iconName:'list',label:'Trim Templates',pageId:'store-templates'},
@@ -1672,7 +1638,7 @@ window.openStoreSubSheet=function(){
 window.openStoreMoreSheet=function(){
   const items=[];
   if(_canSeeGatePass())items.push({iconName:'door',label:'Gate Pass',pageId:'gatepass'});
-  if(typeof _canViewCash==='function'&&_canViewCash())items.push({iconName:'activity',label:'Accounts',pageId:'acct-ledger'});
+  if(typeof acnMoreItems==='function')items.push(...acnMoreItems());
   if(typeof plibCanSee==='function'&&plibCanSee())items.push({iconName:'list',label:'Product Library',pageId:'library'});   // Raees looks after the trims there
   items.push(
     {iconName:'activity',label:'Stock Log',pageId:'store-log'},
@@ -1771,18 +1737,14 @@ window.showPage=async function(id){
   document.getElementById('nav-'+id)?.classList.add('on');
   if(_CREATIVE_HUB_PAGES.indexOf(id)>-1)document.getElementById('nav-creative-hub')?.classList.add('on');
   document.getElementById('mobnav-'+id)?.classList.add('on');
+  if(typeof acnShow==='function')acnShow(id);   // the bar of Accounts: there on its pages, gone on every other (js/accounts.js)
   if(typeof _updateMobNavActive==='function')_updateMobNavActive(id);
   if(typeof closeMobSheet==='function')window.closeMobSheet();
   // Auto-open dropdowns when navigating to sub-pages
-  if(id.startsWith('store-')||id.startsWith('acct-')||id.startsWith('po-issue-')||id==='po-edit-inbox'){
+  if(id.startsWith('store-')||id.startsWith('po-issue-')||id==='po-edit-inbox'){
     const sub=document.getElementById('store-subnav');
     const arrow=document.getElementById('store-nav-arrow');
     if(sub&&sub.style.maxHeight==='0px'){sub.style.maxHeight='300px';if(arrow)arrow.textContent='▾';}
-  }
-  if(id.startsWith('ma-')){
-    const sub=document.getElementById('ma-subnav');
-    const arrow=document.getElementById('ma-nav-arrow');
-    if(sub&&sub.style.maxHeight==='0px'){sub.style.maxHeight=((sub.dataset&&sub.dataset.h)||300)+'px';if(arrow)arrow.textContent='▾';}
   }
   if(id.startsWith('mkt-')){
     const sub=document.getElementById('sales-subnav');
@@ -1823,6 +1785,8 @@ function renderPage(id){
   else if(id==='fabric-inventory'){_fabInvDrillKey=null;m.innerHTML=renderFabricPage();window.switchFabTab('stock');}
   else if(id==='packing')m.innerHTML=renderPacking();
   else if(id==='order-lookup'){if(typeof olkRenderPage==='function')olkRenderPage(m);else m.textContent='';}   // Support order lookup (js/order-lookup.js: typeof, fails closed)
+  else if(id==='accounts'){if(typeof acnRenderPage==='function')acnRenderPage(m);else m.textContent='';}   // Accounts > Overview (js/accounts.js)
+  else if(id==='vendor-accounts'){if(typeof vnaRenderPage==='function')vnaRenderPage(m);else m.textContent='';}   // Accounts > Vendors (js/vendor-accounts.js)
   else if(id==='library'){if(typeof plibRenderPage==='function')plibRenderPage(m);else m.textContent='';}   // Product Library (js/product-library.js)
   else if(id==='qc-dept'){if(typeof qcdRenderPage==='function')qcdRenderPage(m);else m.textContent='';}   // QC Department (js/qc-dept.js, loads after this file: typeof, fails closed)
   else if(id==='qc-disposition')m.innerHTML=renderQCDisposition();
@@ -1937,6 +1901,8 @@ function renderPage(id){
 const BUG_PAGE_NAMES={
   'qc-dept':'QC Department',
   'order-lookup':'Order Lookup',
+  'accounts':'Accounts, Overview',
+  'vendor-accounts':'Accounts, Vendors',
   'dashboard':'Dashboard',
   'po-create':'New PO',
   'po-registry':'PO Registry',

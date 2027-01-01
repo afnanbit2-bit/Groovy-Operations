@@ -96,6 +96,7 @@
     "netlify/functions/shopify-order-refresh-now-background.js": {"afnan": 1, "ammar": 1},
     "netlify/functions/shopify-sync-repair-background.js": {"afnan": 1, "ammar": 1},
     "netlify/functions/shopify-sync-watchdog-background.js": {"afnan": 1, "ammar": 1},
+    "netlify/functions/vendor-proof.js": {"mustafa": 1},
     "netlify/lib/bridge-core.js": {"afnan": 1, "ammar": 1, "claude": 1, "mustafa": 1, "sami": 1, "umair": 1},
     "netlify/lib/hrm-gate.mjs": {"claude": 1},
     "netlify/lib/ma-server.js": {"afnan": 1, "ammar": 1},

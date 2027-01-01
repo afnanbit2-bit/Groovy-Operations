@@ -103,7 +103,7 @@
 /js/master-accounts.js Master Accounts' pages (ma-*), Afnan and Ammar
                      only (M2 added Money in ▸ Couriers, `ma-in`). Loaded
                      LAST. See "Master Accounts" and "Master Accounts — M2".
-/netlify/lib/ma-server.js  shared server code for ma-attach / ma-share /
+/netlify/lib/ma-server.js  shared server code for ma-attach / ma-share / vendor-proof /
                      ma-backup and the rollup (bundled, not an endpoint).
 /netlify/functions/ma-rollup-background.js  Master Accounts' nightly courier
                      rollup (M2, `45 3 * * *` UTC): PostEx parcels → `ma_cpr`

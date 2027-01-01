@@ -57,8 +57,10 @@
 <link rel="stylesheet" href="/assets/vendor/flatpickr-4.6.13.min.css">
 <link rel="stylesheet" href="/css/main.css?v=20270101v620main">
 <link rel="stylesheet" href="/css/workbench.css?v=20261231v591workbench">
-<link rel="stylesheet" href="/css/grvy-studio.css?v=20261231v602grvystudio">
+<link rel="stylesheet" href="/css/grvy-studio.css?v=20270101v627grvystudio">
 <link rel="stylesheet" href="/css/stitching.css?v=20270101v626stitching">
+<link rel="stylesheet" href="/css/vendor-accounts.css?v=20261231v614">
+<link rel="stylesheet" href="/css/accounts.css?v=20261231v614">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
 <script>try{if(window.__gvThemeDark)document.querySelector('meta[name="theme-color"]').setAttribute('content','#0E0E10');}catch(e){}</script>
@@ -273,6 +275,7 @@ if('serviceWorker' in navigator){
   </div>
   <div class="app-body">
     <div id="sidebar"></div>
+    <div id="acn-bar" class="grvy-studio acn-bar" hidden></div>
     <div id="main-content"></div>
   </div>
   <div id="mob-nav"></div>
@@ -340,11 +343,11 @@ window.__vendorFallback=function(url){
 <script src="/js/diagnostics.js?v=20260917type"></script>
 <script src="/js/env.js?v=20260929qa"></script>
 <script src="/js/hrm-db.js?v=20261223hdb1"></script>
-<script src="/js/shared.js?v=20270101v626shared"></script>
-<script src="/js/print-engine.js?v=20270101v620printengine"></script>
+<script src="/js/shared.js?v=20270101v627shared"></script>
+<script src="/js/print-engine.js?v=20270101v627printengine"></script>
 <script src="/js/auth.js?v=20261231v602authshell"></script>
 <script src="/js/actas.js?v=20261219aa2"></script>
-<script src="/js/pos.js?v=20261231v605poshold"></script>
+<script src="/js/pos.js?v=20261231v616pos"></script>
 <script src="/js/po-print.js?v=20261231v597poprint"></script>
 <script src="/js/por-core.js?v=20270101v626porcore"></script>
 <script src="/js/po-registry.js?v=20270101v626poregistry"></script>
@@ -373,8 +376,8 @@ window.__vendorFallback=function(url){
 <script src="/js/gvd-core.js?v=20261230gvdstore"></script>
 <script src="/js/store.js?v=20261230v599twodoors"></script>
 <script src="/js/acct-view.js?v=20261231v608acctview"></script>
-<script src="/js/store-accounts.js?v=20261231v608storeaccounts"></script>
-<script src="/js/gatepass.js?v=20270101v619gatepass"></script>
+<script src="/js/store-accounts.js?v=20261231v618"></script>
+<script src="/js/gatepass.js?v=20270101v627gatepass"></script>
 <script src="/js/gp-core.js?v=20261231v558gpcore"></script>
 <script src="/js/gp-parties.js?v=20261229v583gpparties"></script>
 <script src="/js/gp-load.js?v=20261229m7gpload"></script>
@@ -383,7 +386,7 @@ window.__vendorFallback=function(url){
 <script src="/js/gp-reports.js?v=20261229v583gpreports"></script>
 <script src="/js/gp-extras.js?v=20261230v554gpextras"></script>
 <script src="/js/fabric.js?v=20261229v583fabric"></script>
-<script src="/js/vendor-pass.js?v=20270101v619vendorpass"></script>
+<script src="/js/vendor-pass.js?v=20270101v627vendorpass"></script>
 <script src="/js/qc-steps.js?v=20270101v623qcsteps"></script>
 <script src="/js/scan-box.js?v=20270101v626scanbox"></script>
 <script src="/js/piece-weekly.js?v=20261208peb"></script>
@@ -401,7 +404,13 @@ window.__vendorFallback=function(url){
 <script src="/js/marketing.js?v=20261231v607marketing"></script>
 <script src="/js/theboard.js?v=20261226ptnp"></script>
 <script src="/js/ma-core.js?v=20260930v268"></script>
-<script src="/js/master-accounts.js?v=20261231v612maopen"></script>
+<script src="/js/vendor-accounts-core.js?v=20261231v618"></script>
+<script src="/js/vendor-invoices.js?v=20261231v611"></script>
+<script src="/js/vendor-accounts-data.js?v=20261231v618"></script>
+<script src="/js/vendor-accounts.js?v=20261231v618"></script>
+<script src="/js/vendor-accounts-views.js?v=20261231v611"></script>
+<script src="/js/master-accounts.js?v=20270101v619"></script>
+<script src="/js/accounts.js?v=20270101v619"></script>
 <script src="/js/prod-backup.js?v=20261226ptnq"></script>
 <script src="/js/ph-core.js?v=20261231v555phcore"></script>
 <script src="/js/qc-flow.js?v=20270101v624qcflow"></script>
@@ -454,7 +463,7 @@ window.__vendorFallback=function(url){
 <script src="/js/pdv2-chat.js?v=20261218pdv2p9c"></script>
 <script src="/js/warehouse-returns.js?v=20261231v610wrtsave"></script>
 <script src="/js/product-library.js?v=20261231whrlibrary"></script>
-<script src="/js/product-library-edit.js?v=20261228sublibedit"></script>
+<script src="/js/product-library-edit.js?v=20261230v599plibedit"></script>
 <script src="/js/product-library-new.js?v=20261227plfill"></script>
 <script src="/js/product-library-trims.js?v=20261230gvdstore"></script>
 <script src="/js/product-library-load.js?v=20261226ptnu"></script>
@@ -468,7 +477,7 @@ window.__vendorFallback=function(url){
 <script src="/js/stock-money-calc.js?v=20261226mncalc"></script>
 <script src="/js/stock-money.js?v=20261228laymoney"></script>
 <script src="/js/gvd-io.js?v=20261228gvdio"></script>
-<script src="/js/po-work-core.js?v=20261231v597poworkcore"></script>
+<script src="/js/po-work-core.js?v=20261231v607"></script>
 <script src="/js/po-new.js?v=20261231v597ponew"></script>
 <script src="/js/po-outside.js?v=20261231v599pooutside"></script>
 <script src="/js/po-suggest.js?v=20261228laysuggest"></script>

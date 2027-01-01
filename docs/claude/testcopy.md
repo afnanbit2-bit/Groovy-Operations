@@ -127,7 +127,7 @@ account made fresh at each start** (valid shape, belongs to nobody, never writte
 `disabled in test copy`; no live credential exists in the process.
 
 * **Runs (verified by calling it):** `signup-status`, `signup-request`, `signup-activate`, `signup-admin`, `act-as`, `hrm-session`,
-  `admin-reset-password`/`admin-rename-display`/`admin-seed-profiles`/`board-seed`/`denim-ledger-redact`/`ma-attach`/`ma-share`/`passkey`
+  `admin-reset-password`/`admin-rename-display`/`admin-seed-profiles`/`board-seed`/`denim-ledger-redact`/`ma-attach`/`ma-share`/`passkey`/`vendor-proof`
   (they answer 400/401/403 without a token, as live does), `board-reminder`, `marketing-code-rollup`, `shopify-weekly-close`,
   `shopify-article-rollup-*`, `ma-rollup-*`, `denim-ledger-sync-*` (read the emulator; ledger writes need `DENIM_LEDGER_WRITE`, unset).
   Background functions answer 202 at once and run on.
