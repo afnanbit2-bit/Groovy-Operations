@@ -75,6 +75,7 @@
     "js/qc-confirms.js": {"afnan": 1, "ammar": 1, "mustafa": 1},
     "js/qc-datacheck.js": {"afnan": 1, "ammar": 1, "claude": 1, "mustafa": 1},
     "js/qc-dept.js": {"afnan": 1, "ammar": 1, "claude": 1, "faizan": 1, "haris": 1, "mustafa": 1, "packing": 5, "qcteam": 1, "shahmeer": 1},
+    "js/qc-flow-recv.js": {"umair": 1},
     "js/receive-core.js": {"fawad": 1, "umair": 1},
     "js/shared.js": {"abbas": 2, "afnan": 1, "ammar": 3, "asghar": 3, "claude": 1, "daniyal": 1, "haris": 5, "kashif": 1, "mustafa": 3, "packing": 7, "sami": 1, "shahmeer": 4, "waqas": 3, "zohaib": 3},
     "js/shopify.js": {"afnan": 3, "ammar": 2, "daniyal": 12, "mustafa": 18, "raees": 11, "saim": 4, "sami": 1, "umair": 1},

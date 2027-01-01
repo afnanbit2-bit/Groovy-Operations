@@ -2147,3 +2147,11 @@
 - Tests: new tests/qc-stations-accounts.test.js (35); updated name-guard(+allow json, NOT_A_PERSON 'qc','packing'), qc-writer-roles, qa-look-everywhere, qc-dept-retire, qc-dept-shell, qc-v1-roles, qc-v1-review-leads; e2e step 7i now signs in with the committed rows (nothing injected) and drives the real nav/pages.
 - Gotcha: reverting the commit also reverts the sw.js / index.html stamps: bump CACHE_VERSION again after a revert.
 - 1 Jan 2027: tests/project-denim-roles.test.js sliced _authRestoreDecision without authStationOff (test sandbox only; js/auth.js unchanged, typeof-guarded); slice now includes AUTH_QC_STATIONS + authStationOff. Full suite 48676 assertions pass.
+
+## QC flow: Fulfilment receiving count, PURE LOGIC only (2 Jan 2027, branch claude/project-thread-ivken1) - NOT wired
+- js/qc-flow-recv.js (qcfr/QCFR_; after qc-v1-pin.js in index.html, sw.js precache): qcfrCount, qcfrReasonOk, qcfrCanCount (umair + owners), qcfrCanClose (calls qcfNextCloser), qcfrBuildCount, qcfrBuildClose, qcfrVoid, qcfrState/qcfrStateInfo (derived; stock_transfers.status stays 'booked'), qcfrOpen. No screen calls it; switch qcFlowV1 irrelevant.
+- Record lines {a:productCode,z:size,booked,counted}; close/void point at a count by `of`=by@at. Two live counts: latest wins, `conflict` flag if lines differ.
+- Planned storage (zero rules change, NOT built): count -> warehouse_receipts with poRef=STN id; close/void fields on stock_transfers via the existing rule.
+- Weaknesses to list for owner: client-side authority only; count docs not tied to a PIN stamp; `of` key by@at collides if same person saves twice in one ms; a close does not stop a later recount (state rederived); void/close stored on the STN need the existing rule to allow those keys (unchecked).
+- Test: tests/qc-v1-recv.test.js (53). sw.js v630 (main v621).
+- name-guard: tests/name-guard-allow.json inCode "js/qc-flow-recv.js": {"umair":1} added by hand (the fulfilment receiver login, as js/bridge.js, receive-core.js).
