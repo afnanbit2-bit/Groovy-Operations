@@ -37,7 +37,7 @@ function _qcrwActor(o){
 function _qcrwOn(u){
   if(typeof qcv1On==='function'&&qcv1On(u))return true;
   const k=typeof u==='string'?u.trim().toLowerCase().replace(/@groovy\.op$/,''):'';
-  return k==='umair'&&typeof QCV1_ALL!=='undefined'&&(QCV1_ALL===true||(typeof QCV1_USERS!=='undefined'&&QCV1_USERS.indexOf(k)>-1));
+  return k===QCFR_RECEIVER&&typeof QCV1_ALL!=='undefined'&&(QCV1_ALL===true||(typeof QCV1_USERS!=='undefined'&&QCV1_USERS.indexOf(k)>-1));
 }
 // The time of a save: opts.now, else the HRM server-synced clock (js/hrm.js hrmServerNow, the Date header of a same-origin HEAD), else the PC clock. Whole milliseconds.
 function _qcrwNow(u,o){
@@ -118,7 +118,7 @@ async function qcrwCount(stnId,counts,reason,opts){
   const g=await _qcrwGate(stnId,o);if(g.ok===false)return g;
   const a=g.a;
   if(typeof qcfrCanCount!=='function'||!qcfrCanCount(a.u))return _qcrwFail('forbidden','Only Fulfilment and the owners count received transfers.');
-  const counter=typeof o.counter==='string'&&o.counter?o.counter:(String(a.u).toLowerCase()==='umair'?'Umair':'');
+  const counter=typeof o.counter==='string'&&o.counter?o.counter:(String(a.u).toLowerCase()===QCFR_RECEIVER?(typeof WHR_COUNTERS!=='undefined'?WHR_COUNTERS[0]:''):'');
   if(typeof WHR_COUNTERS!=='undefined'&&WHR_COUNTERS.indexOf(counter)<0)return _qcrwFail('invalid','Say who counted: '+(typeof WHR_COUNTERS!=='undefined'?WHR_COUNTERS.join(' or '):'Umair or Fawad')+'.');
   const w=typeof qcv1Who==='function'?qcv1Who(a.u,o.pin,g.now):{employeeId:'',byName:'',tag:'',role:''};
   if(w.error)return _qcrwFail('pin',w.error);
