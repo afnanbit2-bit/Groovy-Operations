@@ -1931,6 +1931,12 @@
 - Off for everyone except the look-only test login (existing rule in `kitQa()`). To switch on: names under `'Shell'` in `KIT_PILOT_SCREENS`.
 - Stock parts added to the kit: sidebar, sheet, dialog, command (cmdk), tooltip, breadcrumb, separator, collapsible, input-group. The shadcn installer now also adds a package named `cn`; it is not used here, imports point at `@/lib/utils`.
 
+## New PO on the kit (task 14, 31 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. To switch on: names under `NewPO` in `KIT_PILOT_SCREENS`. The form only: the list of suggestions stays today's, on a phone too.
+- Nothing is decided twice: the kit screen sends what is typed to `_ponType` and every press to `_ponPress` (js/po-new.js); the save is `_ponSave`. The end of that file makes the screen's model (`_ponKitVm`).
+- The ids are the same in both forms, so the old form's id styles in css/workbench.css carry `:where(.wb)`: without it they also hit the kit form.
+- Browser walk: `node tests/e2e/po-new-kit.e2e.js` (build ui-kit first).
+
 ## Returns scan on the kit (task 08, 30 Dec 2026)
 - Off for everyone except the look-only test login, which cannot save. To switch on: names under `'ReturnsScan'` in `KIT_PILOT_SCREENS`. Details: docs/claude/warehouse-fulfilment.md.
 - To try on a real scanner before switching on: a fast scan while the cursor is in the note box, and two boxes scanned quickly one after the other.

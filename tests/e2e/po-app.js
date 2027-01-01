@@ -29,7 +29,8 @@ function PATCH() {   // order and limit, reads by collection, writes that can fa
   window.setDoc = function (r, x, o) { return window.__BAD && r.path.indexOf(window.__BAD) === 0 ? Promise.reject(new Error('refused')) : s(r, x, o); };
   var no = function (f) { return function (r) { if (window.__BAD && r.path.indexOf(window.__BAD) === 0) throw new Error('refused'); return f.apply(null, arguments); }; };
   window.runTransaction = function (db, fn) { return t(db, function (x) { return fn(Object.assign({}, x, { set: no(x.set), update: no(x.update) })); }).then(function (r) { if (window.__LOSE) { window.__LOSE--; var e = new Error('the client is offline'); e.code = 'unavailable'; throw e; } return r; }); };
-  window.fetch = function (u) { var c = String(u).indexOf(':runQuery') > -1; return Promise.resolve({ ok: !c, status: c ? 501 : 200, headers: { get: function () { return null; } }, json: function () { return Promise.resolve({ documents: [] }); }, text: function () { return Promise.resolve('{}'); } }); };
+  var real = window.fetch.bind(window);
+  window.fetch = function (u, o) { if (/^\/kit\//.test(u)) return real(u, o); var c = String(u).indexOf(':runQuery') > -1; return Promise.resolve({ ok: !c, status: c ? 501 : 200, headers: { get: function () { return null; } }, json: function () { return Promise.resolve({ documents: [] }); }, text: function () { return Promise.resolve('{}'); } }); };
 }
 function userDef(u) {
   const m = new RegExp("\\{u:'" + u + "',\\s*email:'([^']+)',\\s*name:'([^']+)',\\s*role:'([^']+)'[^}]*\\}").exec(fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8'));
