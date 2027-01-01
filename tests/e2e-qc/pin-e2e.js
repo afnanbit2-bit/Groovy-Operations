@@ -3,7 +3,7 @@
    emulators, throwaway service account and stamp secret, made-up logins. Requests go two ways:
      DIRECT   node fetch -> the local server (Authorization: Bearer + JSON body, POST);
      BROWSER  the real js/qc-v1-pin.js client (qcv1GetPin, qcv1PinAdmin) running in Chromium; a Playwright route fulfils /.netlify/functions/qc-pin by proxying to the server.
-   What is NOT real: the station logins are not typed into the login form: the page's `session.u` is set by the test and the ID token (a real emulator token for that
+   Step 7i types the station logins (qcteam, packing) into the real login form. In 7a-7e (not 7h/7i) what is NOT real: the station logins are not typed into the login form: the page's `session.u` is set by the test and the ID token (a real emulator token for that
    account) is passed through the client's `idToken` test seam; the keypad (askPin) is a fake that returns the PIN the test chose. Stamps are verified in node with
    core.verifyStamp (no endpoint verifies a stamp yet); the browser writers' check (qcv1Who) is exercised in Chromium.
    Exported: runPinE2E(h). h = {check, step, base, ctx, acc, PASS, AUTH, fn, adminList, asUser}. */
@@ -212,6 +212,108 @@ async function runPinE2E(h) {
     const bad2 = errs2.filter(e => !/Failed to load resource/.test(e));
     check('no page error on the personal-login page', bad2.length === 0, bad2.slice(0, 3));
     await p2.close();
+  }
+
+
+  step('7i. the two STATION logins through the real login form: qcteam (QC Team) and packing (Packing Team), against the Auth emulator and the candidate rules');
+  {
+    const { base2, base3, mkPO, adminPut, adminGet } = h;
+    const PZ = 'PO-9903', stPin = { rida: uniq(), basit: uniq() };
+    const PS = 'PO-9904';   // a SHORT one (20 cut, 15 received): the only kind a close-short can be tried on
+    await adminPut('pos/' + PZ, mkPO(PZ, { S: 20, M: 10 }, 'EX Slate Polo')); await adminPut('pos/' + PS, mkPO(PS, { S: 20 }, 'EX Rust Tee'));
+    check('the QC manager sets the PIN of Rida (QC checker, on qcteam) and Basit (packer, on packing): made-up PINs', (await Promise.all([['rida', stPin.rida], ['basit', stPin.basit]].map(([k, p]) => call('shahmeer', { action: 'set', employeeId: E[k], pin: p })))).every(x => x.status === 200));
+    const p3 = await ctx.newPage(); const errs3 = [];
+    p3.on('pageerror', e => errs3.push(String(e.message || e)));
+    await p3.route('**/.netlify/functions/qc-pin', async route => { const q = route.request(); const x = await fetch(fn.url, { method: q.method(), headers: { 'Content-Type': 'application/json' }, body: q.postData() || undefined }); await route.fulfill({ status: x.status, contentType: 'application/json', body: await x.text() }); });
+    const clean = () => p3.evaluate(() => new Promise(r => { try { localStorage.clear(); sessionStorage.clear(); const q = indexedDB.deleteDatabase('firebaseLocalStorageDb'); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } }));
+    const loginAs = async (b, u) => {
+      await p3.goto(b + '/?env=emulator', { waitUntil: 'load' }); await clean();   // an earlier sign-in on this origin must not come back
+      await p3.goto(b + '/?env=emulator', { waitUntil: 'load' });
+      await p3.waitForFunction(() => typeof signInWithEmailAndPassword === 'function' && typeof auth !== 'undefined', null, { timeout: 30000 });
+      await p3.evaluate(() => { try { localStorage.removeItem('grvy_qcv1_on'); } catch (e) {} });
+      await p3.fill('#l-user', u); await p3.fill('#l-pass', h.PASS); await p3.click('#login-btn');
+      return p3.waitForFunction(x => typeof session !== 'undefined' && session && session.u === x, u, { timeout: 15000 }).then(() => true, () => false);
+    };
+    // A. the SERVED files as they are today: no USER_DEFS row for the stations. What does the form do?
+    for (const u of ['qcteam', 'packing']) {
+      const ok = await loginAs(base2, u);
+      const toast = await p3.evaluate(() => { const t = document.querySelector('.toast, #toast, [class*="toast"]'); return t ? t.innerText : ''; }).catch(() => '');
+      const sess = await p3.evaluate(() => (typeof session !== 'undefined' && session) ? session.u : null);
+      const why = await p3.evaluate(() => { const e = document.getElementById('l-pass'); return e && e.classList.contains('l-error') ? 'password box flagged l-error' : ''; }).catch(() => '');
+      console.log('       [observed] ' + why + ' | served files, no USER_DEFS row, login "' + u + '": signed in=' + ok + ', session=' + sess + ', message="' + String(toast).slice(0, 80) + '"');
+      check('WITHOUT the USER_DEFS row (files as served today) the form does NOT sign "' + u + '" in (OWNER-STEPS B is needed)', ok === false && !sess, { ok, sess, toast });
+    }
+    // B. a served copy with the rows, the switch and the _PH_QC_USERS entries added (test only)
+    let ok = await loginAs(base3, 'qcteam');
+    check('signed in through the login form as "qcteam" (station login, USER_DEFS row injected in the served copy)', ok);
+    await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9903'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
+    check('the switch is ON for qcteam and the station needs a PIN stamp', await p3.evaluate(() => qcv1On(session.u) === true && qcfStampRequired(session.u) === true));
+    const lot = a => p3.evaluate(async a => phQcAddLot(a.po, { sizes: { S: 20, M: 10 }, bundles: [{ id: 'B1', size: 'S', qty: 20 }, { id: 'B2', size: 'M', qty: 10 }] }, { expectedRev: 0, pin: a.pin }), a);
+    const getPin = (emp, pin) => p3.evaluate(async a => qcv1GetPin({ employeeId: a.emp, askPin: async () => ({ employeeId: a.emp, pin: a.pin }) }), { emp, pin });
+    let r3 = await lot({ po: PZ });
+    check('qcteam: a lot save with NO PIN stamp is refused, nothing written', r3 && r3.ok === false && /PIN/.test(r3.error || '') && Object.values(await adminList('po_qc_lots')).filter(l => l.poId === PZ).length === 0, r3);
+    const gq = await getPin(E.rida, stPin.rida);
+    check('qcteam: Rida (on the roster for qcteam) gets a 5-minute stamp from the real function with her PIN', gq && gq.ok === true && !!gq.pin.stamp, gq && { ok: gq.ok, code: gq.code, error: gq.error });
+    const gwrong = await getPin(E.basit, stPin.basit);
+    check('qcteam: a PACKER (Basit, not on the roster for qcteam) gets no stamp on this login', gwrong && gwrong.ok === false, gwrong && { ok: gwrong.ok, code: gwrong.code });
+    await p3.evaluate(() => loadData());
+    r3 = await lot({ po: PZ, pin: gq.pin });
+    check('qcteam: the lot WITH her stamp saves through the candidate rules', r3 && r3.ok === true, r3);
+    await p3.evaluate(() => loadData());
+    const gs2 = await getPin(E.rida, stPin.rida);
+    const lotS = await p3.evaluate(async a => phQcAddLot(a.po, { sizes: { S: 15 }, bundles: [{ id: 'B3', size: 'S', qty: 15 }] }, { expectedRev: 0, pin: a.pin }), { po: PS, pin: gs2.pin });
+    check('qcteam: a second lot (PO-9904: 15 of 20 cut) saves: this PO is SHORT, for the close-short attempts below', lotS && lotS.ok === true, lotS);
+    await p3.evaluate(() => loadData());
+    await p3.evaluate(() => showPage('qc-disposition'));
+    await p3.evaluate(o => { qcOpen(o.po); qcPickSize(o.size); }, { po: PZ, size: 'S' });
+    for (const [k, v] of [['passed', '18'], ['rafu', '2']]) await p3.fill('#qc-in-' + k, v);
+    const gs = await getPin(E.rida, stPin.rida);
+    const sortR = await p3.evaluate(async a => { try { await qcRecord(a.po, { fault: { rafu: 'stitching' }, pin: a.pin }); return { ok: true }; } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, { po: PZ, pin: gs.pin });
+    const ents = Object.values(await adminList('po_qc_entries')).filter(e => e.poId === PZ);
+    check('qcteam: a stamped sort (18 passed, 2 to rework) is written as a disp entry by qcteam, tagged with Rida', sortR.ok && ents.some(e => e.type === 'disp' && e.by === 'qcteam' && /\[emp EMP-PLACEHOLDER-rida\]/.test(e.note || '')), { sortR, ents: ents.map(e => [e.type, e.by, e.note]) });
+    const lotsZ = Object.values(await adminList('po_qc_lots')).filter(l => l.poId === PZ);
+    check('qcteam: the lot is stored by qcteam and named after the person (byName Rida)', lotsZ.length === 1 && lotsZ[0].by === 'qcteam' && /^Rida/.test(lotsZ[0].byName), lotsZ.map(l => [l.by, l.byName]));
+    const rcBefore = await adminGet('po_qc_recon/' + PZ);
+    check('qcteam: a raw write that closes the reconciliation is refused by the rules (403) and the recon stays open', await asUser(tok('qcteam'), 'PATCH', 'po_qc_recon/' + PZ, { status: 'closed', closedBy: 'qcteam' }) === 403 && (await adminGet('po_qc_recon/' + PZ)).status === (rcBefore || {}).status, rcBefore && rcBefore.status);
+    ok = await loginAs(base3, 'packing');
+    check('signed in through the login form as "packing" (station login, row injected)', ok);
+    await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9903'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
+    await p3.evaluate(() => showPage('packing')); await p3.waitForTimeout(300);
+    const book = a => p3.evaluate(async a => { const mk = (id, v) => { let e = document.getElementById(id); if (!e) { e = document.createElement('input'); e.id = id; e.style.display = 'none'; document.body.appendChild(e); } e.value = String(v); }; ['XS', 'S', 'M', 'L', 'XL', '2XL'].forEach(k => mk('bc-in-' + k, { S: 18 }[k] || '')); try { await bookTransfer(a.po, a.pin ? { pin: a.pin } : undefined); return { ok: true }; } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, a);
+    await book({ po: PZ });
+    check('packing: an STN booking with NO PIN stamp is refused, no stock_transfers document', Object.values(await adminList('stock_transfers')).filter(t => t.poId === PZ).length === 0);
+    const gp = await getPin(E.basit, stPin.basit);
+    check('packing: Basit (packer on the roster) gets a stamp on the packing login', gp && gp.ok === true && !!gp.pin.stamp, gp && { code: gp.code, error: gp.error });
+    const gpc = await getPin(E.rida, stPin.rida);
+    check('packing: a QC checker (Rida) gets no stamp on the packing login', gpc && gpc.ok === false, gpc && { code: gpc.code });
+    await p3.evaluate(() => loadData());
+    await book({ po: PZ, pin: gp.pin });
+    const stnZ = Object.values(await adminList('stock_transfers')).filter(t => t.poId === PZ);
+    const poZ = await adminGet('pos/' + PZ);
+    check('packing: the STN with Basit\'s stamp is booked through the rules: 18 pieces, by Basit, employee tag on the PO rows', stnZ.length === 1 && stnZ[0].total === 18 && stnZ[0].status === 'booked' && /^Basit/.test(stnZ[0].by || '') && stnZ[0].emp === E.basit && (poZ.stockTransfers || []).length === 1 && poZ.stockTransfers[0].emp === E.basit, { stnZ: stnZ.map(t => [t.total, t.by, t.emp]), st: poZ && poZ.stockTransfers });
+    await p3.evaluate(() => loadData());
+    const revS = ((await adminGet('po_qc_recon/' + PS)) || {}).rev || 0;
+    const closeArgs = { po: PS, rev: revS, pin: gp.pin };
+    const closeA = await p3.evaluate(async a => phQcClose(a.po, { expectedRev: a.rev, reason: 'pieces never came from the line', cause: 'lost_in_line', pin: a.pin }), closeArgs);
+    const rcA = await adminGet('po_qc_recon/' + PS);
+    check('packing: phQcClose (close short, PO-9904 15 of 20) is refused by the writer, the recon stays open', closeA && closeA.ok === false && /./.test(closeA.error || '') && rcA && rcA.status !== 'closed', closeA);
+    const forced = await p3.evaluate(async a => { window.qcv1CloseDecide = function () { return { action: 'close_short', kind: 'short' }; }; try { return await phQcClose(a.po, { expectedRev: a.rev, reason: 'pieces never came from the line', cause: 'lost_in_line', pin: a.pin }); } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, closeArgs);
+    const rcB = await adminGet('po_qc_recon/' + PS), poB = await adminGet('pos/' + PS);
+    console.log('       [observed] forced close_short as packing: ' + JSON.stringify(forced).slice(0, 300));
+    check('packing: with the client guard forced open, the close-short write is still REFUSED BY THE RULES (recon not closed, PO not completed, no verdict refusal)', forced && forced.ok === false && !/inside the tolerance/.test(forced.error || '') && rcB && rcB.status !== 'closed' && !(poB && poB.qcReconClosedAt), { forced, rc: rcB && rcB.status });
+    check('packing: a raw REST write that closes the recon is refused (403)', await asUser(tok('packing'), 'PATCH', 'po_qc_recon/' + PS, { status: 'closed', closedBy: 'packing' }) === 403);
+    // control: the SAME forced write, same page code, from the owner login, is accepted: so the packing refusal is about WHO, not the shape or the clock
+    ok = await loginAs(base3, 'afnan');
+    await p3.evaluate(() => { try { localStorage.setItem('grvy_qcv1_on', '1'); } catch (e) {} });
+    await p3.waitForFunction(() => typeof allPOs !== 'undefined' && allPOs.some(p => p.fbKey === 'PO-9904'), null, { timeout: 30000 }).catch(() => p3.evaluate(() => loadData()));
+    await p3.evaluate(() => loadData());
+    const revO = ((await adminGet('po_qc_recon/' + PS)) || {}).rev || 0;
+    const ctlR = await p3.evaluate(async a => { window.qcv1CloseDecide = function () { return { action: 'close_short', kind: 'short' }; }; try { return await phQcClose(a.po, { expectedRev: a.rev, reason: 'pieces never came from the line', cause: 'lost_in_line' }); } catch (e) { return { ok: false, e: String(e && e.message || e) }; } }, { po: PS, rev: revO });
+    console.log('       [observed] control, same forced close_short as the owner: ' + JSON.stringify(ctlR).slice(0, 200));
+    check('control: the same close-short from the owner login IS accepted by the rules (so the packing refusal is about who, not the shape)', ctlR && ctlR.ok === true && ((await adminGet('po_qc_recon/' + PS)) || {}).status === 'closed', ctlR);
+    const bad3 = errs3.filter(e => !/Failed to load resource/.test(e));
+    check('no page error on the station-login page', bad3.length === 0, bad3.slice(0, 3));
+    await p3.close();
   }
 
   step('7f. throttle (60 verify tries a minute per login), then the storage and log checks');
