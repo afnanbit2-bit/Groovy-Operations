@@ -134,6 +134,51 @@ function laterExpected(full,w){
     if(['mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
   }
   if(full==='/returns/{doc}'&&['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'].indexOf(u)>-1)return{old:_LT_ALLOK,new:'ok,ok,no,no,no'};
+  // Collections added to the rules after 9bc7e78 / 7957054 (nothing there before = default deny, so old is all-refused). Expected per the current rules, derived by reading each
+  // rule (get, list, a junk create, update {zzz:1}, delete). Every persona is asserted, including the ones that stay fully refused; QA only ever reads.
+  const _NC_RD=_LT_RD,_NC_NO=_LT_NONE,_NC_OWN_DEL='ok,ok,no,no,ok';
+  const _SIGNED=['afnan','ammar','mustafa','arfat','umair','uzaib','raees','emp-a'];
+  const _grp=(names,v)=>names.reduce((m,n)=>{m[n]=v;return m;},{});
+  const _DENIM=Object.assign({},_grp(['afnan','ammar','mustafa','claude'],_NC_RD));
+  const _HRM_OM_READ=Object.assign(_grp(['mustafa','arfat','claude'],_NC_RD),_grp(['afnan','ammar'],_NC_OWN_DEL));
+  const _NEWC={
+    '/attendance_corrections/{id}':_HRM_OM_READ,
+    '/employee_exits/{id}':_HRM_OM_READ,
+    '/leave_requests/{id}':_HRM_OM_READ,
+    '/overtime_approvals/{id}':_HRM_OM_READ,
+    '/attendance_requests/{id}':_grp(['afnan','ammar','mustafa','arfat','claude'],_NC_RD),
+    '/leave_adjustments/{id}':_grp(['afnan','ammar','mustafa','arfat','claude'],_NC_RD),
+    '/hrm_policy_public/{doc}':_grp(_SIGNED.concat(['claude']),_NC_RD),
+    '/hrm_public/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','arfat'],_LT_ALLOK)),
+    '/ma_std_base/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
+    '/ma_std_costs/{id}':_grp(['afnan','ammar','claude'],_NC_RD),
+    '/bridge_parcels/{doc}':_grp(['afnan','ammar','mustafa','umair','claude'],_NC_RD),   // read: the Bridge users and QA; every write is server-side
+    '/warehouse_receipts/{doc}':_grp(['afnan','ammar','umair','claude'],_NC_RD),          // read: owners, fulfilment and QA; a junk create is refused (whrOk)
+    '/order_holds/{doc}':Object.assign(_grp(_SIGNED.concat(['claude']),_NC_RD),_grp(['afnan','ammar','mustafa','umair'],'ok,ok,ok,ok,no')),
+    '/po_qc_entries/{id}':_grp(_SIGNED.concat(['claude']),_NC_RD),
+    '/user_accounts/{uid}':{claude:_NC_RD}
+  };
+  ['/project_denim_chat/{mid}','/project_denim_cost_proposals/{pid}','/project_denim_cost_proposals/{pid}/events/{ev}','/project_denim_intake/{iid}','/project_denim_ledger/{lid}',
+   '/project_denim_payments/{pid}','/project_denim_stock/{sid}','/project_denim_threads/{tk}','/project_denim_threads/{tk}/messages/{mid}'].forEach(k=>{_NEWC[k]=_DENIM;});
+  // Collections that exist only in firestore.hrm.rules (the rules of the named database `hrm`; the old rulesets have no such block, so old is all-refused). Expected per the current hrm rules,
+  // derived by reading each rule and its helpers (get, list, a junk create, update {zzz:1}, delete); a persona not listed stays fully refused.
+  const _ALLP=_SIGNED.concat(['claude']),_OM_QA=['afnan','ammar','mustafa','arfat','claude'];
+  Object.assign(_NEWC,{
+    '/announcements/{id}':_grp(_ALLP,_NC_RD),                                  // read: any signed-in account, QA included; create / update only owners + Mustafa with the exact shape
+    '/announcement_reads/{rid}':_grp(_OM_QA,_NC_RD),                           // read: owners, managers, QA (a worker only the row of their own username); create is the exact shape
+    '/kiosk_requests/{id}':_grp(['afnan','ammar','claude'],_NC_RD),            // read: owners, and managers who carry an empId claim and a P4 / P5 grade (none of the test managers do), QA
+    '/job_openings/{id}':_grp(_OM_QA,_NC_RD),
+    '/job_applicants/{id}':_grp(_OM_QA,_NC_RD),
+    '/interviews/{id}':_grp(_OM_QA,_NC_RD),
+    '/onboarding_tasks/{id}':_grp(_OM_QA,_NC_RD),
+    '/shift_requests/{id}':_grp(_OM_QA,_NC_RD),
+    '/purchase_prices/{variantId}':Object.assign(_grp(_ALLP,_NC_RD),_grp(['afnan','ammar'],_LT_ALLOK)),   // read: any signed-in account + QA; write: owners only, no shape check
+    '/loan_requests/{id}':Object.assign(_grp(['arfat','claude'],_NC_RD),_grp(['afnan','ammar','mustafa'],_NC_OWN_DEL)),   // delete: owners and Mustafa
+    '/loan_limits/{id}':Object.assign(_grp(['mustafa','arfat','claude'],_NC_RD),_grp(['afnan','ammar'],_NC_OWN_DEL))      // delete: owners only
+  });
+  if(_NEWC[full])return{old:_NC_NO,new:_NEWC[full][u]||_NC_NO};
+  // Master Accounts (ma_*): the read rule is `isQaRead() || isMasterAccounts()` and no write rule names the test login, so QA gets and lists (look-only) and every write stays refused; nobody else changed.
+  if(/^\/ma_/.test(full)&&u==='claude')return{old:_NC_NO,new:_NC_RD};
   return null;
 }
 const OWNERS=[AFNAN,AMMAR],MANAGERS=[MUSTAFA,ARFAT];
@@ -186,6 +231,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
 
 (async()=>{
   const RULES=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8');
+  const inRules=c=>new RegExp('match\\s+/'+c+'/').test(RULES);   // is this collection governed by the ruleset under test?
+  const PRICES=inRules('purchase_prices')&&!inRules('shopify_products')?'purchase_prices':'shopify_products';   // the price mirror the purchase create rule reads (same field names in both)
   const PROJ=process.env.EMU_PROJECT||'demo-hrm';   // a revert check may run several copies against ONE emulator, each in its own project (own data, own rules)
   const env=await initializeTestEnvironment({projectId:PROJ,firestore:Object.assign({rules:RULES},hostOpt())});
   const as=w=>w==='anon'?env.unauthenticatedContext().firestore():env.authenticatedContext(w.uid,{email:w.email}).firestore();
@@ -970,7 +1017,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     async function replay(pre,changes,w){
       await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // a collection with no `match` in the ruleset under test lives in the other database, so the app sends it as its own commit there: it is not part of this ruleset's batch
+      changes.filter(c=>inRules(c.path.split('/')[0])).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();
     }
     const okAs=(label,pre,changes,allowed,denied)=>t(label,async()=>{
@@ -1203,7 +1251,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   const D_EMP=()=>EMP({paygrade:'P2'});
   const D_ID='EP-20261208-AbCd1234';
   const dWorld=async()=>{await reset();await seed('employees/e1',D_EMP());await seed('staff_directory/e1',SDE('e1',D_EMP(),'afnan'));
-    await seed('hrm_discounts/current',MIR('afnan',D_LAD));await seed('shopify_products/1001',D_PROD());};
+    await seed('hrm_discounts/current',MIR('afnan',D_LAD));await seed(PRICES+'/1001',D_PROD());};
   // a purchase record exactly as the app's own builder (js/purchases-core.js pbuyBuildRecord) makes it, for the person w (enteredBy = w)
   const dRec=(w,over)=>{const b=(w&&w.u)?w:UMAIR;
     const r=PBC.pbuyBuildRecord({employeeId:'e1',employee:{name:'Employee A',grade:'P2',active:true},ladder:D_LAD,variantId:'1001',product:D_PROD(),qty:1,date:pktDay(0),note:'',
@@ -1276,22 +1324,22 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
   await dLie('a directory entry with no grade (grade "" - there is nothing to take a discount from)',r=>{r.grade='';},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:''}),'afnan'))});
   await dLie('a directory grade that the ladder has no entry for (P2 missing from the ladder)',r=>{},{pre:()=>seed('hrm_discounts/current',MIR('afnan',{P1:10,P3:20,P4:25,P5:25}))});
   await dLie('no discount ladder document at all',r=>{},{pre:()=>env.withSecurityRulesDisabled(async c=>{await deleteDoc(doc(c.firestore(),'hrm_discounts','current'));})});
-  await dLie('a product that is a DRAFT (not for sale)',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({status:'draft'}))});
-  await dLie('a product that is ARCHIVED',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({status:'archived'}))});
-  await dLie('a product with no price',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:0}))});
-  await dLie('a product whose price is a fraction (2990.5): neither 2990 nor 2990.5 is accepted',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:2990.5}))});
-  await dLie('a product whose price is a fraction, with the fraction as the unit price',r=>{dMoney(r,{unit:2990.5});},{pre:()=>seed('shopify_products/1001',D_PROD({price:2990.5}))});
-  await dLie('a STALE price: the product moved to 3,100 after the form was filled in',r=>{},{pre:()=>seed('shopify_products/1001',D_PROD({price:3100}))});
+  await dLie('a product that is a DRAFT (not for sale)',r=>{},{pre:()=>seed(PRICES+'/1001',D_PROD({status:'draft'}))});
+  await dLie('a product that is ARCHIVED',r=>{},{pre:()=>seed(PRICES+'/1001',D_PROD({status:'archived'}))});
+  await dLie('a product with no price',r=>{},{pre:()=>seed(PRICES+'/1001',D_PROD({price:0}))});
+  await dLie('a product whose price is a fraction (2990.5): neither 2990 nor 2990.5 is accepted',r=>{},{pre:()=>seed(PRICES+'/1001',D_PROD({price:2990.5}))});
+  await dLie('a product whose price is a fraction, with the fraction as the unit price',r=>{dMoney(r,{unit:2990.5});},{pre:()=>seed(PRICES+'/1001',D_PROD({price:2990.5}))});
+  await dLie('a STALE price: the product moved to 3,100 after the form was filled in',r=>{},{pre:()=>seed(PRICES+'/1001',D_PROD({price:3100}))});
   await dLie('a STALE name: the person was renamed in the directory after the form was filled in',r=>{},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:'P2',name:'Employee A2'}),'afnan'))});
   await dLie('a STALE grade: the person was regraded to P3 in the directory (the form still says P2 / 15 %)',r=>{},{pre:()=>seed('staff_directory/e1',SDE('e1',EMP({paygrade:'P3'}),'afnan'))});
   // — the guards below are each ISOLATED: every other check is satisfied, so only that one rule can refuse
   await dLie('ISOLATED: a grade outside P1..P5 that the directory AND the ladder both hold (G2 = 15 %, everything else consistent)',r=>{r.grade='G2';},
     {pre:async()=>{await seed('staff_directory/e1',SDE('e1',EMP({paygrade:'G2'}),'afnan'));await seed('hrm_discounts/current',MIR('afnan',Object.assign({},D_LAD,{G2:15})));}});
-  await dLie('ISOLATED: a product priced 0 with the unit price 0 (every money line consistent with it: 0 x qty, discount 0, final 0)',r=>{dMoney(r,{unit:0});},{pre:()=>seed('shopify_products/1001',D_PROD({price:0}))});
+  await dLie('ISOLATED: a product priced 0 with the unit price 0 (every money line consistent with it: 0 x qty, discount 0, final 0)',r=>{dMoney(r,{unit:0});},{pre:()=>seed(PRICES+'/1001',D_PROD({price:0}))});
   await dLie('ISOLATED: a listTotal that is not unit x qty, with the discount and the final price consistent with the false listTotal',r=>{r.listTotal=3090;r.discount=Math.floor((3090*r.discountPct+50)/100);r.finalPrice=r.listTotal-r.discount;});
   await dLie('ISOLATED: an employee id that is not the id pattern although a directory entry with that id exists (a space)',r=>{r.employeeId='bad id';},
     {pre:()=>seed('staff_directory/bad id',SDE('bad id',D_EMP(),'afnan'))});
-  await dLie('ISOLATED: a variant id that is not digits although a product with that id exists (abc)',r=>{r.variantId='abc';},{pre:()=>seed('shopify_products/abc',D_PROD())});
+  await dLie('ISOLATED: a variant id that is not digits although a product with that id exists (abc)',r=>{r.variantId='abc';},{pre:()=>seed(PRICES+'/abc',D_PROD())});
   await dLie('ISOLATED: a date with trailing junk (the first three parts are today)',r=>{r.date=pktDay(0)+'-99';});
   await dLie('ISOLATED: a createdAt that is a fraction of a millisecond away from now (not a whole number)',r=>{r.createdAt=Date.now()+0.5;});
   await dLie('the recorder\'s name is somebody else\'s (afnan)',r=>{r.enteredBy='afnan';});
@@ -1345,9 +1393,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     const hp=hostOpt();
     const body={fields:{sku:{stringValue:'GD016-30'},product_id:{integerValue:'9001'},product_title:{stringValue:'Denim | Black'},color:{stringValue:'Black'},size:{stringValue:'30'},
       price:{doubleValue:2990.0},inventory_item_id:{stringValue:'5001'},status:{stringValue:'active'}}};
-    const rr=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{method:'PATCH',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:JSON.stringify(body)});
+    const rr=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/'+PRICES+'/2002',{method:'PATCH',headers:{'content-type':'application/json',authorization:'Bearer owner'},body:JSON.stringify(body)});
     if(!rr.ok)throw new Error('could not seed the double price: '+rr.status);
-    const stored=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/shopify_products/2002',{headers:{authorization:'Bearer owner'}}).then(x=>x.json());
+    const stored=await fetch('http://'+hp.host+':'+hp.port+'/v1/projects/demo-hrm/databases/(default)/documents/'+PRICES+'/2002',{headers:{authorization:'Bearer owner'}}).then(x=>x.json());
     if(stored.fields.price.doubleValue===undefined)throw new Error('the emulator stored it as an integer, the test proves nothing: '+JSON.stringify(stored.fields.price));
     await assertSucceeds(setDoc(doc(as(UMAIR),'employee_purchases',D_ID),dRec(UMAIR,{variantId:'2002'})));});
 
@@ -1561,8 +1609,9 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     await seed('shopify_inventory_snapshots/2026-12-08',{items:{'5001':{available:7}},snapshot_at:Date.now()});await dSeedP(PA,UMAIR);
     const {where}=dep('firebase/firestore');const db=as(UMAIR);
     await assertSucceeds(getDocs(collection(db,'staff_directory')));await assertSucceeds(getDoc(doc(db,'staff_directory','e1')));
-    await assertSucceeds(getDocs(query(collection(db,'shopify_products'),where('status','==','active'))));await assertSucceeds(getDoc(doc(db,'shopify_products','1001')));
-    await assertSucceeds(getDoc(doc(db,'shopify_inventory_snapshots','2026-12-08')));await assertSucceeds(getDoc(doc(db,'hrm_discounts','current')));
+    await assertSucceeds(getDocs(query(collection(db,PRICES),where('status','==','active'))));await assertSucceeds(getDoc(doc(db,PRICES,'1001')));
+    // a collection with no `match` in this ruleset is refused (default-deny): it lives in the other database
+    await (inRules('shopify_inventory_snapshots')?assertSucceeds:assertFails)(getDoc(doc(db,'shopify_inventory_snapshots','2026-12-08')));await assertSucceeds(getDoc(doc(db,'hrm_discounts','current')));
     await assertSucceeds(getDocs(collection(db,'employee_purchases')));});
   await t('D: Umair can NOT read employees or payslips any more (get or list), nor loans, advances, policies, payroll runs or increment logs',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));await seed('loans/l1',{employeeId:'e1'});await seed('advance_requests/a1',{employeeId:'e1'});await seed('hrm_policies/main',{x:1});
@@ -1571,7 +1620,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       await assertFails(getDoc(doc(db,c,i)));await assertFails(getDocs(collection(db,c)));}});
   await t('D: Umair\'s other reads are unchanged: pos, gate passes, fulfilment reports, warehouse sales, notifications, profiles (all still readable)',async()=>{await dWorld();
     for(const [c,i] of [['pos','PO-001'],['gatepasses','g1'],['fulfillment_reports','2026-12-01'],['wh_sales','SO0001'],['hrm_notifications','n1'],['user_profiles','u1'],['store_items','s1']]){
-      await seed(c+'/'+i,{x:1,forUser:'umair'});await assertSucceeds(getDoc(doc(as(UMAIR),c,i)));}});
+      await seed(c+'/'+i,{x:1,forUser:'umair'});await (inRules(c)?assertSucceeds:assertFails)(getDoc(doc(as(UMAIR),c,i)));}});
   await t('D: employees and payslips are readable by owners, Mustafa, Arfat and QA (all), a worker (only his own record and slip), and nobody else (17 Dec 2026 narrowing; not a signed-out caller)',async()=>{await dWorld();
     await seed('payslips/PS1',SLIP('PS1'));
     for(const w of [AFNAN,AMMAR,MUSTAFA,ARFAT,QA]){
@@ -1694,9 +1743,10 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
         else if(JSON.stringify(a[k])!==JSON.stringify(b[k])){const ch={};Object.keys(b[k]).forEach(f=>{if(JSON.stringify(a[k][f])!==JSON.stringify(b[k][f]))ch[f]=b[k][f];});out.push({op:'update',path:k,data:ch});}});
       Object.keys(a).forEach(k=>{if(!(k in b))out.push({op:'delete',path:k});});return out;};
     async function rp(pre,changes,w){
-      await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
+      await reset();for(const k of Object.keys(pre))await seed(k.replace(/^shopify_products\//,PRICES+'/'),pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // a collection with no `match` in the ruleset under test lives in the other database, so the app sends it as its own commit there: it is not part of this ruleset's batch
+      changes.filter(c=>inRules(c.path.split('/')[0])).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}
     const ALL=[AFNAN,AMMAR,MUSTAFA,ARFAT,UMAIR,UZAIB,RAEES,WORKER,QA,'anon'];
     const only=(allowed)=>ALL.filter(w=>!allowed.includes(w));
@@ -1711,7 +1761,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     const PRODD=D_PROD();
     const SPEC0=()=>({'employees/e1':{name:'Employee A',username:'emp-a',designation:'Tester',department:'Ops',paygrade:'P2',basicSalary:26000,status:'active',payCycle:'monthly',joinDate:'2025-01-01',
         advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,purchasingDeduction:0,k40UserId:''},
-      'staff_directory/e1':SDE('e1',D_EMP(),'afnan'),'hrm_discounts/current':MIR('afnan',D_LAD),'shopify_products/1001':PRODD});
+      'staff_directory/e1':SDE('e1',D_EMP(),'afnan'),'hrm_discounts/current':MIR('afnan',D_LAD),'shopify_products/1001':PRODD});   // the app reads its prices here; rp() seeds the ruleset's own price mirror (PRICES) from it
     const IDW='EP-20261208-Wrt00001';
 
     await t('D: app writer pbuyRecord (as Umair, Mustafa and an owner) writes ONE purchase that the rules accept - for the recorder alone, and for nobody else',async()=>{
@@ -1878,7 +1928,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       }}
     await t('D: zero unintended differences across '+nD+' (persona × path × operation) cells over '+leafPaths.length+' rule paths: only employee_purchases (new), Umair\'s employees + payslips reads (narrowed), every non-owner / non-manager / non-QA persona\'s employees + payslips reads (narrowed to own, 17 Dec 2026), Mustafa\'s staff_directory read (widened) and the LATER intended changes listed in laterExpected (pos, Gate Pass Publish B, new collections) differ',async()=>{
       if(!leafPaths.some(l=>l.full==='/employee_purchases/{id}'))throw new Error('the parser did not find employee_purchases');
-      if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,6).join(' ;; '));});
+      if(diffsD.length)throw new Error(diffsD.length+' differ: '+diffsD.slice(0,process.env.D_ALLDIFFS?1e6:6).join(' ;; '));});
     await t('D: the Phase C rules had no employee_purchases block (default deny to everyone, owners included) and let Umair read employees and payslips',async()=>{
       await envD.clearFirestore();await envD.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'employee_purchases/p1'),{a:1});});
       await assertFails(getDoc(doc(dbD(envD,'old2',AFNAN),'employee_purchases','p1')));
@@ -2154,7 +2204,8 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
     async function rpE(pre,changes,w){
       await reset();for(const k of Object.keys(pre))await seed(k,pre[k]);
       const d=as(w);const b=writeBatch(d);
-      changes.forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
+      // a collection with no `match` in the ruleset under test lives in the other database, so the app sends it as its own commit there: it is not part of this ruleset's batch
+      changes.filter(c=>inRules(c.path.split('/')[0])).forEach(c=>{const r=doc(d,...c.path.split('/'));if(c.op==='set')b.set(r,c.data);else if(c.op==='update')b.update(r,c.data);else b.delete(r);});
       return b.commit();}
     const lblE=(l,pr)=>Promise.resolve(pr).then(v=>v,e=>{throw new Error(l+': '+String(e&&e.message||e).split('\n')[0]);});
     const sameE=(pre,ch,allowed,tag)=>(async()=>{for(const w of allowed)await lblE(tag+' as '+enm(w),assertSucceeds(rpE(pre,ch,w)));for(const w of E_ALL.filter(x=>!allowed.includes(x)))await lblE(tag+' denied '+enm(w),assertFails(rpE(pre,ch,w)));})();
@@ -2365,7 +2416,7 @@ const PAID=(over)=>Object.assign({status:'paid',rev:3,paidVia:'cash',paidOn:'202
       }}
     await t('E: zero unintended differences across '+nE+' (persona × path × operation) cells over '+lp.length+' rule paths: only pay_rates and piece_paid (new), the managers\' owner-key writes on employees (Mustafa, Arfat) and payslips (Mustafa) and the LATER intended changes listed in laterExpected differ',async()=>{
       if(!lp.some(l=>l.full==='/pay_rates/{id}')||!lp.some(l=>l.full==='/piece_paid/{gpId}'))throw new Error('the parser did not find the new collections');
-      if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,6).join(' ;; '));});
+      if(diffsE.length)throw new Error(diffsE.length+' differ: '+diffsE.slice(0,process.env.D_ALLDIFFS?1e6:6).join(' ;; '));});
     await t('E: the Phase D rules had no pay_rates / piece_paid block (default deny to everyone, owners included) and let Mustafa write the owner-only employee and payslip keys',async()=>{
       await envE.clearFirestore();await envE.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'employees/e1'),EMP());await setDoc(doc(c.firestore(),'payslips/s1'),SLIP('s1'));await setDoc(doc(c.firestore(),'pay_rates/r1'),{a:1});await setDoc(doc(c.firestore(),'piece_paid/g1'),{a:1});});
       await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'pay_rates','r1')));await assertFails(getDoc(doc(dbE(envE,'old2',AFNAN),'piece_paid','g1')));

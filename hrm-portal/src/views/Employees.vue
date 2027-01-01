@@ -226,7 +226,7 @@ async function toggleFp(ev: Event) {
         <div v-if="es.isOwner" class="kf"><label for="ef-cm">Cutting master name</label><input id="ef-cm" v-model="form.f.cutMasterAlias" class="inp" /><span class="hnt">Piece workers only. Owners only.</span></div>
         <div v-if="es.isOwner" class="rc-fsec">Sign-in</div>
         <div v-if="es.isOwner" class="rc-full" data-testid="fp-box">
-          <label class="chk"><input id="ef-fp" type="checkbox" :checked="fpNow" :disabled="!form.id || !es.isOwner || !es.writeOn || !fe || !es.accountOf(fe)" data-testid="fp-toggle" :title="whyOff({ ownerOnly: !es.isOwner, off: !es.writeOn })" @change="toggleFp" /> Allow fingerprint sign-in</label>
+          <label class="chk"><input id="ef-fp" type="checkbox" :checked="fpNow" :disabled="!form.id || !es.isOwner || session.isQa.value || !es.writeOn || !fe || !es.accountOf(fe)" data-testid="fp-toggle" :title="whyOff({ ownerOnly: !es.isOwner, off: !es.writeOn })" @change="toggleFp" /> Allow fingerprint sign-in</label>
           <div class="muted" style="font-size: 12.5px; margin-top: 4px">Only on this person's own phone or laptop. Not on shared PCs.</div>
           <div v-if="!form.id" class="muted" style="font-size: 12.5px; margin-top: 4px">Off for a new employee. It can be switched on after the record is saved and the person has a login.</div>
           <div v-else-if="fe && es.accountsState === 'ready' && !es.accountOf(fe)" class="muted" style="font-size: 12.5px; margin-top: 4px">This person has no login yet, so there is nothing to switch.</div>

@@ -21,7 +21,7 @@ const path=require('path');
 const REPO=path.join(__dirname,'..');
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction,addDoc}=dep('firebase/firestore');
+const {doc,setDoc,getDoc,getDocs,deleteDoc,updateDoc,collection,query,where,runTransaction,addDoc,writeBatch}=dep('firebase/firestore');
 
 let pass=0,fail=0;
 const T_ONLY=process.env.T_ONLY?new RegExp(process.env.T_ONLY,'i'):null;
@@ -866,6 +866,8 @@ function splice(base,snippets){
   // network call (hrm-portal/src/data/readOnly.ts); this is the second fence, the rules, against the REAL firestore.rules with the four proposals spliced in.
   // The portal's collections are read from registry.ts so a new one cannot be forgotten. The check is a DIFFERENTIAL: wherever an owner or Mustafa can
   // read a document, QA must too (list and get); and QA must be refused create, merge-set, update and delete everywhere. ma_* stays refused.
+  // 1 Jan 2027, the ONE exception: an employees detail update that carries a fresh qaEditLog and creates the matching activity row in the same batch (proved below
+  // and in tests/rules-emulator-qa-employee-edit.js). The loop's own update has no log entry, so it is still refused.
   const portalCollections=[...new Set([...fs.readFileSync(path.join(REPO,'hrm-portal/src/data/registry.ts'),'utf8').matchAll(/collection:\s*'([a-z_]+)'/g)].map(m=>m[1]))];
   await t('QA: the registry names the portal collections (guard against an empty list)',async()=>{
     if(portalCollections.length<28)throw new Error('only '+portalCollections.length+' collections found in registry.ts');
@@ -894,6 +896,18 @@ function splice(base,snippets){
       await assertFails(addDoc(collection(as(QA),col),{name:'w',status:'active'}));
     });
   }
+  await t('QA: employees is the one collection with a write, and only a logged detail update: with the audit row it passes; without it, with an owner-only key, or as a create / delete it does not',async()=>{
+    await reset();
+    await seed('employees/q-emp',{name:'Someone',username:'someone',status:'active',basicSalary:1});
+    const good=(id,patch)=>{const db=as(QA),b=writeBatch(db);b.set(doc(db,'activity',id),{u:'claude',action:'Employee details changed',detail:'x',ts:1,date:'2027-01-01'});b.update(doc(db,'employees','q-emp'),Object.assign({qaEditLog:id},patch));return b.commit();};
+    await assertSucceeds(good('qa-portal-log-0001',{designation:'Lead'}));
+    await assertFails(good('qa-portal-log-0002',{cutMasterAlias:'x'}));
+    await assertFails(good('qa-portal-log-0003',{status:'inactive'}));
+    await assertFails(updateDoc(doc(as(QA),'employees','q-emp'),{designation:'No log'}));
+    await assertFails(setDoc(doc(as(QA),'employees','q-new'),{name:'x',qaEditLog:'qa-portal-log-0004'}));
+    await assertFails(deleteDoc(doc(as(QA),'employees','q-emp')));
+    for(const c of ['payslips','loans','user_accounts','hrm_policies'])await assertFails(updateDoc(doc(as(QA),c,'q1'),{qaEditLog:'qa-portal-log-0005'}));
+  });
   await t('QA: at least 28 of the portal\'s collections are readable by QA (the rest are refused to every role and are listed)',async()=>{
     if(qaReadable<28)throw new Error('only '+qaReadable+' readable; nobody can read: '+qaNobody.join(', '));
     console.log('       QA-readable: '+qaReadable+' of '+portalCollections.length+'; no role can read (no rule yet): '+(qaNobody.join(', ')||'none'));
@@ -902,9 +916,12 @@ function splice(base,snippets){
     await reset();await seed('employees/e1',{name:'x',username:'x',advanceBalance:0});
     {const db=as(QA);await assertFails(runTransaction(db,async tx=>{tx.update(doc(db,'employees','e1'),{advanceBalance:5});}));}
   });
-  await t('QA: the Master Accounts family stays refused (ma_*, owner-only by design)',async()=>{
+  await t('QA: the Master Accounts family is look-only (ma_*: get and list allowed, every write refused)',async()=>{
     await reset();await seed('ma_accounts/m1',{name:'x'});
-    await assertFails(rd(QA,'ma_accounts/m1'));await assertFails(getDocs(collection(as(QA),'ma_accounts')));
+    await assertSucceeds(rd(QA,'ma_accounts/m1'));await assertSucceeds(getDocs(collection(as(QA),'ma_accounts')));
+    await assertFails(setDoc(doc(as(QA),'ma_accounts','m2'),{name:'y'}));
+    await assertFails(updateDoc(doc(as(QA),'ma_accounts','m1'),{name:'y'}));
+    await assertFails(deleteDoc(doc(as(QA),'ma_accounts','m1')));
     await assertSucceeds(rd(AFNAN,'ma_accounts/m1'));
   });
   await t('QA: every proposed rules file starts each read rule with isQaRead()',async()=>{

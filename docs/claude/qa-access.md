@@ -9,6 +9,17 @@ identity". What this adds, not repeated here: the read-everything decision
 probe tools, and the emulator proof (`tests/rules-emulator-qa.js`: a read matrix, a write
 matrix and a regression differential over every path parsed from the rules).
 
+* **The one write the test login has (1 Jan 2027): employee details.** It may update the detail fields of an
+  existing `employees/{id}` record (name, designation, department, salary, join date, phone, address, notes,
+  K40 id, shift times, date of birth, reports-to, office and the grade fields), never create or delete one,
+  never its own record, never pay type, bank, CNIC, status or the owner-only keys. Every such write carries
+  `qaEditLog`, a new 10 to 40 character id, and creates the `activity/<that id>` row (written as `claude`) in the
+  same batch or transaction; `firestore.rules` (`qaEmpEdit()`, and the `activity` create) refuse it otherwise.
+  The old app's write guard passes it only inside the employee edit save's own transaction (`js/shared.js`,
+  opt-in per transaction, the root list `_QA_WRITE_OK_ROOTS` is unchanged), and the HRM portal's read-only
+  adapter passes only that one shape (`hrm-portal/src/data/readOnly.ts`). Everything else stays look-only.
+  Proof: `tests/rules-emulator-qa-employee-edit.js`, `tests/qa-access.test.js`,
+  `hrm-portal/tests/qa.readonly.test.ts`. Older dated records below describe the state before this exception.
 * **Never add a second `signedIn()` gate or a `request.auth != null` rule** — a test fails
   (`tests/qa-read-guard.test.js`). Every new `allow read` starts `isQaRead() ||` — except
   the Master Accounts family `ma_*` (next bullet); every new

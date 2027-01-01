@@ -5,7 +5,7 @@
 //  - writes are limited to the registry's `writable` fields on the person's OWN user_profiles/{uid}.
 // The adapter underneath is injected (real Firestore, or a fake in tests and in the localhost dev simulation).
 import type { Actor, DataAdapter, QueryOpts, RawDoc, Where } from './types'
-import { ReadOnlyError } from './readOnly'
+import { QA_EMPLOYEE_EDIT_KEYS, QA_LOGIN, ReadOnlyError } from './readOnly'
 import { doctypeDef, fromStored, storedField, toStored } from './registry'
 
 /** A transaction over registered doctypes (stored field names). */
@@ -259,6 +259,23 @@ export class ScopedStore {
     if (!def.staffUpdate) throw new ScopeError(`${doctype}: is not patchable by the portal`)
     for (const k of Object.keys(patch)) if (!def.staffUpdate.includes(k)) throw new ScopeError(`${doctype}: field "${k}" is not patchable`)
     await this.adapter.update(def.collection, id, patch)
+  }
+
+  /**
+   * The read-only test account's ONE write: update detail fields of an existing employee record, plus the audit row, in ONE transaction. Only the test account
+   * calls this (anyone else is refused: they use updateStaff); it never creates or deletes a record, and every key must be on the short list the rules allow.
+   * `row` is the activity document (user, role, action, detail, ...); this method stamps it with the log id and u: its own login name.
+   */
+  async qaUpdateEmployee(id: string, patch: Record<string, unknown>, row: Record<string, unknown>): Promise<void> {
+    if (!this.actor.readOnly) throw new ScopeError('Employee Record: only the test account uses this write')
+    const def = doctypeDef('Employee Record')
+    for (const k of Object.keys(patch)) if (!(QA_EMPLOYEE_EDIT_KEYS as readonly string[]).includes(k) || !def.staffUpdate?.includes(k)) throw new ScopeError(`Employee Record: field "${k}" is not editable by the test account`)
+    const logId = 'qa-' + Date.now().toString(36) + autoId().slice(0, 8)
+    await this.adapter.transact(async (tx) => {
+      if (!(await tx.get(def.collection, id))) throw new ScopeError('Employee Record: this record no longer exists')
+      tx.update(def.collection, id, { ...patch, qaEditLog: logId })
+      tx.set('activity', logId, { ...row, u: QA_LOGIN }) // the rules require the row to carry the account's own login name
+    })
   }
 
   /** Owner/manager: append a document with an auto id to a doctype registered `staffAdd` (the policy change log). Returns the new id. */

@@ -15,9 +15,8 @@
    its WRITES are fenced to a short, declared list.
 
    THE ONE EXCEPTION is the owner's books. Master Accounts (ma_*) is afnan +
-   ammar only ("just for me and Ammar") and the account used for automated QA
-   must not be able to read it, so there the QA account is REFUSED (part 1b,
-   with the two owners as the control). Parts 1 and 4 skip those paths — part
+   ammar for people; the test login may look (get and list) and never write
+   (part 1b, with the two owners as the control and plain staff refused). Parts 1 and 4 skip those paths — part
    4 because its baseline (main before the QA work) predates Master Accounts,
    so afnan and ammar's access to ma_* would read as a difference that is not
    the QA work; every persona's access to ma_* is tests/rules-emulator-ma.js.
@@ -27,8 +26,8 @@
    collection added later is in the matrix the day it is added. Four parts:
      1 READ    every path with a read rule (except ma_*, see 1b): get and list
                succeed for QA
-     1b BOOKS  every ma_* path: get and list are REFUSED for QA, and succeed
-               for afnan and ammar (the control)
+     1b BOOKS  every ma_* path: get and list succeed for QA, QA writes and
+               deletes are refused, afnan and ammar succeed (the control)
      2 NONE    a path with no match block (the credential collections, and an
                invented one) is denied to QA, and to a real owner too
      3 WRITE   junk create / update / delete is refused on every path; a
@@ -45,7 +44,7 @@ const REPO=path.join(__dirname,'..');
 const QAL=require(path.join(REPO,'tools','qa-snapshot-lib.js'));   // OWNER_ONLY_BOOKS: the one definition of ma_*
 const dep=p=>require(require.resolve(p,{paths:[process.env.EMU_DEPS,process.cwd()].filter(Boolean)}));
 const {initializeTestEnvironment,assertSucceeds,assertFails}=dep('@firebase/rules-unit-testing');
-const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection}=dep('firebase/firestore');
+const {doc,setDoc,updateDoc,getDoc,deleteDoc,getDocs,collection,writeBatch}=dep('firebase/firestore');
 
 const NEW_RULES=fs.readFileSync(path.join(REPO,'firestore.rules'),'utf8');
 const OLD_RULES=process.env.OLD_RULES_FILE
@@ -106,8 +105,10 @@ function docPath(l,leafId,parentMode){
 const collPath=l=>docPath(l,'x').split('/').slice(0,-1).join('/');
 
 /* ── the declared WRITE set (deliberately allowed for QA) ──────────────── */
+// 1 Jan 2027: 'activity' joins it, but only for a row written as 'claude' (the audit row of the one employee edit below). employees is NOT in the set: its
+// create and delete stay refused; its update is the logged detail edit, proved below and in tests/rules-emulator-qa-employee-edit.js.
 const EXPECTED_QA_WRITE=[
-  'board_items','board_items/comments','board_items/activity',
+  'activity','board_items','board_items/comments','board_items/activity',
   'board_lists','hrm_notifications','mood_boards','mood_boards/comments',
   'mood_boards/presence','mood_boards/activity','mood_boards/trash','user_profiles'
 ].sort();
@@ -180,12 +181,10 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   }
 
   // ═══ 1b · THE OWNER'S BOOKS ═══
-  // Master Accounts (ma_*) is afnan + ammar only — "just for me and Ammar" — and
-  // the account used for automated QA must not be able to read the owner's
-  // books. So this is the OPPOSITE of part 1: QA is REFUSED. The control (an
-  // owner reads the very same seeded document and collection) proves the
-  // refusal is the rule, and not a broken path or an empty seed.
-  console.log('1b · THE OWNER\'S BOOKS — Master Accounts (ma_*): QA is REFUSED, the two owners are not');
+  // Master Accounts (ma_*) is afnan + ammar for people. The test login may LOOK
+  // (get and list) so every page can be opened, and may never write. The owners'
+  // access is the control, and a plain staff member stays refused.
+  console.log('1b · THE OWNER\'S BOOKS — Master Accounts (ma_*): QA reads (look only), cannot write, owners unchanged, staff refused');
   await check('the parser found the Master Accounts paths ('+books.length+')',async()=>{
     if(books.length<19) throw new Error('parsed too few: '+books.length);
     for(const c of ['ma_accounts','ma_journal','ma_transfer','ma_counts','ma_closes','ma_audit','ma_backups','ma_shares','ma_cpr','ma_collection','ma_runs','ma_claims'])
@@ -193,13 +192,16 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
   });
   for(const l of books.filter(inScope)){
     const dp=docPath(l,'d1'), cp=collPath(l);
-    await check('QA get  '+l.full+' is REFUSED',()=>assertFails(getDoc(doc(ctx(envN,QA),dp))));
-    await check('QA list '+l.full+' is REFUSED',()=>assertFails(getDocs(collection(ctx(envN,QA),cp))));
+    await check('QA get  '+l.full,()=>assertSucceeds(getDoc(doc(ctx(envN,QA),dp))));
+    await check('QA list '+l.full,()=>assertSucceeds(getDocs(collection(ctx(envN,QA),cp))));
+    await check('QA cannot write '+l.full,()=>assertFails(setDoc(doc(ctx(envN,QA),dp.replace(/[^/]+$/,'qa-write-probe')),{qa:true})));
+    await check('QA cannot delete '+l.full,()=>assertFails(deleteDoc(doc(ctx(envN,QA),dp))));
     for(const o of ['afnan','ammar'])
       await check('control: '+o+' gets and lists '+l.full,async()=>{
         await assertSucceeds(getDoc(doc(ctx(envN,o),dp)));
         await assertSucceeds(getDocs(collection(ctx(envN,o),cp)));
       });
+    await check('staff (mustafa) is still REFUSED '+l.full,()=>assertFails(getDoc(doc(ctx(envN,'mustafa'),dp))));
   }
 
   // ═══ 2 · NO MATCH BLOCK ═══
@@ -228,6 +230,7 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     memberUids:[q],assigneeUids:[q],sharedWith:[],visibility:'personal',kind:'shared',
     forUser:QA,qa:true,listId:'qalist',title:'k',date:'2026-10-01',status:'open',
     // a real person's fields, so "real user reachable" shows up if a rule lets it through
+    u:'claude',   // the only row the audit-log create lets QA write (1 Jan 2027)
     __kitchen:1});
   const got=[];
   for(const l of writable){ // (always full: cheap)
@@ -294,6 +297,19 @@ const rich=(uid,uname)=>({uid,ownerUid:uid,adminUid:uid,authorUid:uid,byUid:uid,
     await assertFails(updateDoc(doc(ctx(envN,QA),'payslips/qa-ps'),{pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
     await assertFails(setDoc(doc(ctx(envN,QA),'payslips/qa-ps2'),{status:'draft',employeeId:'e1',pieceAdjustment:{amount:-1,reason:'x',by:'claude'}}));
     await assertFails(updateDoc(doc(ctx(envN,QA),'employees/qa-emp'),{cutMasterAlias:'Master B'}));});
+  // 1 Jan 2027: the ONE employee write. A detail edit with its audit row in the same batch passes; the same batch carrying an owner-only key, a create or a delete does not.
+  await check('QA may update an employee detail with a fresh audit row in the same batch (the narrow exception)',async()=>{
+    const db=ctx(envN,QA),b=writeBatch(db);
+    b.set(doc(db,'activity/qa-emp-log-0001'),{u:'claude',action:'Employee details changed',detail:'x',ts:1,date:'2027-01-01'});
+    b.update(doc(db,'employees/qa-emp'),{designation:'Lead',qaEditLog:'qa-emp-log-0001'});
+    await assertSucceeds(b.commit());});
+  await check('… but not with cutMasterAlias in that batch, and not a create or a delete of an employee',async()=>{
+    const db=ctx(envN,QA),b=writeBatch(db);
+    b.set(doc(db,'activity/qa-emp-log-0002'),{u:'claude',action:'x',detail:'x',ts:1,date:'2027-01-01'});
+    b.update(doc(db,'employees/qa-emp'),{cutMasterAlias:'Master B',qaEditLog:'qa-emp-log-0002'});
+    await assertFails(b.commit());
+    await assertFails(setDoc(doc(ctx(envN,QA),'employees/qa-emp-new'),{name:'x',qaEditLog:'qa-emp-log-0003'}));
+    await assertFails(deleteDoc(doc(ctx(envN,QA),'employees/qa-emp')));});
 
   // The e2e harness's containment gate (tests/e2e/board.e2e.js) can no longer
   // use a read (QA reads everything). It updates a document that does NOT

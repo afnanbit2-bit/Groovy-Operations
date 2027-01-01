@@ -613,7 +613,7 @@ function renderHRMEmployeesPage(){
       <option value="">All paygrades</option>
       ${paygrades.map(p=>`<option value="${p}" ${_empFilterPay===p?'selected':''}>${p}</option>`).join('')}
     </select>
-    <button class="btn-primary" onclick="window.hrmAddEmployee()" style="font-size:14px;width:auto;padding:8px 16px;margin-top:0">+ Add Employee</button>
+    ${_hrmQaEdit()?'':`<button class="btn-primary" onclick="window.hrmAddEmployee()" style="font-size:14px;width:auto;padding:8px 16px;margin-top:0">+ Add Employee</button>`}
     ${_hrmAToolsHTML()}
   </div>
   <div id="emp-grid-wrap">${_renderEmpGrid()}</div>`;
@@ -1014,7 +1014,13 @@ async function _hrmUsernameHolder(username,id){
   const o=all.find(x=>x.status!=='inactive')||all[0];
   return o?{name:o.name||'another employee',active:o.status!=='inactive'}:null;
 }
+// The test login (look-only everywhere) may edit an existing employee's details; each edit carries a log id and writes its own activity row in the
+// same transaction (firestore.rules qaEmpEdit). It never creates an employee, and it sends no pay-type, bank, CNIC, status or owner-only key.
+function _hrmQaEdit(){return typeof isQaSession==='function'&&isQaSession()===true;}
+const _HRM_QA_EDIT_KEYS=['name','designation','department','basicSalary','joinDate','phone','address','notes','k40UserId','shiftStart','shiftEnd','updatedAt','paygrade','paygradeBasis','paygradeFrom','paygradeSetAt','paygradeSetBy'];
+function _hrmQaLogId(){return 'qa-'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
 window.hrmSaveEmployee=async function(id){
+  if(_hrmQaEdit()&&!id)return showToast('The test login cannot add employees.',true);
   if(!['owner','manager'].includes(session.role))return showToast('Owners and managers only.',true);
   if(_hrmEmpSaving)return;
   _hrmEmpSaving=true;
@@ -1073,7 +1079,9 @@ async function _hrmSaveEmployeeForm(id){
     if(id){
       const changes=_hrmEmpChanges(data,formBase),fields=Object.keys(changes);
       // ONE transaction: the live record is read, compared with what the form showed, graded, and only then changed.
-      const r=await runTransaction(hdb,async tx=>{
+      const qa=_hrmQaEdit(),qaLog=qa?_hrmQaLogId():'';
+      if(qa){const bad=fields.filter(f=>!_HRM_QA_EDIT_KEYS.includes(f));if(bad.length)return showToast('The test login cannot change: '+bad.map(f=>_HRM_EMP_LABEL[f]||f).join(', ')+'.',true);}
+      const txBody=async tx=>{
         const ref=doc(db,'employees',id),snap=await tx.get(ref);
         if(!snap.exists())return{gone:true};
         const live=Object.assign({},snap.data(),{_id:id});
@@ -1090,9 +1098,17 @@ async function _hrmSaveEmployeeForm(id){
         }
         if(!Object.keys(patch).length)return{live,same:true};
         patch.updatedAt=now;
+        if(qa){
+          // One audit row in the same transaction, its id carried on the record (qaEditLog): the rules refuse the edit without it.
+          const was=Object.keys(patch).filter(k=>k!=='updatedAt'&&k!=='paygradeSetAt').map(k=>`${_HRM_EMP_LABEL[k]||k} ${String(live[k]===undefined?'':live[k])} → ${String(patch[k])}`).join('; ');
+          patch.qaEditLog=qaLog;
+          tx.set(doc(db,'activity',qaLog),{user:session.name,u:session.u,role:session.title,action:'basicSalary' in patch?'Employee salary changed':'Employee details changed',detail:`${live.name} (${id}): ${was}`,ts:now,date:new Date().toLocaleDateString('en-GB')});
+        }
         tx.update(ref,patch);
         return{live,patch,grade:g&&g.change?g:null};
-      });
+      };
+      if(qa)txBody.__qaEmpEdit=true;   // the opt-in the test login's write guard looks for (js/shared.js _gvInstallQaWriteGuard)
+      const r=await runTransaction(hdb,txBody);
       if(r.gone)return showToast('This employee record no longer exists. Nothing was saved. Reload the page.',true);
       const i=allEmployees.findIndex(e=>e._id===id),emp=Object.assign({},r.live,r.patch||{});
       if(i>=0)allEmployees[i]=emp;
@@ -1113,7 +1129,7 @@ async function _hrmSaveEmployeeForm(id){
       }
       showToast(r.same?'Nothing was changed.':'Employee updated ✓');
       _hrmGradeAck='';
-      if(r.grade){try{await logActivity('Grade changed',`${emp.name}: ${r.grade.from||'—'} → ${r.grade.to} (${'basicSalary' in changes?'salary edit':'employee edit'})`);}catch(_e){}}
+      if(r.grade&&!qa){try{await logActivity('Grade changed',`${emp.name}: ${r.grade.from||'—'} → ${r.grade.to} (${'basicSalary' in changes?'salary edit':'employee edit'})`);}catch(_e){}}
       // Audit trail (17 Dec 2026): salary, bank account, CNIC and status edits from this form. logActivity records WHO. Grade is
       // logged just above; a salary INCREMENT has its own increment_logs row (hrmSubmitIncrement), a different path, so no overlap.
       // Bank account and CNIC are masked to the last 4. A failing log never fails the save.
@@ -1122,7 +1138,7 @@ async function _hrmSaveEmployeeForm(id){
       if('bankAccount' in changes)lines.push(['Employee bank details changed',`${emp.name} (${id}): bank account ${_hrmMaskLast4(was.bankAccount)} → ${_hrmMaskLast4(emp.bankAccount)}`]);
       if('cnic' in changes)lines.push(['Employee CNIC changed',`${emp.name} (${id}): CNIC ${_hrmMaskLast4(was.cnic)} → ${_hrmMaskLast4(emp.cnic)}`]);
       if('status' in changes)lines.push(['Employee status changed',`${emp.name} (${id}): status ${was.status||'active'} → ${emp.status}`]);
-      for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
+      if(!qa)for(const [a,d] of lines){try{await logActivity(a,d);}catch(_e){console.warn('audit log failed',_e);}}
       // Phase A: directory mirror (also covers deactivate / reactivate, which are
       // status edits in this form). Fire-and-forget; a failure only toasts.
       if(typeof sdSync==='function')_hrmASdSync(id,emp).then(r=>_hrmASdFailToast('updated',r));

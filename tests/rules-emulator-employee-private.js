@@ -92,6 +92,12 @@ function withStep2(rules) {
   await t('a sign-up account cannot write its own private doc', () => assertFails(upd(SARA, 'e-sara', { basicSalary: 1 }, { empId: 'e-sara' })));
   await t('Fulfilment cannot write', () => assertFails(upd(UMAIR, 'e-other', { basicSalary: 1 })));
   await t('QA cannot write', () => assertFails(upd(QA, 'e-other', { basicSalary: 1 })));
+  await t('QA cannot write a private doc even with an employee detail edit log entry (the one QA exception is the employees record itself)', async () => {
+    const db = as(QA), b = writeBatch(db);
+    b.set(doc(db, 'activity', 'qa-priv-0000001'), { u: 'claude', action: 'x', detail: 'x', ts: 1, date: '2027-01-01' });
+    b.update(doc(db, 'employee_private', 'e-other'), { basicSalary: 1, qaEditLog: 'qa-priv-0000001' });
+    await assertFails(b.commit());
+  });
   await t('a public key (name) cannot be put into a private doc', () => assertFails(upd(AFNAN, 'e-other', { name: 'x' })));
   await t('owner creates a private doc', () => assertSucceeds(setDoc(doc(as(AFNAN), 'employee_private', 'e-new'), { basicSalary: 1 })));
   await t('owner creates employee + private doc in ONE batch (getAfter)', async () => {

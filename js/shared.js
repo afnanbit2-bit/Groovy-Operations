@@ -2724,6 +2724,14 @@ function _renderFixSessionsList(visible){
 // and only for a write somebody just asked for, never for the app's own start-up writes (_gvWriteAmbient).
 const _QA_WRITE_OK_ROOTS=['board_lists','board_items','mood_boards','hrm_notifications'];
 function _qaWritePathOk(path){return _QA_WRITE_OK_ROOTS.indexOf(String(path||'').split('/')[0])>-1;}
+/** The one narrow exception to look-only (1 Jan 2027): the employee detail edit save (js/hrm.js) may UPDATE one employees/<id> record
+ *  and CREATE one activity/<id> row, together, inside ONE transaction whose callback it marks (fn.__qaEmpEdit=true). It is an opt-in per transaction and
+ *  not two more entries in _QA_WRITE_OK_ROOTS, because the root list would also let the harness create or delete employees and write
+ *  anything else under those roots from any call site. The rules (qaEmpEdit in firestore.rules) check the rest: which fields, the log row. */
+function _qaEmpEditOk(kind,path){
+  const p=String(path||'');
+  return (kind==='update'&&/^employees\/[^/]+$/.test(p))||(kind==='set'&&/^activity\/[^/]+$/.test(p));
+}
 /** THE look-only gate (28 Dec 2026). A page, tab or button whose audience is a list of usernames or a role calls this too, so the QA
  *  harness (claude@groovy.op) OPENS it and reads what the rules let it read; it never opens a way to WRITE: the write guard below
  *  and firestore.rules refuse every save. Never add 'claude' to a name list instead. tests/qa-look-everywhere.test.js fails a page that leaves it out. */
@@ -2784,11 +2792,12 @@ function _gvInstallQaWriteGuard(){
     if(!isQa()||typeof fn!=='function')return rt.apply(this,arguments);
     const rest=Array.prototype.slice.call(arguments,2);
     return rt.apply(this,[d,function(tx){
-      const chk=ref=>{if(!_qaWritePathOk(_qaRefPath(ref))){_qaReadOnlyNotice();throw _qaDenied();}};
+      const opt=fn.__qaEmpEdit===true;
+      const chk=(ref,kind)=>{const p=_qaRefPath(ref);if(!_qaWritePathOk(p)&&!(opt&&_qaEmpEditOk(kind,p))){_qaReadOnlyNotice();throw _qaDenied();}};
       const w={get:function(){return tx.get.apply(tx,arguments);},
-        set(ref){chk(ref);tx.set.apply(tx,arguments);return w;},
-        update(ref){chk(ref);tx.update.apply(tx,arguments);return w;},
-        delete(ref){chk(ref);tx.delete.apply(tx,arguments);return w;}};
+        set(ref){chk(ref,'set');tx.set.apply(tx,arguments);return w;},
+        update(ref){chk(ref,'update');tx.update.apply(tx,arguments);return w;},
+        delete(ref){chk(ref,'delete');tx.delete.apply(tx,arguments);return w;}};
       return fn(w);
     }].concat(rest));
   };

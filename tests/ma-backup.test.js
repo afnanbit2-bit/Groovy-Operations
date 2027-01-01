@@ -357,7 +357,7 @@ module.exports=async function(){
   {
     const rules=read('firestore.rules');
     const m=/match \/ma_backups\/\{id\}\s*\{([\s\S]*?)\n    \}/.exec(rules);
-    s.ok('owners read',!!m&&/allow read:\s*if isMasterAccounts\(\);/.test(m[1]));
+    s.ok('owners read',!!m&&/allow read:\s*if (?:isQaRead\(\) \|\| )?isMasterAccounts\(\);/.test(m[1]));
     s.ok('create, update and delete are false — the Admin SDK alone writes it',!!m&&/allow create, update, delete:\s*if false;/.test(m[1]));
   }
   return s;

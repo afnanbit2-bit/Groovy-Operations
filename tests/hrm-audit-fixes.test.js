@@ -104,6 +104,38 @@ async function item2(s){
     s.ok('the save was one update of the employee',upd===1);
   }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
 
+  // 1 Jan 2027: the test login (look-only everywhere) edits an existing employee's details; the edit carries a log id and writes its own activity row in the SAME transaction.
+  s.section('2b. the test login: a logged detail edit, and no way to add an employee');
+  try{
+    const QA_S={uid:'qa1',name:'Claude (QA)',u:'claude',title:'Test harness',role:'owner',qa:true,email:'claude@groovy.op'};
+    const db=makeDb({'employees/E1':{name:'Fake One',username:'f1',status:'active',basicSalary:30000,designation:'Tailor'}});
+    const emps=[Object.assign({_id:'E1'},db.get('employees/E1'))];
+    const app=empRig(db,emps,QA_S,{isQaSession:()=>true,logActivity:()=>{throw new Error('the separate audit rows must not be written for the test login');}});
+    app.run("window.hrmEditEmployee('E1')");
+    fillForm(app,{'ef-name':'Fake One','ef-username':'f1','ef-salary':'31000','ef-designation':'Lead'});
+    await app.run("window.hrmSaveEmployee('E1')");
+    const e=db.get('employees/E1'),w=db.log.writes.filter(x=>x.op==='update'&&x.path==='employees/E1');
+    s.ok('the edit saved (salary and designation)',e.basicSalary===31000&&e.designation==='Lead',JSON.stringify(app.state.toasts));
+    s.ok('it is ONE update carrying a 10 to 40 character qaEditLog',w.length===1&&typeof e.qaEditLog==='string'&&e.qaEditLog.length>=10&&e.qaEditLog.length<=40);
+    const row=db.get('activity/'+e.qaEditLog);
+    s.ok('the audit row has that id, is written as claude, and names the salary change',!!row&&row.u==='claude'&&row.action==='Employee salary changed'&&/30000 → 31000/.test(row.detail),JSON.stringify(row));
+    s.ok('the update and the audit row were written in the same transaction',db.log.writes.filter(x=>x.path==='employees/E1'||x.path==='activity/'+e.qaEditLog).every(x=>x.via==='tx'&&x.commit===db.log.writes.find(y=>y.path==='employees/E1').commit));
+    const was=e.qaEditLog;
+    app.run("window.hrmEditEmployee('E1')");
+    fillForm(app,{'ef-designation':'Cutter','ef-salary':'31000'});
+    await app.run("window.hrmSaveEmployee('E1')");
+    s.ok('a second edit gets a new log id',db.get('employees/E1').qaEditLog!==was&&db.get('employees/E1').designation==='Cutter');
+    app.run("window.hrmEditEmployee('E1')");
+    fillForm(app,{'ef-status':'inactive','ef-salary':'31000'});
+    await app.run("window.hrmSaveEmployee('E1')");
+    s.ok('a change to a field the rules keep from it (status) is refused with a message and nothing is written',db.get('employees/E1').status==='active'&&app.state.toasts.some(t=>/cannot change/.test(String(t.msg||t))),JSON.stringify(app.state.toasts));
+    const n=db.ids('employees').length;
+    app.run('window.hrmAddEmployee()');
+    fillForm(app,{'ef-name':'Fake New','ef-username':'fnew','ef-salary':'20000'});
+    await app.run("window.hrmSaveEmployee('')");
+    s.ok('adding an employee is refused',db.ids('employees').length===n);
+  }catch(e){s.ok('section ran without throwing',false,String(e&&e.stack||e));}
+
   s.section('2. a new employee starts at 0 and 0');
   try{
     const db=makeDb({});

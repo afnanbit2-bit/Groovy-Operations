@@ -96,11 +96,12 @@ module.exports=async function(){
     s.ok('the number of read statements equals the number of allow-read tokens',(srcRest.match(/allow\s+read/g)||[]).length===reads.length);
   }
 
-  s.section('the owner-only books (ma_*): exempt from the QA read rule, and shut to QA');
+  s.section('the owner-only books (ma_*): QA may look (read only), may never write, and nobody else gains access');
   {
-    // The exemption above is only safe while these rules stay exactly what the
-    // owner asked for. Every assertion here is the OPPOSITE of the section
-    // above: none of these rules may admit the QA account.
+    // The test login may READ these (get and list), so that every page can be
+    // opened look-only. The read rule is exactly `isQaRead() || isMasterAccounts()`
+    // and nothing else; no write, create, update or delete rule may name QA, and
+    // the QA test login stays out of isMasterAccounts() itself.
     const KNOWN=['ma_accounts','ma_sv_accounts','ma_parties','ma_items','ma_settings','ma_commitments','ma_counters','ma_feedback',
       'ma_journal','ma_transfer','ma_counts','ma_closes','ma_audit','ma_backups','ma_shares',
       'ma_cpr','ma_collection','ma_runs',   // M2.4: the couriers
@@ -116,10 +117,15 @@ module.exports=async function(){
     const inside=all.filter(inBooks);
     const insideReads=inside.filter(t=>t.kinds.some(k=>k==='read'||k==='get'||k==='list'));
     s.ok('every ma_ collection has a read rule ('+insideReads.length+' found for '+books.length+' blocks)',insideReads.length>=books.length);
-    const notOwner=insideReads.filter(t=>t.cond.trim()!=='isMasterAccounts()');
-    s.eq('every ma_ read rule is exactly `isMasterAccounts()` (offenders: '+notOwner.slice(0,3).map(t=>t.cond.replace(/\s+/g,' ').slice(0,60)).join(' ;; ')+')',notOwner.length,0);
-    const withQa=books.filter(b=>/isQa/.test(src.slice(b.start,b.end)));
-    s.eq('no ma_ block mentions isQa() or isQaRead() anywhere, read or write (offenders: '+withQa.map(b=>b.name).join(', ')+')',withQa.length,0);
+    const notOwner=insideReads.filter(t=>t.cond.replace(/\s+/g,' ').trim()!=='isQaRead() || isMasterAccounts()');
+    s.eq('every ma_ read rule is exactly `isQaRead() || isMasterAccounts()` (offenders: '+notOwner.slice(0,3).map(t=>t.cond.replace(/\s+/g,' ').slice(0,60)).join(' ;; ')+')',notOwner.length,0);
+    const writes=inside.filter(t=>t.kinds.some(k=>['write','create','update','delete'].includes(k)));
+    const writeQa=writes.filter(t=>/isQa/.test(t.cond));
+    s.eq('no ma_ write, create, update or delete rule names isQa() or isQaRead() (offenders: '+writeQa.length+')',writeQa.length,0);
+    const combined2=inside.filter(t=>t.kinds.includes('read')&&t.kinds.some(k=>['write','create','update','delete'].includes(k)));
+    s.eq('no ma_ rule combines read with a write in one statement (the read would carry the write)',combined2.length,0);
+    const onlyQaBlocks=books.filter(b=>/isQa\(\)/.test(src.slice(b.start,b.end)));
+    s.eq('isQa() itself appears in no ma_ block (only isQaRead(), in reads) (offenders: '+onlyQaBlocks.map(b=>b.name).join(', ')+')',onlyQaBlocks.length,0);
     const h=/function isMasterAccounts\(\)\s*\{([^}]*)\}/.exec(src);
     s.ok('isMasterAccounts() exists',!!h);
     s.ok('it is built on signedIn() (which excludes QA), never authed()',!!h&&/signedIn\(\)/.test(h[1])&&!/authed\(\)/.test(h[1]));
@@ -142,6 +148,12 @@ module.exports=async function(){
     s.ok('hrm_notifications: QA writes only rows addressed to itself, and to no role',!!q&&/forUser', ''\) == 'claude'/.test(q[1])&&/forRole', ''\) == ''/.test(q[1]));
     s.ok('… on create',/allow create: if signedIn\(\) \|\| \(isQa\(\) && qaOwnNotice\(request\.resource\.data\)\);/.test(src));
     s.ok('… and on update, before AND after',/allow update: if signedIn\(\) \|\| \(isQa\(\) && qaOwnNotice\(resource\.data\) && qaOwnNotice\(request\.resource\.data\)\);/.test(src));
+    // 1 Jan 2027: the one employee write. Its clause names qaEmpEdit(), not isQa(), so the count above is unchanged by it; pin its shape here.
+    s.ok("employees: update is the existing rule OR qaEmpEdit(), and create / delete do not name QA",/match \/employees\/\{doc\}[\s\S]*?allow update: if \(isOM\(\)[\s\S]*?\|\| qaEmpEdit\(\);\s*allow delete: if isOwner\(\);/.test(src)&&!/allow create: if isOM\(\)[^;]*isQa\(\)/.test(src));
+    const qe=/function qaEmpEdit\(\)\s*\{([\s\S]*?)\n      \}/.exec(src);
+    s.ok('qaEmpEdit(): QA only, not its own record, an allow-list of keys, a NEW log id of 10 to 40 characters with its own activity row written under its own login name',!!qe&&/isQa\(\)/.test(qe[1])&&/!empIsMine\(resource\.data\)/.test(qe[1])&&/hasOnly\(/.test(qe[1])&&/l\.size\(\) >= 10 && l\.size\(\) <= 40/.test(qe[1])&&/l != resource\.data\.get\('qaEditLog', ''\)/.test(qe[1])&&/!exists\(/.test(qe[1])&&/existsAfter\(/.test(qe[1])&&/\.data\.u == empMe\(\)/.test(qe[1]));
+    s.ok('qaEmpEdit(): none of pay type, bank, CNIC, status, username or the owner-only keys is on its list',!!qe&&['payType','payCycle','onPayroll','bankAccount','cnic','status','username','cutMasterAlias','referenceIncome','advanceBalance','loanBalance','exitDate'].every(k=>qe[1].indexOf("'"+k+"'")<0));
+    s.ok('activity: create stays open to signed-in users, plus QA only for a row under its own login name; never update or delete',/match \/activity\/\{doc\}\s*\{[^}]*allow create: if signedIn\(\) \|\| \(isQa\(\) && request\.resource\.data\.get\('u', ''\) == userEmail\(\)\.split\('@'\)\[0\]\.lower\(\)\);\s*allow update, delete: if false;/.test(src));
     s.ok('board_items: QA assigns nobody but itself',/request\.resource\.data\.assigneeUids == \[request\.auth\.uid\]/.test(src));
     s.ok('board_lists: QA admins alone (memberUids == [its uid])',/request\.resource\.data\.get\('memberUids', \[\]\) == \[request\.auth\.uid\]/.test(src));
   }

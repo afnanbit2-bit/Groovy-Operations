@@ -391,7 +391,8 @@ service cloud.firestore {
     // updates or deletes one, so no signed-in user may rewrite or erase the trail (owners use the Console).
     match /activity/{doc} {
       allow read:   if isQaRead() || signedIn();
-      allow create: if signedIn();
+      // The test login may add only rows written under its own login name (the audit row of an employee detail edit, see qaEmpEdit).
+      allow create: if signedIn() || (isQa() && request.resource.data.get('u', '') == userEmail().split('@')[0].lower());
       allow update, delete: if false;
     }
     match /counters/{doc} {
@@ -742,10 +743,27 @@ service cloud.firestore {
       allow read:   if isQaRead() || isOM() || empReadOwn(doc);
       allow create: if isOM()
         && (isOwner() || (!request.resource.data.keys().hasAny(pieceOwnerKeys()) && !empIsMine(request.resource.data)));
-      allow update: if isOM()
+      allow update: if (isOM()
         && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(pieceOwnerKeys()))
-        && empSelfOk();
+        && empSelfOk())
+        || qaEmpEdit();
       allow delete: if isOwner();
+      // The test login may update the listed detail fields of an employee record (never create or delete one, never its
+      // own record, never owner-only keys). The write must carry a new qaEditLog id and create the activity row with that
+      // id in the same batch, so every edit leaves a trace.
+      function qaEmpEdit() {
+        let l = request.resource.data.get('qaEditLog', '');
+        return isQa() && !empIsMine(resource.data) && !empIsMine(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+               ['name','designation','department','basicSalary','joinDate','phone','address','notes','k40UserId',
+                'shiftStart','shiftEnd','updatedAt','dateOfBirth','reportsTo','office','paygrade','paygradeBasis',
+                'paygradeFrom','paygradeSetAt','paygradeSetBy','qaEditLog'])
+          && l is string && l.size() >= 10 && l.size() <= 40
+          && l != resource.data.get('qaEditLog', '')
+          && !exists(/databases/$(database)/documents/activity/$(l))
+          && existsAfter(/databases/$(database)/documents/activity/$(l))
+          && getAfter(/databases/$(database)/documents/activity/$(l)).data.u == empMe();
+      }
       // Employees: any signed-in user can read (workers need to see their
       function pieceOwnerKeys() {
         return ['cutMasterAlias','referenceIncome','referenceIncomeBasis','referenceIncomeWeeks',
@@ -3230,14 +3248,14 @@ service cloud.firestore {
         && !maLocked(resource.data.quarter);
     }
     // Masters and settings: owner read/write, never deleted.
-    match /ma_accounts/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_sv_accounts/{id} { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_parties/{id}     { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_items/{id}       { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_settings/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_commitments/{id} { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_counters/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
-    match /ma_feedback/{id}    { allow read, create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_accounts/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_sv_accounts/{id} { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_parties/{id}     { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_items/{id}       { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_settings/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_commitments/{id} { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_counters/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
+    match /ma_feedback/{id}    { allow read: if isQaRead() || isMasterAccounts(); allow create, update: if isMasterAccounts(); allow delete: if false; }
 
     // MONEY in Inventory Intel (Dec 2026): what an article costs. Read and written by the two owners only; no delete anywhere.
     // One document a cell, id '<row>~<leg>'. Its history `v` grows by exactly one entry a write, signed by the writer; the
@@ -3256,14 +3274,14 @@ service cloud.firestore {
         && (e.val == null || e.val is map || (e.val is number && e.val >= 0));
     }
     match /ma_std_costs/{id} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if stdCostOk(id, []);
       allow update: if stdCostOk(id, resource.data.v);
       allow delete: if false;
     }
     // Shopify's recorded costs, loaded from a file: one document, replaced whole by either owner.
     match /ma_std_base/{id} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create, update: if isMasterAccounts() && id == 'shopify'
         && request.resource.data.keys().hasOnly(['type','v','made','from','to','shop','p','n','by','at'])
         && request.resource.data.by == maUser();
@@ -3273,21 +3291,21 @@ service cloud.firestore {
     // Documents. The id IS the number (JV-27-0001), minted in the same
     // transaction as the document.
     match /ma_journal/{docId} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if maDocCreateOk('journal', docId, ['posted']);
       allow update: if maEditOk('journal', ['date','holder','account','payee','amount','tax','costCentre','labelKind','channel','po','article','commitmentId','commitmentPeriod','owner','lines','note','tags','attachments'])
                     || maVoidOk() || maReviewOk();
       allow delete: if false;
     }
     match /ma_transfer/{docId} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if maDocCreateOk('transfer', docId, ['posted','pending']);
       allow update: if maEditOk('transfer', ['date','from','to','amount','note','attachments'])
                     || maVoidOk() || maConfirmOk() || maReviewOk();
       allow delete: if false;
     }
     match /ma_counts/{docId} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if maDocCreateOk('count', docId, ['posted']);
       allow update: if maEditOk('count', ['date','counted','amount','note','attachments'])
                     || maVoidOk() || maReviewOk();
@@ -3296,7 +3314,7 @@ service cloud.firestore {
 
     // M2.4 -- courier statements. Two families in one collection: DERIVED
     match /ma_cpr/{docId} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if maStatementCreateOk(docId);
       allow update: if resource.data.get('derived', null) == false
                       ? (maEditOk('cpr', ['date','ref','lines','amount','net','grossCod','fees','taxes','tax','parcels','note','tags','attachments'])
@@ -3317,7 +3335,7 @@ service cloud.firestore {
     }
     // A collection: the cash counted against one or several statements
     match /ma_collection/{docId} {
-      allow read:   if isMasterAccounts();
+      allow read:   if isQaRead() || isMasterAccounts();
       allow create: if maDocCreateOk('collection', docId, ['posted','pending']) && docId.matches('^CL-[0-9]{2}-[0-9]{4,}$')
                     && maClClaimedOk(docId);
       allow update: if maEditOk('collection', ['date','holder','amount','collectedBy','note','tags','attachments'])
@@ -3334,7 +3352,7 @@ service cloud.firestore {
     }
     // A statement's claim -- the collection that covers it (review S2).
     match /ma_claims/{docId} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create, update: if maClaimOk(docId);
       allow delete: if false;
       // CLAIMS (review S2): one live collection per CPR, held HERE and not only
@@ -3363,7 +3381,7 @@ service cloud.firestore {
 
     // Quarter closes: born LOCKED (a close born unlocked could never be
     match /ma_closes/{q} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create: if isMasterAccounts()
         && q.matches('^[0-9]{4}-Q[1-4]$')
         && request.resource.data.quarter == q
@@ -3410,7 +3428,7 @@ service cloud.firestore {
 
     // The audit trail is append-only, and a row is written NOW: its `at`
     match /ma_audit/{id} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create: if isMasterAccounts()
         && request.resource.data.by == maUser()
         && request.resource.data.at is number
@@ -3419,18 +3437,18 @@ service cloud.firestore {
     }
     // One row per nightly backup, written by ma-backup (Admin SDK) only.
     match /ma_backups/{id} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create, update, delete: if false;
     }
     // The nightly courier rollup's run record (ma_runs/rollup), written by
     // the ma-rollup function (Admin SDK) only -- the ma_backups shape.
     match /ma_runs/{id} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create, update, delete: if false;
     }
     // Share links are made and withdrawn ONLY by the ma-share function
     match /ma_shares/{token} {
-      allow read: if isMasterAccounts();
+      allow read: if isQaRead() || isMasterAccounts();
       allow create, update, delete: if false;
     }
     // ====
