@@ -49,6 +49,7 @@
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
 
 ## Done
+- 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.
 - 31 Dec 2026 branch claude/small-faults-perf (draft PR): PostEx tab read = olkLoadWindow with `_postexFields()` (live 33,166 parcels: ~26 s -> ~5 s; the localStorage copy never fit, now written only up to 5,000 rows); Master Accounts maLoad starts the Store Accounts read beside the ma_* reads and paints without it (`_maMirrorStart`); Gate Pass tab count = `gpnAllCount()` (voided included). Tests: postex-load (new), master-accounts-screens, gp-nav. Gotcha: a new parcel field read by a PostEx screen must go into `_POSTEX_FIELDS` or the screen sees it undefined.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
 - 28 Dec 2026 (same branch): order-lookup has a ninth label 'On the way back' (psStage out_for_return); Return In-Transit no longer reads Returned; closed for the late list like Returned; order with Delivered/Returned + On the way back parcels shows On the way back. Docs: support-lookup.md, parcel-stage.md.
@@ -1995,7 +1996,7 @@
 - Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
 - Open: the new-look Order Lookup has no Bridge panel.
 
-# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v619)
+# One menu entry "Accounts" (branch claude/project-thread-u9hj46, on top of claude/project-thread-wqzrp7, 31 Dec 2026, sw v620)
 ### Goal
 - One "Accounts" instead of Master Accounts, Accounts and Store > Accounts. Approved by Afnan: the tab, the name, Vendors. How it works: docs/claude/accounts.md.
 ### Decisions
