@@ -178,7 +178,7 @@ body.ph-fullscreen #main-content.ph-takeover:has(.phs){--ph-tk-bar:0px;--ph-tk-r
 .phs-table .phs-tag{vertical-align:middle}
 .phs-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
 .phs-f{display:grid;gap:3px;min-width:0;font-size:14px;font-weight:600}
-.phs .phs-f .phs-in.n{text-align:start}
+.phs .phs-f .phs-in.n{text-align:start;padding-inline:12px}
 .phs-tick{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 .phs-tick input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--primary)}
 .phs-acc-free{grid-template-columns:minmax(180px,.5fr) minmax(0,1.6fr) auto}
@@ -201,6 +201,7 @@ body.ph-fullscreen #main-content.ph-takeover:has(.phs){--ph-tk-bar:0px;--ph-tk-r
   .phs-panel{padding:14px 16px;gap:10px}.phs .phs-in.n{min-height:54px;font-size:24px}.phs .phs-btn.go{min-height:54px;font-size:19px}
   .phs .phs-num b{font-size:23px}.phs .phs-num{font-size:14px}
 }
+@media(max-width:1439px){.phs-top .phs-btn,.phs-top .phs-tog{padding-inline:10px}}
 @media(max-width:1250px){
   .phs-row{grid-template-columns:52px minmax(0,1fr) minmax(0,1fr) 110px}
   .phs-row>.phs-pic{grid-row:1/3}.phs-row>.phs-nums{grid-column:2/4;grid-row:2}.phs-row>.phs-since{grid-area:2/4;text-align:center}.phs-row>.phs-btn{grid-area:1/4}

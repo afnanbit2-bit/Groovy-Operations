@@ -231,7 +231,7 @@ function _staGroup(box,book,arts){
   const keys=stmKeys([t.q]).concat('labels'),name=_staIn('name',_staD('name'),t.name,v=>put({name:v}),{maxLength:80});name.lastChild.disabled=!can||_sta.busy;rates.appendChild(name);
   rates.appendChild(phEl('h2','',_staD('rates_head')));
   keys.forEach(k=>{
-    const off=t.q[k]===0,label=k==='labels'?_staD('labels_after'):_staOp(k),i=phEl('input','phs-in n'),saved=g.ops[k],was=g.last&&g.last.ops[k],typed=stmReadOps({[k]:t.q[k]}).ops[k];
+    const off=t.q[k]===0,label=k==='labels'?_staD('labels_after'):_staOp(k),i=phEl('input','phs-in n'),saved=g.ops[k],was=g.last?g.last.ops[k]:undefined,typed=stmReadOps({[k]:t.q[k]}).ops[k];
     Object.assign(i,{id:'phs-a-op-'+k,type:'text',autocomplete:'off',maxLength:10,value:off||t.q[k]===undefined?'':t.q[k]});i.setAttribute('inputmode','decimal');i.disabled=!can||off||_sta.busy;i.setAttribute('aria-label',phI18nAttr(_staD('rate_box',{op:label})));
     i.oninput=()=>{set(k,i.value);i.classList.toggle('wrong',!!stmReadOps({x:i.value}).bad.length);sums();};
     i.onkeydown=ev=>{if(ev.key!=='Enter')return;ev.preventDefault();const all=[...rates.querySelectorAll('.phs-in.n')].filter(x=>!x.disabled),n=all[all.indexOf(i)+1];if(n){n.focus();n.select();}else save(false);};

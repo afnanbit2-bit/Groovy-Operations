@@ -84,7 +84,7 @@ module.exports=async function(){
     s.ok('Waqas has no Lock and no payment button',!d.btn(/^(Save and l|L)ock$/).length);await d.press('Week');s.ok('he reads the payments',!d.btn('Record a payment').length&&!d.btn('Take back').length&&/7 Dec - 13 DecRs 193\.32Rs 777\.77/.test(d.txt()),d.txt());
   }
   {
-    const d=await screen(OWNER);await d.acc(/^Rates/);await d.press('Hoodies');await d.press('Lock');
+    const d=await screen(OWNER);await d.acc(/^Rates/);await d.press('Hoodies');s.ok('never locked: no old rate is named',!/Locked:/.test(d.txt()));await d.press('Lock');
     s.ok('an owner locks',d.get('g-2').locked.length===1&&/Locked/.test(d.txt()),d.txt());
     await d.press('Back to the list');await d.press('Tees <b>x</b>');d.type('phs-a-op-singer','6');
     const x=d.get('g-1');d.f.put('stitch_book/g-1',Object.assign({},x,{rev:3,byName:'Mustafa',draft:{ops:Object.assign({},OPS,{singer:900}),by:'mustafa',byName:'Mustafa',at:3}}));await d.press('Save');
