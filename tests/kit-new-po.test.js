@@ -1,4 +1,4 @@
-/* New PO in the new look (kit screen 'NewPO', task 14): the end of js/po-new.js (_ponKit...) without a page. Off by default; the model the screen draws from says the same as the
+/* New PO in the new look (kit screens 'NewPO' and 'NewPOList', task 14): the end of js/po-new.js (_ponKit...) without a page. Off by default; the model the screen draws from says the same as the
    checks of today's form; what is typed and pressed on the screen changes the same form; every press the screen sends is one that _ponPress knows; the screen itself only draws.
    The drawing, the focus, the dialogs and the same save from both forms: tests/e2e/po-new-kit.e2e.js. */
 'use strict';
@@ -9,7 +9,7 @@ const J=JSON.stringify,read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 
 module.exports=async function(){
   const s=suite('kit-new-po'),eq=(a,b,n)=>s.eq(n,J(a),J(b)),ok=(v,n,d)=>s.ok(n,!!v,d);
-  const src=read('js/po-new.js'),tsx=read('ui-kit/src/screens/po/NewPO.tsx'),mount=read('js/kit-mount.js');
+  const src=read('js/po-new.js'),tsx=read('ui-kit/src/screens/po/NewPO.tsx'),list=read('ui-kit/src/screens/po/NewPOList.tsx'),sug=read('js/po-suggest.js'),mount=read('js/kit-mount.js');
 
   s.section('off by default');
   ok(!/NewPO/.test(mount),'nobody is on the list in js/kit-mount.js');
@@ -45,9 +45,11 @@ module.exports=async function(){
   s.section('the screen only draws');
   {const known=new Set([...src.matchAll(/^  (\w+)(?::|\()/gm)].map(m=>m[1])),sent=[...new Set([...tsx.matchAll(/press\(\{ do: '(\w+)' \}\)/g)].map(m=>m[1]))],lost=sent.filter(k=>!known.has(k));
    ok(sent.length>15,'the presses were found ('+sent.length+')');eq(lost,[],'every press is one that js/po-new.js knows');}
-  ok(!/\b(fetch|localStorage|window|firebase|runTransaction|setDoc)\b/.test(tsx),'no reading, writing or globals in the screen');
-  ok(!/#[0-9a-f]{3,8}\b|\b(?:alert|confirm|prompt)\(/i.test(tsx.replace(/^\s*\/\/.*$/gm,'')),'no colour of its own and no browser dialog');
-  {const css=read('css/workbench.css').replace(/\/\*[\s\S]*?\*\//g,''),sel=[...css.matchAll(/([^{};]+)\{/g)].flatMap(m=>m[1].split(/,(?![^(]*\))/)).map(x=>x.trim()),bare=sel.filter(x=>/#pon-(?!form)/.test(x)&&!/^(:where\(\.wb\)|\.wb|\.pon-main|\.pon-col|\[data-view="form"\]) /.test(x)&&!/^\.pon-col/.test(x));
-   ok(sel.filter(x=>/#pon-/.test(x)).length>30,'(the styles were found)');eq(bare,[],'no style of today\'s form reaches the kit form (the ids are the same)');}
+  {const sent=[...new Set([...list.matchAll(/a\.press\(\{ do: '(\w+)' \}\)/g)].map(m=>m[1]))],page=[...new Set([...list.matchAll(/a\.page\(\{ do: '(\w+)' \}\)/g)].map(m=>m[1]))];
+   ok(sent.length>7&&page.length===4,'the presses of the list were found');eq(sent.filter(k=>!sug.includes("d.do==='"+k+"'")),[],'js/po-suggest.js knows every one');eq(page.filter(k=>!new RegExp('^  '+k+':','m').test(src)),[],'and js/po-new.js the ones about what was typed');}
+  ok(![tsx,list].some(t=>/\b(fetch|localStorage|window|firebase|runTransaction|setDoc)\b/.test(t)),'no reading, writing or globals in the screens');
+  ok(!/#[0-9a-f]{3,8}\b|\b(?:alert|confirm|prompt)\(/i.test((tsx+list).replace(/^\s*\/\/.*$/gm,'')),'no colour of its own and no browser dialog');
+  {const css=read('css/workbench.css').replace(/\/\*[\s\S]*?\*\//g,''),sel=[...css.matchAll(/([^{};]+)\{/g)].flatMap(m=>m[1].split(/,(?![^(]*\))/)).map(x=>x.trim()),bare=sel.map(x=>x.replace(/#(pon|spo)(-[a-z]+)?:where\(\.wb \*\)/g,'')).filter(x=>(/#pon-(?!form)/.test(x)||/#spo/.test(x)&&!/\.pon-kit/.test(x))&&!/^(:where\(\.wb\)|\.wb|\.pon-main|\.pon-col|\[data-view="form"\]) /.test(x)&&!/^\.pon-col/.test(x));
+   ok(sel.filter(x=>/#pon-/.test(x)).length>30,'(the styles were found)');eq(bare,[],'no style of today\'s form or list reaches the kit (the ids are the same)');}
   return s;
 };
