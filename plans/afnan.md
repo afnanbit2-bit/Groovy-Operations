@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-30
+updated: 2027-01-01
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Stitching goes live after both have looked at its test copy; Studio colours on those screens; Vendors, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -17,7 +17,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **PO Registry as a tracking hub (Built, live since 28 Dec, pull request 239).** Three full-width screens: what is stuck, one place, one PO. A look-only check with the real POs is still to be done.
 - **Cutting with vendor gate passes (Built, live since 29 Dec on Afnan's yes, pull request 274).** One Cutting tab, a gate pass per outside job, a one-page final PO with bundle tickets. PO Queue, Today's Cutting, Calendar and Overview left Production Ops with it.
 - **Make next in Inventory Intel (Built, live since 29 Dec, pull request 273).** Suggested pieces now follow the same cutting ratio as New PO.
-- **Stitching tab in Production Ops (Built on a branch, not live, 30 Dec).** What came from cutting or from an outside job, what is being sewn, finished batches to QC, damaged pieces, stops with a reason, and a second round for labels after the garment dye. It uses the Studio stylesheet. No rules change is needed.
+- **Stitching tab in Production Ops (Built on a branch, not live; second round 1 Jan).** Full screen. What came from cutting or from an outside job, what is being sewn, what is stitched, what was handed over to QC, start and drop date with pieces a day, bundle numbers by size, damaged pieces, stops with a reason, and a second round for labels after the garment dye. It uses the Studio stylesheet. No rules change is needed. An accounts tab is asked for and comes in a later round.
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 
 ## Next
@@ -67,7 +67,7 @@ None at the moment.
 - The order of outside jobs when a PO has more than one, and who makes the second gate pass.
 - How bundles going out and coming back are counted: Afnan wants this worked out better (28 Dec).
 - Who publishes database rules: not settled between the owners.
-- Who enters stitching's counts. Built so that the stitching login and the managers can (one list in the code), until Afnan says otherwise.
+- Who enters stitching's counts. Built so that the stitching login and the managers can (by their stage, no list of names), until Afnan says otherwise.
 - Who decides how the four PO and product screens work, and who decides how they look: Ammar's plan and Afnan's side read this differently. Asked, no answer yet.
 - When those screens move to React. Decided on 26 Dec is logic first; the exact moment is asked, no answer yet.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.

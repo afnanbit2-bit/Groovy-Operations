@@ -1963,15 +1963,18 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, sw v598; not pushed, not live)
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 on 1 Jan 2027, sw v614; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
 ### Decisions
 - Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. No rules change (repo and live `pofGeneralOk` checked).
-- Writes: the stitching login + afnan, ammar, mustafa (`_PH_STITCH_USERS`, js/ph-data.js). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
+- Writes: the stitching login + afnan, ammar, mustafa (`phCanStitch`, js/ph-data.js: stage `stitching` or manager; main's name guard refuses a name list). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
 - QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
 - No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
 - Repairs are look only: QC writes both ends in `qcDispositions`.
+- Round 2 (owner, 31 Dec): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
+- Accounts and rates per operation: a later round, nothing of it is in the code.
+- No conversion for round-1 entries (`out` without `made`): none was ever live.
 - Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
 ### Files touched
 - New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
@@ -1981,5 +1984,7 @@
 - A vendor return has a total, no sizes: the boxes stay empty then.
 - Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
 - The old My Work page of the stitching login stays for old-style POs.
+- At merge: the QC branch and the trims branch both touch stitch-core.js and ph-mod-stitching.js; `s.fin` now means stitched, `s.sent` handed over.
+- Chrome logs a focus warning for the scan box inside a closed frame; harmless, only in the test copy's frame.
 ### Next
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
