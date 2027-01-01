@@ -8839,6 +8839,25 @@ textarea.qcd-in{min-height:84px;resize:vertical}
 .qcd-banner[hidden]{display:none}
 @media (max-width:600px){.qcd-head{flex-wrap:wrap}.qcd-live{margin-left:0}}
 /* qc-dept END */
+/* qc-urgent START: the look-only Urgent units tab (js/qc-urgent.js); inside .grvy-studio, its variables only */
+#main-content:has(.qcu) .qcd-wrap{max-width:none}
+.qcu{display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.5;color:var(--foreground);min-width:0}
+.qcu-top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.qcu-top p{flex:1 1 220px}
+.qcu-note .qdy-chip{font-size:15px;border-radius:var(--radius);padding:8px 12px}
+.qcu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.qcu .qcu-row{display:grid;grid-template-columns:56px minmax(220px,1.3fr) minmax(300px,1fr) minmax(220px,1.1fr);gap:8px 18px;align-items:start}
+.qcu-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qcu-name{font-size:16px;overflow-wrap:anywhere}
+.qcu-say{overflow-wrap:anywhere;font-weight:600}
+.qcu-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.qcu-num{display:flex;flex-direction:column;min-width:0;font-size:14px;line-height:1.35}
+.qcu-num b{font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
+.qcu-where{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qcu-where ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.qcu-where li{display:flex;flex-direction:column;overflow-wrap:anywhere}
+@media (max-width:1180px){.qcu .qcu-row{grid-template-columns:56px minmax(0,1fr)}.qcu-nums,.qcu-where{grid-column:1/-1}}
+/* qc-urgent END */
 /* qc-dye START — Garment dye tab, scan box, stitching batches (js/qc-dye.js); inside .grvy-studio, its variables only */
 #main-content:has(.qdy) .qcd-wrap{max-width:none}
 .qdy{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:16px;align-items:start;font-size:15px;line-height:1.5;color:var(--foreground)}

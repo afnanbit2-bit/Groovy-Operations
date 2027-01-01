@@ -31,7 +31,7 @@ module.exports=async function(){
   const acc=check(a);
   const FULL={see:true,recv:true,disp:true,tabs:5};
   for(const u of ['haris','faizan','shahmeer','afnan','ammar','mustafa'])
-    s.ok(u+': sees the department, receives, records dispositions, all six tabs (incl. Live POs with write)',acc[u].see&&acc[u].recv&&acc[u].disp&&acc[u].tabs===6);
+    s.ok(u+': sees the department, receives, records dispositions, all seven tabs (incl. Live POs with write)',acc[u].see&&acc[u].recv&&acc[u].disp&&acc[u].tabs===7);
   s.eq('haris and faizan have the identical access object',a.run('JSON.stringify(qcdAccess("haris"))'),a.run('JSON.stringify(qcdAccess("faizan"))'));
   s.eq('shahmeer has the identical access object to faizan',a.run('JSON.stringify(qcdAccess("shahmeer"))'),a.run('JSON.stringify(qcdAccess("faizan"))'));
   s.ok('haris, faizan and shahmeer are all QC floor + QC ops for the writers',acc.haris.floor&&acc.haris.ops&&acc.faizan.floor&&acc.faizan.ops&&acc.shahmeer.floor&&acc.shahmeer.ops);

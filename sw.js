@@ -160,6 +160,7 @@ const PRECACHE_URLS = [
   '/js/qc-dept.js',
   '/js/qc-live.js',
   '/js/qc-dye.js',
+  '/js/qc-urgent.js',
   '/js/qc-write.js',
   '/js/qc-v1-write.js',
   '/js/qc-v1-pin.js',

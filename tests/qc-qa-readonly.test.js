@@ -68,8 +68,8 @@ module.exports=async function(){
   s.section('access table: claude sees every tab and writes nothing; nobody else changed');
   {
     const b=harness.loadApp({files:['js/qc-dept.js','js/qc-datacheck.js'],globals:{currentPage:'dashboard'}});
-    s.eq('claude: all six tabs, receive false, dispRecord false',b.run('JSON.stringify(qcdAccess("claude"))'),J({tabs:['live','dye','barcode','bstock','disposition','older'],receive:false,dispRecord:false}));
-    s.ok('claude sees the department and every tab',b.run('qcdCanSee("claude")')===true&&['live','dye','barcode','bstock','disposition','older'].every(t=>b.run('qcdCan("tab:'+t+'","claude")')===true));
+    s.eq('claude: all seven tabs, receive false, dispRecord false',b.run('JSON.stringify(qcdAccess("claude"))'),J({tabs:['live','urgent','dye','barcode','bstock','disposition','older'],receive:false,dispRecord:false}));
+    s.ok('claude sees the department and every tab',b.run('qcdCanSee("claude")')===true&&['live','urgent','dye','barcode','bstock','disposition','older'].every(t=>b.run('qcdCan("tab:'+t+'","claude")')===true));
     s.ok('claude may NOT receive, record a disposition or do anything unknown',b.run('qcdCan("receive","claude")')===false&&b.run('qcdCan("disposition-record","claude")')===false&&b.run('qcdCan("void","claude")')===false);
     s.ok('claude reads the QC data check (it writes nothing)',b.run('qcdcCan("claude")')===true);
     s.ok('the data check is still not for Faizan, Haris, Arfat',['faizan','haris','arfat'].every(u=>b.run('qcdcCan("'+u+'")')===false));
@@ -83,7 +83,7 @@ module.exports=async function(){
   {
     const p=loadPage(QA);await p.render();
     const tabs=p.dom.all(p.dom.body,n=>n.tagName==='BUTTON'&&String(n.className).indexOf('qcd-tab')>-1).map(n=>n.getAttribute('data-qcd-tab'));
-    s.eq('six tabs, in order',J(tabs),J(['live','dye','barcode','bstock','disposition','older']));
+    s.eq('seven tabs, in order',J(tabs),J(['live','urgent','dye','barcode','bstock','disposition','older']));
     await settle(()=>p.byClass('qcd-row').length>0);
     s.eq('the seven rows are listed',p.byClass('qcd-row').length,7);
     const labels=p.buttons();

@@ -12,11 +12,11 @@
    write, behind qcdCan: receiving (phQcStartReceiving, phQcAddLot), closing / reopening a PO (phQcClose, phQcReopen), and voiding a lot or an entry (phQcVoidLot, qcwVoidEntry). The other
    tabs HOST the classic screens (js/production.js paints into #qcd-host while the department hosts them), except Garment dye, which is js/qc-dye.js, with the scan box above every tab. */
 
-const QCD_ALL_TABS=Object.freeze(['live','dye','barcode','bstock','disposition','older']);
+const QCD_ALL_TABS=Object.freeze(['live','urgent','dye','barcode','bstock','disposition','older']);
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
 const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
-const QCD_TAB_LABELS=Object.freeze({live:'Live POs',dye:'Garment dye',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
+const QCD_TAB_LABELS=Object.freeze({live:'Live POs',urgent:'Urgent units',dye:'Garment dye',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
 const QCD_GROUPS=Object.freeze([
@@ -282,10 +282,12 @@ function qcdRenderPage(m){
   if(typeof qclPaintStatus==='function')qclPaintStatus();
   qcdPaintTabs();
   qcdPaintBody();
+  if(typeof qcuLoad==='function'&&_qcd.tab!=='urgent')qcuLoad(false);   // its tab shows how many there are
 }
 function _qcdTabCount(id){
   try{
     if(id==='live')return typeof _qcd.liveCount==='number'?_qcd.liveCount:null;
+    if(id==='urgent'&&typeof qcuCount==='function')return qcuCount();
     if(id==='dye'&&typeof qdyCount==='function')return qdyCount();
     if(id==='barcode'&&typeof _bcOpenPOs==='function')return _bcOpenPOs().length;
     if(id==='bstock'&&typeof qcbTabCount==='function')return qcbTabCount();
@@ -339,6 +341,7 @@ function qcdPaintBody(){
   if(_qcd.detail){if(typeof qclWant==='function')qclWant('qc');_qcdKickDetail(_qcd.detail);_qcdPaintDetail(host);return;}
   const tab=_qcd.tab;
   if(tab==='live'){if(typeof qclWant==='function')qclWant('qc');_qcdPaintLive(host);return;}
+  if(tab==='urgent'){while(host.firstChild)host.removeChild(host.firstChild);if(typeof qcuRender==='function')qcuRender(host);return;}
   if(tab==='dye'){while(host.firstChild)host.removeChild(host.firstChild);if(typeof qdyRender==='function')qdyRender(host);return;}
   // hosted classic screens
   while(host.firstChild)host.removeChild(host.firstChild);
@@ -415,6 +418,7 @@ function qcdLiveRepaint(){
     // the list sits beside (not around) the search box: it is rebuilt, the box and its caret are not
     _qcdRepaintLive();return true;
   }
+  if(_qcd.tab==='urgent'){if(typeof qcuPaint==='function')qcuPaint();return true;}
   if(_qcd.tab==='dye')return typeof qdyLive==='function'?qdyLive():true;
   if(_qcdDirty(host))return false;
   _qcdPaintHosted(_qcd.tab);
