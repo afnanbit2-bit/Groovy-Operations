@@ -170,4 +170,7 @@ function seed(S){
     Object.keys(p.cutQty).forEach(sz=>{let left=p.cutQty[sz];while(left>0){const u=Math.min(20,left);bn++;S.put('bundles/B'+bn,{bundleId:'B'+bn,bundleNumber:bn,poId:p.id,size:sz,units:u,stage:'qc',qcStatus:null});left-=u;}});});
   return POS.map(p=>p.id);
 }
-module.exports={makeDevice,seed,mkPO,USERS,CLOCK,REPO};
+/* Review 2, finding 2: with the switch on, a PO that HAS bundle tickets refuses a bundle number that is on none of them. Suites that count made-up bundle numbers (B1, BS, 501...) drop the
+   seeded tickets of the POs they use (a PO with no tickets keeps accepting typed numbers); the suites that test the tickets keep them. poIds omitted = every PO. */
+function dropTickets(S,poIds){S.colKeys('bundles').filter(k=>!poIds||poIds.indexOf(S.get(k).poId)>-1).forEach(k=>S.docs.delete(k));}
+module.exports={makeDevice,seed,mkPO,USERS,CLOCK,REPO,dropTickets};

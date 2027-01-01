@@ -5,7 +5,7 @@
 'use strict';
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],
@@ -13,7 +13,7 @@ const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']]
 const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const ROS={haris:['zCuTdnXxgp0LfQbWZ2d8','Haris','qc_checker'],rida:['rYUYvHOW5d99nCQUTFYI','Rida','qc_checker'],faizan:['EgngetnoSn4o5lX0o6sa','Faizan','packing']};
 const stampFor=(who,station,o)=>{o=o||{};const r=ROS[who],now=o.iat||CLOCK.t;return{employeeId:r[0],stamp:b64({employeeId:r[0],name:r[1],role:r[2],station:station,iat:now,exp:o.exp||now+300000})+'.sig'};};
-const fresh=()=>{CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;const S=makeStore();seed(S);return S;};
+const fresh=keep=>{CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;const S=makeStore();seed(S);if(!keep)dropTickets(S);return S;};   // made-up bundle numbers: no tickets (review 2: a PO WITH tickets refuses numbers that are on none); keep = lead 2's ticket tests
 
 module.exports=async function(){
   const s=suite('qc-v1-review-leads');
@@ -74,7 +74,7 @@ module.exports=async function(){
   /* ───────── lead 2: bundle pieces against the lot's sizes and the tickets ───────── */
   s.section('lead 2: bundle quantities');
   {
-    const S=fresh();
+    const S=fresh(true);
     const q=makeDevice(S,'qcteam','pc',{extraFiles:EXTRA,mut:ON});await q.refresh();
     const HQ=()=>stampFor('haris','qcteam');
     // the seed tickets of PO-404: numbers from the seed (bundles/B...), units 20 each, sizes S/M/L x 2
@@ -96,7 +96,7 @@ module.exports=async function(){
     r=await q.receive('PO-404',{S:20},{bundles:[{id:String(t1.bundleNumber),size:'S',qty:20}],pin:HQ()});
     s.ok('an exact bundle saves',r.ok,r.msg);
     r=await q.receive('PO-404',{M:20},{bundles:[{id:'B-free-text',size:'M',qty:20}],pin:HQ()});
-    s.ok('a number that is not a ticket of the PO is left to the screen (writer stays lenient, as before)',r.ok,r.msg);
+    s.ok('a number that is not a ticket of the PO is REFUSED (review 2, finding 2; it was left lenient before)',!r.ok&&/ticket/i.test(r.msg),r.msg);
   }
 
   /* ───────── lead 3: day-one login lockout ───────── */

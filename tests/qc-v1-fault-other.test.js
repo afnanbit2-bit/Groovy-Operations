@@ -7,7 +7,7 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const harness=require('./harness');
 const {suite}=harness;
 const {makeStore}=require('./qc-m0-fs');
-const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const {makeDevice,seed,CLOCK,dropTickets}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
@@ -62,7 +62,7 @@ module.exports=async function(){
 
   s.section('3. the writers, one flow:2 PO, switch ON (sort, rework, lot)');
   CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;
-  const S=makeStore();seed(S);
+  const S=makeStore();seed(S);dropTickets(S);
   const q=makeDevice(S,'qcteam','qcteam',{extraFiles:EXTRA,mut:ON});
   await q.refresh();
   const PO='PO-404',poNow=()=>S.get('pos/'+PO);
