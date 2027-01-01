@@ -97,7 +97,7 @@ module.exports = async function () {
   s.section('4 consumables: Generate bill');
   on.st.confirms.length = 0;
   let run = act().generate(); await tick();
-  const want = R(`_acctMeterCache['water|${THIS}'].reduce((s,l)=>s+l.qty,0)`) * 150;
+  let want = R(`_acctMeterCache['water|${THIS}'].reduce((s,l)=>s+l.qty,0)`) * 150;
   s.ok('a window, not a confirm', on.last().p.vm.ask.kind === 'bill' && on.last().p.vm.ask.amount === want && !on.st.confirms.length);
   act().generate(); await tick();
   act().answer(false); await run;
@@ -106,6 +106,8 @@ module.exports = async function () {
   R(`_acctMeterCache['water|${THIS}'][0].qty=60;1`); act().answer(true); await run;
   s.ok('a yes after the log changed is not a yes', !R('window.__w') && /changed while the window was open/.test(on.last().p.vm.say));
   R(`_acctMeterCache['water|${THIS}'][0].qty=6;1`);
+  // On the 1st of a month today's row IS row 0, so the section-3 save (qty 4) and this reset change the total: re-read it.
+  want = R(`_acctMeterCache['water|${THIS}'].reduce((s,l)=>s+l.qty,0)`) * 150;
   run = act().generate(); await tick(); act().answer(true); await run;
   const w = R('window.__w');
   s.ok('one credit purchase with the month key', w.length === 1 && w[0].type === 'purchase' && w[0].source === 'credit' && w[0].amount === want && w[0].meterKey === 'water_' + THIS && w[0].date === TODAY);
