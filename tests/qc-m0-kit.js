@@ -131,9 +131,9 @@ function makeDevice(S,user,label,opts){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('bc-in-'+k,sizes[k]||''));
       return dev._classic('transfer','window.bookTransfer('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     },
-    async box(fbKey,size,qty,carton){
+    async box(fbKey,size,qty,carton,o){
       dev.el('bs-qty-'+fbKey+'-'+size,qty);dev.el('bs-carton-'+fbKey+'-'+size,carton||'__new__');
-      return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
+      return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
     },
     async cartonOut(cartonId){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+')',{cartonId});},
     async legacyReceive(fbKey,sizes,o){

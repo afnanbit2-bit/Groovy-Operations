@@ -49,5 +49,77 @@ module.exports=async function(){
     s.ok('qcv1ForgetPins still exists and can be called',a.run('typeof qcv1ForgetPins')==='function'&&a.run('qcv1ForgetPins()')===undefined);
     s.ok('no stamp cache is left in the source (nothing kept between saves)',!/_qcv1PinCache|QCV1_PIN_MARGIN_MS/.test(read('js/qc-v1-pin.js')));
   }
+  /* ───────── finding 7: void a lot, void a sort, box B-stock: each needs the PIN stamp; the sort void is on server time ───────── */
+  s.section('finding 7: the three saves that needed no PIN (switch ON, shared QC Team / Packing Team logins)');
+  {
+    const mk=(S,u,l)=>makeDevice(S,u,l||u,{extraFiles:EXTRA,mut:ON});
+    const entryOf=(S,type)=>S.colKeys('po_qc_entries').map(k=>Object.assign({_k:k},S.get(k))).filter(e=>e.type===type&&e.status==='live');
+    const at=(who,station)=>stampAt(who,station,CLOCK.t);
+    // --- void a lot
+    {
+      const S=fresh(),q=mk(S,'qcteam');await q.refresh();
+      let r=await q.receive('PO-404',{S:20},{pin:at('haris','qcteam'),bundles:[{id:'521',size:'S',qty:20}]});
+      s.ok('setup: a lot of 20 S',r.ok,r.msg);
+      const lotId=r.detail.lotId;
+      await q.refresh();
+      r=await q.voidLot(lotId,'counted twice',{});
+      s.ok('void a lot with NO PIN: refused, asks for the PIN',!r.ok&&/PIN/.test(r.msg),r.msg);
+      s.eq('(the lot is still live)',S.get('po_qc_lots/'+lotId).status,'live');
+      r=await q.voidLot(lotId,'counted twice',{pin:at('basit','qcteam')});
+      s.ok('a stamp of a PACKER under the QC Team login is refused (not his login / not his work)',!r.ok,r.msg);
+      r=await q.voidLot(lotId,'counted twice',{pin:at('haris','qcteam')});
+      s.ok('void a lot WITH the PIN of Haris: saved',r.ok,r.msg);
+      s.eq('(now void)',S.get('po_qc_lots/'+lotId).status,'void');
+      const h=S.colKeys('pos/PO-404/history').map(k=>S.get(k)).filter(x=>x.type==='qc_lot_voided')[0];
+      s.ok('the history row names the person (Haris), not only the shared login',!!h&&J(h).indexOf('zCuTdnXxgp0LfQbWZ2d8')>-1&&/Haris/.test(J(h)),J(h));
+    }
+    // --- void a sort, and the clock
+    for(const [label,sk] of [['on time',0],['PC 10 minutes FAST',600000]]){
+      const HRM=EXTRA.concat(['js/hrm.js']);
+      let skew=sk;const srv=()=>CLOCK.t-skew;
+      const S=fresh();CLOCK.t=Date.UTC(2026,11,17,4,0,0)+sk;
+      const q=makeDevice(S,'qcteam','pc',{extraFiles:HRM,mut:ON});
+      q.app.ctx.fetch=async()=>({ok:true,headers:{get:()=>new Date(srv()).toUTCString()}});
+      await q.refresh();
+      let r=await q.receive('PO-404',{S:20},{pin:stampAt('haris','qcteam',srv()),bundles:[{id:'521',size:'S',qty:20}]});
+      s.ok('('+label+') setup: a lot',r.ok,r.msg);await q.refresh();
+      r=await q.dispose('PO-404','S',{passed:10},{pin:stampAt('haris','qcteam',srv())});
+      s.ok('('+label+') setup: a sort of 10 passed',r.ok,r.msg);await q.refresh();
+      const eid=entryOf(S,'disp')[0]._k.split('/').pop();
+      const call=(pin)=>q.app.run('qcwVoidEntry('+J(eid)+',"wrong count"'+(pin?','+J({pin}):'')+')');
+      r=await call(null);
+      s.ok('('+label+') void a sort with NO PIN: refused, asks for the PIN',r.ok===false&&/PIN/.test(r.error||''),J(r));
+      s.eq('('+label+') (the sort is still live)',entryOf(S,'disp').length,1);
+      r=await call(stampAt('haris','qcteam',srv()));
+      s.ok('('+label+') void a sort WITH the PIN: saved',r.ok===true,J(r));
+      const e=S.get('po_qc_entries/'+eid);
+      s.ok('('+label+') voidedAt is within a minute of the SERVER clock (the rules allow 5)',e.status==='void'&&Math.abs(e.voidedAt-srv())<=60000,J([e.voidedAt-srv(),e.status]));
+      const rows=(S.get('pos/PO-404').qcDispositions||[]).filter(x=>x.voidOf);
+      s.ok('('+label+') the compensating rows name the person',rows.length>0&&rows.every(x=>x.emp==='zCuTdnXxgp0LfQbWZ2d8'),J(rows));
+    }
+    // --- box B-stock
+    {
+      const S=fresh(),q=mk(S,'qcteam'),p=mk(S,'packing');await q.refresh();
+      let r=await q.receive('PO-404',{S:20},{pin:at('haris','qcteam'),bundles:[{id:'521',size:'S',qty:20}]});await q.refresh();
+      r=await q.dispose('PO-404','S',{passed:10,bstock:10},{pin:at('haris','qcteam'),fault:'stitching'});
+      s.ok('setup: 10 B-stock pieces',r.ok,r.msg);
+      await p.refresh();
+      r=await p.box('PO-404','S',10,'__new__');
+      s.ok('box B-stock with NO PIN: refused, asks for the PIN',!r.ok&&/PIN/.test(r.msg),r.msg);
+      s.eq('(nothing was boxed)',S.colKeys('bstock_items').length,0);
+      r=await p.box('PO-404','S',10,'__new__',{pin:at('haris','packing')});
+      s.ok('a QC checker\'s stamp under the Packing Team login is refused',!r.ok,r.msg);
+      r=await p.box('PO-404','S',10,'__new__',{pin:at('basit','packing')});
+      s.ok('box B-stock WITH the packer\'s PIN: saved',r.ok,r.msg);
+      const it=S.colKeys('bstock_items').map(k=>S.get(k))[0];
+      s.ok('the box names the person (Basit), not only "Packing Team"',!!it&&/Basit/.test(it.assignedBy),J(it));
+    }
+    // --- switch OFF: as before (no PIN asked; the writers are the old ones)
+    {
+      const S=fresh(),q=makeDevice(S,'faizan','faizan',{extraFiles:EXTRA});await q.refresh();
+      let r=await q.receive('PO-300',{S:10});
+      s.ok('switch OFF: a lot saves with no PIN, as before',r.ok,r.msg);
+    }
+  }
   return s;
 };

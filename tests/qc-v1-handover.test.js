@@ -133,11 +133,11 @@ module.exports=async function(){
   s.ok('the pool is now empty (everything moved)',J(pl.ready)==='{}'&&J(pl.xfer)===J({S:33,M:40,L:25}),J(pl));
   // B-stock: box and hand over
   s.eq('B-stock waiting to be boxed: S7 L5',J(pl.bstOpen),J({S:7,L:5}));
-  r=await p.box(PO,'S',7,'__new__');
+  r=await p.box(PO,'S',7,'__new__',{pin:BP()});
   s.ok('S 7 pieces boxed in a new carton',r.ok,r.msg);
   await p.refresh();
   const cid=S.colKeys('bstock_cartons')[0].split('/')[1];
-  r=await p.box(PO,'L',5,cid);
+  r=await p.box(PO,'L',5,cid,{pin:BP()});
   s.ok('L 5 pieces boxed in the same carton',r.ok,r.msg);
   await p.refresh();
   r=await p.cartonOut(cid);

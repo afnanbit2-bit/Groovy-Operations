@@ -1042,7 +1042,8 @@ function _bstockBoxedMap(live,freshItems){
   Object.keys(c).forEach(k=>{m[k]=Math.max(m[k]||0,Number(c[k])||0);});
   return m;
 }
-window.bstockAssign=async function(fbKey,size){
+window.bstockAssign=async function(fbKey,size,opts){
+  opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read
   if(_qcQaRefused())return;
   if(_qcRoleRefused())return;
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return;}
@@ -1057,14 +1058,18 @@ window.bstockAssign=async function(fbKey,size){
     const freshItems=await _bstockFreshItems('poId',po.id);
     if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
     const poRef=doc(db,'pos',fbKey);
-    const now=Date.now(),itemId='BSI-'+now+'-'+_qcRand4(),stampIso=new Date(now).toISOString();
+    {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
+    const now=_qcNowMs(),itemId='BSI-'+now+'-'+_qcRand4(),stampIso=new Date(now).toISOString();
+    let sg=null;   // QC flow v1: the person who boxes (null with the switch off or on an older PO)
     // the check, on the PO as it is NOW: B-stock made by QC less what is already boxed
     const judge=live=>{
+      sg=typeof qcv1StampFor==='function'?qcv1StampFor(live,session.u,opts.pin,now):null;
+      if(sg&&sg.error)throw _qcRefusal(sg.error);
       const boxed=_bstockBoxedMap(live,freshItems),made=qcBstockBySize(live)[size]||0,unas=Math.max(0,made-(boxed[size]||0));
       if(qty>unas)throw _qcRefusal(`Only ${unas} pcs of size ${size} are waiting to be boxed now (you entered ${qty}). Someone else may have just boxed some; nothing was saved.`);
       const next=Object.assign({},boxed);next[size]=(next[size]||0)+qty;return next;
     };
-    const itemRec=(live,cid)=>Object.assign({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cid,assignedBy:session.name,assignedAt:stampIso,transferred:false,ts:now},_qcRowStamp(live,now));
+    const itemRec=(live,cid)=>Object.assign({id:itemId,poId:po.id,poName:po.name||'',productCode:po.code||'',article:po.code||'',size,qty,cartonId:cid,cartonNo:cid,assignedBy:(sg&&sg.byName)||session.name,assignedAt:stampIso,transferred:false,ts:now},_qcRowStamp(live,now));
     let cartonId=cartonSel,boxedNext=null,itemDoc=null,cartonDoc=null,cartonCount=null;
     if(cartonSel==='__new__'){
       // The CTN number is minted INSIDE the transaction that writes the carton AND the first item boxed into it (createWithNextId).

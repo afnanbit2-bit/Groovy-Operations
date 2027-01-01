@@ -362,6 +362,9 @@ async function phQcVoidLot(lotId,reason,opts){
         const ps=await tx.get(pref);
         if(!ps||!ps.exists())throw _phRefuse('missing','PO '+poId+' does not exist.');
         const po=ps.data()||{};
+        // QC flow v1 (switch off or an older PO = null, nothing changes): a void is a save too, so it needs the PIN of the person who does it (outside review 3, finding 7)
+        const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+        if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
         // QC M3: the lot's entry document (flow:2 lots saved since M3) is voided in this same transaction
         let eref=null;
         if(po.flow===2&&typeof qcwLotEntryId==='function'){
@@ -379,6 +382,7 @@ async function phQcVoidLot(lotId,reason,opts){
         }
         const hdata={lotId:lotId,seq:L.seq,total:L.total,sizes:_phIsObj(L.sizes)?L.sizes:{}};
         if(overridden)hdata.override=true;
+        if(sg&&sg.employeeId){hdata.employeeId=sg.employeeId;hdata.person=sg.byName;}
         const h=phBuildHistoryRow({type:'qc_lot_voided',from:r.status,to:r.status,reason:why,data:hdata},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         const lpatch={status:'void',voidedAt:now,voidedBy:a.u,voidReason:why};

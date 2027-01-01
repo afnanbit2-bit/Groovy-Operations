@@ -147,12 +147,15 @@ async function qcwVoidEntry(entryId,reason,opts){
     return phQcVoidLot(qcwLotIdOf(entryId),why,o);
   }
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Voiding is a transaction, which cannot be queued - nothing was changed.');
-  const now=typeof _phNowOf==='function'?_phNowOf(o):Date.now(),poId=P.poId,dispId=qcwDispIdOf(entryId);
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken (outside review 3, finding 7)
+  const poId=P.poId,dispId=qcwDispIdOf(entryId);
   try{
     const eref=doc(db,'po_qc_entries',entryId),pref=doc(db,'pos',poId);
     let out=null;
     await runTransaction(db,async function(tx){
       out=null;
+      // the time of THIS attempt: the server-synced time with the switch on (the rules hold voidedAt within 5 minutes of the server), else what it always was
+      const now=typeof _phQcwNowOf==='function'?_phQcwNowOf(o,a.u):(typeof _phNowOf==='function'?_phNowOf(o):Date.now());
       const es=await tx.get(eref);
       if(!es||!es.exists())throw _qcwRefuse('missing','QC entry '+entryId+' does not exist.');
       const E=es.data()||{};
@@ -163,8 +166,11 @@ async function qcwVoidEntry(entryId,reason,opts){
       if(!ps||!ps.exists())throw _qcwRefuse('missing','PO '+poId+' does not exist.');
       const po=ps.data()||{};
       if(po.flow!==2)throw _qcwRefuse('refused','PO '+poId+' is not a new-style PO.');
-      const stamp=typeof _qcRowStamp==='function'?_qcRowStamp(po,now):{};
-      const rows=qcwDispVoidRows(po,dispId,stamp,new Date(now).toISOString(),a.name||a.u);
+      // QC flow v1 (switch off = null, nothing changes): a void is a save too, so it needs the PIN of the person who does it (outside review 3, finding 7)
+      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+      if(sg&&sg.error)throw _qcwRefuse('pin',sg.error);
+      const stamp=Object.assign(typeof _qcRowStamp==='function'?_qcRowStamp(po,now):{},sg&&sg.employeeId?qcv1RowExtra(sg):{});
+      const rows=qcwDispVoidRows(po,dispId,stamp,new Date(now).toISOString(),(sg&&sg.byName)||a.name||a.u);
       const pr=qcwDispVoidProblem(po,rows);if(pr)throw _qcwRefuse('refused',pr);
       const merged=(Array.isArray(po.qcDispositions)?po.qcDispositions:[]).concat(rows);
       const epatch={status:'void',voidedAt:now,voidedBy:a.u,voidReason:why};
