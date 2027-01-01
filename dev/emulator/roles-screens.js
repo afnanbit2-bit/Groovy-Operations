@@ -184,8 +184,8 @@ async function run() {
       await $('role').click(); await page.waitForTimeout(200); await shot('role-list'); await page.keyboard.press('Escape'); await cancel();
     });
     await step('P1 the Remove dialog with open work', async () => { await pick('rpg-person', 'Person Charlie'); await remove(); await $('work').waitFor(); await dialogFits('remove-dialog'); await shot('remove-role'); await cancel(); });
-    await step('P1 Cover', async () => { await go('cover'); await fits(); await shot('cover'); await page.locator('#rpg-days').fill('20'); await $('over').waitFor(); await fits(); await shot('cover-over'); });
-    await step('P1 Log', async () => { await go('log'); await $('log-more').waitFor(); await fits(); await shot('log'); });
+    await step('P1 Cover', async () => { await go('cover'); await fits(); expect(/Choose who covers/.test(await $('cover-missing').innerText()), 'the reason Start cover is off'); await shot('cover'); await page.locator('#rpg-days').fill('20'); await $('over').waitFor(); await fits(); await shot('cover-over'); });
+    await step('P1 Log', async () => { await go('log'); await $('log-more').waitFor(); await fits(); const pad = await page.locator(k).evaluate(e => parseFloat(getComputedStyle(e).paddingBottom)); expect(pad >= 96, 'room under the last row for the Report Bug button and bottom bar: ' + pad + 'px'); await shot('log'); });
     await step('P1 no console error on any screen', async () => { errorsOf('screens'); });
     await T.sweep(w, vp, theme, [['people', k, 'people'], ['cover', k, 'cover'], ['log', '[data-testid=log-more]', 'log']], k, '#rpg-host', null, async (pg, id, ready) => { await show(id); await pg.waitForSelector(ready); });
 
