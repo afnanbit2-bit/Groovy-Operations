@@ -21,7 +21,7 @@ export function Frame<B>({ vm, actions: a, children }: { vm: Vm<B>; actions: Fra
         <Button variant="outline" disabled={vm.loading || !!vm.busy} onClick={a.retry} data-testid="refresh"><RefreshCw aria-hidden className={vm.loading ? 'animate-spin motion-reduce:animate-none' : ''} />Refresh</Button>
       </header>
       {vm.tabs.length > 1 ? (
-        <nav aria-label="Roles" className="flex gap-1.5 overflow-x-auto p-1">
+        <nav aria-label="Roles" className="flex flex-wrap gap-1.5 p-1">
           {vm.tabs.map(t => { const Icon = ICONS[t.id] || Info; return <ToggleButton key={t.id} pressed={t.id === vm.tab} onClick={() => a.tab(t.id)} data-testid={'tab-' + t.id}><Icon aria-hidden />{t.label}</ToggleButton> })}
         </nav>
       ) : null}
