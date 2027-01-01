@@ -317,7 +317,7 @@ async function _gpeCommitPass(gpId, patch, fresh, extra) {
       if (!rd || rd.status !== 'pending') throw _gpeErr('request-gone', 'This request is no longer pending. Nothing was saved.');
     }
     if (patch.items && fresh.chain && !await vgpChainSame(tx, fresh.chain)) throw _gpeErr('moved', 'Another gate pass of this PO was made or changed while this was being saved.');
-    if (extra && extra.also) await extra.also.reads(tx, Object.assign({ id: gpId }, live));   // saved with the edit, or not at all (js/qc-flow.js qcfAddLate)
+    if (extra && extra.also) await extra.also.reads(tx, Object.assign({ id: gpId }, live));   // saved with the edit, or not at all (js/qc-steps.js qcsAddLate)
     tx.update(ref, patch);
     if (extra && extra.also) extra.also.writes(tx);
     if (extra && extra.reqRef) tx.update(extra.reqRef, extra.reqPatch);
@@ -614,7 +614,7 @@ async function gpeApprove(reqId) {
     }
     input.baseRev = r.targetRev != null ? r.targetRev : null;
     const reqPatch = { status: 'approved', reviewedBy: who.u, reviewedByName: who.name, reviewedAt: Date.now(), outcome: 'edited' };
-    const late = input.items && typeof qcfLateOf === 'function' ? qcfLateOf(Object.assign({ id: r.targetId }, live.pass), input.items, r) : null;   // a late piece of a garment dye lot: its line on the PO, in the same save
+    const late = input.items && typeof qcsLateOf === 'function' ? qcsLateOf(Object.assign({ id: r.targetId }, live.pass), input.items, r) : null;   // a late piece of a garment dye lot: its line on the PO, in the same save
     const res = await gpeEdit(r.targetId, input, { viaRequest: r, reqPatch, also: late && late.also });
     if (!res.ok) return res;
     if (late) late.done();

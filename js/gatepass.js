@@ -1481,7 +1481,7 @@ async function _gpCommitReturnOp(plan,fresh,floor){
       if(_gpRetStamp(rl)!==retStamp)throw _gpManageErr('moved',plan.retId+' was changed by someone else while this was being saved.');
     }
     if(kind!=='record'&&fresh.chain&&!await vgpChainSame(tx,fresh.chain))throw _gpManageErr('moved','Another gate pass of this PO was made or changed while this was being saved.');
-    if(plan.also)await plan.also.reads(tx,live);   // something that must be saved with the return, or not at all (js/qc-flow.js)
+    if(plan.also)await plan.also.reads(tx,live);   // something that must be saved with the return, or not at all (js/qc-steps.js)
     return live;
   };
   const writes=(tx)=>{

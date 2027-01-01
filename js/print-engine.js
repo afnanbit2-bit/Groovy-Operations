@@ -3921,7 +3921,7 @@ function _renderBstockCarton(doc, data) {
 }
 
 /* ── QC check sheet — one A4 page, black on white, no grey fill ─────────────
-   QC prints it, fills it by hand and types it in later: a batch from stitching, or pieces back from a vendor. js/qc-flow.js qcfSheet makes the data:
+   QC prints it, fills it by hand and types it in later: a batch from stitching, or pieces back from a vendor. js/qc-steps.js qcsSheet makes the data:
    data = { documentNumber, title, article, facts:[[label, value]], cols:[3 names], faults:[up to 5 names], tail:[names], rows:[{size, sent}], total, productImage, barcode:[1|0...], printedAt, printedBy }
    Only size and sent are printed; every other box is empty to write in, and so is the head of an unused fault column. */
 function _renderQcCheck(doc, data) {

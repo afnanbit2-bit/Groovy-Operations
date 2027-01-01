@@ -146,8 +146,8 @@ function qcdRowOf(t){
   if(w&&(w.free<=0||(w.open?group==='ready'||group==='short':group!=='receiving'))){group='out';chip={tone:'wait',glyph:'→',text:w.text};}   // nothing can be received or closed now
   else if(w)chip=Object.assign({},chip,{text:w.text+'. '+chip.text});
   // a garment dye PO is ready to close only after the count that follows the dye; until then its row says where the lot is, in the words of the Garment dye tab
-  const dye=isClosed||!r.ok||group==='receiving'||group==='toReceive'||w&&w.open||typeof qcfDye!=='function'||typeof _gppPassState!=='function'||!_gppPassState().ok?null:qcfDye(po,allPasses,Date.now());
-  if(dye&&(dye.step<=5||qcfUndone(po,allPasses).length)){group='out';chip={tone:'wait',glyph:'→',text:'Garment dye: '+dye.say.charAt(0).toLowerCase()+dye.say.slice(1)};}
+  const dye=isClosed||!r.ok||group==='receiving'||group==='toReceive'||w&&w.open||typeof qcsDye!=='function'||typeof _gppPassState!=='function'||!_gppPassState().ok?null:qcsDye(po,allPasses,Date.now());
+  if(dye&&(dye.step<=5||qcsUndone(po,allPasses).length)){group='out';chip={tone:'wait',glyph:'→',text:'Garment dye: '+dye.say.charAt(0).toLowerCase()+dye.say.slice(1)};}
   let src='';
   try{src=typeof phqcImage==='function'?(phqcImage(po).src||''):'';}catch(e){src='';}
   return{id:t.id,key:t.key,code:t.code,name:t.name,cut:cut,recv:recv,pct:typeof r.progressPct==='number'?r.progressPct:(cut>0?Math.min(100,Math.floor(recv*100/cut)):0),
@@ -692,9 +692,9 @@ function _qcdPaintDetail(host){
   const out=vgpOutside(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]);
   const sent=po.stitch?stcSentWords(po):'';if(sent)fact('Stitching',sent);
   if(out.open.length)fact('At a vendor',vgpOutText(out));
-  const few=typeof qcfFewer==='function'&&_qcdIsManager()?qcfFewer(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):null;
+  const few=typeof qcsFewer==='function'&&_qcdIsManager()?qcsFewer(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):null;
   if(few)fact('⚠ Fewer passed than on Shopify',few.passed+' of '+few.ordered+', '+few.fewer+' too few');
-  if(out.lostLate)fact('Lost after QC counted',typeof qcfLost==='function'?qcfLostText(qcfLost(po,allPasses)).join('; '):out.lostLate+(out.lostLate===1?' piece':' pieces'));
+  if(out.lostLate)fact('Lost after QC counted',typeof qcsLost==='function'?qcsLostText(qcsLost(po,allPasses)).join('; '):out.lostLate+(out.lostLate===1?' piece':' pieces'));
   head.appendChild(facts);
   const bar=_qcdEl('div','qcd-d-actions');
   if(canRecv&&!closed){

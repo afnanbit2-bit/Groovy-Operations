@@ -1,4 +1,4 @@
-/* tests/rules-emulator-qc-dye.js: every save of the garment dye (js/qc-flow.js, js/vendor-pass.js, js/ph-qc-write.js, window.qcRecord) against the rules in the REAL Firestore emulator.
+/* tests/rules-emulator-qc-dye.js: every save of the garment dye (js/qc-steps.js, js/vendor-pass.js, js/ph-qc-write.js, window.qcRecord) against the rules in the REAL Firestore emulator.
    Not a *.test.js (needs firebase-tools, Java and the emulator). Run by hand like tests/rules-emulator-qc.js:
      EMU_DEPS=/tmp/emu/node_modules RULES_FILE=<the live rules> firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-dye.js"
    The real writers run over the in-memory store of tests/qc-dye-kit.js; each commit is kept with the state before it and is sent as one batch as the person who made it (must be accepted) and as
@@ -24,7 +24,7 @@ let ok=0,bad=0;const t=(n,v,d)=>{v?ok++:bad++;console.log((v?'  ok   ':'  FAIL '
   await go('repaired, joins the lot',()=>h.save({what:'mended',src:g.id,size:'S',qty:1}));await go('second repair',()=>f.save({what:'again',src:g.id,size:'S',qty:1}));
   await go('lot complete',()=>h.save({what:'lotdone',have:h.dye().haveN,want:200,why:'one is lost'}));
   const p=await go('gate pass to the dyer',()=>h.makePass({S:'79',M:'79',L:'40'})),id=p.pass.id;
-  await go('late piece, asked by QC',()=>h.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())'));m.app.ctx.__rq=S.colKeys('gatepass_edit_requests').map(k=>S.get(k));m.app.run('allGPEditRequests=__rq;');
+  await go('late piece, asked by QC',()=>h.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcsNewId())'));m.app.ctx.__rq=S.colKeys('gatepass_edit_requests').map(k=>S.get(k));m.app.run('allGPEditRequests=__rq;');
   await go('late piece approved by a manager: pass, request and line in one save',()=>m.go('gpeApprove(allGPEditRequests[0].id)'));
   await go('back, part, with a wrong shade and a damaged one',()=>h.back({passId:id,good:{S:70,M:60},bad:{M:1},shade:{L:5},faults:[{f:'Hole',n:1}]}));
   await go('only a wrong shade',()=>f.back({passId:id,shade:{L:1}}));await go('next work',()=>h.save({what:'route',to:'labels'}));await go('counted again',()=>f.save({what:'after',sizes:{S:70}}));

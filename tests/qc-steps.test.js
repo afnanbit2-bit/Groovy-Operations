@@ -1,8 +1,8 @@
-/* tests/qc-flow.test.js: js/qc-flow.js. First the pure rules, then the REAL writers (qcfSave, qcfSaveBack, qcfAddLate, phQcAddLot with a batch, vgpMake, window.qcRecord, gpCloseShort) over the
+/* tests/qc-steps.test.js: js/qc-steps.js. First the pure rules, then the REAL writers (qcsSave, qcsSaveBack, qcsAddLate, phQcAddLot with a batch, vgpMake, window.qcRecord, gpCloseShort) over the
    shared in-memory Firestore, with several people on one PO. Proves logic only, never the live rules (tests/rules-emulator-qc-dye.js does those). */
 'use strict';
 const {suite}=require('./harness');
-const Q=require('../js/qc-flow.js');
+const Q=require('../js/qc-steps.js');
 const {world,person,PO,DAY,CLOCK,J}=require('./qc-dye-kit');
 const T=Date.UTC(2026,11,20,5,0,0);
 const out=(id,sizes,at,x)=>Object.assign({id,what:'out',lot:'sew',sizes,at,byName:'Raees'},x||{});
@@ -13,20 +13,20 @@ const e=(what,x)=>Object.assign({id:'QF-'+what,what,at:T,by:'haris',byName:'Hari
 const full={packingReceipts:[rec('R1','S',10),rec('R1','M',10)]};
 
 module.exports=async function(){
-  const s=suite('qc-flow'),step=(p,l,now)=>Q.qcfDye(p,l||[],now||T).step;
+  const s=suite('qc-steps'),step=(p,l,now)=>Q.qcsDye(p,l||[],now||T).step;
 
   s.section('stitching batches and what QC counted');
   {
     const p=po({stitch:[out('A',{S:10},T-DAY),out('B',{M:8},T-DAY,{bad:{M:2}}),out('C',{M:1},T-DAY),{id:'u',what:'undo',undo:'C'},out('D',{S:3},T,{lot:'labels'})],packingReceipts:[rec('R1','S',10),rec('R2','M',9)],qcLog:[e('batch',{id:'1',lotId:'R1',stitchIds:['A']}),e('batch',{id:'2',lotId:'R2',stitchIds:['B']})]});
-    const b=Q.qcfBatches(p);
+    const b=Q.qcsBatches(p);
     s.eq('taken-back and label batches are not listed; damaged pieces are part of the batch',J(b.map(x=>[x.id,x.total,x.linked,x.diff])),J([['A',10,true,0],['B',10,true,-1]]));
     s.eq('the difference is named by size',J(b[1].sizes),'{"M":-1}');
-    s.eq('one piece short',Q.qcfHandover(p).short,1);
-    s.eq('a piece found later settles it',Q.qcfHandover(Object.assign({},p,{packingReceipts:p.packingReceipts.concat(rec('R3','M',1))})).short,0);
+    s.eq('one piece short',Q.qcsHandover(p).short,1);
+    s.eq('a piece found later settles it',Q.qcsHandover(Object.assign({},p,{packingReceipts:p.packingReceipts.concat(rec('R3','M',1))})).short,0);
     const v=Object.assign({},p,{packingReceipts:p.packingReceipts.concat(rec('V','M',-9,{voidOf:'R2'}))});
-    s.eq('a cancelled receipt opens the batch again',J([Q.qcfBatches(v)[1].linked,Q.qcfHandover(v).open.length]),'[false,1]');
-    s.eq('two batches counted together: one difference for both',J(Q.qcfBatches(po({stitch:[out('A',{S:5},T),out('B',{S:5},T)],packingReceipts:[rec('R1','S',9)],qcLog:[e('batch',{lotId:'R1',stitchIds:['A','B']})]})).map(x=>[x.diff,x.with.length])),'[[-1,2],[-1,2]]');
-    s.ok('the same batch twice is refused, and it says who',/^Haris counted this batch already/.test(Q.qcfCheck(p,e('batch',{id:'9',lotId:'R1',stitchIds:['A']}),[],T)));
+    s.eq('a cancelled receipt opens the batch again',J([Q.qcsBatches(v)[1].linked,Q.qcsHandover(v).open.length]),'[false,1]');
+    s.eq('two batches counted together: one difference for both',J(Q.qcsBatches(po({stitch:[out('A',{S:5},T),out('B',{S:5},T)],packingReceipts:[rec('R1','S',9)],qcLog:[e('batch',{lotId:'R1',stitchIds:['A','B']})]})).map(x=>[x.diff,x.with.length])),'[[-1,2],[-1,2]]');
+    s.ok('the same batch twice is refused, and it says who',/^Haris counted this batch already/.test(Q.qcsCheck(p,e('batch',{id:'9',lotId:'R1',stitchIds:['A']}),[],T)));
   }
 
   s.section('the ten steps');
@@ -38,42 +38,42 @@ module.exports=async function(){
     const done=[e('dyeback',{passId:'GP-1',good:{S:10,M:9},bad:{M:1}}),e('route',{to:'labels'})],all=[gp({returnedQty:20,expectReturn:false,returnStatus:'Complete'})];
     s.eq('given on, then counted again',J([step(po(Object.assign({qcLog:done},full)),all),step(po(Object.assign({qcLog:done.concat(e('after',{sizes:{S:10,M:9}}))},full)),all)]),'[9,10]');
     s.eq('a dye that went out before the app made passes',J([step(po(Object.assign({jobsBefore:{dye:{was:'out'}}},full)))]),'[6]');
-    s.ok('no garment dye, an old-style PO, no PO: nothing',Q.qcfDye(po({work:{}}),[],T)===null&&Q.qcfDye(po({flow:undefined}),[],T)===null&&Q.qcfDye(null)===null);
+    s.ok('no garment dye, an old-style PO, no PO: nothing',Q.qcsDye(po({work:{}}),[],T)===null&&Q.qcsDye(po({flow:undefined}),[],T)===null&&Q.qcsDye(null)===null);
   }
 
   s.section('the clocks');
   {
-    const p=d=>po({packingReceipts:[rec('R','S',10),rec('R','M',8)],stitch:[out('A',{S:10,M:8},T-d*DAY,{bad:{M:2}}),out('B',{},T,{bad:{M:0}})]}),w=d=>Q.qcfDye(p(d),[],T);
+    const p=d=>po({packingReceipts:[rec('R','S',10),rec('R','M',8)],stitch:[out('A',{S:10,M:8},T-d*DAY,{bad:{M:2}}),out('B',{},T,{bad:{M:0}})]}),w=d=>Q.qcsDye(p(d),[],T);
     s.eq('it may go forward from the third day after the last good piece, not before',J([w(2).wait.over,w(3).wait.over,w(3).step]),'[false,true,4]');
-    s.ok('pieces still at stitching: no wait has begun',!Q.qcfDye(po({packingReceipts:[rec('R','S',10)],stitch:[out('A',{S:10},T-9*DAY)]}),[],T).wait.over);
-    s.eq('at the dyer: 4 days are normal, 10 is the end',J([4,5,10,11].map(n=>Q.qcfDye(po(full),[gp({ts:T-n*DAY})],T).late)),'["","due","due","late"]');
-    s.eq('all back: no clock',Q.qcfDye(po(full),[gp({ts:T-30*DAY,returnedQty:20,expectReturn:false,returnStatus:'Complete'})],T).late,'');
+    s.ok('pieces still at stitching: no wait has begun',!Q.qcsDye(po({packingReceipts:[rec('R','S',10)],stitch:[out('A',{S:10},T-9*DAY)]}),[],T).wait.over);
+    s.eq('at the dyer: 4 days are normal, 10 is the end',J([4,5,10,11].map(n=>Q.qcsDye(po(full),[gp({ts:T-n*DAY})],T).late)),'["","due","due","late"]');
+    s.eq('all back: no clock',Q.qcsDye(po(full),[gp({ts:T-30*DAY,returnedQty:20,expectReturn:false,returnStatus:'Complete'})],T).late,'');
   }
 
   s.section('what may be passed');
   {
     const p=po(Object.assign({qcLog:[e('after',{sizes:{S:6}})],qcDispositions:[{id:'a',size:'S',kind:'passed',qty:4},{id:'b',size:'S',kind:'rafu',qty:1},{id:'c',size:'S',kind:'rework_to_barcode',qty:1,src:'b'}]},full));
-    s.eq('the count after the dye, less what passed and what was repaired and passed',J([Q.qcfPassRoom(p,'S'),Q.qcfPassRoom(p,'M')]),'[1,0]');
-    s.ok('one more passes, two do not, none of a size not counted',Q.qcfPassStop(p,'S',1)===''&&/Only 1 piece of size S/.test(Q.qcfPassStop(p,'S',2))&&/No piece of size M/.test(Q.qcfPassStop(p,'M',1)));
-    s.ok('no limit without a garment dye, and on an old-style PO',Q.qcfPassStop(po({work:{printing:true}}),'S',99)===''&&Q.qcfPassStop({id:'x',work:{dye:true}},'S',99)==='');
+    s.eq('the count after the dye, less what passed and what was repaired and passed',J([Q.qcsPassRoom(p,'S'),Q.qcsPassRoom(p,'M')]),'[1,0]');
+    s.ok('one more passes, two do not, none of a size not counted',Q.qcsPassStop(p,'S',1)===''&&/Only 1 piece of size S/.test(Q.qcsPassStop(p,'S',2))&&/No piece of size M/.test(Q.qcsPassStop(p,'M',1)));
+    s.ok('no limit without a garment dye, and on an old-style PO',Q.qcsPassStop(po({work:{printing:true}}),'S',99)===''&&Q.qcsPassStop({id:'x',work:{dye:true}},'S',99)==='');
   }
 
   s.section('repairs: twice at most');
   {
     const row=(id,kind,qty,x)=>Object.assign({id,size:'S',kind,qty},x||{}),again=(src,qty)=>e('again',{id:'g'+src+qty,src,size:'S',qty});
-    const r=(rows,l)=>Q.qcfRepairs(po({qcDispositions:rows,qcLog:l||[]}));
+    const r=(rows,l)=>Q.qcsRepairs(po({qcDispositions:rows,qcLog:l||[]}));
     s.eq('the first repair: all may go again',J(r([row('a','rafu',5)]).map(g=>[g.open,g.more,g.round])),'[[5,5,1]]');
     s.eq('three went again: two are left that may',J(r([row('a','rafu',5)],[again('a',3)]).map(g=>[g.open,g.second,g.more])),'[[5,3,2]]');
     s.eq('all in the second repair: no third',J(r([row('a','rafu',5)],[again('a',5)]).map(g=>[g.more,g.round])),'[[0,2]]');
     s.eq('one fixed in the first repair: four may still go again',J(r([row('a','rafu',5),row('x','rework_to_barcode',1,{src:'a'})]).map(g=>[g.open,g.more])),'[[4,4]]');
     s.eq('a result row with round:2 is taken off the second repair (rows of js/qc-bstock.js)',J(r([row('a','rafu',5),row('x','rework_to_barcode',2,{src:'a',round:2})],[again('a',3)]).map(g=>[g.open,g.second,g.more])),'[[3,1,2]]');
     s.eq('an old result without a group is taken off the oldest',J(r([row('a','rafu',2),row('b','washing',2),row('x','rework_to_bstock',3)]).map(g=>g.open)),'[0,1]');
-    s.ok('the check says so',/at most twice/.test(Q.qcfCheck(po({qcDispositions:[row('a','rafu',5)],qcLog:[again('a',5)]}),e('again',{id:'n',src:'a',size:'S',qty:1}),[],T)));
+    s.ok('the check says so',/at most twice/.test(Q.qcsCheck(po({qcDispositions:[row('a','rafu',5)],qcLog:[again('a',5)]}),e('again',{id:'n',src:'a',size:'S',qty:1}),[],T)));
   }
 
   s.section('lost at a vendor after QC counted: off the waiting count, a size only when it is certain');
   {
-    const shut=x=>gp(Object.assign({expectReturn:false,closedShort:true},x)),L=(l,a,x)=>{const r=Q.qcfLost(po(Object.assign({},full,{qcLog:l},x)),a);return[r.n,r.sizes,r.open];};
+    const shut=x=>gp(Object.assign({expectReturn:false,closedShort:true},x)),L=(l,a,x)=>{const r=Q.qcsLost(po(Object.assign({},full,{qcLog:l},x)),a);return[r.n,r.sizes,r.open];};
     s.eq('QC counted all that came back by size: the missing sizes are known',J(L([e('dyeback',{passId:'GP-1',good:{S:9,M:7},bad:{M:1}})],[shut({returnedQty:17})])),'[3,{"S":1,"M":2},0]');
     s.eq('some were written back without sizes: a total, no size',J(L([e('dyeback',{passId:'GP-1',good:{S:9}})],[shut({returnedQty:17})])),'[3,{},3]');
     s.eq('a count that was taken back does not name sizes',J(L([e('dyeback',{id:'q',passId:'GP-1',good:{S:9,M:8}}),e('undo',{undo:'q'})],[shut({returnedQty:17})])),'[3,{},3]');
@@ -83,11 +83,11 @@ module.exports=async function(){
 
   s.section('short, and fewer than on Shopify');
   {
-    s.eq('short at the dye lot: cut less what went and less B-stock',Q.qcfShort(po(full),[gp({items:[{size:'S',units:10},{size:'M',units:8}],totalUnits:18})],T),2);
-    s.eq('settled when the PO is closed; an old-style PO has none',J([Q.qcfShort(po(Object.assign({},full,{currentStage:'completed'})),[gp({totalUnits:18})],T),Q.qcfShort({id:'x',cutQty:{S:9}},[],T)]),'[0,0]');
+    s.eq('short at the dye lot: cut less what went and less B-stock',Q.qcsShort(po(full),[gp({items:[{size:'S',units:10},{size:'M',units:8}],totalUnits:18})],T),2);
+    s.eq('settled when the PO is closed; an old-style PO has none',J([Q.qcsShort(po(Object.assign({},full,{currentStage:'completed'})),[gp({totalUnits:18})],T),Q.qcsShort({id:'x',cutQty:{S:9}},[],T)]),'[0,0]');
     const o=x=>po(Object.assign({oversell:true,qty:20,work:{},currentStage:'completed',qcDispositions:[{id:'a',size:'S',kind:'passed',qty:10},{id:'b',size:'M',kind:'passed',qty:7},{id:'c',size:'M',kind:'bstock',qty:3}]},full,x||{}));
-    s.eq('an oversell PO with 17 of 20 passed',J(Q.qcfFewer(o(),[])),'{"ordered":20,"passed":17,"fewer":3}');
-    s.ok('not before all of it is sorted, not while a repair is open, never without oversell',Q.qcfFewer(o({qcDispositions:[{id:'a',size:'S',kind:'passed',qty:10}]}),[])===null&&Q.qcfFewer(o({qcDispositions:[{id:'a',size:'S',kind:'passed',qty:10},{id:'b',size:'M',kind:'rafu',qty:10}]}),[])===null&&Q.qcfFewer(o({oversell:false}),[])===null);
+    s.eq('an oversell PO with 17 of 20 passed',J(Q.qcsFewer(o(),[])),'{"ordered":20,"passed":17,"fewer":3}');
+    s.ok('not before all of it is sorted, not while a repair is open, never without oversell',Q.qcsFewer(o({qcDispositions:[{id:'a',size:'S',kind:'passed',qty:10}]}),[])===null&&Q.qcsFewer(o({qcDispositions:[{id:'a',size:'S',kind:'passed',qty:10},{id:'b',size:'M',kind:'rafu',qty:10}]}),[])===null&&Q.qcsFewer(o({oversell:false}),[])===null);
   }
 
   s.section('a dye PO from the count to ready for barcode, in parts, with a wrong shade, a late piece and a shortfall');
@@ -108,10 +108,10 @@ module.exports=async function(){
     r=await h.save({what:'lotdone',have:198,want:200,why:'one is lost'});await sync();s.eq('marked complete, 2 short',J([r.ok,h.dye().step,h.dye().short]),'[true,5,2]');
     r=await h.makePass({S:'79',M:'79',L:'40'});await sync();const id=r.pass&&r.pass.id;
     s.ok('one gate pass to the dyer',r.ok&&r.pass.dest==='Febknit'&&r.pass.totalUnits===198&&h.dye().step===6,J(r).slice(0,300));
-    s.eq('short beside the PO: what did not go',h.app.run('qcfShort(allPOs.find(p=>p.id==="'+PO+'"),allPasses,Date.now())'),2);
-    r=await h.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())');
+    s.eq('short beside the PO: what did not go',h.app.run('qcsShort(allPOs.find(p=>p.id==="'+PO+'"),allPasses,Date.now())'),2);
+    r=await h.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcsNewId())');
     s.ok('a late piece by QC goes to the managers as a request; the pass and the list stay',r.ok&&r.asked&&S.get('gatepasses/'+id).totalUnits===198&&!log().some(x=>x.what==='late')&&S.colKeys('gatepass_edit_requests').length===1,J(r));
-    const n=S.log.length;r=await m.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())');await sync();
+    const n=S.log.length;r=await m.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcsNewId())');await sync();
     const last=log().slice(-1)[0];
     s.ok('by a manager: the same pass, 198 before, 199 now, in one save with the line on the PO',r.ok&&S.get('gatepasses/'+id).totalUnits===199&&S.colKeys('gatepasses').length===1&&last.what==='late'&&last.from===198&&last.to===199&&S.log.slice(n).some(l=>l.paths.includes('gatepasses/'+id)&&l.paths.includes('pos/'+PO)),J(r));
     const ch=S.get('gatepasses/'+id).log.slice(-1)[0].changes.find(c=>c.f==='items');s.ok('the log of the pass shows before and after',!!ch&&/198|S/.test(J(ch.from))&&J(ch.from)!==J(ch.to),J(ch));
@@ -155,7 +155,7 @@ module.exports=async function(){
     const c0=S.commits;h.offline(true);let r=await h.back({passId:pid,good:{M:1}});s.ok('no internet: refused at once, nothing waits on the device',!r.ok&&r.code==='offline'&&S.commits===c0&&!(h.fsst.parked>0));
     r=await h.save({what:'route',to:'labels'});s.ok('the same for every entry',!r.ok&&r.code==='offline');h.offline(false);
     for(const x of ['save','back']){r=await q[x](x==='save'?{what:'route',to:'labels'}:{passId:pid,good:{M:1}});s.ok('the test login is refused: '+x,!r.ok&&r.code==='forbidden');}
-    r=await q.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Late piece",qcfNewId())');s.ok('the test login is refused: a late piece',!r.ok&&S.commits===c0);
+    r=await q.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Late piece",qcsNewId())');s.ok('the test login is refused: a late piece',!r.ok&&S.commits===c0);
     const p2=S.get('pos/'+PO);S.hooks.beforeCommit=async()=>{S.put('pos/'+PO,Object.assign({},p2,{qcLog:p2.qcLog.concat({id:'QF-other',what:'route',to:'labels',at:1,by:'faizan'})}));};
     r=await h.save({what:'after',sizes:{S:10}});
     s.ok('an entry of somebody else between the read and the save is kept',r.ok&&L().some(x=>x.id==='QF-other')&&L().some(x=>x.what==='after'));

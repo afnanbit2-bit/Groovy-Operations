@@ -4,7 +4,7 @@
 
    FAULTS   faults:[{f:'Hole',n:3}] on the qcDispositions rows of flow:2 POs and on bstock_items. A piece can have two faults, so the numbers need not add up to the pieces;
             one fault may not be on more pieces than there are. A new fault is typed once and offered again because earlier rows hold it: there is no list to keep.
-   ROUNDS   a piece is repaired at most twice; js/qc-flow.js qcfRepairs works out who is in which repair. The first time is the disposition row itself; "repair again" is an entry {what:'again',src,size,qty} in the grow-only list
+   ROUNDS   a piece is repaired at most twice; js/qc-steps.js qcsRepairs works out who is in which repair. The first time is the disposition row itself; "repair again" is an entry {what:'again',src,size,qty} in the grow-only list
             pos.qcLog, so no sum of qcDispositions changes. An entry {what:'undo',undo:<id>} takes another one back. A resolution row carries round 1 or 2.
    OLD STOCK bstock_items documents with src:'old' and NO poId, one per check (see qcbOldSave). Nothing is deleted: a taken-back record gets voided:true. */
 
@@ -116,7 +116,7 @@ function _qcbAgeKey(days){return QCB_AGES.find(a=>days>=a[2]&&days<=a[3])[0];}
    o {src, round, size, fixed, failed, again, faults, entryId, ts, by, stamp, u, now} -> {rows, log} (log = the qcLog entry or null) or {error} */
 function qcbBackBuild(live,o){
   if(live.flow!==2)return{error:'Only a new-style PO has repair groups. Nothing was saved.'};
-  const g=qcfRepairs(live).find(x=>x.id===o.src&&x.size===o.size),two=o.round===2,left=g?(two?g.second:g.more):0,all=o.fixed+o.failed+o.again;
+  const g=qcsRepairs(live).find(x=>x.id===o.src&&x.size===o.size),two=o.round===2,left=g?(two?g.second:g.more):0,all=o.fixed+o.failed+o.again;
   if(two&&o.again)return{error:'These pieces were already repaired twice. Now they are fixed or B-stock.'};
   if(all>left){
     const moved=g&&!two&&g.second>0?' '+g.second+' are out for their second repair.':'';
@@ -131,13 +131,13 @@ function qcbBackBuild(live,o){
 const QCB_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
 // Taking an own record back: the same person on the same day, the three at any time.
 function qcbMayUndo(e,u,now){return!!e&&(QCB_MANAGERS.indexOf(u)>-1||(((e.u||e.by)===u)&&e.day===_qcbDay(now)));}
-window.qcbAgainUndo=async function(fbKey,id){   // the save itself: js/qc-flow.js qcfSave, which judges it on the live PO
-  const po=_qcLocalPo(fbKey),e=po&&qcfEntries(po,'again').find(x=>x.id===id),bkey='againundo:'+id;
+window.qcbAgainUndo=async function(fbKey,id){   // the save itself: js/qc-steps.js qcsSave, which judges it on the live PO
+  const po=_qcLocalPo(fbKey),e=po&&qcsEntries(po,'again').find(x=>x.id===id),bkey='againundo:'+id;
   if(!e){showToast('Already taken back.');return;}
   if(!qcbMayUndo(e,session.u,Date.now())){showToast('Only '+(e.byName||'the person who saved it')+' on the same day, or Afnan, Ammar or Mustafa, can take this back.',true);return;}
   if(!_qcBusyStart(bkey))return;
   try{
-    const r=await qcfSave(fbKey,{id:'QCU-'+id,what:'undo',undo:id});   // one id for every press
+    const r=await qcsSave(fbKey,{id:'QCU-'+id,what:'undo',undo:id});   // one id for every press
     showToast(r.ok?'Taken back ✓':r.error,!r.ok);_qcbPaintSort();
   }finally{_qcBusyEnd(bkey);}
 };
@@ -512,14 +512,14 @@ function _qcbImg(src){return src?'<img class="qcb-img" src="'+_qcbE(typeof phqcS
 const _qcbKind=k=>(QC_BUCKETS.find(b=>b.key===k)||{label:k}).label;
 
 /* ── drawing: sorting and repairs of a new-style PO (called by _renderQCDetail, js/production.js) ─────────────────────────────── */
-function qcbLostNote(po){const l=qcfLostText(_qcLost(po));return l.length?'<section class="qcb-card"><h2>Lost</h2>'+l.map(t=>'<p class="qcb-warnline">'+_qcbIcon(_QCB_I.warn)+'<span>'+_qcbE(t)+'. Nobody waits for them.</span></p>').join('')+'</section>':'';}
+function qcbLostNote(po){const l=qcsLostText(_qcLost(po));return l.length?'<section class="qcb-card"><h2>Lost</h2>'+l.map(t=>'<p class="qcb-warnline">'+_qcbIcon(_QCB_I.warn)+'<span>'+_qcbE(t)+'. Nobody waits for them.</span></p>').join('')+'</section>':'';}
 function qcbSortCard(po,pend){
   const may=_qcCanRecord(),sizes=PO_FLOW_SIZES.filter(s=>pend[s]>0);
   if(!qcPendingTotal(po))sizes.length=0;
   if(_qcSize&&sizes.indexOf(_qcSize)<0)_qcSize='';
   if(!_qcSize&&sizes.length)_qcSize=sizes[0];
   const open=_qcLost(po).open;let h='<section class="qcb-card"><h2>Sort the pieces</h2>'+(open&&sizes.length?'<p class="qcb-dim">'+qcPendingTotal(po)+' to sort in all. The sizes below still hold '+open+' that are lost, because nobody wrote their size.</p>':'');
-  if(sizes.length&&qcfIsDye(po)&&!sizes.some(s=>qcfPassRoom(po,s)))h+='<p class="qcb-warnline">'+_qcbIcon(_QCB_I.clock)+'<span>Garment dye PO: pieces can pass only after they are counted again after the dye. Repair and B-stock can be saved now.</span></p>';
+  if(sizes.length&&qcsIsDye(po)&&!sizes.some(s=>qcsPassRoom(po,s)))h+='<p class="qcb-warnline">'+_qcbIcon(_QCB_I.clock)+'<span>Garment dye PO: pieces can pass only after they are counted again after the dye. Repair and B-stock can be saved now.</span></p>';
   if(!sizes.length)h+='<p class="qcb-dim">Every piece that came is sorted.</p>';
   else if(!may)h+='<p class="qcb-dim">Waiting: '+sizes.map(s=>s+' '+pend[s]).join(', ')+'. You can look, but not save here.</p>';
   else{
@@ -539,7 +539,7 @@ function _qcbSortLeft(pend,d){
   return{ok:sum>0&&rem>=0,cls:rem<0?'qcb-badline':'',text:rem<0?(-rem)+' too many: only '+pend+' to sort':rem===0?'All '+pend+' sorted':rem+' still to sort'};
 }
 function qcbRepairCard(po){
-  const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcfRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
+  const may=_qcCanRecord(),now=Date.now(),D=_qcbDr(),G=qcsRepairs(po).filter(g=>g.open>0),n=G.reduce((a,g)=>a+g.open,0);
   let h='<section class="qcb-card"><h2>In repair <span class="qcb-dim">'+n+' piece'+(n===1?'':'s')+'</span></h2>';
   if(!G.length)return h+'<p class="qcb-dim">Nothing is out for repair.</p></section>';
   G.forEach(g=>[1,2].forEach(round=>{

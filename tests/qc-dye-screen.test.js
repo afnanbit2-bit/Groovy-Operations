@@ -4,7 +4,7 @@
 const fs=require('fs'),path=require('path');
 const {suite,loadApp,ROOT}=require('./harness');
 const {world,person,PO,domkit,J}=require('./qc-dye-kit');
-const Q=require('../js/qc-flow.js');
+const Q=require('../js/qc-steps.js');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8'),sleep=n=>new Promise(r=>setTimeout(r,n||30));
 
 async function page(S,u,store){
@@ -20,7 +20,7 @@ module.exports=async function(){
   s.section('the page');
   {
     const html=read('index.html'),sw=read('sw.js');
-    s.ok('both files are on the page, in order, and precached; the Studio colours too',html.indexOf('/js/vendor-pass.js')<html.indexOf('/js/qc-flow.js')&&html.indexOf('/js/qc-flow.js')<html.indexOf('/js/production.js')&&html.indexOf('/js/qc-dept.js')<html.indexOf('/js/qc-dye.js')&&['/js/qc-flow.js','/js/qc-dye.js','/css/grvy-studio.css'].every(f=>sw.includes("'"+f+"'")&&html.includes('"'+f+'?v=')));
+    s.ok('both files are on the page, in order, and precached; the Studio colours too',html.indexOf('/js/vendor-pass.js')<html.indexOf('/js/qc-steps.js')&&html.indexOf('/js/qc-steps.js')<html.indexOf('/js/production.js')&&html.indexOf('/js/qc-dept.js')<html.indexOf('/js/qc-dye.js')&&['/js/qc-steps.js','/js/qc-dye.js','/css/grvy-studio.css'].every(f=>sw.includes("'"+f+"'")&&html.includes('"'+f+'?v=')));
     const css=read('css/main.css'),b=css.slice(css.indexOf('/* qc-dye START'),css.indexOf('/* qc-dye END'));
     s.ok('its colours are the Studio variables, no hex of its own',b.length>500&&!/#[0-9a-f]{3,8}\b(?!-content)/i.test(b.replace(/#main-content/g,'')));
     s.ok('typed text never goes in as HTML',!/innerHTML|insertAdjacentHTML/.test(read('js/qc-dye.js')));
@@ -48,7 +48,7 @@ module.exports=async function(){
     s.ok('with the dyer: count, print and a late piece only if there is one',!!p.act('back-in')&&!!p.act('print-back')&&!p.act('late')&&!p.act('close'));
     await p.press('back-in');p.type('qdy-i-g-S','70');p.type('qdy-i-b-S','1');await p.press('save');
     s.ok('a damaged piece needs its fault',/what is wrong/i.test(p.txt())&&!S.colKeys('returns').length);
-    p.type('qdy-i-fault','<b>Hole</b>');const keep=p.store['groovy-qcf-draft:haris']||'';s.ok('what is typed stays on this device',/"g-S":"70"/.test(keep));
+    p.type('qdy-i-fault','<b>Hole</b>');const keep=p.store['groovy-qcs-draft:haris']||'';s.ok('what is typed stays on this device',/"g-S":"70"/.test(keep));
     p.d.offline(true);await p.press('save');s.ok('no internet: nothing saved, the numbers stay',/No internet/.test(p.txt())&&p.d.app.ctx.document.getElementById('qdy-i-g-S').value==='70'&&!S.colKeys('returns').length);p.d.offline(false);
     const id=p.run('_qdy.form.id'),q=await page(S,'haris',p.store);await q.tab();q.run("qdyOpen('"+PO+"')");await q.press('back-in');
     s.ok('after a reload the form comes back with the numbers and the same id',q.d.app.ctx.document.getElementById('qdy-i-g-S').value==='70'&&q.run('_qdy.form.id')===id&&/not saved yet/.test(q.txt()));
@@ -73,12 +73,12 @@ module.exports=async function(){
     const h=await page(S,'haris');await h.tab();
     s.eq('scan: the bare number, an unknown PO',J([h.run("qdyScan('501')"),h.run('_qdy.sel'),h.run("qdyScan('PO-999')")]),J(['',PO,'PO-999 was not found.']));
     h.run("_qcd.tab='live';_qcd.detail=''");s.eq('scan from Live POs opens the receiving of the PO',J([h.run("qdyScan('po-501')"),h.run('_qcd.detail')]),J(['',PO]));
-    const po=S.get('pos/'+PO),sh=Q.qcfSheet(po,'batch',Q.qcfBatches(po)[1],{faults:['Hole','Open seam'],sentOn:'16 Dec',by:'Haris'}),bk=Q.qcfSheet(po,'back',{id:'GP-1',dest:'Febknit',purpose:'Garment dye',items:[{size:'S',units:80}]},{});
+    const po=S.get('pos/'+PO),sh=Q.qcsSheet(po,'batch',Q.qcsBatches(po)[1],{faults:['Hole','Open seam'],sentOn:'16 Dec',by:'Haris'}),bk=Q.qcsSheet(po,'back',{id:'GP-1',dest:'Febknit',purpose:'Garment dye',items:[{size:'S',units:80}]},{});
     s.eq('the sheet: sizes and counts of the batch',J([sh.rows,sh.total,sh.tail]),J([[{size:'M',sent:'60'},{size:'L',sent:'40'}],'100',['Repair','B-stock']]));
     s.eq('from a vendor: shade, damaged, missing',J([bk.tail,bk.total]),J([['Wrong shade','Damaged','Missing'],'80']));
     const pe=loadApp({files:['js/print-engine.js']}),src=read('js/print-engine.js');s.ok('the engine knows the sheet',/'qc-check'/.test(src)&&/_renderQcCheck/.test(src)&&!!pe);
     const fn=src.slice(src.indexOf('_renderQcCheck'));const body=fn.slice(0,fn.search(/\n(?:async )?function |\nconst /));s.ok('no money word on the sheet',!/cost|price|rate\b/i.test(body));
-    const R=loadApp({files:['js/ph-core.js','js/po-flow.js','js/vendor-pass.js','js/qc-flow.js','js/stitch-core.js','js/po-registry.js'],globals:{Date,_porNum:n=>String(n)}});
+    const R=loadApp({files:['js/ph-core.js','js/po-flow.js','js/vendor-pass.js','js/qc-steps.js','js/stitch-core.js','js/po-registry.js'],globals:{Date,_porNum:n=>String(n)}});
     const f={live:true,flow:{},fabric:{state:'ok'},qc:{rec:10,cut:12},out:[],po:{id:'PO-1',flow:2,poStatus:'in_production',currentStage:'qc',cutQty:{S:12},work:{dye:{vendor:'Febknit'}},packingReceipts:[{receiptId:'R',size:'S',qty:10,ts:'2026-12-20'}],stitch:[{id:'A',what:'out',sizes:{S:12},at:1}],qcLog:[{id:'1',what:'batch',lotId:'R',stitchIds:['A']}]}};R.ctx.__f=f;
     s.eq('the Registry: the shortfall beside "QC has"',R.run('_porQcOf(__f)'),'QC has 10 of 12, 2 short');
     s.ok('and the step of the garment dye',/^Garment dye, step 4 of 10: Can go forward/.test(R.run('_porDyeText(__f)')),R.run('_porDyeText(__f)'));

@@ -117,9 +117,9 @@ function _porMsTime(ms){return typeof ms==='number'?_porMsDay(ms)+' '+new Date(m
 function _porStitchText(f){return f.stitch.map(s=>(s.lot==='sew'?s.fin||s.dam?'Stitched ':'Stitching received ':'Labels on ')+_porNum(s.lot==='sew'&&!s.fin&&!s.dam?s.rec:s.fin)+' of '+_porNum(Math.max(s.come.n,s.rec))+(s.short?', '+_porNum(s.short)+' short':'')+(s.dam?', '+_porNum(s.dam)+' damaged':'')+(s.stop?', work stopped: '+phI18nStr(stcWhyText(s.stop.why),'en'):'')).join('. ');}
 function _porQcText(f){const Q=f.qc;return Q.rec>0?'QC received '+_porNum(Q.rec)+(Q.cut!==null?' of '+_porNum(Q.cut):'')+(Q.sent>0?', sent '+_porNum(Q.sent):'')+(Q.lost>0?', '+_porNum(Q.lost)+' lost at the vendor':''):'';}
 // "QC has 5 of 146": said wherever the pieces are said, so the missing ones are never hidden.
-const _porQcOf=f=>{const n=typeof qcfShort==='function'?qcfShort(f.po,f.out,Date.now()):0;return'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'')+(n?', '+_porNum(n)+' short':'');};
-// A garment dye PO between QC and the barcode (js/qc-flow.js): where its lot is, in the words of the QC tab, or ''.
-function _porDyeText(f){const d=typeof qcfDye==='function'&&f.live&&f.flow&&f.fabric.state!=='unread'&&qcfIsDye(f.po)?qcfDye(f.po,f.out,Date.now()):null;return d&&d.step>2?`Garment dye, step ${d.step} of 10: ${d.say}`:'';}
+const _porQcOf=f=>{const n=typeof qcsShort==='function'?qcsShort(f.po,f.out,Date.now()):0;return'QC has '+_porNum(Math.max(0,f.qc.rec))+(f.qc.cut!==null?' of '+_porNum(f.qc.cut):'')+(n?', '+_porNum(n)+' short':'');};
+// A garment dye PO between QC and the barcode (js/qc-steps.js): where its lot is, in the words of the QC tab, or ''.
+function _porDyeText(f){const d=typeof qcsDye==='function'&&f.live&&f.flow&&f.fabric.state!=='unread'&&qcsIsDye(f.po)?qcsDye(f.po,f.out,Date.now()):null;return d&&d.step>2?`Garment dye, step ${d.step} of 10: ${d.say}`:'';}
 function _porOpenText(f){const Q=f.qc;return Q.odd?"QC's numbers do not add up":[[Q.sort,'to sort'],[Q.repair,'in repair'],[Q.ready,'ready, not sent'],[Q.box,'B-stock not boxed']].filter(x=>x[0]>0).map(x=>_porNum(x[0])+' '+x[1]).join(', ');}
 function _porShortText(f){const Q=f.qc,n=Q.cut!==null?Q.cut-Math.max(0,Q.rec):0;return n>0&&(f.flow||Q.rec>0)?_porNum(n)+' not received':'';}
 // The gate pass to the vendor, in words: how much came back, what never will. Damage has no field on a pass, so it is said as not counted, never as 0.
@@ -156,7 +156,7 @@ function _porBadges(f){
   if(f.held)out.push(b('amb','On hold'+(f.mark.hold.reason?': '+f.mark.hold.reason:'')));
   const own=f.mark.row&&f.mark.row.marks&&f.mark.row.marks.label;if(own)out.push(b('',own));      // a text mark from the old PO Queue
   if(f.po.oversell===true)out.push(b('bad','Overselling'));
-  const few=typeof qcfFewer==='function'&&typeof poCanCreateNow==='function'&&poCanCreateNow()?qcfFewer(f.po,f.out):null;if(few)out.push(b('bad','Fewer passed than on Shopify: '+few.passed+' of '+few.ordered));
+  const few=typeof qcsFewer==='function'&&typeof poCanCreateNow==='function'&&poCanCreateNow()?qcsFewer(f.po,f.out):null;if(few)out.push(b('bad','Fewer passed than on Shopify: '+few.passed+' of '+few.ordered));
   if(typeof poFlowFloor==='function'&&poFlowFloor(f.po).sample)out.push(b('','Sample'));
   if(due)out.push(b(late>0?'bad':'','Due '+_porDayShort(due)+(late>0?', '+_porCount(late,'day')+' late':'')));
   if(f.flow&&f.flow.overdue)out.push(b('bad','Entry late'));

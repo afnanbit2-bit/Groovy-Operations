@@ -417,7 +417,7 @@ function porQc(po){
   const Q={cut:cut,rec:sum(rec),sent:sent,boxed:boxed,repair:D(REP)-back,ready:D(['passed','rework_to_barcode'])-sent,box:D(['bstock','rework_to_bstock'])-boxed,
     closed:P.flow===2&&porStageOf(P)==='completed',closedMs:porMs(P.qcReconClosedAt)};
   Q.sort=Q.rec-D(['passed','bstock'].concat(REP));
-  const lost=typeof qcfLost==='function'?qcfLost(P,typeof allPasses==='undefined'?[]:allPasses).n:0,lot=typeof qcfRepairs==='function'&&P.flow===2?qcfRepairs(P).reduce((t,g)=>t+g.mended,0):0;
+  const lost=typeof qcsLost==='function'?qcsLost(P,typeof allPasses==='undefined'?[]:allPasses).n:0,lot=typeof qcsRepairs==='function'&&P.flow===2?qcsRepairs(P).reduce((t,g)=>t+g.mended,0):0;
   Q.repair-=lot;Q.sort+=lot;                                // repaired before the garment dye: they are in the lot
   Q.lost=Math.min(lost,Math.max(0,Q.sort));Q.sort-=Q.lost;  // confirmed lost at a vendor after QC had counted them: nobody waits for them
   if(Q.ready<0){Q.sort+=Q.ready;Q.ready=0;}                 // sent on with no sorting line: those pieces wait for nothing

@@ -1,17 +1,17 @@
 /* qc-dye.js: the QC Department's "Garment dye" tab, its scan box, the stitching batches on the PO page and the check sheet. Prefix qdy / _qdy / QDY_, CSS .qdy- (css/main.css, Studio colours).
-   Loaded after js/qc-dept.js. It decides nothing: where a PO is, what may be done and every save come from js/qc-flow.js; the gate pass is made, changed, returned and closed by its own functions
+   Loaded after js/qc-dept.js. It decides nothing: where a PO is, what may be done and every save come from js/qc-steps.js; the gate pass is made, changed, returned and closed by its own functions
    (js/vendor-pass.js, js/gatepass.js, js/gp-edit.js). What is typed stays on this device until the server has it. Text goes in as text, never as HTML. No cost anywhere. */
 const QDY_VIEWS=Object.freeze([['todo','To do'],['before','Before the dye'],['away','At the dyer'],['after','After the dye'],['all','All']]);
 let _qdy={sel:'',view:'todo',q:'',form:null,busy:false,said:'',scan:'',scanSay:'',asked:false};
 const _qdyCan=()=>qcdCan('receive');
 
 /* ── what is typed and not saved: one list for each user on this device ── */
-const _qdyKey=()=>'groovy-qcf-draft:'+_qcdWho();
+const _qdyKey=()=>'groovy-qcs-draft:'+_qcdWho();
 function _qdyDrafts(){try{const o=JSON.parse(localStorage.getItem(_qdyKey())||'{}');return o&&typeof o==='object'?o:{};}catch(e){return{};}}
 function _qdyKeep(f,gone){try{const o=_qdyDrafts(),k=f.po+'|'+f.kind+'|'+(f.key||'');if(gone)delete o[k];else o[k]={id:f.id,v:f.v,at:Date.now()};localStorage.setItem(_qdyKey(),JSON.stringify(o));}catch(e){/* the numbers are still on the screen */}}
 /* Opens a form of a PO. first: what the boxes hold when nothing was typed before. The id of the entry is made here, once, and kept with the numbers: a second press can never save twice. */
 function _qdyForm(po,kind,first,x){
-  const f=Object.assign({po,kind,id:qcfNewId(),v:Object.assign({},first),msg:''},x||{}),old=_qdyDrafts()[po+'|'+kind+'|'+(f.key||'')];
+  const f=Object.assign({po,kind,id:qcsNewId(),v:Object.assign({},first),msg:''},x||{}),old=_qdyDrafts()[po+'|'+kind+'|'+(f.key||'')];
   if(old&&old.id&&old.v){f.id=old.id;f.v=Object.assign(f.v,old.v);f.kept=true;}
   return f;
 }
@@ -28,13 +28,13 @@ const _QDY_ICON={ok:'✓',wait:'◷',bad:'⚠',info:'●'};
 function _qdyChip(tone,text){const c=_qdyE('span','qdy-chip qdy-'+tone);const g=_qdyE('span','qdy-g',_QDY_ICON[tone]);g.setAttribute('aria-hidden','true');c.appendChild(g);c.appendChild(document.createTextNode(' '+text));return c;}
 function _qdyPic(po){const p=_qdyE('div','qdy-pic');if(po.imgFront){const i=document.createElement('img');i.src=po.imgFront;i.alt=po.name||po.id;i.loading='lazy';i.addEventListener('error',()=>{if(i.parentNode)i.parentNode.removeChild(i);p.textContent='No picture';});p.appendChild(i);}else p.textContent='No picture';return p;}
 const _qdyDay=ms=>_qcdStamp(typeof ms==='number'?ms:Date.parse(ms));
-const _qdyMap=m=>qcfSizes(m).map(k=>k+' '+m[k]).join(' · ');
+const _qdyMap=m=>qcsSizes(m).map(k=>k+' '+m[k]).join(' · ');
 
 /* ── the data ── */
-function _qdyRows(){const l=_qcd.pos&&Array.isArray(_qcd.pos.rows)?_qcd.pos.rows:typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[];return l.filter(p=>qcfIsDye(p)&&p.poStatus!=='cancelled'&&p.currentStage!=='completed');}
+function _qdyRows(){const l=_qcd.pos&&Array.isArray(_qcd.pos.rows)?_qcd.pos.rows:typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[];return l.filter(p=>qcsIsDye(p)&&p.poStatus!=='cancelled'&&p.currentStage!=='completed');}
 const _qdyPassOk=()=>typeof _gppPassState==='function'&&_gppPassState().ok===true;
 const _qdyPasses=()=>typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[];
-const _qdyOf=po=>qcfDye(Object.assign({},po,{id:po.id||po.fbKey}),_qdyPasses(),Date.now());
+const _qdyOf=po=>qcsDye(Object.assign({},po,{id:po.id||po.fbKey}),_qdyPasses(),Date.now());
 const _qdyIn=(d,view)=>view==='todo'?d.need:view==='before'?d.step<=5:view==='away'?d.step===6||d.step===7:view==='after'?d.step>=8:true;
 function qdyCount(){try{return _qdyPassOk()?_qdyRows().map(_qdyOf).filter(d=>d.need).length:null;}catch(e){return null;}}
 function _qdyChips(d){
@@ -42,7 +42,7 @@ function _qdyChips(d){
   if(d.wait.over)c.push(_qdyChip('wait','Can go forward'));
   if(d.late)c.push(_qdyChip(d.late==='late'?'bad':'wait',d.late==='late'?'Late at '+d.vendor:'Due from '+d.vendor));
   if(d.miss)c.push(_qdyChip('bad',d.miss.qty+' reported missing'));
-  if(!c.length)c.push(d.step===10?_qdyChip('ok','Can be sorted'):d.step===5?_qdyChip('ok',d.full?'Lot full':'Lot complete'):d.step===9&&d.next.length&&!d.here?_qdyChip('info','At '+d.next[0].dest):_qdyChip(d.step<3?'info':'wait',QCF_STEPS[d.step-1]));
+  if(!c.length)c.push(d.step===10?_qdyChip('ok','Can be sorted'):d.step===5?_qdyChip('ok',d.full?'Lot full':'Lot complete'):d.step===9&&d.next.length&&!d.here?_qdyChip('info','At '+d.next[0].dest):_qdyChip(d.step<3?'info':'wait',QCS_STEPS[d.step-1]));
   return c;
 }
 
@@ -94,7 +94,7 @@ function _qdyPoEl(d){
     _qdyE('div','qdy-tt','',[_qdyE('h2','qdy-h',po.id),_qdyE('p','qdy-name',[po.code,po.name].filter(Boolean).join(' · ')),_qdyE('span','qdy-chips','',_qdyChips(d))]),
     d.cutN?_qdyBtn('Open receiving',()=>qcdOpenPO(po.id),{act:'receiving',small:true}):null]));
   const ol=_qdyE('ol','qdy-steps');
-  QCF_STEPS.forEach((t,i)=>{const n=i+1,st=n<d.step?'done':n===d.step?'now':'todo',li=_qdyE('li',st);li.appendChild(_qdyE('i','',st==='done'?'✓':String(n)));li.appendChild(_qdyE('span','',i===5?'At '+d.vendor:t));if(st==='now')li.setAttribute('aria-current','step');ol.appendChild(li);});
+  QCS_STEPS.forEach((t,i)=>{const n=i+1,st=n<d.step?'done':n===d.step?'now':'todo',li=_qdyE('li',st);li.appendChild(_qdyE('i','',st==='done'?'✓':String(n)));li.appendChild(_qdyE('span','',i===5?'At '+d.vendor:t));if(st==='now')li.setAttribute('aria-current','step');ol.appendChild(li);});
   W.appendChild(ol);
   const now=_qdyE('section','qdy-card qdy-now');now.appendChild(_qdyE('p','qdy-big',d.say));
   if(_qdy.said)now.appendChild(_qdyE('p','qdy-okay','✓ '+_qdy.said));
@@ -118,9 +118,9 @@ function _qdyNotes(d){
   if(d.unseen<0)t.push(`QC counted ${d.seen} back, but the gate pass says ${d.back}. Look at the returns on ${d.pass.id}.`);
   if(d.out&&d.shadeN)t.push(`Wrong shade, sent back: ${_qdyMap(d.shade)}. They stay on the same gate pass.`);
   if(d.miss)t.push(`${d.miss.byName} reported ${d.miss.qty} missing on ${_qcdDay(d.miss.day)}. Afnan, Ammar or Mustafa confirms it.`);
-  if(d.lost)t.push(`Closed short: ${qcfLostText(qcfLost(d.po,_qdyPasses())).join('; ')||d.lost+' did not come back'}${vgpShortText(d.pass,'. The vendor side: ','')}.`);
+  if(d.lost)t.push(`Closed short: ${qcsLostText(qcsLost(d.po,_qdyPasses())).join('; ')||d.lost+' did not come back'}${vgpShortText(d.pass,'. The vendor side: ','')}.`);
   if(d.pass&&typeof _gpPendingFor==='function'&&_gpPendingFor('gp',d.pass.id))t.push('A change of '+d.pass.id+' waits for a manager.');
-  const few=qcfFewer(d.po,_qdyPasses());if(few&&_qcdIsManager())t.push(`Fewer passed than on Shopify: ${few.passed} of ${few.ordered}, ${few.fewer} too few.`);
+  const few=qcsFewer(d.po,_qdyPasses());if(few&&_qcdIsManager())t.push(`Fewer passed than on Shopify: ${few.passed} of ${few.ordered}, ${few.fewer} too few.`);
   return t;
 }
 const _qdyLateRoom=d=>{const o={};d.sizes.forEach(k=>{const n=(d.got[k]||0)-(d.on[k]||0);if(n>0)o[k]=n;});return o;};
@@ -163,13 +163,13 @@ function _qdyNextEl(d){
   d.jobs.forEach(j=>{
     const p=j.passes[j.passes.length-1],due=d.homeN&&vgpDue(d.po,j.kind,_qdyPasses());
     line(`${j.label} at ${j.vendor}`,p?`${p.id}, ${p.totalUnits} pieces, ${p.expectReturn?(p.returnedQty||0)+' back':'back'}`:j.before?vgpBeforeText(j.before):due?due.max+' can go':d.homeN?'After everything is back from '+d.vendor:'After the pieces are back',
-      p?_qdyBtn('Open '+p.id,()=>qdyOpenPass(p.id),{small:true}):due&&vgpSeesMake(d.po,j.kind)&&can?_qdyBtn('Make gate pass',async()=>{if(!said(j.kind)){const r=await qcfSave(d.po.id,{id:_qdyRouteId(d.po.id,j.kind),what:'route',to:j.kind});if(!r.ok)return showToast('Not saved. '+r.error,true);_qdyIdDone(r.entry.id);}window.vgpOpenMake(d.po.id,{onDone:x=>{_qdy.said=x.id+' is made';qdyPaint();}});},{act:'route-'+j.kind,main:d.step===8,small:d.step!==8}):send(j.kind,'Goes here next'));
+      p?_qdyBtn('Open '+p.id,()=>qdyOpenPass(p.id),{small:true}):due&&vgpSeesMake(d.po,j.kind)&&can?_qdyBtn('Make gate pass',async()=>{if(!said(j.kind)){const r=await qcsSave(d.po.id,{id:_qdyRouteId(d.po.id,j.kind),what:'route',to:j.kind});if(!r.ok)return showToast('Not saved. '+r.error,true);_qdyIdDone(r.entry.id);}window.vgpOpenMake(d.po.id,{onDone:x=>{_qdy.said=x.id+' is made';qdyPaint();}});},{act:'route-'+j.kind,main:d.step===8,small:d.step!==8}):send(j.kind,'Goes here next'));
   });
   if(d.pass)line('Garment dye at '+d.vendor,`${d.pass.id}, ${d.back} of ${d.sent} back`,_qdyBtn('Open '+d.pass.id,()=>qdyOpenPass(d.pass.id),{small:true}));
   return S;
 }
 const _qdyIds={};
-const _qdyRouteId=(po,to)=>_qdyIds[po+to]||(_qdyIds[po+to]=qcfNewId());   // one id for every press of the same button, until it is saved
+const _qdyRouteId=(po,to)=>_qdyIds[po+to]||(_qdyIds[po+to]=qcsNewId());   // one id for every press of the same button, until it is saved
 const _qdyIdDone=id=>Object.keys(_qdyIds).forEach(k=>{if(_qdyIds[k]===id)delete _qdyIds[k];});
 async function qdyOpenPass(id){await window.showPage('gatepass');if(typeof window.gpnOpen==='function')window.gpnOpen(id);}
 function _qdyRepairEl(d){
@@ -220,14 +220,14 @@ function _qdyFormEl(d){
   if(f.kind==='back'){
     const can={};d.sizes.forEach(k=>{const n=(d.on[k]||0)-(d.good[k]||0)-(d.bad[k]||0);if(n>0)can[k]=n;});
     if(d.unseen>0)F.appendChild(_qdyE('p','qdy-mute',`${d.unseen} pieces are written as back on ${d.pass.id} already. They are only counted here, not twice.`));
-    grid({sizes:qcfSizes(can),list:[['Still to come',null,can],['Good','g-'],['Damaged','b-'],['Wrong shade, send back','s-']]});
+    grid({sizes:qcsSizes(can),list:[['Still to come',null,can],['Good','g-'],['Damaged','b-'],['Wrong shade, send back','s-']]});
     field('fault','What is wrong with the damaged ones? (if any)',false,{list:'qdy-faults'});
     const dl=document.createElement('datalist');dl.id='qdy-faults';qcbFaultLabels(_qcd.pos.rows,typeof allBstockItems!=='undefined'?allBstockItems:[]).slice(0,60).forEach(n=>{const o=document.createElement('option');o.value=n;dl.appendChild(o);});F.appendChild(dl);
   }
-  if(f.kind==='late'){const room=_qdyLateRoom(d);F.appendChild(_qdyE('p','',`They go on ${d.pass.id}, the same gate pass. ${gpeIsManager(_qcdWho())?'':'A manager has to say yes: this sends the request.'}`));grid({sizes:qcfSizes(room),list:[['Not on the pass',null,room],['Add now','n-']]});}
+  if(f.kind==='late'){const room=_qdyLateRoom(d);F.appendChild(_qdyE('p','',`They go on ${d.pass.id}, the same gate pass. ${gpeIsManager(_qcdWho())?'':'A manager has to say yes: this sends the request.'}`));grid({sizes:qcsSizes(room),list:[['Not on the pass',null,room],['Add now','n-']]});}
   if(f.kind==='miss'){F.appendChild(_qdyE('p','',`${d.out} did not come back on ${d.pass.id}. Afnan, Ammar and Mustafa are told, one of them confirms it.`));field('qty','Missing pieces',true);}
   if(f.kind==='close'){F.appendChild(_qdyE('p','',`${d.out} did not come back on ${d.pass.id}. After this nobody waits for them.`));field('damaged','Damaged at '+d.vendor,true);field('missing','Missing',true);field('why','Why?');}
-  if(f.kind==='after'){if((f.stitchIds||[]).length)F.appendChild(_qdyE('p','qdy-mute','The boxes hold what stitching sent. Change them to what you count.'));grid({sizes:qcfSizes(d.afterMax),list:[['Not counted again yet',null,d.afterMax],['Counted now','n-']]});}
+  if(f.kind==='after'){if((f.stitchIds||[]).length)F.appendChild(_qdyE('p','qdy-mute','The boxes hold what stitching sent. Change them to what you count.'));grid({sizes:qcsSizes(d.afterMax),list:[['Not counted again yet',null,d.afterMax],['Counted now','n-']]});}
   if(f.kind==='undo'){F.appendChild(_qdyE('p','',f.says));field('why','Why?');}
   if(f.kept)F.appendChild(_qdyE('p','qdy-mute','These numbers were typed before and are not saved yet.'));
   F.appendChild(sum);
@@ -261,9 +261,9 @@ async function qdyFormSave(btn){
   const f=_qdy.form,row=f&&_qdyRows().find(p=>(p.id||p.fbKey)===f.po);if(!f||!row||_qdy.busy)return{ok:false,code:'busy'};
   const d=_qdyOf(row),stop=t=>{f.msg=t;const m=document.getElementById('qdy-msg');if(m)m.textContent=t;return{ok:false,code:'invalid',error:t};};
   let go;
-  if(f.kind==='late'){const m=_qdyRead(f,'n-',d.sizes);if(!m)return stop('Use whole numbers only.');go=()=>qcfAddLate(f.po,d.pass,m,'Late piece',f.id);}
+  if(f.kind==='late'){const m=_qdyRead(f,'n-',d.sizes);if(!m)return stop('Use whole numbers only.');go=()=>qcsAddLate(f.po,d.pass,m,'Late piece',f.id);}
   else if(f.kind==='close'){const why=String(f.v.why||'').trim();if(why.length<3)return stop('Write why, at least 3 letters.');go=()=>window.gpCloseShort(d.pass.id,why,{damaged:f.v.damaged,missing:f.v.missing});}
-  else{const e=_qdyEntry(d,f);if(typeof e==='string')return stop(e);go=()=>f.kind==='back'?qcfSaveBack(f.po,e):qcfSave(f.po,e);}
+  else{const e=_qdyEntry(d,f);if(typeof e==='string')return stop(e);go=()=>f.kind==='back'?qcsSaveBack(f.po,e):qcsSave(f.po,e);}
   f.msg='';_qdy.busy=true;if(btn){btn.disabled=true;btn.textContent='Saving';}
   let r;try{r=await go();}catch(x){r={ok:false,error:String(x&&x.message||x)};}
   _qdy.busy=false;
@@ -275,7 +275,7 @@ async function qdyFormSave(btn){
 }
 // A button that saves one entry with nothing to type.
 async function _qdySave(btn,e,said){
-  if(_qdy.busy)return;_qdy.busy=true;btn.disabled=true;const r=await qcfSave(_qdy.sel,e);_qdy.busy=false;
+  if(_qdy.busy)return;_qdy.busy=true;btn.disabled=true;const r=await qcsSave(_qdy.sel,e);_qdy.busy=false;
   if(r.ok){_qdy.said=said;_qdyIdDone(e.id);}else showToast('Not saved. '+r.error,true);qdyPaint();qcdPaintTabs();return r;
 }
 /* Called by qcdLiveRepaint: false = somebody is typing here, try again later. A form keeps its numbers in _qdy.form, so only a box with the cursor in it stops the drawing. */
@@ -283,7 +283,7 @@ function qdyLive(){const b=document.getElementById('qdy');if(b&&_qcdFocused(b))r
 
 /* ── the stitching batches: on the PO page (js/qc-dept.js) and in the tab ── */
 function qdyBatchesEl(po,count){
-  const h=qcfHandover(po),l=qcfBatches(po);if(!l.length)return null;
+  const h=qcsHandover(po),l=qcsBatches(po);if(!l.length)return null;
   const S=_qdyE('section','qdy-card qdy-batches','',[_qdyE('h3','qdy-h3','From stitching'),_qdyE('p','',`Stitching sent ${h.sent}, ${h.damaged} damaged. QC counted ${h.counted}.${h.short?` ${h.short} short.`:''}`)]);
   l.slice().reverse().forEach(b=>{
     const t=b.linked?b.diff===null?'Counted before':b.diff?`Counted ${_qdyTot(b.counted)}, ${b.diff>0?b.diff+' more':-b.diff+' fewer'} than stitching said (${Object.keys(b.sizes).map(k=>k+' '+(b.sizes[k]>0?'+':'')+b.sizes[k]).join(', ')})`:`Counted ${_qdyTot(b.counted)}, the same`:'Not counted yet';
@@ -294,8 +294,8 @@ function qdyBatchesEl(po,count){
 }
 /* "Count this batch": the receive sheet of the PO page with one box for each size, filled with what stitching said (good and damaged: QC decides what becomes of the damaged ones). */
 function qdyCountBatch(id){
-  if(!_qdyCan())return false;const po=_qcdPoOf(_qcd.detail),b=po&&qcfBatches(po).find(x=>x.id===id);if(!b||b.linked)return false;
-  const cut=qcfSizes(po.cutQty,b.all).filter(k=>(po.cutQty||{})[k]||b.all[k]),f=_qdyForm(_qcd.detail,'batch',Object.fromEntries(cut.map(k=>['n-'+k,String(b.all[k]||0)])),{key:id});
+  if(!_qdyCan())return false;const po=_qcdPoOf(_qcd.detail),b=po&&qcsBatches(po).find(x=>x.id===id);if(!b||b.linked)return false;
+  const cut=qcsSizes(po.cutQty,b.all).filter(k=>(po.cutQty||{})[k]||b.all[k]),f=_qdyForm(_qcd.detail,'batch',Object.fromEntries(cut.map(k=>['n-'+k,String(b.all[k]||0)])),{key:id});
   _qcdUi.dlg=null;_phqcDlg=null;_qcdUi.sheet={batch:b,sizes:cut,f,bundle:'',size:'',pcs:'',note:'',msg:''};_qcdRepaintDetail();return true;
 }
 function qdySheetEl(d){
@@ -329,7 +329,7 @@ async function qdyBatchSave(btn){
 /* ── the check sheet ── */
 async function qdyPrint(po,kind,x,btn){
   if(btn)btn.disabled=true;
-  try{return await window.printDocument({type:'qc-check',filename:`check-${po.id}-${kind==='back'?x.id:'batch'}.pdf`,data:qcfSheet(po,kind,x,{faults:qcbFaultTop(_qcd.pos&&_qcd.pos.rows||[],typeof allBstockItems!=='undefined'?allBstockItems:[],5),barcode:_bscBars(po.id),sentOn:_qdyDay(kind==='back'?x.ts:x.at),printedAt:_qcdStamp(Date.now()),by:session.name})});}
+  try{return await window.printDocument({type:'qc-check',filename:`check-${po.id}-${kind==='back'?x.id:'batch'}.pdf`,data:qcsSheet(po,kind,x,{faults:qcbFaultTop(_qcd.pos&&_qcd.pos.rows||[],typeof allBstockItems!=='undefined'?allBstockItems:[],5),barcode:_bscBars(po.id),sentOn:_qdyDay(kind==='back'?x.ts:x.at),printedAt:_qcdStamp(Date.now()),by:session.name})});}
   catch(e){showToast('The sheet could not be printed: '+(e&&e.message||e),true);return false;}
   finally{if(btn)btn.disabled=false;}
 }
@@ -349,7 +349,7 @@ function qdyScan(t){
   const id=gp?gp.poId||'':/^\d{1,6}$/.test(code)?'PO-'+code.padStart(3,'0'):code,po=all.find(p=>p&&String(p.id||p.fbKey).toUpperCase()===id);
   if(!po)return code+(gp?' has no PO.':' was not found.');
   const tab=_qcd.tab,key=po.fbKey||po.id;
-  if(tab==='dye'&&qcfIsDye(po)&&_qdyRows().includes(po)){if(!_qdyIn(_qdyOf(po),_qdy.view))_qdy.view='all';qdyOpen(po.id);return'';}
+  if(tab==='dye'&&qcsIsDye(po)&&_qdyRows().includes(po)){if(!_qdyIn(_qdyOf(po),_qdy.view))_qdy.view='all';qdyOpen(po.id);return'';}
   if(tab==='disposition'&&_qcd.detail===''&&_qcOpenPOs().some(p=>(p.fbKey||p.id)===key)){window.qcOpen(key);return'';}
   if(tab==='barcode'&&_qcd.detail===''&&_bcOpenPOs().some(p=>(p.fbKey||p.id)===key)){window.bcOpen(key);return'';}
   if(po.flow!==2)return po.id+' is an older PO. It is in the tab Older POs.';

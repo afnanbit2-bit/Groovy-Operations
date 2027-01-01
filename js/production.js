@@ -475,7 +475,7 @@ function qcPendingBySize(po){
   PO_FLOW_SIZES.forEach(sz=>{const v=Math.max(0,(rec[sz]||0)-(done[sz]||0)-(lost[sz]||0));if(v)out[sz]=v;});
   return out;
 }
-function _qcLost(po){return po&&po.flow===2?qcfLost(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):{n:0,sizes:{},open:0,list:[]};}
+function _qcLost(po){return po&&po.flow===2?qcsLost(po,typeof allPasses!=='undefined'&&Array.isArray(allPasses)?allPasses:[]):{n:0,sizes:{},open:0,list:[]};}
 // All pieces that wait to be sorted. Lost pieces whose size is not known come off this total only: they are never put on a size.
 function qcPendingTotal(po){return Math.max(0,_mapTotal(qcPendingBySize(po))-_qcLost(po).open);}
 function qcInReworkBySize(po){
@@ -529,7 +529,7 @@ function _qcListCard(p){
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="po-num">${p.id}</span><span style="font-size:12px;color:var(--muted)">${_gpEsc(p.code||'')}</span></div>
       <div class="po-name">${_gpEsc(p.name||'—')}</div>
       <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
-        ${pend?`<span style="font-size:12px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:2px 8px;border-radius:6px">${pend} ${qcfIsDye(p)&&!PO_FLOW_SIZES.some(s=>qcfPassRoom(p,s)>0)?'cannot pass yet (garment dye)':'to QC'}</span>`:''}
+        ${pend?`<span style="font-size:12px;font-weight:700;color:var(--accent-warning);background:var(--accent-warning-soft);padding:2px 8px;border-radius:6px">${pend} ${qcsIsDye(p)&&!PO_FLOW_SIZES.some(s=>qcsPassRoom(p,s)>0)?'cannot pass yet (garment dye)':'to QC'}</span>`:''}
         ${rw?`<span style="font-size:12px;font-weight:700;color:var(--cat-chat);background:var(--soft);padding:2px 8px;border-radius:6px">${rw} in rework</span>`:''}
       </div>
     </div>
@@ -684,7 +684,7 @@ window.qcRecord=async function(fbKey){
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
       const pend=Math.min(qcPendingBySize(live)[size]||0,qcPendingTotal(live));
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
-      const dyeNo=live.flow===2&&live.work&&live.work.dye?qcfPassStop(live,size,entries.filter(e=>e.kind==='passed').reduce((a,e)=>a+e.qty,0)):'';if(dyeNo)throw _qcRefusal(dyeNo);   // garment dye: only what was counted after it can pass (js/qc-flow.js)
+      const dyeNo=live.flow===2&&live.work&&live.work.dye?qcsPassStop(live,size,entries.filter(e=>e.kind==='passed').reduce((a,e)=>a+e.qty,0)):'';if(dyeNo)throw _qcRefusal(dyeNo);   // garment dye: only what was counted after it can pass (js/qc-steps.js)
       const stamp=_qcRowStamp(live,now);
       const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:session.name},stamp,live.flow===2&&faults[e.kind]?{faults:faults[e.kind]}:{}));
       merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
@@ -777,14 +777,14 @@ window.qcResolveRework=async function(fbKey,dest,opts){
       if(opts.src){
         const b=qcbBackBuild(live,{src:opts.src,round:opts.round,size,fixed,failed,again,faults:opts.faults,entryId,ts,by:session.name,u:session.u,now,stamp:_qcRowStamp(live,now)});
         if(b.error)throw _qcRefusal(b.error);
-        const no=qcfPassStop(live,size,fixed);if(no)throw _qcRefusal(no);   // garment dye: a repaired piece passes only after the count behind the dye
+        const no=qcsPassStop(live,size,fixed);if(no)throw _qcRefusal(no);   // garment dye: a repaired piece passes only after the count behind the dye
         const patch={};
         if(b.rows.length)patch.qcDispositions=merged=have.concat(b.rows);
         if(b.log)patch.qcLog=log=logNow.concat([b.log]);
         tx.update(poRef,patch);
         return;
       }
-      const dyeNo=live.flow===2?qcfPassStop(live,size,fixed):'';if(dyeNo)throw _qcRefusal(dyeNo);
+      const dyeNo=live.flow===2?qcsPassStop(live,size,fixed):'';if(dyeNo)throw _qcRefusal(dyeNo);
       const groups=_qcReworkGroups(live,size);
       const bucketOpen=from?groups.filter(g=>g.from===from).reduce((a,g)=>a+g.openTagged,0):groups.reduce((a,g)=>a+g.open,0);
       const avail=Math.min(bucketOpen,qcInReworkBySize(live)[size]||0);

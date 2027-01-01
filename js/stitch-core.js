@@ -36,8 +36,8 @@ function stcCome(po,lot,passes){
     return chain.length?back(chain):plain(_vgpCut(po),porMs(po.liveAt)||porMs(po.cutAt));
   }
   const dye=jobs.find(j=>j.kind==='dye'),was=vgpBefore(po,'dye',passes),c=was&&was.was==='back'?plain(_vgpQcGot(po),porMs(was.at)):back([dye]);
-  // Damaged at the dyer: back on the pass, but QC keeps them, so they do not come for labels. QC counts them by size in qcLog (js/qc-flow.js 'dyeback'); an entry that was taken back does not count.
-  const seen=typeof qcfEntries==='function'?qcfEntries(po,'dyeback').filter(e=>vgpPassesOf(po,'dye',passes).some(p=>p.id===e.passId)):[],by=k=>seen.reduce((o,e)=>{Object.entries(e[k]||{}).forEach(([z,n])=>{o[z]=(o[z]||0)+(Number(n)||0);});return o;},{}),good=by('good'),bad=by('bad');
+  // Damaged at the dyer: back on the pass, but QC keeps them, so they do not come for labels. QC counts them by size in qcLog (js/qc-steps.js 'dyeback'); an entry that was taken back does not count.
+  const seen=typeof qcsEntries==='function'?qcsEntries(po,'dyeback').filter(e=>vgpPassesOf(po,'dye',passes).some(p=>p.id===e.passId)):[],by=k=>seen.reduce((o,e)=>{Object.entries(e[k]||{}).forEach(([z,n])=>{o[z]=(o[z]||0)+(Number(n)||0);});return o;},{}),good=by('good'),bad=by('bad');
   if(seen.length){
     const all=stcSum(good)+stcSum(bad)===c.n;                                         // QC counted every piece that is back: the real sizes
     c.n=Math.max(0,c.n-stcSum(bad));
@@ -111,7 +111,7 @@ function stcJudge(po,e,passes){
     if(!e.why)return no('stc.no_why');
     const s=stcState(po,x.lot,passes),got=Math.max(0,porQc(po).rec),now=s.fin+s.dam,left=now-stcSum(x.sizes)-stcSum(x.bad);
     if(x.what==='in'){const z=Object.keys(x.sizes||{}).find(k=>(s.in[k]||0)-x.sizes[k]<(s.out[k]||0)+(s.bad[k]||0));return z?no('stc.no_undo_in',{size:z}):null;}
-    if(typeof qcfEntries==='function'&&(qcfBatches(po).some(b=>b.id===x.id&&b.counted)||qcfEntries(po,'after').some(k=>(k.stitchIds||[]).includes(x.id))))return no('stc.no_undo_out',{n:stcSum(x.sizes)+stcSum(x.bad)});   // QC counted this very batch
+    if(typeof qcsEntries==='function'&&(qcsBatches(po).some(b=>b.id===x.id&&b.counted)||qcsEntries(po,'after').some(k=>(k.stitchIds||[]).includes(x.id))))return no('stc.no_undo_out',{n:stcSum(x.sizes)+stcSum(x.bad)});   // QC counted this very batch
     return x.lot==='sew'&&now>=got&&left<got?no('stc.no_undo_out',{n:got}):null;
   }
   if(!stcLots(po).includes(e.lot))return no('stc.no_labels',{po:po.id});
@@ -166,7 +166,7 @@ function stcRepairs(pos,q){
     if(!po||po.flow!==2||porStageOf(po)==='cancelled'||!Array.isArray(po.qcDispositions)||!_stcFits(po,q))return;
     ['rafu','alteration'].forEach(kind=>{
       const r={po,kind,sizes:{},n:0,ms:null};
-      qcfRepairs(po).filter(g=>g.kind===kind&&g.open>g.mended).forEach(g=>{          // js/qc-flow.js: what is open, less what was repaired before the garment dye and went with the lot
+      qcsRepairs(po).filter(g=>g.kind===kind&&g.open>g.mended).forEach(g=>{          // js/qc-steps.js: what is open, less what was repaired before the garment dye and went with the lot
         const n=g.open-g.mended;r.sizes[g.size]=(r.sizes[g.size]||0)+n;r.n+=n;if(g.at&&(!r.ms||g.at<r.ms))r.ms=g.at;
       });
       if(r.n)out.push(r);

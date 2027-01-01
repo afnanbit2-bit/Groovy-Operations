@@ -1,5 +1,5 @@
 /* Test helper (not a suite): a garment dye PO over the shared in-memory Firestore of tests/qc-m0-fs.js, and devices (tests/qc-m0-kit.js) that also load the gate pass files, the QC department and
-   js/qc-flow.js. Used by tests/qc-flow.test.js, tests/qc-dye-screen.test.js and tests/rules-emulator-qc-dye.js. */
+   js/qc-steps.js. Used by tests/qc-steps.test.js, tests/qc-dye-screen.test.js and tests/rules-emulator-qc-dye.js. */
 'use strict';
 const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,CLOCK,USERS}=require('./qc-m0-kit');
@@ -27,11 +27,11 @@ async function person(S,u,o){
   d.app.run('var allPasses=[],allReturns=[],allGPEditRequests=[],allFabricIn=[],allFabricInventory=[],allFabricMovements=[],gpActiveTab="outward",gpPage=1,gpRowIdx=0;_posLoadFailed=[];gplAfterIssue=p=>{if(!allPasses.some(x=>x.id===p.id))allPasses.unshift(p);};gplReload=async()=>{await __seen();return{ok:true};};gppLoad=async()=>{_gpp.parties=[{id:"febknit",name:"Febknit",defaultDays:10}];return true;};');
   c.__seen=async()=>{c.__gp=S.colKeys('gatepasses').map(k=>S.get(k));c.__rt=S.colKeys('returns').map(k=>S.get(k));d.app.run('allPasses.length=0;__gp.forEach(x=>allPasses.push(x));allReturns.length=0;__rt.forEach(x=>allReturns.push(x));');};
   const go=e=>d.app.run('(async()=>('+e+'))()');
-  Object.assign(d,{go,id:()=>d.app.run('qcfNewId()'),save:e=>go('qcfSave('+J(PO)+','+J(Object.assign({id:d.id()},e))+')'),
-    back:(e,x)=>go('qcfSaveBack('+J(PO)+','+J(Object.assign({id:d.id(),what:'dyeback'},e))+','+J(x||{})+')'),
+  Object.assign(d,{go,id:()=>d.app.run('qcsNewId()'),save:e=>go('qcsSave('+J(PO)+','+J(Object.assign({id:d.id()},e))+')'),
+    back:(e,x)=>go('qcsSaveBack('+J(PO)+','+J(Object.assign({id:d.id(),what:'dyeback'},e))+','+J(x||{})+')'),
     lot:(sizes,ids,o2)=>go('phQcAddLot('+J(PO)+','+J({sizes})+','+J(Object.assign({expectedRev:(S.get('po_qc_recon/'+PO)||{}).rev||0},ids?{batch:{id:d.id(),stitchIds:ids}}:{},o2||{}))+')'),
     makePass:async q=>{await d.sync();return go('vgpMake('+J(PO)+',vgpJobs(allPOs.find(p=>p.id==='+J(PO)+')).find(j=>j.kind==="dye"),'+J(q)+')');},
-    sync:async()=>{await d.refresh();await c.__seen();},dye:()=>d.app.run('JSON.parse(JSON.stringify(qcfDye(allPOs.find(p=>p.id==='+J(PO)+'),allPasses,Date.now())))')});
+    sync:async()=>{await d.refresh();await c.__seen();},dye:()=>d.app.run('JSON.parse(JSON.stringify(qcsDye(allPOs.find(p=>p.id==='+J(PO)+'),allPasses,Date.now())))')});
   await d.sync();return d;
 }
 module.exports={world,person,dyePo,PO,DAY,CLOCK,domkit,J};

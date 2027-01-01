@@ -1,5 +1,5 @@
 /* tests/qc-chain.test.js: one PO from the cut to the warehouse through the REAL writers of Stitching, QC, the gate pass and the stock transfer, over the shared in-memory Firestore (tests/qc-dye-kit.js).
-   After EVERY step the pieces are added up: each piece of the cut is in exactly one place, and Stitching (stcState), QC (js/production.js, js/qc-flow.js), the PO Registry (porQc) and the gate pass say
+   After EVERY step the pieces are added up: each piece of the cut is in exactly one place, and Stitching (stcState), QC (js/production.js, js/qc-steps.js), the PO Registry (porQc) and the gate pass say
    the same. Proves logic, not the live rules (tests/rules-emulator-qc-*.js) and not the look. */
 'use strict';
 const {suite}=require('./harness');
@@ -13,9 +13,9 @@ async function chain(s,name,po){
   const sync=()=>Promise.all(Object.values(P).map(p=>p.sync())),live=()=>S.get('pos/'+PO),log=()=>live().qcLog||[],passes=()=>S.colKeys('gatepasses').map(k=>S.get(k));
   let n=0;
   // Where every piece is, by size, from the functions the screens use.
-  const where=()=>JSON.parse(P.haris.app.run(`JSON.stringify((()=>{const p=allPOs.find(x=>x.id==="${PO}"),st=stcState(p,'sew',allPasses),sum=m=>_mapTotal(m),L=_qcLost(p),Q=porQc(p),d=qcfDye(p,allPasses,Date.now());
-    return{cut:p.cutQty,in:st.in,out:st.out,bad:st.bad,come:st.come.n,batches:qcfBatches(p).map(b=>({all:b.all,linked:b.linked})),short:qcfHandover(p).short,rec:qcfReceived(p),rec2:poReceivedBySize(p),lost:L,sort:qcPendingBySize(p),sortN:qcPendingTotal(p),
-      repair:qcInReworkBySize(p),groups:qcfRepairs(p).reduce((a,g)=>a+g.open,0),mended:qcfRepairs(p).reduce((a,g)=>a+g.mended,0),ready:poToBarcodeBySize(p),sent:poTransferredBySize(p),wait:qcbWaiting(p,allBstockItems.filter(i=>i.poId===p.id)).reduce((o,w)=>(o[w.size]=w.qty,o),{}),boxed:p.bsBoxed||{},
+  const where=()=>JSON.parse(P.haris.app.run(`JSON.stringify((()=>{const p=allPOs.find(x=>x.id==="${PO}"),st=stcState(p,'sew',allPasses),sum=m=>_mapTotal(m),L=_qcLost(p),Q=porQc(p),d=qcsDye(p,allPasses,Date.now());
+    return{cut:p.cutQty,in:st.in,out:st.out,bad:st.bad,come:st.come.n,batches:qcsBatches(p).map(b=>({all:b.all,linked:b.linked})),short:qcsHandover(p).short,rec:qcsReceived(p),rec2:poReceivedBySize(p),lost:L,sort:qcPendingBySize(p),sortN:qcPendingTotal(p),
+      repair:qcInReworkBySize(p),groups:qcsRepairs(p).reduce((a,g)=>a+g.open,0),mended:qcsRepairs(p).reduce((a,g)=>a+g.mended,0),ready:poToBarcodeBySize(p),sent:poTransferredBySize(p),wait:qcbWaiting(p,allBstockItems.filter(i=>i.poId===p.id)).reduce((o,w)=>(o[w.size]=w.qty,o),{}),boxed:p.bsBoxed||{},
       items:allBstockItems.filter(i=>i.poId===p.id&&!i.voided).reduce((a,i)=>a+i.qty,0),Q:{rec:Q.rec,sort:Q.sort,repair:Q.repair,ready:Q.ready,sent:Q.sent,box:Q.box,boxed:Q.boxed,lost:Q.lost,odd:Q.odd,cut:Q.cut},
       dye:d&&{sent:d.sent,back:d.back,out:d.out,lost:d.lost,seen:d.seen,good:d.good,goodN:d.goodN,home:d.homeN,after:d.afterN,step:d.step,ready:d.readyN},lab:d&&d.goodN?stcState(p,'labels',allPasses):null};})())`));
   const step=async(what,r,want)=>{
@@ -139,7 +139,7 @@ module.exports=async function(){
     const S=world(),h=await person(S,'haris'),m=await person(S,'mustafa'),L=()=>S.get('pos/'+PO).qcLog;const sync=()=>Promise.all([h.sync(),m.sync()]);
     await h.lot({S:80,M:20},['ST-1']);await sync();await h.lot({M:60,L:40},['ST-2']);await sync();
     let r=await h.makePass({S:'79',M:'80',L:'40'});await sync();
-    r=await h.go('qcfAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcfNewId())');s.ok('asked',r.ok&&r.asked);
+    r=await h.go('qcsAddLate('+J(PO)+',allPasses[0],{S:1},"Repaired late",qcsNewId())');s.ok('asked',r.ok&&r.asked);
     const n=S.log.length;m.app.ctx.__rq=S.colKeys('gatepass_edit_requests').map(k=>S.get(k));m.app.run('allGPEditRequests=__rq;');
     r=await m.go('gpeApprove(allGPEditRequests[0].id)');const e=L().slice(-1)[0];
     s.ok('approved: the pass, the request and the line are ONE save',r.ok&&S.get('gatepasses/'+S.colKeys('gatepasses')[0].split('/')[1]).totalUnits===200&&S.log.slice(n).some(x=>x.paths.includes('pos/'+PO)&&x.paths.some(p=>p.startsWith('gatepasses/'))&&x.paths.some(p=>p.startsWith('gatepass_edit_requests/'))),J(r).slice(0,300));
@@ -148,7 +148,7 @@ module.exports=async function(){
 
   s.section('each guard taken out once: a check must fail');
   {
-    const S=world(),b=await person(S,'haris',{mut:{'js/production.js':[["const no=qcfPassStop(live,size,fixed);if(no)throw _qcRefusal(no);",""]]}});await b.lot({S:80,M:20},['ST-1']);await b.sync();await b.dispose(PO,'S',{rafu:2});await b.sync();
+    const S=world(),b=await person(S,'haris',{mut:{'js/production.js':[["const no=qcsPassStop(live,size,fixed);if(no)throw _qcRefusal(no);",""]]}});await b.lot({S:80,M:20},['ST-1']);await b.sync();await b.dispose(PO,'S',{rafu:2});await b.sync();
     const g=S.get('pos/'+PO).qcDispositions[0].id,r=await b._classic('x','window.qcResolveRework('+J(PO)+',null,'+J({size:'S',src:g,round:1,fixed:1})+')');
     s.ok('without the stop a repaired piece would pass before the dye',r.ok);
     const S2=world(),p=await person(S2,'haris',{mut:{'js/vendor-pass.js':[["if(wait)stop(wait);",""]]}});await p.lot({S:80,M:20},['ST-1']);await p.sync();

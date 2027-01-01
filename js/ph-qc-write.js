@@ -268,7 +268,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
         tx.set(doc(db,'po_qc_lots',lot.id),lot.data);
         // QC Department Phase 1: the first lot of a flow:2 PO is "receiving started" too (and a PO still at 'bundling' is healed to 'qc').
         const ppatch={packingReceipts:receipts};
-        if(o.batch)ppatch.qcLog=qcfLotLog(po,o.batch,lot.id,ls.sizes,now);   // this receipt counts a batch that stitching sent (js/qc-flow.js)
+        if(o.batch)ppatch.qcLog=qcsLotLog(po,o.batch,lot.id,ls.sizes,now);   // this receipt counts a batch that stitching sent (js/qc-steps.js)
         // QC M3: a flow:2 save by QC ops also writes ONE entry document (js/qc-write.js), bound to qcEntryCount + 1 on the PO; its id is the lot's (same ms + rand)
         if(typeof qcwLogs==='function'&&qcwLogs(po,a.u)){
           const eid=qcwLotEntryId(lot.id);
