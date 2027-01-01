@@ -23,6 +23,7 @@
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
 
 ## Gotchas
+- tests/kit-store-close.test.js: on day 1 of a month today's row is row 0; the bill total `want` is re-read after the reset (fixed 1 Jan 2027, test-only).
 - main firestore.rules is NOT the live ruleset (live = compacted text, md5 49f2f7da..., on branch ccr-04503767-u2ty4l). Live-only blocks (a republish of main's file would DROP them): shift_requests, announcements, announcement_reads, job_openings, job_applicants, interviews, onboarding_tasks, kiosk_requests. Main-only (unpublished): hrm_policy_public, leave_adjustments (leave rules v2). Also main's empReadOwn/psReadOwn add !isFulfil() (live lacks it). Never publish main's file as is.
 - Rules publish order: Phases 0-1 rules (md5 771fdfa1253cac0e96b1a12a828d95df) BEFORE code; Phase 5 file (md5 ffb828633424bbd9a270a792f1badecd, 3653 lines) only after code is live a few days. Owner has NOT confirmed either published.
 - 15 known failing tests on main from other sessions:
