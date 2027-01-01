@@ -1,21 +1,15 @@
 #!/usr/bin/env node
 /* tests/e2e-qc/screens-walk-receive.js: Receive from QC and Count the arrival on the fulfilment page, in Chrome against the emulators with made-up data. Not a suite.
      node tests/e2e-qc/screens-walk-receive.js      needs what screens-rig.js needs (QC_RIG_TOOLS, QC_RIG_MOCK, QC_RIG_SHOTS)
-   umair: the switch does not know this login yet, so the page gets a rewritten js/qc-v1-write.js (here only). The save has no writer yet: the last part injects a FAKE one
-   into the page to see the screens after a save. Neither proves anything about the real app. */
+   Part 1: the looks (umair, afnan, the test login) without a save. Part 2: counting, closing and counting again through the real writer, under the repo's rules and under the
+   rig's open rules, as umair, afnan, shahmeer and mustafa. Under the repo's rules the two managers cannot read the counts: the page must say so. */
 'use strict';
-const fs = require('fs'), path = require('path'), { start } = require('./screens-rig.js');
-const FAKE = `window.__n=0;window.__rec={counts:[],closes:[],voids:[]};window.qcv1RecvLoad=async()=>Object.assign({ok:true},window.__rec);
-window.qcv1RecvCount=async(stn,c,r)=>{window.__n++;await new Promise(z=>setTimeout(z,300));const b=qcfrBuildCount(stn,c,r,session.u,Date.now());if(!b.ok)return{ok:false,error:b.error};window.__rec.counts.push(b.record);return{ok:true};};`;
+const { start } = require('./screens-rig.js');
 (async () => {
   const rig = await start({ rules: 'repo' }), out = [], P = rig.pos;
   const ok = (n, yes, more) => { out.push([!!yes, n]); console.log((yes ? 'ok   ' : 'FAIL ') + n + (yes || more === undefined ? '' : '   -> ' + (typeof more === 'string' ? more : JSON.stringify(more)).slice(0, 600))); };
   const open = async (u, x) => {
     const p = await rig.pageAs(u, x);
-    if (u === 'umair') {
-      const src = fs.readFileSync(path.join(__dirname, '../../js/qc-v1-write.js'), 'utf8').replace('function qcv1On(u){', "function qcv1On(u){if(String(u)==='umair')return true;");
-      await p.route('**/js/qc-v1-write.js*', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: src })); await p.rig.reload();
-    }
     p.setDefaultTimeout(15000); return p;
   };
   const go = async p => { await p.evaluate(() => window.showFulfillTab('receive')); await p.waitForFunction(() => document.getElementById('qcsr-tabs') && (!document.getElementById('qcsr') || _qcsr.rows || _qcsr.err)); await p.waitForTimeout(150); };
@@ -30,7 +24,7 @@ window.qcv1RecvCount=async(stn,c,r)=>{window.__n++;await new Promise(z=>setTimeo
       const n = u + ' ' + width + ' ' + theme, p = await open(u, { width, theme });
       await rig.timed(p, 'open the list, ' + n, () => go(p));
       const t = await text(p), ids = [...new Set(t.match(/STN-\d+/g) || [])];
-      ok(n + ': the booked notes are listed and nothing is called waiting or received', ids.length >= 3 && /Not ready yet/.test(t) && !/Waiting|Received short/.test(t), t.slice(0, 400));
+      ok(n + ': the booked notes are listed, all waiting', ids.length >= 3 && /Waiting/.test(t) && !/Not ready yet|Received short/.test(t), t.slice(0, 400));
       await flat(p, n + ' list'); await rig.shot(p, 'rc-home-' + u + '-' + width + '-' + theme);
       if (u === 'claude') { await p.evaluate(() => _qcsrView('qc')); }
       await p.fill('#qcsr-find', 'zzz'); ok(n + ': a search with no hit says so', /No note matches/.test(await text(p)));
@@ -43,7 +37,7 @@ window.qcv1RecvCount=async(stn,c,r)=>{window.__n++;await new Promise(z=>setTimeo
         await box(0).fill('2.5'); ok(n + ': half a piece is refused', /Whole number only/.test(await text(p)));
         await box(0).fill(String(sizes[0].booked - 2)); await p.fill('#qcsr-why', '2 not in the carton'); ok(n + ': the difference shows as it is typed', /2 short/.test(await text(p)));
         await p.locator('.qcs-select').selectOption('3XL'); await p.fill('#qcsr-n-3XL', '1'); ok(n + ': a size not on the note', /Not on the note/.test(await text(p)) && /1 over/.test(await text(p)));
-        ok(n + ': it says it cannot be saved, and there is no save button', /cannot be saved here yet/.test(await text(p)) && !await B(p, /^Save count/).count());
+        ok(n + ': there is a save button, and an owner says who counted', await B(p, /^Save count/).count() === 1 && await B(p, /^Fawad/).count() === (u === 'afnan' ? 1 : 0));
         await flat(p, n + ' count'); await rig.shot(p, 'rc-count-' + u + '-' + width + '-' + theme);
         if (theme === 'light') {
           await p.rig.reload(); await go(p); await B(p, /^Receive STN/).click(); ok(n + ': a reload keeps what was typed', (await p.inputValue('#qcsr-n-3XL')) === '1' && (await p.inputValue('#qcsr-why')) === '2 not in the carton');
@@ -66,14 +60,38 @@ window.qcv1RecvCount=async(stn,c,r)=>{window.__n++;await new Promise(z=>setTimeo
     { const p = await rig.pageAs('afnan', { switchOn: false }); await p.evaluate(() => window.showFulfillTab('receive')); await p.waitForTimeout(400); ok('switch off: an owner has no such section', !await p.locator('#qcsr-tabs').count() && !/Receive stock/.test(await p.innerText('#main-content'))); clean(p, 'switch off, owner'); await p.rig.ctx.close(); }
     { const p = await open('afnan', { whr: true }); await go(p); ok('both on: a named login lands on Receive stock', await p.locator('#whr-scan').count() === 1); await p.getByRole('tab', { name: 'Receive from QC' }).click(); await p.waitForSelector('#qcsr-find'); await B(p, /^Open Receive stock/).click(); await p.waitForSelector('#whr-scan'); ok('both on: and back', true); clean(p, 'both on'); await p.rig.ctx.close(); }
 
-    /* after a save, with the FAKE writer */
-    for (const width of [1280, 360]) {
-      const p = await open('umair', { width }), n = 'FAKE writer ' + width; await p.evaluate(FAKE); await go(p); ok(n + ': waiting', /Waiting/.test(await text(p)) && !/Not ready yet/.test(await text(p)));
-      await B(p, /^Receive STN/).click(); const k = await p.locator('[id^="qcsr-n-"]').count(); for (let i = 0; i < k; i++) await p.locator('[id^="qcsr-n-"]').nth(i).fill('1');
-      await B(p, /^Save count/).click(); ok(n + ': the reason is asked for', /reason of at least 5/.test(await text(p))); await p.fill('#qcsr-why', 'rest is not here');
-      await rig.setOffline(p, true); await B(p, /^Save count/).click(); ok(n + ': offline refused', /No connection/.test(await text(p)) && await p.evaluate(() => __n) === 0); await rig.setOffline(p, false); await p.waitForTimeout(800);
-      await B(p, /^Save count/).dblclick(); await p.waitForFunction(() => /waiting for the QC manager/.test(document.getElementById('qcsr').innerText)); ok(n + ': a double click saves once', await p.evaluate(() => __n) === 1);
-      await flat(p, n + ' saved'); await rig.shot(p, 'rc-count-FAKE-saved-' + width); await B(p, /^Back to the list/).click(); ok(n + ': the list shows it', /Received short/.test(await text(p))); await rig.shot(p, 'rc-home-FAKE-saved-' + width); clean(p, n); await p.rig.ctx.close();
+    /* the real writer: count, close, count again */
+    const Q = (p, n) => p.locator('#qcs-host').getByRole('button', { name: n }).first(), D = (p, n) => p.locator('.qcs-dlg').last().getByRole('button', { name: n }).first();
+    const qtext = p => p.evaluate(() => (document.getElementById('qcs-host') || document.body).innerText), still = p => p.waitForFunction(() => !_qcs.saving && !_qcsr.busy, null, { timeout: 30000 });
+    const recs = async stn => Object.values(await rig.db.list('warehouse_receipts')).filter(x => x.poRef === stn), note = id => rig.db.get('stock_transfers/' + id), vals = o => Object.values(o || {});
+    const short = async (p, scr) => { await p.evaluate(async s => { await showPage('qc-dept'); qcsGo(s, ''); }, scr || 'mg-short'); await p.waitForFunction(() => /^(ok|denied|error)$/.test(qcsmaArrivals().state), null, { timeout: 20000 }); await p.evaluate(() => qcsRepaint(true)); await p.waitForTimeout(250); };
+    const again = async p => { await p.evaluate(() => { qcsmaArrivals(true); }); await p.waitForFunction(() => !qcsmaArrivals().busy, null, { timeout: 20000 }); await p.evaluate(() => qcsRepaint(true)); await p.waitForTimeout(200); };
+    const fill = async (p, stn, d) => { await B(p, new RegExp('^Receive ' + stn)).click(); await p.waitForSelector('[id^="qcsr-n-"]'); const l = await p.evaluate(() => qcfrCount(_qcsrStn(_qcsr.stn), {}).lines.map(x => x.booked)); for (let i = 0; i < l.length; i++) await p.locator('[id^="qcsr-n-"]').nth(i).fill(String(l[i] + (i ? 0 : d))); };
+    for (const mode of ['repo', 'open']) {
+      await rig.setRules(mode); await rig.reseed();
+      const all = await rig.db.list('stock_transfers'), by = po => Object.keys(all).filter(k => all[k].poId === po)[0], A = by(P.stnA), X = by(P.stnB), N = mode + ' rules';
+      const U = await open('umair', { width: 360 }); await go(U); await fill(U, A, -2);
+      await B(U, /^Save count/).click(); ok(N + ', umair: the reason is asked for', /reason of at least 5/.test(await text(U))); await U.fill('#qcsr-why', '2 not in the carton');
+      await rig.setOffline(U, true); await B(U, /^Save count/).click(); ok(N + ', umair: offline refused', /No connection/.test(await text(U)) && !(await recs(A)).length); await rig.setOffline(U, false); await U.waitForTimeout(2500);
+      await B(U, /^Save count/).dblclick(); await U.waitForFunction(() => /waiting for the QC manager/.test(document.getElementById('qcsr').innerText), null, { timeout: 20000 }).catch(() => {}); let r = await recs(A);
+      ok(N + ', umair: a double click saves one count, counted by Umair, and no PIN box', r.length === 1 && r[0].countedBy === 'Umair' && r[0].note === '2 not in the carton' && !await U.locator('.qcs-pin').count(), [r, await text(U)]);
+      ok(N + ', umair: no close button', !await B(U, /^Close/).count()); await flat(U, N + ' saved'); await rig.shot(U, 'rc-count-saved-360-' + mode); await U.rig.reload(); await go(U); ok(N + ', umair: after a reload the list shows it', /Received short/.test(await text(U))); await rig.shot(U, 'rc-home-saved-360-' + mode);
+      const O = await open('afnan', { width: 1280 }); await go(O); await fill(O, X, 1); await O.fill('#qcsr-why', 'one more in the bag'); await B(O, /^Save count/).click(); ok(N + ', afnan: who counted is asked', /Say who counted/.test(await text(O)) && !(await recs(X)).length);
+      await B(O, /^Fawad/).click(); await B(O, /^Save count/).click(); await still(O); await O.waitForTimeout(300); r = await recs(X); ok(N + ', afnan: saved, counted by Fawad', r.length === 1 && r[0].countedBy === 'Fawad', [r, await text(O)]); await rig.shot(O, 'rc-count-saved-1280-' + mode);
+      const S = await open('shahmeer', { width: 360, theme: 'dark' }), M = await open('mustafa', { width: 1280 }); let t;
+      for (const [p, w] of [[S, 'shahmeer'], [M, 'mustafa']]) {
+        await short(p, 'mg-home'); t = (await qtext(p)).replace(/\s+/g, ' '); ok(N + ', ' + w + ': Needs you', mode === 'repo' ? /Arrivals to close Not read/.test(t) && /may not read what Fulfilment counted/.test(t) : /Arrivals to close 2/.test(t), t.slice(0, 700)); await flat(p, N + ' ' + w + ' home'); await rig.shot(p, 'mg-home-arrivals-' + w + '-' + mode);
+        await short(p); t = await qtext(p); ok(N + ', ' + w + ': Arrivals to close', mode === 'repo' ? /may not read what Fulfilment counted/.test(t) && !/No arrival to close/.test(t) : t.includes(A) && t.includes(X), t.slice(-900)); await flat(p, N + ' ' + w + ' short'); await rig.shot(p, 'mg-arrivals-' + w + '-' + mode);
+      }
+      const close = async (p, w, id, why) => { await Q(p, new RegExp('^Close ' + w + ' ' + id)).click(); await D(p, /^Confirm close/).click(); ok(N + ': a reason first', /Write a reason of 5/.test(await p.locator('.qcs-dlg').innerText())); await p.locator('.qcs-dlg textarea').fill(why); await p.locator('.qcs-dlg select').selectOption('lost_in_line'); await flat(p, N + ' close dialog'); await rig.shot(p, 'mg-arrival-dialog-' + mode, { full: false }); await D(p, /^Confirm close/).dblclick(); await still(p); await p.waitForTimeout(900); };
+      const C = mode === 'repo' ? O : S; if (mode === 'repo') await short(C); await close(C, 'short', A, 'searched twice, not here'); let c = vals((await note(A)).recvClose);
+      ok(N + ', ' + (mode === 'repo' ? 'afnan' : 'shahmeer') + ': the short arrival is closed once, with reason and cause', c.length === 1 && c[0].by === (mode === 'repo' ? 'afnan' : 'shahmeer') && c[0].cause === 'lost_in_line', [c, await qtext(C)]);
+      const V = mode === 'repo' ? O : M; await again(V); ok(N + ': it left the list', !(await qtext(V)).includes(A)); await Q(V, new RegExp('^Count ' + X + ' again')).click(); await V.locator('.qcs-dlg textarea').fill('wrong carton counted'); await D(V, /^Take the count back/).click(); await still(V); await V.waitForTimeout(900); c = vals((await note(X)).recvVoid);
+      ok(N + ', ' + (mode === 'repo' ? 'afnan' : 'mustafa') + ': the other count is taken back', c.length === 1 && c[0].reason === 'wrong carton counted', [c, await qtext(V)]);
+      await go(U); await U.evaluate(() => _qcsrLoad()); await still(U); await U.waitForTimeout(200); t = await text(U); ok(N + ', umair: closed, and count again', /2 short\. Closed/.test(t) && /Taken back: count again/.test(t), t.slice(0, 900));
+      await fill(U, X, 0); ok(N + ', umair: who took it back and why', /wrong carton counted/.test(await text(U))); await B(U, /^Save count/).click(); await still(U); await U.waitForTimeout(300); ok(N + ', umair: counted again, exact, received', /Received: the counts matched/.test(await text(U)) && (await recs(X)).length === 2, await text(U));
+      await B(U, /^Back to the list/).click(); await B(U, new RegExp('^Look at ' + A)).click(); ok(N + ', umair: a closed one shows who closed it, nothing to press', /Closed, 2 short/.test(await text(U)) && !await B(U, /^(Count again|Save count|Close)/).count(), await text(U)); await rig.shot(U, 'rc-count-closed-360-' + mode);
+      for (const [p, w] of [[U, 'umair'], [O, 'afnan'], [S, 'shahmeer'], [M, 'mustafa']]) { clean(p, N + ', ' + w); await p.rig.ctx.close(); }
     }
     for (const w of [1280, 360]) for (const t of ['light', 'dark']) for (const sc of ['rc-home', 'rc-count']) await rig.mockShot(sc, w, t);
   } catch (e) { ok('the walk ran to the end', false, e.stack); }

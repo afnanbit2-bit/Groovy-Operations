@@ -71,9 +71,9 @@ const fs = require('fs'), { start } = require('./screens-rig.js');
     await rig.setPin('faizan', '6417'); await book(F); await typePin(F, 'faizan', '6417'); await settled(F);
     ok('own login, own PIN: booked in that name', (await po(id)).stockTransfers.some(e => e.size === 'L' && e.qty === 2 && /faizan/i.test(JSON.stringify(e))));
     await go(F, 'pk-stn', id); await fill(F, 'L', 1); const had1 = JSON.stringify((await po(id)).stockTransfers); await book(F); await typePin(F, 'faizan', '0000');
-    for (let i = 0; i < 4; i++) { await F.waitForTimeout(900); await F.keyboard.type('0000'); await F.locator('.qcs-pin').getByRole('button', { name: /Check PIN/ }).click({ timeout: 2000 }).catch(() => {}); }
+    for (let i = 0; i < 5; i++) { await F.waitForTimeout(900); await F.keyboard.type('0000'); await F.locator('.qcs-pin').getByRole('button', { name: /Check PIN/ }).click({ timeout: 2000 }).catch(() => {}); }
     await F.waitForTimeout(900); const lock = await F.evaluate(() => { const q = document.querySelector('.qcs-pin'); return (q ? q.innerText : '') + document.querySelector('.qcs').innerText; });
-    ok('locked after five wrong tries: says so, writes nothing', /lock/i.test(lock) && JSON.stringify((await po(id)).stockTransfers) === had1, lock); await rig.shot(F, 'pk-locked-360-dark', { full: false });
+    ok('locked after six wrong tries: says so and until when, writes nothing', /locked for 15 minutes/i.test(lock) && /opens by itself at \d\d:\d\d/.test(lock) && JSON.stringify((await po(id)).stockTransfers) === had1, lock); await rig.shot(F, 'pk-locked-360-dark', { full: false });
     await F.locator('.qcs-pin').getByRole('button', { name: /^Cancel/ }).click({ timeout: 2000 }).catch(() => {}); await settled(F);
     /* ── older ── */
     const older = async (u, who, size, x) => {

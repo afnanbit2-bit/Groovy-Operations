@@ -220,7 +220,7 @@ function _qcsrCount(host,id){
   host.appendChild(qcsCard({title:'A stock · '+stn.id+' · '+(stn.poId||''),desc:'Booked'+(stn.by?' by '+stn.by:'')+(when?', '+when:'')+'. Count by hand. Type what you hold. Not filled in for you.',body:body}));
   host.appendChild(say);
   let btn=null;
-  if(look)host.appendChild(qcsNotReady('Look only','This login saves nothing.'));
+  if(look)host.appendChild(qcsAlert('warn','Look only','This login saves nothing.','lock'));
   else{btn=qcsBtn('Save count',{ur:'محفوظ کریں',big:true,on:function(){save();}});host.appendChild(qcsSaveRow(btn,'recv:'+id));}
   const act=qcsAct();
   if(!look){

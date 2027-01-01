@@ -65,6 +65,11 @@ const ok = (n, c, x) => { if (c) good++; else bad++; console.log((c ? 'ok   ' : 
       await go(p, 'ck-recv', P.notStarted); await p.selectOption('#qcsck-sz-size', tk[2].size); await p.fill('#qcsck-sz-n', '3'); await p.fill('#qcsck-sz-nos', 'X77'); await p.locator('.qcs button', { hasText: /^Ticket lost/ }).click(); await p.fill('#qcsck-sz-why', 'torn off in washing'); await fits(p, T + ' lost ticket');
       await tap(p, /^Save lot by size/); await pin(p, 'haris'); ok(T + ' a lost ticket refuses a checker', /Only the QC manager/.test(await alerts(p)) && (await live(P.notStarted)).length === 2, await alerts(p));
       await tap(p, /^Save lot by size/); await p.waitForSelector('.qcs-pin'); await pin(p, 'shahmeer'); ok(T + ' and takes the QC manager', (await live(P.notStarted)).some(x => x.total === 3 && /Shahmeer/.test(x.byName)), await alerts(p));
+      // two pieces more than the ticket, and a count taken back with the QC manager's PIN
+      const at = P.notStarted + '/' + tk[4].bundleNumber, n = tk[4].units + 2, of = async () => (await live(P.notStarted)).filter(x => x.bundles[0].id === String(tk[4].bundleNumber));
+      await go(p, 'ck-bundle', at); await sheet(p, n); await p.fill('#qcsck-xwhy', 'two more in the bag'); await fits(p, T + ' extra pieces'); await rig.shot(p, 'ck-extra-' + T.replace(/\W+/g, '-'));
+      await tap(p, /^Save bundle/); await pin(p, 'haris'); ok(T + ' extra pieces refuse a checker', /Only the QC manager can record extra pieces/.test(await alerts(p)) && !(await of()).length, await alerts(p));
+      await tap(p, /^Save bundle/); await pin(p, 'shahmeer'); ok(T + ' and take the QC manager, with the reason', (await of()).some(x => x.total === n && x.bundles[0].xs === 1 && x.bundles[0].xr === 'two more in the bag'), await alerts(p));
     }
 
     await go(p, 'ck-sort', P.readyToSort); const M = p.locator('.qcs-card', { hasText: 'Save sort · size M' });

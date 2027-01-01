@@ -27,7 +27,7 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
   await safe('QC manager', async () => {
     const p = await rig.pageAs('shahmeer', V.shahmeer);
     await go(p, 'mg-home', '', 'PIN reset or locked'); await p.waitForFunction(() => !/…/.test(document.getElementById('qcs-host').innerText));
-    const tiles = await p.locator('.qcs-btnlike').allInnerTexts(); ok('home: three tiles with real figures', tiles.length === 3 && /5$/.test(tiles[0]) && /3$/.test(tiles[1]) && /2$/.test(tiles[2]), tiles);
+    const tiles = await p.locator('.qcs-btnlike').allInnerTexts(); ok('home: the tiles with real figures, the arrivals too', tiles.length === 4 && /5$/.test(tiles[0]) && /3$/.test(tiles[1]) && (mode === 'open' ? /0$/ : /Not read$/).test(tiles[2]) && /2$/.test(tiles[3]), tiles);
     let calls = 0; p.on('request', r => { if (/qc-pin/.test(r.url())) calls++; });
     await p.evaluate(() => { for (let i = 0; i < 5; i++) qcsRepaint(true); }); await p.waitForTimeout(400); ok('home: a repaint does not ask the PIN server', calls === 0, calls);
     await p.locator('.qcs-btnlike').nth(0).click(); ok('tile opens the counts', await say(p, 'Short: goes to the QC manager'));
@@ -48,7 +48,8 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
     ok('exact: closed as Ready, with bells', (await recon('PO-1106')).status === 'closed' && (await bells('PO-1106')).length === 3 && (await hist('PO-1106', 'qc_closed')).length === 1, await bells('PO-1106'));
     await p.rig.reload(); await go(p, 'mg-short', '', 'PO-1103'); ok('after a reload it is gone from the list', !/PO-1106/.test(await txt(p)));
     // bundles: PO-1113 opened on purpose, every bundle nobody counted can be decided
-    await go(p, 'mg-bundles', '', 'Bundle 516'); ok('bundles: a short one says that no decision can be kept for it', /Not ready yet/.test(await txt(p)));
+    await go(p, 'mg-bundles', '', 'Bundle 516'); ok('bundles: a short one is voided and counted again, or closed short', !/Not ready yet/.test(await txt(p)) && await btn(p, 'Void bundle 516 of PO-1102 and count it again').count() === 1);
+    await btn(p, 'Void bundle 516 of PO-1102 and count it again').click(); ok('void: the other bundles of the lot are named', /Count them again too: B-513, B-514, B-515/.test(await dlgT(p)), await dlgT(p)); await shot(p, 'void-bundle-360'); await p.keyboard.press('Escape'); await closed(p);
     await go(p, 'mg-bundles', 'PO-1113', 'Waiting for your decision'); const ticket = (/Bundle (\d+) · Size (\w+)/.exec(await txt(p)) || [])[1];
     await btn(p, 'Save decision', false).click(); ok('bundle: choose first', /Choose Found, Remake/.test(await txt(p)));
     await btn(p, 'Remake').click(); await btn(p, 'Save decision', false).click(); ok('bundle: then a reason', /Write a reason of 5/.test(await txt(p)));
@@ -64,7 +65,7 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
     await box.nth(1).fill('7391'); await inDlg(p, 'Save new PIN').click(); ok('pin: saved', await closed(p)); await p.waitForFunction(() => /Usman \(Checker\)\s+Works/.test(document.getElementById('qcs-host').innerText), null, { timeout: 10000 }).catch(() => {}); ok('pin: the list reads Works', /Usman \(Checker\)\s+(PIN\s+)?Works/.test(await txt(p)), await txt(p));
     await btn(p, 'Set a new PIN for Faizan').click(); await p.locator('.qcs-dlg').getByRole('button', { name: 'Cancel' }).click(); ok('pin: cancel saves nothing', await closed(p) && /No PIN yet/.test(await txt(p)));
     // po
-    await go(p, 'po', 'PO-1102', 'Lot 1'); ok('po: no Void on another login\'s lot, and who can', await btn(p, 'Void Lot 1').count() === 0 && /Operations Manager or an owner can void it/.test(await txt(p))); ok('po: no lock, reopen or data check', !/Manager and owner only/.test(await txt(p)));
+    await go(p, 'po', 'PO-1102', 'Lot 1'); ok('po: Void on another login\'s lot too', await btn(p, 'Void Lot 1').count() === 1); ok('po: no lock, reopen or data check', !/Manager and owner only/.test(await txt(p)));
     await btn(p, 'Close the count').click(); ok('po: Close goes to the count, asked or not', await say(p, 'Nobody asked yet') && await btn(p, 'Close short PO-1102').count() === 1);
     await finish(p, 'QC manager');
   });

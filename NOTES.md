@@ -2194,7 +2194,7 @@
 - Files touched: js/qc-v1-ui.js (shell, menu per role, PIN box, qcsSave), js/qc-v1-checker.js, js/qc-v1-manager.js, js/qc-v1-po.js, js/qc-v1-packing.js (also Older POs), js/qc-v1-receive.js, css/qc-v1.css; tests/qc-v1-{ui,checker,manager,po,packing,receive}.test.js.
 - Decisions (the save contract, header of js/qc-v1-ui.js has the details):
   - Every save goes through qcsSave and ends as saved, refused (nothing saved) or NOT KNOWN. Not known is never called "Not saved": the server is asked (qcsCheck kinds), that save is locked, "Check again" stays until there is an answer.
-  - Writers that answer with a toast only (sort, rework, STN, box, older receipt) are called through qcsEar.
+  - Writers that answer with a toast only (STN, older receipt, carton transfer out) are called through qcsEar. Sort, rework and box return a result: qcsMute holds their toast back.
   - qcsOp(draft, contents): one id per contents. Same contents = same id = a retry finds the first save. Changed contents = new id.
   - An "already saved" answer counts only if the record on the server is live and the same as typed.
   - A PO that cannot be read is listed as "Not read", never as 0.
@@ -2203,12 +2203,17 @@
 - Gotchas:
   - Compare bundle numbers only with qcfBundleKey. The screens print "B-5"; the stored number is "5": typed "B-5" is turned back first.
   - The writers' own retry ids for STN and sort work only on flow:2 POs with the switch on, and only while the page lives. After a reload the read-back (qcsCheck) is what finds the save.
-  - Every qcsSave({...}) needs a check: (a test reads the source for it). Exceptions: the PIN admin and the arrival count.
+  - Every qcsSave({...}) needs a check: (a test reads the source for it). Exception: the PIN admin.
   - After a lost answer a sort or STN is ours only if it carries this press's own id (_qcIdem). Box and older receipt have no id: matched by login, size, pieces and time.
   - How a PO was closed (short, over, exact, by whom, why): qcsClosed(rc, recon). Never "to go" on a closed PO.
   - The PIN person is kept on a new-style PO by: lot void (history row and the PO's minus rows), sort void (minus rows), B-stock box (the line). Older receipts keep it too. Not by: carton transfer out (shows the login, the dialog says so), and an STN, box or lot void of an older PO (qcsNameNote). Reopen is done on an owner's own login.
   - bstockAssign refuses a new-style PO without opts.pin. tests/qc-v1-real-saves.test.js presses the save buttons over the REAL writers, so a writer that changes its terms breaks a test.
   - The Urdu texts are not checked by a reader yet.
-  - Counting an arrival has no writer yet (qcv1RecvCount): the screen says it is not ready.
+  - Arrivals: js/qc-v1-receive.js counts (umair, owners; an owner says who counted), Short counts to close has "Arrivals to close" (close, or take the count back). qcsrRead is the one reading for both: 200 newest notes, then their counts, 30 notes a query; the manager pages read it once in five minutes, not live.
+  - Under today's firestore.rules the QC manager and the Operations Manager cannot read warehouse_receipts: the page says so, it never shows an empty list. Owners can close.
+  - qcrwCount/Close/Void answer 'offline' also when the connection broke after the commit: qcsrSure turns that into "not known", so the server is asked.
+  - qcv1VoidBundle voids the whole lot of the bundle: the dialog and the toast name the other bundles to count again. On the QC Team station it needs the QC manager's PIN.
+  - More pieces than the ticket: a reason (5+ characters) and the QC manager's PIN, on the station only. A checker's own phone cannot save it.
+  - The lock wording comes from QCF_POLICY_DEFAULTS.pinLockAfter and QCF_PIN_DAY_CAP. The PIN client drops the server's end time, so the box says "at the latest" (now + 15 minutes).
 - How to run the browser rig (made-up data, local emulators, Chrome): set QC_RIG_TOOLS to a folder with playwright-core, firebase-tools and firebase-admin (header of tests/e2e-qc/screens-rig.js), then `node tests/e2e-qc/screens-walk-<checker|manager|packing|receive|lost|all>.js [--rules repo|open]`. 'open' allows every save and proves nothing about firestore.rules. screens-walk-lost.js cuts the network between the commit and its reply.
-- Next: writers that take arguments and return a result for sort, rework, STN, box and older receipt; the person on a carton transfer out; the arrival writer.
+- Next: results and arguments for STN, older receipt and carton transfer out; the person on a carton transfer out; the lock's end time through the PIN client; rules that let the two managers read warehouse_receipts.

@@ -128,12 +128,12 @@ async function startOnce(opts) {
     const { startFnServer } = require('./fn-server.js');
     fn = await startFnServer({ env, projectId: PROJECT });
     rig.PIN = { haris: '4821', rida: '7350', shahmeer: '9164', basit: '2683', usman: '5527' };   // usman: locked; faizan: no PIN set
-    rig.pinNote = 'usman is LOCKED (5 wrong tries); faizan has NO PIN';
+    rig.pinNote = 'usman is LOCKED until a manager resets the PIN; faizan has NO PIN';
     await db.clear();
     const pinCall = async (u, body, want) => { const r = await fn.post(Object.assign({ idToken: token[u] }, body)); if (r.status !== want) throw new Error('qc-pin ' + body.action + ' ' + r.status + ' ' + r.raw); };
     for (const n of Object.keys(rig.PIN)) await pinCall('mustafa', { action: 'set', employeeId: PEOPLE[n].employeeId, pin: rig.PIN[n] }, 200);
-    for (let i = 0; i < 5; i++) await pinCall('qcteam', { action: 'verify', employeeId: PEOPLE.usman.employeeId, pin: '0000' }, i < 4 ? 401 : 423);
-    const pins = {}; for (const c of ['qc_pins', 'qc_pin_log']) { const all = await db.list(c); Object.keys(all).forEach(k => { pins[c + '/' + k] = all[k]; }); }
+    for (let i = 0; i < 6; i++) await pinCall('qcteam', { action: 'verify', employeeId: PEOPLE.usman.employeeId, pin: '0000' }, i < 5 ? 401 : 423);
+    const pins = {}; for (const c of ['qc_pins', 'qc_pin_log']) { const all = await db.list(c); Object.keys(all).forEach(k => { pins[c + '/' + k] = all[k]; if (c === 'qc_pins' && typeof all[k].lockUntil === 'number') all[k].lockUntil = null; }); }   // the lock of the day limit: a 15 minute lock would end during a walk
     rig.reseed = async () => { const s = await buildSeed(); await db.clear(); await db.putAll(Object.assign({}, s.docs, pins, accounts)); };
     rig.setPin = async (name, pin) => { await pinCall('mustafa', { action: 'set', employeeId: PEOPLE[name].employeeId, pin }, 200); rig.PIN[name] = pin; };   // until the next reseed; also unlocks
     await rig.setRules(o.rules || 'repo'); await rig.reseed();

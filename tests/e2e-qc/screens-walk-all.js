@@ -69,8 +69,8 @@ async function life() {
   });
   await step('lock', async () => {
     await go(C, 'ck-bundle', id + '/' + tk[3].bundleNumber); await sheet(C, 12); await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin');
-    for (let i = 0; i < 5; i++) { await keys(C, '0000'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); }
-    ok('five wrong tries: locked, in words', /locked/i.test(await C.locator('.qcs-pin').innerText()), await C.locator('.qcs-pin').innerText());
+    for (let i = 0; i < 6; i++) { await keys(C, '0000'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); }
+    ok('six wrong tries: locked, in words, until when', /locked for 15 minutes[^]*opens by itself at \d\d:\d\d/i.test(await C.locator('.qcs-pin').innerText()), await C.locator('.qcs-pin').innerText());
     await keys(C, rig.PIN.haris); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); ok('locked: even the right PIN saves nothing', (await lots()).length === 3); await shot(C, '2-locked');
     await C.keyboard.press('Escape'); await idle(C);
     await go(M, 'mg-pins'); await sees(M, /Haris/); await M.evaluate(() => qcsmaPins(true)); ok('manager: sees Haris locked', await sees(M, /Haris \(Checker\) Locked/), await text(M));
@@ -131,6 +131,8 @@ async function refuse() {
   const stampOn = (p, who) => p.evaluate(async a => { qcv1ForgetPins(); const r = await qcv1GetPin({ employeeId: a.id, askPin: async () => ({ employeeId: a.id, pin: a.pin }) }); return r.pin; }, { id: rig.people[who].employeeId, pin: rig.PIN[who] });
   const rev = async id => (await rig.db.get('po_qc_recon/' + id) || {}).rev;
   const ent = async (id, t) => { const a = await rig.db.list('po_qc_entries'); return Object.keys(a).filter(k => a[k].poId === id && a[k].type === t)[0]; };
+  const stnOf = async po => { const a = await rig.db.list('stock_transfers'); return Object.keys(a).filter(k => a[k].poId === po)[0]; };
+  const counted = async () => { const s = await stnOf(P.stnB), o = await rig.pageAs('umair'), r = await o.evaluate(a => qcrwCount(a, { S: 24, M: 24, L: 10 }, 'two not here', {}), s); await o.rig.ctx.close(); if (!r.ok) throw new Error('no count to work on: ' + r.error); return [s, r.id]; };
   const CASES = [
     ['start receiving', ['qcteam:rida', 'haris:haris', 'shahmeer', 'mustafa', 'afnan'], (p, pin) => p.evaluate(a => phQcStartReceiving(a.id, { pin: a.pin }), { id: P.notStarted, pin })],
     ['count a bundle on a started PO', ['qcteam:rida', 'haris:haris'], async (p, pin) => p.evaluate(async a => { const b = (await phqcLoadBundles(a.id)).rows.sort((x, y) => y.bundleNumber - x.bundleNumber)[0], n = String(b.bundleNumber); return phQcAddLot(a.id, { sizes: { [b.size]: b.units }, bundles: [{ id: n, size: b.size, qty: b.units }] }, { expectedRev: a.rev, pin: a.pin }); }, { id: P.halfCounted, pin, rev: await rev(P.halfCounted) })],
@@ -139,7 +141,13 @@ async function refuse() {
     ['reopen', ['afnan'], async p => p.evaluate(a => phQcReopen(a.id, { expectedRev: a.rev, reason: 'count it again' }), { id: P.closed, rev: await rev(P.closed) })],
     ['void a receive entry', ['qcteam:rida', 'haris:haris', 'mustafa', 'afnan'], async (p, pin) => p.evaluate(a => qcwVoidEntry(a.e, 'typed on the wrong PO', { pin: a.pin }), { e: await ent(P.manyBundles, 'receive'), pin })],
     ['void a sort entry', ['mustafa', 'afnan'], async p => p.evaluate(a => qcwVoidEntry(a, 'sorted wrong'), await ent(P.readyForStn, 'disp'))],
-    ['undo a rework', ['mustafa', 'afnan'], async p => p.evaluate(a => qcUndoRework(a, 'wrong piece', {}), await ent(P.inRework, 'rework'))]
+    ['undo a rework', ['mustafa', 'afnan'], async p => p.evaluate(a => qcUndoRework(a, 'wrong piece', {}), await ent(P.inRework, 'rework'))],
+    ['void a sort entry of another login, by the QC manager', ['shahmeer', 'qcteam:shahmeer'], async (p, pin) => p.evaluate(a => qcwVoidEntry(a.e, 'sorted wrong', { pin: a.pin }), { e: await ent(P.readyForStn, 'disp'), pin })],
+    ['void one bundle count', ['qcteam:shahmeer', 'shahmeer', 'mustafa', 'afnan'], async (p, pin) => { const l = Object.values(await rig.db.list('po_qc_lots')).filter(x => x.poId === P.halfCounted)[0]; return p.evaluate(a => qcv1VoidBundle(a.id, a.b, 'one piece turned up', { pin: a.pin, expectedRev: a.rev }), { id: P.halfCounted, b: l.bundles[0].id, pin, rev: await rev(P.halfCounted) }); }],
+    ['extra pieces above the ticket', ['qcteam:rida', 'qcteam:shahmeer', 'shahmeer', 'afnan'], async (p, pin) => p.evaluate(async a => { const b = (await phqcLoadBundles(a.id)).rows.sort((x, y) => y.bundleNumber - x.bundleNumber)[0], n = String(b.bundleNumber); return phQcAddLot(a.id, { sizes: { [b.size]: b.units + 2 }, bundles: [{ id: n, size: b.size, qty: b.units + 2, extra: true, extraReason: 'two more in the bag' }] }, { expectedRev: a.rev, pin: a.pin }); }, { id: P.halfCounted, pin, rev: await rev(P.halfCounted) })],
+    ['count an arrival', ['umair', 'afnan', 'shahmeer', 'qcteam:rida'], async (p, pin) => p.evaluate(a => qcrwCount(a.s, { S: 24, M: 24, L: 10 }, 'two not here', { counter: 'Umair', pin: a.pin }), { s: await stnOf(P.stnB), pin })],
+    ['close a short arrival', ['umair', 'shahmeer', 'mustafa', 'afnan'], async p => { const [s, c] = await counted(); return p.evaluate(a => qcrwClose(a.s, a.c, 'searched twice', 'lost_in_line', {}), { s, c }); }],
+    ['take an arrival count back', ['umair', 'shahmeer', 'mustafa', 'afnan'], async p => { const [s, c] = await counted(); return p.evaluate(a => qcrwVoid(a.s, a.c, 'wrong carton counted', {}), { s, c }); }]
   ];
   for (const [name, who, run] of CASES) for (const w of who) { const [u, n] = w.split(':'), r = {}; for (const mode of ['repo', 'open']) { await rig.setRules(mode); await rig.reseed(); const p = await rig.pageAs(u); try { await p.evaluate(async () => { await showPage('qc-dept'); }); await p.waitForTimeout(1200); const x = await run(p, n ? await stampOn(p, n) : undefined); r[mode] = x && x.ok ? 'saved' : 'NOT saved: ' + String(x && (x.error || x.code)).slice(0, 140); } catch (e) { r[mode] = 'NOT saved: ' + e.message.split('\n')[0].slice(0, 160); } await p.rig.ctx.close(); } console.log(name + ' as ' + u + '\n    repo rules: ' + r.repo + '\n    open rules: ' + r.open); }
   await rig.stop();
