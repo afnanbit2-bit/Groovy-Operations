@@ -2,7 +2,7 @@
 'use strict';
 const {boot,po2,NOW}=require('./po-entry-ui-kit');
 const J=JSON.stringify,DAY=864e5,T=NOW-10*DAY;
-const FILES=['js/production.js','js/por-core.js','js/po-registry.js','js/po-track.js','js/stitch-core.js','js/stitch-save.js','js/ph-mod-stitching.js'];
+const FILES=['js/gvd-core.js','js/gvd-io.js','js/production.js','js/por-core.js','js/po-registry.js','js/po-track.js','js/stitch-core.js','js/stitch-save.js','js/urgent-core.js','js/urgent-save.js','js/ph-mod-stitching.js','js/ph-mod-urgent.js'];
 // 60 S and 60 M, cut and live ten days ago
 const live=(id,x)=>po2(Object.assign({id,ts:T-DAY,qty:120,sizes:{S:60,M:60},poStatus:'in_production',currentStage:'qc',cutAt:new Date(T).toISOString(),liveAt:T,cutQty:{S:60,M:60},cutEntry:{rev:1,committedAt:T,sizes:{S:60,M:60},split:{S:[60],M:[60]}}},x));
 const pass=(id,po,purpose,x)=>Object.assign({id,poId:po,ts:T+3600000,date:new Date(T).toISOString().slice(0,10),gpType:'garments',gpReason:'process',purpose,dest:'Asghar Printing',expectReturn:true,totalUnits:120,items:[{size:'S',units:60,bundles:[]},{size:'M',units:60,bundles:[]}]},x);

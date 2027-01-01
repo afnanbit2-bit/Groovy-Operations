@@ -1,8 +1,8 @@
 /* ph-mod-stitching.js: Stitching, the second tab of Production Ops: what came to the machines, what is being sewn, what is stitched, what went to QC. Prefix: phs.
    phsRender(host) draws the whole screen; it fills the window, the button Menu brings the bar and the tabs of Production Ops back (css/stitching.css). The rules are in js/stitch-core.js, the saves in js/stitch-save.js, the look in css/stitching.css. The lists come from allPOs and allPasses in memory;
    Refresh reads the open POs, their gate passes and the marks again. Who writes: phCanStitch (js/ph-data.js); QC and the test login only look. docs/claude/po-flow.md, "Stitching". */
-const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'}},busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
-const PHS_TABS=['sew','labels','repairs','qc','output'],PHS_PERIODS=['today','week','month','all','dates'],PHS_MANY=200;   // PHS_MANY: rows drawn of a list that only grows
+const _phs={host:null,q:'',tab:'sew',open:null,lot:'sew',range:{sew:{p:'all'},labels:{p:'all'},qc:{p:'month'},output:{p:'week'}},week:undefined,busy:false,saving:false,msg:null,ask:null,undo:null,stop:false,day:{},big:'',bundles:{},top:0,asked:false,turn:0,auto:true};
+const PHS_TABS=['urgent','sew','labels','repairs','qc','output'],PHS_PERIODS=['today','week','month','all','dates'],PHS_MANY=200;   // PHS_MANY: rows drawn of a list that only grows
 
 /* ── small parts ── */
 const _phsD=(key,p)=>phI18nD('stc.'+key,p);
@@ -29,6 +29,7 @@ function _phsTags(r){
   const t=[],s=r.s;
   if(s.stop)t.push(_phsTag('bad',_phsD('stopped',{why:stcWhyText(s.stop.why)})));
   if(r.hold)t.push(_phsTag('bad',phI18nD('cutting.hold',{why:r.hold.reason||'—'})));
+  if(r.units)t.push(_phsTag('bad',phI18nD('urg.on_po',{n:r.units})));
   if(r.urgent)t.push(_phsTag('bad',phI18nD('poe.p_urgent')));else if(r.high)t.push(_phsTag('warn',phI18nD('poe.p_high')));
   if(s.short)t.push(_phsTag('bad',_phsD('short',{n:s.short})));
   if(s.dam)t.push(_phsTag('warn',_phsD('damaged_n',{n:s.dam})));
@@ -96,7 +97,7 @@ async function phsRefresh(){
   _phs.busy=true;_phs.msg=null;_phs.bundles={};_phsPaint();
   try{
     await _ponPosNow();
-    await Promise.all([porPassesAgain(allPOs.filter(p=>!stcWhyNot(p)&&vgpJobs(p).length).map(p=>p.id)),phLoadAll({only:['marks'],force:true})]);
+    await Promise.all([porPassesAgain(allPOs.filter(p=>!stcWhyNot(p)&&vgpJobs(p).length).map(p=>p.id)),phLoadAll({only:['marks'],force:true}),phuLoad(true)]);
   }catch(e){console.warn('[stitching] refresh failed:',e);_phs.msg={kind:'bad',text:phI18nD('cutting.no_refresh')};}
   _phs.busy=false;_phsPaint();
 }
@@ -105,7 +106,7 @@ async function phsRefresh(){
 const _phsRange=()=>_phs.range[_phs.tab],_phsSpanOf=tab=>stcSpan(_phs.range[tab],Date.now());
 function _phsRow(r){
   const po=r.po,s=r.s,first=!s.started&&s.come.n>0&&phCanStitch();
-  return phEl('li','phs-row'+(r.urgent?' urgent':''),null,[_phsPic(po),phEl('span','phs-id',null,[_phsNo(po),phEl('span','phs-tags',null,_phsTags(r))]),_phsName(po),
+  return phEl('li','phs-row'+(r.urgent||r.units?' urgent':''),null,[_phsPic(po),phEl('span','phs-id',null,[_phsNo(po),phEl('span','phs-tags',null,_phsTags(r))]),_phsName(po),
     phEl('span','phs-nums',null,[_phsNum('came',s.come.n),_phsNum('received',s.rec),_phsNum(_phsStill(s.lot),s.sewing,s.sewing?'on':''),_phsNum('waiting',s.wait,s.wait?'on':''),_phsNum('handed',s.sent)]),
     phEl('span','phs-mute phs-since',_phsSince(s.sinceMs)),_phsBtn(first?'key':'',first?'receive':'open',()=>phsOpen(po.id,s.lot))]);
 }
@@ -121,7 +122,7 @@ function _phsAtQc(box,l){
   if(!l.length){box.appendChild(_phsNote('',_phs.q?phI18nD('cutting.no_match'):_phsD('none_dates')));return;}
   const now=Date.now();
   box.appendChild(_phsGroup(_phsD('at_qc_n',{n:l.length}),l.slice(0,PHS_MANY).map(r=>{
-    const s=r.s,x=stcTimes(r.po,s,now);
+    const s=r.s,x=stcTimes(r.po,s,now,_phs.week);
     return phEl('li','phs-row',null,[_phsPic(r.po),phEl('span','phs-id',null,[_phsNo(r.po),phEl('span','phs-tags',null,[_phsLotTag(r.po,s.lot),s.dam?_phsTag('warn',_phsD('damaged_n',{n:s.dam})):null])]),_phsName(r.po),
       phEl('span','phs-nums',null,[_phsNum('handed',s.sent),_phsNum('start',_phsDate(s.start)),_phsNum('last_drop',_phsDate(s.last)),_phsNum('days',x.days),_phsNum('pace',_phsPace(x.pace),'on')]),phEl('span','phs-since'),_phsBtn('','open',()=>phsOpen(r.po.id,s.lot))]);
   })));
@@ -155,7 +156,7 @@ function _phsOutput(box,o){
   box.appendChild(phEl('div','phs-out',null,[
     table('day',[],o.days.map(x=>tr('',phEl('td','',null,[phEl('span','',_phsDate(x.day)),lot(x.lot)]),x)).concat(['sew','labels'].filter(k=>o.sum[k]).map(k=>tr('sum',phEl('th','',null,[phEl('span','',_phsD('total')),lot(k)]),o.sum[k])))),
     table('po',['start','last_drop','days','pace'],o.pos.slice(0,PHS_MANY).map(x=>{
-      const st=stcState(x.po,x.lot,allPasses),y=stcTimes(x.po,st,now);
+      const st=stcState(x.po,x.lot,allPasses),y=stcTimes(x.po,st,now,_phs.week);
       return tr('',phEl('td','',null,[_phsNo(x.po),lot(x.lot),phEl('span','phs-mute',x.po.name||'')]),x,[_phsDate(st.start),_phsDate(st.last),y.days||'',y.pace?_phsPace(y.pace):'']);
     }))]));
   if(o.pos.length>PHS_MANY)box.appendChild(_phsNote('',_phsD('first_n',{n:PHS_MANY,all:o.pos.length})));
@@ -258,7 +259,7 @@ function _phsOutside(po,j){
 /* Received, first to QC, all to QC, and how long it takes. */
 function _phsTime(po,s){
   const box=phEl('div','phs-time');if(!s.started)return box;
-  const x=stcTimes(po,s,Date.now()),say=(key,day)=>{if(day)box.appendChild(_phsTag('ok',_phsD(key,{day:_phsDate(day)})));};
+  const x=stcTimes(po,s,Date.now(),_phs.week),say=(key,day)=>{if(day)box.appendChild(_phsTag('ok',_phsD(key,{day:_phsDate(day)})));};
   say('t_start',s.start);if(s.first!==s.last)say('t_first',s.first);say('t_last',s.last);
   box.appendChild(phEl('b','',s.last?_phsDays(x.days):_phsD('day_n',{n:x.days})));
   if(!s.last&&s.fin)box.appendChild(phEl('span','',_phsD('stitched_n',{n:s.fin})));
@@ -298,7 +299,7 @@ function _phsOne(box,po){
   const s=stcState(po,_phs.lot,allPasses),sizes=stcSizes(po,s),can=phCanStitch()&&!stcWhyNot(po),bundles=stcBundles(po,_phs.bundles[po.id]),left=phEl('div','phs-mid');
   left.appendChild(_phsGrid(s,sizes,bundles));
   if(s.come.lost)left.appendChild(_phsNote('warn',_phsD('bundles_short',{n:s.come.lost})));
-  box.appendChild(phEl('div','phs-one',null,[_phsInfo(po,Object.assign({s},stcMarks(po,_phsMark(po.id)))),_phsTime(po,s),left,_phsLog(po),can?phEl('div','phs-work',null,[_phs.stop?_phsStop(s):null,_phsSteps(s,sizes)]):null]));
+  box.appendChild(phEl('div','phs-one',null,[_phsInfo(po,Object.assign({s,units:urgByPo(phuPlan(s.lot))[po.id]},stcMarks(po,_phsMark(po.id)))),_phsTime(po,s),left,_phsLog(po),can?phEl('div','phs-work',null,[_phs.stop?_phsStop(s):null,_phsSteps(s,sizes)]):null]));
   if(_phs.big)box.appendChild(_phsBig(po,bundles,sizes));
 }
 /* The top line while a PO is open: back, its two lots, and what can be done with the whole PO. */
@@ -339,10 +340,10 @@ function _phsPaint(){
   if(_posLoadAt===null&&po&&stcBlind(po))said.appendChild(_phsNote('warn',_phsD('passes_wait')));
   if(po){_phsActs(tabs,po);_phsOne(box,po);}
   else{
-    const pos=_phsPos(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
-    PHS_TABS.forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
+    const pos=_phsPos(),plan=phuPlan(),o=tab=>({q:_phs.q,passes:allPasses,mark:_phsMark,units:urgByPo(phuPlan(tab)),span:_phs.range[tab]&&_phsSpanOf(tab)}),L={sew:stcRows(pos,'sew',o('sew')),labels:stcRows(pos,'labels',o('labels')),repairs:stcRepairs(pos,_phs.q),qc:stcAtQc(pos,o('qc'))},n={urgent:urgState().lines?plan.length:'?',sew:L.sew.here.length,labels:L.labels.here.length,repairs:L.repairs.length,qc:L.qc.length};
+    PHS_TABS.forEach(t=>{const b=_phsToggle(_phs.tab===t,_phsD('tab_'+t),()=>{_phs.tab=t;_phs.msg=null;if(t==='urgent')phuLoad();_phsPaint();});if(n[t]!==undefined)b.appendChild(phEl('b','phs-count',String(n[t])));tabs.appendChild(b);});
     _phsWhen(when);
-    if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);
+    if(_phs.tab==='urgent')phuTab(box,plan);else if(_phs.tab==='repairs')_phsRepairs(box,L.repairs);else if(_phs.tab==='qc')_phsAtQc(box,L.qc);else if(_phs.tab==='output')_phsOutput(box,stcOutput(pos,_phsSpanOf('output'),_phs.q));else _phsList(box,L[_phs.tab]);
   }
   const el=was&&document.getElementById(was.id);
   if(el){if(/^phs-(why|undo)$/.test(el.id))el.value=was.v;el.focus();if(was.a!=null&&el.setSelectionRange)el.setSelectionRange(was.a,was.b);}
@@ -351,9 +352,11 @@ function _phsPaint(){
 function phsSent(){_phsPaint();}
 const _phsScan=typeof scbBox==='function'?scbBox({id:'phs-scan',get:()=>_phs.q,set:v=>{_phs.q=v;},on:()=>true,go:()=>phsFind()}):null;   // null only where node requires this file
 const _phsTyping=()=>/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'');
+/* The work days of stitching in the HR settings (the copy every login may read). Not read: every day but Sunday. */
+async function _phsWeek(){const r=await gvdRead('hrm_public',{id:'shifts'});if(r.ok&&r.rows[0]){_phs.week=stcWeek(r.rows[0]);_phsPaint();}}
 function phsRender(host){
-  _phs.host=host;
-  if(!_phs.asked){_phs.asked=true;phLoadAll({only:['marks']}).then(()=>_phsPaint());if(stcWaiting().some(x=>!x.bad))stcSend();}
+  _phs.host=host;phuLoad();
+  if(!_phs.asked){_phs.asked=true;phLoadAll({only:['marks']}).then(()=>_phsPaint());_phsWeek();if(stcWaiting().some(x=>!x.bad))stcSend();}
   const inp=phEl('input','phs-in');Object.assign(inp,{id:'phs-scan',type:'text',autocomplete:'off',value:_phs.q,placeholder:phI18nAttr(phI18nD('cutting.scan_ph'))});inp.setAttribute('aria-label',phI18nAttr(phI18nD('cutting.scan_ph')));
   inp.oninput=()=>{_phsScan.input(inp);if(!_phs.open){_phs.msg=null;_phsPaint();}};inp.onkeydown=ev=>_phsScan.key(ev,inp);inp.onblur=()=>_phsScan.cancel();
   const ref=phEl('button','phs-btn');ref.id='phs-refresh';ref.setAttribute('type','button');ref.addEventListener('click',phsRefresh);

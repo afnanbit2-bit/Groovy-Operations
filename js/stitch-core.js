@@ -66,10 +66,15 @@ function stcState(po,lot,passes){
 }
 // The days that have an entry of this kind, the oldest first, each once.
 const _stcDaysOf=(l,what)=>[...new Set(l.filter(e=>e.what===what&&e.day).map(e=>e.day))].sort();
-/* Days from a to b, both counted, less the days the work stood still from morning to evening: stopped before, and neither going on nor any piece that day. */
-function _stcDays(l,a,b){
+/* The days of the week stitching works, 0 is Sunday: from the HR settings (hrm_public/shifts), once the shift timings are switched on there, else every day but Sunday. */
+const STC_WEEK=Object.freeze([1,2,3,4,5,6]);
+function stcWeek(p){const t=p&&p.shiftTemplatesActive===true&&p.shiftTemplates&&p.shiftTemplates.stitching,w=t&&t.workDays;return Array.isArray(w)&&w.length&&w.every(d=>Number.isInteger(d)&&d>=0&&d<=6)?w:STC_WEEK;}
+/* Working days from a to b, both counted. A day off counts only when pieces were stitched or handed over on it. Left out too: the days the work stood still from morning to evening: stopped before, and
+   neither going on nor any piece that day. */
+function _stcDays(l,a,b,week){
   let n=0;
   for(let d=a;d<=b;d=porDay(Date.parse(d+'T12:00:00Z')+864e5)){
+    if(!(week||STC_WEEK).includes(new Date(d+'T12:00:00Z').getUTCDay())&&!l.some(e=>e.day===d&&(e.what==='made'||e.what==='out')))continue;
     const was=l.filter(e=>(e.what==='stop'||e.what==='go')&&e.day<d).pop();
     if(d===a||!was||was.what==='go'||l.some(e=>e.day===d&&['go','made','out'].includes(e.what)))n++;
   }
@@ -78,12 +83,12 @@ function _stcDays(l,a,b){
 /* How fast: pieces a day. The one place for it: minutes for each piece need the working hours (not decided, 1 Jan 2027). */
 const stcPace=(n,days)=>days>0?n/days:0;
 /* The time one lot takes: {days, pace, more}. Handed over in full: from the start to the last batch. Still open: days until today; the pace counts from the first stitched day, today only once something was
-   stitched in it, and is 0 before the second day with stitched pieces; more: days until all that can come is stitched. */
-function stcTimes(po,s,now){
+   stitched in it, and is 0 before the second day with stitched pieces; more: days until all that can come is stitched. All of them are working days; week: stcWeek(). */
+function stcTimes(po,s,now,week){
   const l=stcStands(po).filter(e=>e.lot===s.lot);if(!s.started)return{days:0,pace:0,more:0};
-  if(s.last){const days=Math.max(1,_stcDays(l,s.start,s.last));return{days,pace:stcPace(s.fin,days),more:0};}
-  const today=porDay(now),made=_stcDaysOf(l,'made'),end=made.includes(today)?today:porDay(now-864e5),pace=made.length>1?stcPace(s.fin,_stcDays(l,made[0],end)):0,left=Math.max(s.rec,s.come.n)-s.fin-s.dam;
-  return{days:Math.max(1,_stcDays(l,s.start,today)),pace,more:pace&&left>0?Math.ceil(left/pace):0};
+  if(s.last){const days=Math.max(1,_stcDays(l,s.start,s.last,week));return{days,pace:stcPace(s.fin,days),more:0};}
+  const today=porDay(now),made=_stcDaysOf(l,'made'),end=made.includes(today)?today:porDay(now-864e5),pace=made.length>1?stcPace(s.fin,_stcDays(l,made[0],end,week)):0,left=Math.max(s.rec,s.come.n)-s.fin-s.dam;
+  return{days:Math.max(1,_stcDays(l,s.start,today,week)),pace,more:pace&&left>0?Math.ceil(left/pace):0};
 }
 function _stcList(po,s){
   if(stcWhyNot(po))return'';
@@ -197,16 +202,16 @@ function stcSpan(r,now){
   return r.p==='all'?null:r.p==='week'?[porDay(now-6*864e5),d]:r.p==='month'?[d.slice(0,8)+'01',d]:r.p==='dates'?[r.from||d,r.to||d]:[d,d];
 }
 const _stcIn=(day,span)=>!span||day>=span[0]&&day<=span[1];
-/* The rows of To sew or Labels: {here, coming, hidden}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO, span}
+/* The rows of To sew or Labels: {here, coming, hidden}. Urgent on top always, then started, high, the rest, each with the oldest first. o: {q, passes, mark(id) -> the marks of a PO, units: {PO number: urgent units still to hand over} (js/urgent-core.js), span}
    With a span only those whose start date is in it; hidden: how many have no start date yet. */
 function stcRows(pos,lot,o){
-  const out={here:[],coming:[]},rank=r=>r.urgent?0:r.s.started?1:r.high?2:3;let hidden=0;
+  const out={here:[],coming:[]},rank=r=>r.urgent||r.units?0:r.s.started?1:r.high?2:3;let hidden=0;
   (pos||[]).forEach(po=>{
     if(!po||po.flow!==2||lot==='labels'&&!stcHasDye(po)||!_stcFits(po,o.q))return;
     const s=stcState(po,lot,o.passes);if(!out[s.list])return;
     if(o.span&&!s.start){hidden++;return;}
     if(!_stcIn(s.start,o.span))return;
-    out[s.list].push(Object.assign({po,s},stcMarks(po,o.mark(po.id))));
+    out[s.list].push(Object.assign({po,s,units:o.units&&o.units[po.id]||0},stcMarks(po,o.mark(po.id))));
   });
   Object.values(out).forEach(l=>l.sort((a,b)=>rank(a)-rank(b)||(a.s.sinceMs||0)-(b.s.sinceMs||0)||(porMs(a.po.ts)||0)-(porMs(b.po.ts)||0)));
   return Object.assign(out,{hidden});

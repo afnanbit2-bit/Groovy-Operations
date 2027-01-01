@@ -1999,7 +1999,7 @@
 - No served file, no rules change, no sw bump. Button and js/shopify.js untouched. Not run live.
 - Gotcha: a `complete` doc from a shorter press (e.g. 60 days) means the job never does 365; press the button.
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 on 1 Jan 2027, sw v615; not live)
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 and urgent units on 1 Jan 2027, sw v616; not live)
 ### Goal
 - The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
 ### Decisions
@@ -2011,11 +2011,18 @@
 - Round 2 (owner, 1 Jan): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
 - Accounts and rates per operation: a later round, nothing of it is in the code.
 - No conversion for round-1 entries (`out` without `made`): none was ever live.
+- Urgent units (owner, 1 Jan): own collection `urgent_units`, one document a line, first tab of Stitching; QC and the warehouse show the same lines, the warehouse adds too. `open` is a field so that only open lines are read. "Enough" never closes a line: a person presses Arrived; no undo of that.
+- Days are working days (owner, 1 Jan): Sunday off, or HR's work days of `stitching` while shift timings are switched on there; a day off counts when work was written on it.
+- To sew stays the first thing opened; Urgent units is the first tab.
 - Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
 ### Files touched
 - New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
 - Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
+- Urgent units: js/urgent-core.js, js/urgent-save.js (shared with QC and the warehouse, manual in the header), js/ph-mod-urgent.js, tests/urgent-units.test.js, tests/rules-emulator-urgent.js, rules-candidates/urgent-units.edits.json; small: stitch-core.js (`stcWeek`, `o.units`), ph-mod-stitching.js, ph-i18n.js, stitching.css.
 ### Gotchas
+- Rules: the live text has short names, edits are written against `live/READABLE-<md5>.rules` on `rules-live-log`. `propose.js` here does not pass `READABLE_DIR`, so its own preview of such an edit fails with "Function not found"; the workflow passes it.
+- Urgent rule: +784 B compiled on live 6c7a330b (252,793 B of 256,000). Together with the Fabric suppliers draft 255,840 B: publish the squeezed rules first.
+- `porEvents` wants the PO's own vendor passes, not `allPasses`.
 - Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
 - A vendor return has a total, no sizes: the boxes stay empty then.
 - Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
@@ -2023,4 +2030,6 @@
 - At merge: the QC branch and the trims branch both touch stitch-core.js and ph-mod-stitching.js; `s.fin` now means stitched, `s.sent` handed over.
 - Chrome logs a focus warning for the scan box inside a closed frame; harmless, only in the test copy's frame.
 ### Next
+- Publish the urgent units rule BEFORE the code (owner approves). Until then the tab says it could not be read and nothing else changes. After it is live: add `urgent_units` to `PB_COLLECTIONS` in js/prod-backup.js.
+- The Urdu words of `urg.*` need a reader.
 - Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
