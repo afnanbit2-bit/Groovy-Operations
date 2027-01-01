@@ -16,7 +16,7 @@ function _stcKept(name){
 }
 function _stcKeepSet(name,v){try{localStorage.setItem(_stcKeep[name].k+_phActor().u,JSON.stringify(v));return true;}catch(e){return false;}}
 
-/* ── typed and not saved yet: {in:{S:'10'}, out:{..}, bad:{..}} of one lot of one PO ── */
+/* ── typed and not saved yet: {in:{S:'10'}, made, bad, out, obad} of one lot of one PO, only the sizes somebody touched ── */
 const stcTyped=(id,lot)=>_stcKept('typed')[id+'|'+lot]||{};
 function stcType(id,lot,row,q){
   const all=Object.assign({},_stcKept('typed')),k=id+'|'+lot,x=Object.assign({},all[k]);
@@ -87,13 +87,13 @@ async function _stcTry(id,entry,seen){
     return r.code==='failed'&&(_phOffline()||/network|failed to fetch/i.test(r.detail||''))?Object.assign(r,{code:'offline'}):r;
   }
 }
-/* What the screen calls. x: {what, lot, sizes, bad, why, extra, undo}. {ok}; {ok, kept:true, why}: it waits on this device; or a refusal. code 'ask' wants a yes (extra:true);
+/* What the screen calls. x: {what, lot, sizes, bad, why, extra, undo, day (today when it is left out)}. {ok}; {ok, kept:true, why}: it waits on this device; or a refusal. code 'ask' wants a yes (extra:true);
    code 'failed': the server gave an error, so it stays in the list with that reason (it may have been stored: only the same entry may be sent again). */
 async function stcTell(id,x){
   const a=_phActor(),now=Date.now(),po=allPOs.find(p=>(p.fbKey||p.id)===id),view=po&&stcView(po),no=(code,key,p)=>_phFail(code,phI18nT(key,p||{},'en'),{key,p:p||{}});
   if(!phCanStitch(a.u))return no('forbidden','stc.no_right');
   if(stcStuck(id))return no('refused','stc.first');
-  const entry=JSON.parse(JSON.stringify(Object.assign({id:now+'-'+_phRand(6,'abcdefghjkmnpqrstuvwxyz23456789')},x,{day:porDay(now),at:now,by:a.u,byName:a.name})));   // JSON: Firestore refuses undefined
+  const entry=JSON.parse(JSON.stringify(Object.assign({id:now+'-'+_phRand(6,'abcdefghjkmnpqrstuvwxyz23456789')},x,{day:x.day||porDay(now),at:now,by:a.u,byName:a.name})));   // JSON: Firestore refuses undefined
   let bad=_stcJudge(view,entry);
   if(bad&&bad.code==='ask'&&!_phOffline()&&await stcPassesNow(po))bad=_stcJudge(view,entry);
   if(bad)return no(bad.code,bad.key,bad.p);
@@ -102,7 +102,7 @@ async function stcTell(id,x){
     const r=await stcSave(id,entry,seen);return r.code==='offline'?no('offline','stc.no_keep'):r;
   }
   // the typed numbers are in the entry now; they come back to the boxes only when it is refused
-  const rows=x.what==='in'?['in']:x.what==='out'?['out','bad']:[],was=Object.assign({},stcTyped(po.id,x.lot));rows.forEach(k=>stcType(po.id,x.lot,k,null));
+  const rows={in:['in'],made:['made','bad'],out:['out','obad']}[x.what]||[],was=Object.assign({},stcTyped(po.id,x.lot));rows.forEach(k=>stcType(po.id,x.lot,k,null));
   let run=await stcSend();if(busy&&mine()&&!mine().bad)run=await stcSend();              // a run that was on its way may have passed this PO already
   const left=mine();
   if(!left)return{ok:true};

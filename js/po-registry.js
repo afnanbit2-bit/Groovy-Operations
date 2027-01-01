@@ -376,7 +376,7 @@ function _porSizesHTML(po){
     if(!r)return'';
     return'<tr><th scope="row">'+_porEsc(label)+'</th>'+t.sizes.map(function(sz){return'<td>'+_porNum(r[sz])+'</td>';}).join('')+'<td class="por-tot">'+_porNum(r.total)+'</td></tr>';
   };
-  const stitched=po.stitch?(s=>Object.assign(Object.fromEntries(t.sizes.map(z=>[z,0])),s.out,{total:s.fin}))(stcState(po,'sew',allPasses)):null;
+  const stitched=po.stitch?(s=>Object.assign(Object.fromEntries(t.sizes.map(z=>[z,0])),s.made,{total:s.fin}))(stcState(po,'sew',allPasses)):null;
   const note=B.state==='loading'?'reading bundles…':B.state==='error'?B.text:'';
   return'<div class="por-sizes-wrap"><table class="por-sizes"><thead><tr><th scope="col">Sizes</th>'+t.sizes.map(function(sz){return'<th scope="col">'+_porEsc(sz)+'</th>';}).join('')+'<th scope="col">Total</th></tr></thead><tbody>'
     +row('Ordered',t.ordered)+row('Cut',t.cut)+row('Bundles',t.bundles)+row('Stitched',stitched||t.stitched)+row('QC received',t.received)+row('Sent to warehouse',t.sent)+'</tbody></table></div>'

@@ -9,6 +9,8 @@ const pass=(id,po,purpose,x)=>Object.assign({id,poId:po,ts:T+3600000,date:new Da
 const back=n=>({expectReturn:false,returnedQty:n===undefined?120:n,returnStatus:'Complete',closedAt:T+2*DAY,closedShort:n!==undefined&&n<120});
 let seq=0;
 const ev=(what,lot,sizes,x)=>Object.assign({id:'e'+(++seq),what,lot,day:new Date(NOW).toISOString().slice(0,10),at:NOW-1000+seq,by:'waqas',byName:'Waqas'},sizes?{sizes}:{},x);
+// stitched and handed over in one go: two entries
+const both=(lot,sizes,bad,x)=>['made','out'].map(w=>ev(w,lot,sizes,Object.assign({bad:bad||{}},x)));
 async function kit(pos,o){
   const d=await boot(Object.assign({po:null,who:'waqas',extra:FILES},o)),a=d.a;
   (pos||[]).forEach(p=>{d.f.put('pos/'+p.id,p);a.ctx.allPOs.push(Object.assign(JSON.parse(J(p)),{fbKey:p.id}));});
@@ -19,4 +21,4 @@ async function kit(pos,o){
   d.st=(po,lot,passes)=>d.call('stcState',po,lot||'sew',passes||[]);
   return d;
 }
-module.exports={kit,live,pass,back,ev,T,DAY,NOW,J};
+module.exports={kit,live,pass,back,ev,both,T,DAY,NOW,J};

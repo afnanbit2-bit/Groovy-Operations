@@ -1915,26 +1915,6 @@
 - Gone: js/older-pos.js, its test, its lines in index.html, sw.js and js/ph-mod-cutting.js. Kept: js/po-outside.js, `jobsBefore`, the sheets of older POs. tests/po-outside.test.js holds the shapes the panel wrote.
 - Gotcha: the panel hid itself when none of the 27 lacked its outside work. If it was still on the page with 0 ready and 0 to choose, a PO was left whose product code was not the one on the list (hypothesis, the live records were not read). Look: PO Registry, More, "Outside work: not written".
 
-# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, sw v598; not pushed, not live)
-### Goal
-- The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
-### Decisions
-- Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. No rules change (repo and live `pofGeneralOk` checked).
-- Writes: the stitching login + afnan, ammar, mustafa (`_PH_STITCH_USERS`, js/ph-data.js). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
-- QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
-- No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
-- Repairs are look only: QC writes both ends in `qcDispositions`.
-- Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
-### Files touched
-- New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
-- Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
-### Gotchas
-- Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
-- A vendor return has a total, no sizes: the boxes stay empty then.
-- Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
-- The old My Work page of the stitching login stays for old-style POs.
-### Next
-- Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.
 # Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v600: main has v599)
 
 # Store Accounts: totals, month-close list, entry from the vendor's page (branch claude/acct-view-improvements, 30 Dec 2026, sw v610: main has v603)
@@ -2070,3 +2050,29 @@
 - Harness: tests/e2e-qc/fn-server.js (real qc-pin.js default export, child process, firebase-admin on emulators, throwaway RSA SA + stamp secret, socket guard), tests/e2e-qc/pin-e2e.js (run.js step 7, 101 checks total). firebase-admin is found via NODE_PATH (launch.js adds $FBADMIN_NODE_MODULES, default /tmp/fbadmin/node_modules).
 - Gotcha: browser writers (qcv1Who) cannot check the stamp signature (known gap); only core.verifyStamp does and no endpoint calls it.
 - sw.js v624.
+
+# Stitching tab (branch claude/project-thread-9qlmsg, 30 Dec 2026, round 2 on 1 Jan 2027, sw v615; not live)
+### Goal
+- The stitching floor writes received, finished (batches to QC), damaged and stops per PO; the Registry and QC see it.
+### Decisions
+- Data: `pos/{id}.stitch`, grow-only list, no totals, no history row. No rules change (repo and live `pofGeneralOk` checked).
+- Writes: the stitching login + afnan, ammar, mustafa (`phCanStitch`, js/ph-data.js: stage `stitching` or manager; main's name guard refuses a name list). QC and the test login look. Kashif: no tab. Afnan has not confirmed who enters.
+- QC keeps the QC Department as its page and opens a PO here with "See in Stitching"; the old redirect from Production Ops to the QC Department is gone.
+- No "trims missing" tag from data: the app has no sure fact per PO. It is a stop reason.
+- Repairs are look only: QC writes both ends in `qcDispositions`.
+- Round 2 (owner, 1 Jan): `what:'made'` (stitched) and `out` (handed to QC) are two steps; 1 stitched piece can go. Start = first receipt, drop = all handed over. Date box per save, 14 days back at most. Full window, one date control. Registry "Stitched x of y" counts `made`.
+- Accounts and rates per operation: a later round, nothing of it is in the code.
+- No conversion for round-1 entries (`out` without `made`): none was ever live.
+- Order: urgent first always, then started, high, the rest (owner, 30 Dec). Words: "Sent here", and "Still here" for labels.
+### Files touched
+- New: js/stitch-core.js, js/stitch-save.js, js/ph-mod-stitching.js, css/stitching.css, tests/stitch-kit.js + 3 suites.
+- Small: js/ph-data.js, ph-ui.js, ph-i18n.js, shared.js, hrm.js, scan-box.js, por-core.js, por-screens.js, po-registry.js (`porPassesAgain` split out), qc-dept.js, index.html, sw.js.
+### Gotchas
+- Registry: from QC's first count the PO is at QC; a later `sew` receipt does not take it back, a `labels` receipt does (owner, 30 Dec).
+- A vendor return has a total, no sizes: the boxes stay empty then.
+- Review, 30 Dec: entries are queued before the first try; other server errors than a lost connection show their reason and hold back only their PO; receipts wait while gate passes are unread; a scan reads its PO and passes again; pieces between two vendors keep the PO open; a wrong batch can be taken back when QC is ahead.
+- The old My Work page of the stitching login stays for old-style POs.
+- At merge: the QC branch and the trims branch both touch stitch-core.js and ph-mod-stitching.js; `s.fin` now means stitched, `s.sent` handed over.
+- Chrome logs a focus warning for the scan box inside a closed frame; harmless, only in the test copy's frame.
+### Next
+- Afnan and Ammar look at the test copy (project files, stitching/test-copy); then PR, merge with main (cache number above both), live check with a real scanner.

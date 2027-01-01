@@ -44,6 +44,7 @@ async function boot(o){
   a.run("window.printDocument=async()=>({svg:''});if(typeof _bscBars==='undefined')_bscBars=()=>null;if(typeof _plibDoc==='undefined')_plibDoc=async()=>null;");   // the drawing of the sheet has its own suites
   const sh=fs.readFileSync(path.join(ROOT,'js/shared.js'),'utf8');
   a.run(/const STAGES=\[[\s\S]*?\n\];/.exec(sh)[0]+';const STAGE_KEYS=STAGES.map(s=>s.key);');
+  a.run(/const USER_DEFS=\[[\s\S]*?\n\];/.exec(fs.readFileSync(path.join(ROOT,'js/auth.js'),'utf8'))[0]);
   const dom=domkit.install(a.ctx);
   try{a.run("phI18nSetLang('en')");}catch(e){}
   const seedInv=(rolls,key,b)=>{const d=Object.assign({key:key,rolls:clone(rolls),totalWeight:0,lastMovementAt:1},b);f.put('fabric_inventory/'+key,d);a.ctx.allFabricInventory.push(Object.assign(clone(d),{_id:key}));};

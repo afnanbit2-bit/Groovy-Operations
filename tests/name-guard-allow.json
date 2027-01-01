@@ -54,7 +54,7 @@
     "js/pdv2-money.js": {"babar": 4},
     "js/pdv2-parcels.js": {"babar": 1},
     "js/pdv2-roles.js": {"afnan": 2, "ammar": 2, "babar": 8, "denim_accounts": 2, "denim_restock": 2, "mustafa": 2, "takhlique": 2},
-    "js/ph-data.js": {"afnan": 2, "ammar": 2, "faizan": 1, "haris": 1, "mustafa": 1, "shahmeer": 1, "uzaib": 1, "waqas": 1},
+    "js/ph-data.js": {"afnan": 2, "ammar": 2, "faizan": 1, "haris": 1, "mustafa": 1, "shahmeer": 1, "uzaib": 1},
     "js/ph-qc-write.js": {"afnan": 1, "ammar": 1, "mustafa": 1},
     "js/po-entry.js": {"afnan": 1, "ammar": 1, "kashif": 2, "mustafa": 1, "uzaib": 1},
     "js/po-flow.js": {"afnan": 1, "ammar": 1, "mustafa": 1},

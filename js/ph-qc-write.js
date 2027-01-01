@@ -431,13 +431,13 @@ async function phQcClose(poId,opts){
         const lc=_phQcwLotsCheck(lr.rows,r);if(lc)throw _phRefuse('stale',lc);
         if(!_phQcwStageOk(po))throw _phRefuse('refused','PO '+poId+' is at '+phStageOf(po)+'; a PO is closed at QC from stitching on.');
         // pieces still at a vendor stop the close, pieces lost there are not expected: judged on the passes as the server has them in this transaction
+        const full=po.flow===2&&typeof qcv1On==='function'&&qcv1On(a.u),mgr=full?qcfCanCloseFull(a.u):phCanManage(a.u);   // QC flow v1: the QC manager closes any count and may drop a job, also on a count opened before the switch (2 %)
         let lost=0,lostWhy='',drop=[];
         if(po.flow===2){
           const l=await vgpTxPasses(tx,poId,po),away=vgpQcWhy(po,l,null);if(away)throw _phRefuse('at_vendor',away);
           // an outside job without a gate pass: only a manager closes the PO, and says why that job is dropped (o.drop = the jobs that person saw)
-          const full=typeof qcv1CloseOn==='function'&&qcv1CloseOn(po,r,a.u);   // QC flow v1: whoever may close any count (the QC manager too) may drop a job
           drop=vgpNotDone(po,l);const seen=Array.isArray(o.drop)?o.drop:[];
-          if(drop.length&&!((full?qcfCanCloseFull(a.u):phCanManage(a.u))&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+(full?' If it is not needed, a manager closes the PO with a reason.':' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.'));
+          if(drop.length&&!(mgr&&drop.every(function(j){return seen.indexOf(j.kind)>-1;})))throw _phRefuse('job_undone',vgpUndoneWhy(po,l)+(full?' If it is not needed, a manager closes the PO with a reason.':' If it is not needed, Afnan, Ammar or Mustafa can close the PO with a reason.'));
           lost=vgpOutside(po,l).lost;lostWhy=vgpLostText(po,l);
         }
         const rc=phQcReconcile(po,r,lr.rows,{lost:lost});
@@ -446,11 +446,11 @@ async function phQcClose(poId,opts){
         if(v1){const d=qcv1CloseDecide(po,rc,a.u,o,lostWhy);if(d.error)throw _phRefuse(d.code,d.error);action=d.action;const sgc=qcv1Who(a.u,o.pin,now);if(sgc.error)throw _phRefuse('pin',sgc.error);closeWho=sgc.employeeId?sgc:null;}   // QC flow v1: qcfCloseAuthority decides; a manager's own login need not bring a PIN stamp, one that is brought is kept
         else if(rc.lossClose){   // everything that can come is in, but the rules count the lost pieces as missing
           action='close_short';
-          if(!phCanManage(a.u))throw _phRefuse('forbidden',lostWhy+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.');
+          if(!mgr)throw _phRefuse('forbidden',lostWhy+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.');
         }else if(rc.phase==='ready'){action='close';}
         else if(rc.phase==='receiving'||rc.phase==='short'){
           action='close_short';
-          if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance, short or over (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
+          if(!full||!mgr)if(!phCanManage(a.u))throw _phRefuse('forbidden',rc.phase==='short'?'PO '+poId+' is outside the tolerance, short or over (2 % of the total, none under 40 units on a new-style PO; 2 % per size on an older one). Only a manager (Afnan, Ammar or Mustafa) can close it, with a reason.':'PO '+poId+' has not received its cut yet. Only a manager (Afnan, Ammar or Mustafa) can close it now, with a reason.');
         }else if(rc.phase==='awaiting_qc')throw _phRefuse('refused','Nothing has been received at QC on '+poId+' yet, so it cannot be closed.');
         else throw _phRefuse('refused','PO '+poId+' cannot be closed now ('+rc.phase+').');
         const reason=_phStr(o.reason,500)||(rc.lossClose?lostWhy:''),cause=o.cause||(rc.lossClose?'other':'');
@@ -461,7 +461,7 @@ async function phQcClose(poId,opts){
           if(PHQC_CLOSE_CAUSES.indexOf(cause)<0)throw _phRefuse('invalid','Choose a cause: '+PHQC_CLOSE_CAUSES.join(', ')+'.');
           if((Array.isArray(r.overrides)?r.overrides.length:0)>=PHQC_OVERRIDES_MAX)throw _phRefuse('refused','This reconciliation has '+PHQC_OVERRIDES_MAX+' overrides already; no more can be recorded.');
         }
-        const mv=v1&&phQcMoveWho(r.status,'closed',action)?null:phQcMoveProblem(r.status,'closed',action,a.u);   // v1: the authority above already decided who
+        const mv=(v1||full&&mgr)&&phQcMoveWho(r.status,'closed',action)?null:phQcMoveProblem(r.status,'closed',action,a.u);   // v1: the authority above already decided who
         if(mv)throw _phRefuse('forbidden',mv);
         // R1: may the classic Final QC fields be written? Judged on the PO as read in THIS transaction; when the answer is yes, every
         // bundle is read again here (reads before writes) and judged again, so a bundle changed since the read is seen.
@@ -479,7 +479,7 @@ async function phQcClose(poId,opts){
         const pp=phQcClosePosPatch(po,rc,ctx,cls);
         if(without&&pp['stages.qc.notes'])pp['stages.qc.notes']+='; closed without '+without+': '+reason;
         const classic={written:cls.write===true&&'currentStage' in pp,why:cls.why};
-        const h=phBuildHistoryRow({type:action==='close'||(v1&&!phCanManage(a.u))?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
+        const h=phBuildHistoryRow({type:action==='close'||(full&&!phCanManage(a.u))?'qc_closed':'qc_closed_short',from:r.status,to:'closed',reason:reason,
           data:Object.assign({state:snap.state,phase:snap.phase,cut:snap.total.cut,recv:snap.total.recv,diff:snap.total.diff,override:action==='close_short',cause:action==='close_short'?cause:'',dropped:without,
             classicWritten:classic.written,classicWhy:_phStr(classic.why,120)},closeWho?{employeeId:closeWho.employeeId,person:closeWho.byName}:{})},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);

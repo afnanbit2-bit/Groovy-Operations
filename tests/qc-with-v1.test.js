@@ -116,10 +116,24 @@ module.exports=async function(){
     r=await shut(m,S,{drop});s.ok('dropping it needs a reason',!r.ok&&/Write why/.test(r.error),J(r));
     r=await shut(m,S,{drop,reason:'sold undyed'});s.ok('with a reason it closes, and the notice says so',r.ok&&S.colKeys('hrm_notifications').some(k=>/Closed without/.test(S.get(k).message)),J(r).slice(0,300));
   }
+  // a count that was open before the switch keeps its 2 %, but the checkers only ask there too. m: how many M of 40; want: what the managers see
+  const old=async m=>{const S=world(PLAIN),off=await person(S,'haris');await off.lot({S:60,M:m});const P={};for(const u of['haris','faizan','qcteam','shahmeer','mustafa','afnan','ammar']){P[u]=await person(S,u,{v1:true});data(P[u],S);}return{S,P};};
+  for(const[name,m,want,words]of[['all',40,'ready','Exact match: 100 of 100'],['99 of 100',39,'ready','99 of 100, 1 short'],['101 of 100',41,'ready','101 of 100, 1 over'],['90 of 100',30,'short','Receiving: 10 still to come']]){
+    const{S,P}=await old(m),all=Object.keys(P);
+    s.eq('open before the switch, '+name+': 2 % stays, checkers ask, managers close',J([S.get('po_qc_recon/'+PO).tolPct,...all.map(u=>plan(P[u]).kind),!!plan(P.haris).v1]),J([2,'blocked','blocked','blocked',want,want,want,want,true]));
+    const q=P.qcteam,rec=S.get('po_qc_recon/'+PO),chip=q.app.run('(()=>{const po=allPOs.find(p=>p.id==='+J(PO)+');return qcdRowOf({id:po.id,group:"open",stage:"qc",po,recon:__rc,rec:phQcReconcile(po,__rc,__lt,{lost:0}),lots:__lt});})()');
+    s.ok('its row says "'+words+'" and no tolerance',chip.chip.text===words&&chip.exact===true,J(chip.chip));
+    const press=async(d,o)=>{d.app.ctx.__n=0;d.app.ctx.__o=o||{};d.app.run('_qcd.detail='+J(PO)+';_qcdUi.dlg=__o;__real=globalThis.__real||phQcClose;phQcClose=(...a)=>{__n++;return __real(...a);};_qcdDetailData=()=>{const po=allPOs.find(p=>p.id==='+J(PO)+');return{po,recon:__rc,rc:phQcReconcile(po,__rc,__lt,{lost:0}),gate:{}};};_qcdDlgRun=(b,f)=>f();');return[await d.go('qcdCloseSave(null)'),d.app.ctx.__n];};
+    for(const u of['haris','faizan','qcteam']){const[r,n]=await press(P[u],{reason:'please close',cause:'other'});s.ok(u+' cannot close it: refused before the writer is called',!r.ok&&r.code==='forbidden'&&n===0,J([r,n]));}
+    let r=await q.go('phQcAsk('+J(PO)+','+J({recv:60+m,want:100})+','+J({pin:q.pin()})+')');s.ok('the ask is saved by name',r.ok&&live(S).qcAsk.byName==='Haris (QC Team)',J(r));for(const u of all)await P[u].sync();
+    s.eq('and reaches the managers',J(all.filter(u=>P[u].app.run('phQcAskBells(allPOs,'+J(u)+').length')===1)),J(['shahmeer','mustafa','afnan','ammar']));
+    const who={40:'mustafa',39:'afnan',41:'ammar',30:'mustafa'}[m];
+    for(const u of['shahmeer',who]){const S2=u==='shahmeer'?{S,P}:await old(m),d=S2.P[u];data(d,S2.S);const[x,n]=await press(d,{reason:'ten were lost',cause:'lost_in_line'});s.ok(u+' closes it',x.ok&&n===1&&S2.S.get('po_qc_recon/'+PO).closedBy===u&&live(S2.S).currentStage==='completed',J([x,n]).slice(0,300));}
+  }
   {
-    const S=world(PLAIN),off=await person(S,'haris');await off.lot({S:60,M:39});const q=await person(S,'qcteam',{v1:true});await q.sync();data(q,S);
-    s.eq('a count that was open before the switch keeps its 2 %',J([S.get('po_qc_recon/'+PO).tolPct,plan(q).kind]),J([2,'ready']));
-    const r=await shut(q,S);s.ok('and closes the old way',r.ok,J(r));
+    const S=world(Object.assign({},PLAIN,{work:{dye:{vendor:'Febknit'}}})),off=await person(S,'haris');await off.lot({S:60,M:40});const m=await person(S,'shahmeer',{v1:true});data(m,S);const drop=JSON.parse(m.app.run('JSON.stringify(vgpNotDone(allPOs[0],allPasses).map(j=>j.kind))'));
+    const r=await shut(m,S,{drop,reason:'sold undyed'});s.ok('and he may close an older count without the dye, with a reason',r.ok,J(r).slice(0,300));
+    const sh=await person(S,'shahmeer');s.ok('switch off: he may not close short, as today',plan((data(sh,S),sh)).kind!=='short');
   }
   {
     const S=world(PLAIN),h=await person(S,'haris'),sh=await person(S,'shahmeer');await h.lot({S:60,M:39});for(const d of[h,sh]){await d.sync();data(d,S);}

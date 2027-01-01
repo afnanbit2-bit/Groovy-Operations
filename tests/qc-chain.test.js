@@ -15,7 +15,7 @@ async function chain(s,name,po){
   let n=0;
   // Where every piece is, by size, from the functions the screens use.
   const where=()=>JSON.parse(P.haris.app.run(`JSON.stringify((()=>{const p=allPOs.find(x=>x.id==="${PO}"),st=stcState(p,'sew',allPasses),sum=m=>_mapTotal(m),L=_qcLost(p),Q=porQc(p),d=qcsDye(p,allPasses,Date.now());
-    return{cut:p.cutQty,in:st.in,out:st.out,bad:st.bad,come:st.come.n,batches:qcsBatches(p).map(b=>({all:b.all,linked:b.linked})),short:qcsHandover(p).short,rec:qcsReceived(p),rec2:poReceivedBySize(p),lost:L,sort:qcPendingBySize(p),sortN:qcPendingTotal(p),
+    return{cut:p.cutQty,in:st.in,made:st.made,mbad:st.bad,out:st.out,bad:st.outBad,come:st.come.n,batches:qcsBatches(p).map(b=>({all:b.all,linked:b.linked})),short:qcsHandover(p).short,rec:qcsReceived(p),rec2:poReceivedBySize(p),lost:L,sort:qcPendingBySize(p),sortN:qcPendingTotal(p),
       repair:qcInReworkBySize(p),groups:qcsRepairs(p).reduce((a,g)=>a+g.open,0),mended:qcsRepairs(p).reduce((a,g)=>a+g.mended,0),ready:poToBarcodeBySize(p),sent:poTransferredBySize(p),wait:qcbWaiting(p,allBstockItems.filter(i=>i.poId===p.id)).reduce((o,w)=>(o[w.size]=w.qty,o),{}),boxed:p.bsBoxed||{},
       items:allBstockItems.filter(i=>i.poId===p.id&&!i.voided).reduce((a,i)=>a+i.qty,0),Q:{rec:Q.rec,sort:Q.sort,repair:Q.repair,ready:Q.ready,sent:Q.sent,box:Q.box,boxed:Q.boxed,lost:Q.lost,odd:Q.odd,cut:Q.cut},
       dye:d&&{sent:d.sent,back:d.back,out:d.out,lost:d.lost,seen:d.seen,good:d.good,goodN:d.goodN,home:d.homeN,after:d.afterN,step:d.step,ready:d.readyN},lab:d&&d.goodN?stcState(p,'labels',allPasses):null};})())`));
@@ -25,8 +25,8 @@ async function chain(s,name,po){
     // every size of the cut, one place each
     Object.keys(w.cut).forEach(k=>{
       const g=m=>(m&&m[k])||0,open=w.batches.filter(b=>!b.linked).reduce((a,b)=>a+(b.all[k]||0),0),told=w.batches.filter(b=>b.linked).reduce((a,b)=>a+(b.all[k]||0),0);
-      same('size '+k+' before QC',g(w.cut),(g(w.cut)-g(w.in))+(g(w.in)-g(w.out)-g(w.bad))+open+(told-g(w.rec))+g(w.rec));
-      if([g(w.cut)-g(w.in),g(w.in)-g(w.out)-g(w.bad),open,told-g(w.rec)].some(x=>x<0))bad.push('size '+k+': a place holds less than nothing');
+      same('size '+k+' before QC',g(w.cut),(g(w.cut)-g(w.in))+(g(w.in)-g(w.made)-g(w.mbad))+(g(w.made)+g(w.mbad)-g(w.out)-g(w.bad))+open+(told-g(w.rec))+g(w.rec));
+      if([g(w.cut)-g(w.in),g(w.in)-g(w.made)-g(w.mbad),g(w.made)-g(w.out),g(w.mbad)-g(w.bad),open,told-g(w.rec)].some(x=>x<0))bad.push('size '+k+': a place holds less than nothing');
       same('size '+k+' at QC',g(w.rec),g(w.lost.sizes)+g(w.sort)+g(w.repair)+g(w.ready)+g(w.sent)+g(w.wait)+g(w.boxed));
     });
     same('QC and the receipts',w.rec,w.rec2);same('repairs: the sum and the groups',T(w.repair),w.groups);same('boxed: the PO and the boxes',T(w.boxed),w.items);
@@ -41,7 +41,7 @@ async function chain(s,name,po){
     s.ok(name+' '+n+': '+what,!bad.length,bad.join(' | ').slice(0,900));
     return w;
   };
-  let e=0;const st=(what,lot,sizes,x)=>{const l=live().stitch||[],last=l[l.length-1];return P.waqas.go('stcSave('+J(PO)+','+J(Object.assign({id:'ST'+(++e),what,lot,at:CLOCK.t,by:'waqas',byName:'Waqas',day:new Date(CLOCK.t).toISOString().slice(0,10)},sizes?{sizes}:{},x))+','+J(last?last.id:null)+')');};
+  let e=0;const st=async(what,lot,sizes,x)=>{if(what==='out'){const m=await st('made',lot,sizes,x);if(!m.ok)return m;await sync();}const l=live().stitch||[],last=l[l.length-1];return P.waqas.go('stcSave('+J(PO)+','+J(Object.assign({id:'ST'+(++e),what,lot,at:CLOCK.t,by:'waqas',byName:'Waqas',day:new Date(CLOCK.t).toISOString().slice(0,10)},sizes?{sizes}:{},x))+','+J(last?last.id:null)+')');};
   const refuse=async(what,r,why)=>{const no=await r;s.ok(name+': refused, '+what,!no.ok&&why.test(no.msg||no.error||''),J(no).slice(0,300));};
   const makePass=(who,kind,q)=>who.go('vgpMake('+J(PO)+',vgpJobs(allPOs.find(p=>p.id==='+J(PO)+')).find(j=>j.kind==='+J(kind)+'),'+J(q)+')');
   const back=(d,o)=>{if(V1)o=Object.assign({pin:d.pin()},o);return d._classic('back','window.qcResolveRework('+J(PO)+',null,'+J(o)+')',o);};

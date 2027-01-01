@@ -102,6 +102,8 @@ function _qcdOutside(po,recv){
   if(!j||j.at!=='cut'&&left>0)return null;   // garment dye and what follows wait until QC has the pieces
   return{open:false,job:j,free:left,text:j.label+' at '+j.vendor+(vgpDue(po,j.kind,allPasses)?': make the gate pass':': not sent yet')};
 }
+// "99 of 100, 1 short"
+function _qcdDiffText(recv,want){const d=want-recv;return recv+' of '+want+(d?', '+Math.abs(d)+(d>0?' short':' over'):'');}
 // One tile of phqcModel -> a plain row, or null when it is not for this list (not at QC, not closed lately).
 function qcdRowOf(t){
   if(!t||!t.po||!t.rec)return null;
@@ -110,7 +112,7 @@ function qcdRowOf(t){
   const r=t.rec,po=t.po;
   const cut=r.ok&&r.cut?_qcdNum(r.cut.total):0,recv=r.ok&&r.recv?_qcdNum(r.recv.total):0;
   const v=r.ok?r.verdict:null,tot=v&&v.total?v.total:null;
-  const exact=_qcdV1()&&r.tolBasis==='total'&&!!v&&v.tolPct===0,who=exact?'A manager closes.':'Owner closes.';   // QC flow v1: no tolerance
+  const exact=_qcdV1()&&po.flow===2,who=exact?'A manager closes.':'Owner closes.';   // QC flow v1: a checker asks for every new-style PO, and no row speaks of a tolerance
   const lost=tot&&tot.lost||0,want=lost?tot.expected:cut;   // what QC waits for: the cut less what a vendor lost
   let group,chip;
   const started=typeof po.qcStartedAt==='number';
@@ -128,6 +130,7 @@ function qcdRowOf(t){
     group='ready';
     if(lost)chip={tone:'ok',glyph:'✓',text:recv+' of '+want+' in, '+lost+' lost at a vendor'+(r.lossClose?'. A manager closes.':'')};
     else if(tot&&tot.state==='exact')chip={tone:'ok',glyph:'✓',text:'Exact match: '+recv+' of '+cut};
+    else if(exact)chip={tone:'warn',glyph:'▲',text:_qcdDiffText(recv,cut)};
     else if(tot&&tot.state==='over')chip={tone:'warn',glyph:'▲',text:'Over by '+Math.max(0,recv-cut)+' pcs: '+recv+' of '+cut+' (inside the tolerance)'};
     else chip={tone:'ok',glyph:'✓',text:'Within tolerance: '+recv+' of '+cut};
   }else if(r.phase==='short'){
@@ -559,11 +562,11 @@ function qcdClosePlan(rc,u,g){
   if(!rc||!rc.ok)return{kind:'none',why:'The reconciliation could not be read.'};
   if(rc.phase==='closed')return{kind:'none',why:'Already closed.'};
   if(rc.phase==='awaiting_qc'||rc.phase==='awaiting_cut')return{kind:'none',why:'Nothing has been received yet.'};
-  const v1=_qcdCloseV1(rc,u),mgr=v1?qcfCanCloseFull(_qcdWho(u)):typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
+  const v1=_qcdV1(),mgr=v1?qcfCanCloseFull(_qcdWho(u)):typeof phCanManage==='function'&&phCanManage(_qcdWho(u))===true;
   if(g.away)return{kind:'none',why:g.away};
   const drop=g.undone&&g.undone.length?vgpNames(g.undone):'';
   if(drop&&!mgr)return{kind:'none',why:g.why+(v1?' If it is not needed, a manager closes the PO with a reason.':' If it is not needed, Afnan, Ammar or Mustafa closes the PO with a reason.')};
-  if(v1&&!mgr)return{kind:'blocked',why:'A manager closes this PO. Ask for it.',v1:true};   // QC flow v1: a checker asks, whatever the count
+  if(v1&&!mgr)return{kind:'blocked',why:'A manager closes this PO. Ask for it.',v1:true};   // QC flow v1: a checker asks, whatever the count, also one that was open before the switch
   if(rc.lossClose)return mgr?{kind:'lost',why:'',drop:drop}:{kind:'none',why:(g.lost||rc.verdict.total.lost+' lost at a vendor')+'. The rest is in. Afnan, Ammar or Mustafa closes this PO.'};
   if(rc.phase==='ready')return{kind:'ready',why:'',drop:drop};
   const ov=rc.verdict&&rc.verdict.total&&rc.verdict.total.diff>0;
@@ -809,11 +812,12 @@ function _qcdTotalCard(d){
   card.appendChild(box);
   const chips=_qcdEl('div','qcd-chips');
   const ch=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));chips.appendChild(c);};
-  const v1=_qcdCloseV1(rc,u),can=d.gate&&(d.gate.away||d.gate.why)?'':v1?'':': can close as Ready';   // the count is right, but pieces are out or an outside job is not done
+  const v1=_qcdCloseV1(rc,u),on=_qcdV1(),can=d.gate&&(d.gate.away||d.gate.why)||on?'':': can close as Ready';   // the count is right, but pieces are out or an outside job is not done
   if(rc.phase==='closed')ch('ok','✓','Closed');
   else if(rc.phase==='awaiting_qc')ch('wait','○','Nothing received yet');
   else if(rc.lossClose)ch('ok','✓',m.recv===m.total?'Everything that came back is in':'Within tolerance of what came back');
   else if(v1&&m.over+m.missing>0)ch(m.over?'warn':'short',m.over?'▲':'✕',(m.over?'Over by '+m.over:'Short by '+m.missing)+(m.over+m.missing===1?' piece':' pieces')+': a manager closes it with a reason');
+  else if(on&&rc.phase==='ready'&&m.state!=='exact')ch('warn','▲',_qcdDiffText(m.recv,m.total));   // an older count, inside its 2 %
   else if(rc.phase==='ready')ch(m.state==='over'?'warn':'ok',m.state==='over'?'▲':'✓',m.state==='exact'?'Exact match'+can:m.state==='over'?'Over by '+m.over+' pcs (inside the tolerance)'+can:'Within tolerance'+can);
   else if(m.over>0)ch('warn','▲','Over by '+m.over+' pcs, beyond the tolerance'+(m.tol.exact?' (exact match needed)':' (limit '+m.allow+')')+': an owner or Mustafa closes it with a reason');
   else ch('short','✕',m.tol.exact?'Exact match needed: '+m.missing+(m.missing===1?' piece':' pieces')+' missing':'Below tolerance: short by '+m.missing+' (limit '+m.allow+')');
@@ -822,7 +826,7 @@ function _qcdTotalCard(d){
   card.appendChild(chips);
   const plan=qcdClosePlan(rc,u,d.gate);
   if(plan.kind!=='none'||(a&&a.receive&&rc.phase!=='closed')){
-    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.v1?'Ask to close':v1&&!plan.drop?'Close PO':plan.drop?'Close without '+plan.drop:plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
+    const b=_qcdEl('button','qcd-btn qcd-primary qcd-closebtn',plan.v1?'Ask to close':on&&!plan.drop?'Close PO':plan.drop?'Close without '+plan.drop:plan.kind==='ready'?'Close PO as Ready':plan.kind==='short'?(rc.verdict.total.diff>0?'Close PO over':'Close PO short'):plan.kind==='blocked'?'Close PO':'Close PO');
     b.type='button';b.setAttribute('data-qcd-act','close');
     const mk=rc.phase!=='awaiting_qc'?_qcdMakeBtn(d.po,d.gate.due):null;if(mk)card.appendChild(mk);   // the next step, above the close button
     if(plan.kind==='none'){b.disabled=true;b.title=plan.why;card.appendChild(b);card.appendChild(_qcdEl('div','qcd-note',plan.why));}
@@ -1064,7 +1068,7 @@ function _qcdDlgEl(d){
   const chip=function(tone,glyph,text){const c=_qcdEl('span','qcd-chip qcd-t-'+tone);c.appendChild(_qcdEl('span','qcd-g',glyph));c.appendChild(document.createTextNode(' '+text));return c;};
   const name=d.po.name||d.po.code||'';
   if(D.kind==='close'){
-    const m=qcdCloseMath(d.rc),plan=qcdClosePlan(d.rc,u,d.gate),gate=d.gate||{},v1=_qcdCloseV1(d.rc,u);
+    const m=qcdCloseMath(d.rc),plan=qcdClosePlan(d.rc,u,d.gate),gate=d.gate||{};
     const rule=function(){return m.zero?['Rule','every piece counts']:m.tol.exact?['Rule','under 40 units: exact match']:['Tolerance ('+m.pct+'%)',m.allow+(m.allow===1?' pc':' pcs')];};
     // an outside job that is not done, and the reason a manager gives for dropping it
     const gateLines=function(){
@@ -1076,18 +1080,18 @@ function _qcdDlgEl(d){
     if(plan.kind==='lost'&&!D.reason)D.reason=gate.lost||'';
     if(!m||plan.kind==='none'){dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('p','qcd-note',plan.why||'This PO cannot be closed now.'));acts.appendChild(cancel('Back'));{const mk=_qcdMakeBtn(d.po,gate.due);if(mk)acts.appendChild(mk);}dl.appendChild(acts);back.appendChild(dl);return back;}
     if(plan.kind==='ready'){
-      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(plan.drop?' without '+plan.drop:v1?'':' as Ready')));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
+      dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id+(plan.drop?' without '+plan.drop:_qcdV1()?'':' as Ready')));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
       const rows=_qcdTotalRows(d.rc,m);
       if(m.zero)rows.push(rule());
       else if(m.tol.exact)rows.push(['Rule','under 40 units: exact match'],['Tolerance','0 pcs']);
       else rows.push([m.pct+'% of '+m.total,String(Math.round(m.total*m.pct)/100)],['Allowed difference',m.allow+(m.allow===1?' pc':' pcs')]);
       rows.push(['Received',m.recv+' pcs'],[m.over>0?'Over':'Missing',(m.over>0?m.over:m.missing)+(Math.max(m.over,m.missing)===1?' pc':' pcs')]);
       dl.appendChild(math(rows));
-      dl.appendChild(chip(m.over>0?'warn':'ok',m.over>0?'▲':'✓',m.state==='exact'?'Exact match':m.over>0?'Over by '+m.over+' pcs, inside the tolerance':'Within tolerance'));
+      dl.appendChild(chip(m.over>0||_qcdV1()&&m.missing>0?'warn':'ok',m.over>0||_qcdV1()&&m.missing>0?'▲':'✓',m.state==='exact'?'Exact match':_qcdV1()?_qcdDiffText(m.recv,m.total):m.over>0?'Over by '+m.over+' pcs, inside the tolerance':'Within tolerance'));
       const fl=(d.rc.verdict.order||[]).filter(function(k){return d.rc.verdict.sizes[k].diff!==0;});
       if(fl.length&&m.totalBasis)dl.appendChild(_qcdEl('p','qcd-note','Per-size gap on '+fl.map(function(k){return k+' ('+Math.abs(d.rc.verdict.sizes[k].diff)+(Math.abs(d.rc.verdict.sizes[k].diff)===1?' piece':' pieces')+')';}).join(', ')+' is flagged but does not block.'));
       gateLines();dl.appendChild(msg);
-      acts.appendChild(cancel());acts.appendChild(go(plan.drop?'Close without '+plan.drop:v1?'Close PO':'Close as Ready',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
+      acts.appendChild(cancel());acts.appendChild(go(plan.drop?'Close without '+plan.drop:_qcdV1()?'Close PO':'Close as Ready',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else if(plan.kind==='lost'){
       dl.appendChild(_qcdEl('div','qcd-sh-title','Close '+id));dl.appendChild(_qcdEl('div','qcd-d-sub',name));
       dl.appendChild(math(_qcdTotalRows(d.rc,m).concat([['Received',m.recv+' pcs']])));
@@ -1109,7 +1113,7 @@ function _qcdDlgEl(d){
       const c0=_qcdEl('option','','Choose a cause…');c0.value='';cs.appendChild(c0);
       (typeof PHQC_CLOSE_CAUSES!=='undefined'?PHQC_CLOSE_CAUSES:['other']).forEach(function(c){const o=_qcdEl('option','',QCD_CLOSE_CAUSE_LABELS[c]||c);o.value=c;if(D.cause===c)o.selected=true;cs.appendChild(o);});
       cs.addEventListener('change',function(){D.cause=cs.value;});cf.appendChild(cs);dl.appendChild(cf);
-      dl.appendChild(_qcdEl('p','qcd-note',v1?'The reason and the cause stay with the PO. The other managers get a notice.':over?'Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.':'Only owners (Afnan, Ammar) and Mustafa can close short.'));
+      dl.appendChild(_qcdEl('p','qcd-note',_qcdV1()?'The reason and the cause stay with the PO. The other managers get a notice.':over?'Only owners (Afnan, Ammar) and Mustafa can close a PO that is over beyond the tolerance.':'Only owners (Afnan, Ammar) and Mustafa can close short.'));
       gateLines();dl.appendChild(msg);
       acts.appendChild(cancel());acts.appendChild(go(over?'Close over':'Close short',function(b){qcdCloseSave(b);}));dl.appendChild(acts);
     }else if(plan.v1){
@@ -1215,7 +1219,7 @@ async function qcdCloseSave(btn){
   if(typeof phQcClose!=='function')return{ok:false,code:'missing',error:'The close writer did not load.'};
   const res=await _qcdDlgRun(btn,_qcdPinned(function(pin){return phQcClose(id,Object.assign(o,pin));}));
   if(res&&(res.code==='job_undone'||res.code==='at_vendor')&&typeof gplReload==='function')gplReload({}).then(_qcdRepaintDetail,function(){});   // the server knows more than this page does
-  if(res&&res.ok&&typeof showToast==='function')showToast(id+(plan.drop?' closed without '+plan.drop+'.':res.action==='close'&&_qcdCloseV1(d.rc,_qcdUser())?' closed.':res.action==='close'?' closed as Ready.':plan.kind==='lost'?' closed.':' closed short.'));
+  if(res&&res.ok&&typeof showToast==='function')showToast(id+(plan.drop?' closed without '+plan.drop+'.':res.action==='close'&&_qcdV1()?' closed.':res.action==='close'?' closed as Ready.':plan.kind==='lost'?' closed.':' closed short.'));
   return res;
 }
 /* QC asks the three managers to close a PO that is short or over (js/ph-qc-write.js phQcAsk). The question stands on the PO, so every device shows that it was sent, and it is sent once per count. */
