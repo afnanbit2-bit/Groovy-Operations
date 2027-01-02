@@ -175,6 +175,12 @@ function _qcsmaArrClose(x){
   return _qcsmaArrDlg(x,{kind:'close',title:'Close '+w+': '+x.id,text:'Every short or over arrival needs a reason and a cause. After this it cannot be counted again.',causes:true,button:'Confirm close',label:'To close the count of '+x.id,
     toast:function(r){return r.already&&!r.checked?x.id+' was closed already.':x.id+' closed '+w+'.';},run:function(id,d,o){return qcrwClose(x.id,id,d.reason,d.cause,o);}});
 }
+// a note nothing arrived for: closed with a reason, no count (qcrwCloseNone)
+function _qcsmaArrNone(x){
+  return qcsmaAsk({key:'mga:none:'+x.id,title:'Close '+x.id+': nothing arrived',text:'Use this when the carton never came. After this it cannot be counted.',min:QCF_REASON_MIN,max:300,button:'Confirm close',label:'To close '+x.id+' as nothing arrived',
+    toast:function(r){return r.already&&!r.checked?x.id+' was closed already.':x.id+' closed: nothing arrived.';},lines:[x.id+' · '+(x.poId||'no PO')+'. Booked '+qcfrCount(x,{}).booked+' pieces.'],
+    check:{kind:'recvclose',stn:x.id,id:'none'},run:function(d,pin){return qcsrSure(qcrwCloseNone(x.id,d.reason,{pin:pin}));},done:function(){_qcsmaFind.hit=null;qcsmaArrivals(true);},fail:function(r){if(r.code==='refused')qcsmaArrivals(true);}});
+}
 function _qcsmaArrVoid(x){
   return _qcsmaArrDlg(x,{kind:'void',title:'Count '+x.id+' again',text:'The count stays on file as taken back, with the reason. Fulfilment counts the arrival again from zero.',button:'Take the count back',label:'To take back the count of '+x.id,
     toast:x.id+': the count is taken back. Tell Fulfilment to count again.',run:function(id,d,o){return qcrwVoid(x.id,id,d.reason,o);}});
@@ -187,9 +193,14 @@ function _qcsmaArrFind(A){
     const q=_qcsmaFind.q.trim().toUpperCase();
     if(q.length<3)return;
     const seen={};A.rows.forEach(function(x){seen[x.id]=true;});
-    const hit=A.all.concat(_qcsmaFind.hit?[_qcsmaFind.hit]:[]).filter(function(x){return!seen[x.id]&&x.id.toUpperCase().indexOf(q)>-1&&x.i.count;}).slice(0,5);
+    const hit=A.all.concat(_qcsmaFind.hit?[_qcsmaFind.hit]:[]).filter(function(x){return!seen[x.id]&&x.id.toUpperCase().indexOf(q)>-1;}).slice(0,5);
     hit.forEach(function(x){
       const c=x.i.count,closed=x.i.state==='closed';
+      if(!c){   // no count: waiting (or every count taken back), or closed as nothing arrived
+        out.appendChild(qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),text:closed?'Closed: nothing arrived. Reason: '+(((x.recvClose||{}).none||{}).reason||'none given')+'.':'Not counted. If nothing arrived, close it here with a reason.',
+          btn:closed?null:qcsBtn('Close nothing arrived',{kind:'outline',big:true,label:'Close '+x.id+', nothing arrived',disabled:!qcsCanSave(),on:function(){_qcsmaArrNone(x);}})}));
+        return;
+      }
       out.appendChild(qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),text:(closed?'Closed, cannot be counted again. ':'Counted '+c.lines.reduce(function(a,l){return a+l.counted;},0)+' of '+c.lines.reduce(function(a,l){return a+l.booked;},0)+' by '+qcsrWho(c)+', '+_qcsrWhen(c.at)+'. ')+(x.i.state==='received'?'The counts matched.':''),
         btn:closed?null:qcsBtn('Count again',{kind:'outline',big:true,label:'Count '+x.id+' again',disabled:!qcsCanSave(),on:function(){_qcsmaArrVoid(x);}})}));
     });

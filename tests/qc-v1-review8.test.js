@@ -109,6 +109,53 @@ module.exports=async function(){
     s.ok('B6 the transfer stays closed',st==='closed',st);
   },'B6');
 
+  s.section('B3: a transfer nothing arrived for can be closed; "Undo the transfer first" says the real way out');
+  await R(async()=>{
+    const F=fresh(),O=await page(F,'afnan',{files:FILES}),M=await page(F,'shahmeer',{files:FILES}),U=await page(F,'haris',{files:FILES});
+    O.R('globalThis.serverTimestamp=function(){return{__ts:true,ms:Date.now()};}');
+    M.why=x=>M.type(M.dom.all(M.dom.body,n=>n.tagName==='TEXTAREA'||(n.tagName==='INPUT'&&n.type!=='search')).slice(-1)[0],x);
+    const X=F.colKeys('stock_transfers')[0].split('/')[1];
+    let r=await O.R('qcrwCloseNone('+JSON.stringify(X)+',"abc",{})');
+    s.ok('B3 a reason of 5 characters is needed',!r.ok&&/reason of at least 5/.test(r.error||''),JSON.stringify(r));
+    const UM=RV.load('umair','fulfillment',{S:F}),bad=await UM.R('qcrwCloseNone('+JSON.stringify(X)+',"nothing came, carton lost",{})');
+    s.ok('B3 Fulfilment cannot close it',!bad.ok&&/Only the QC manager/.test(bad.error||''),JSON.stringify(bad));
+    const noPin=await U.R('qcrwCloseNone('+JSON.stringify(X)+',"nothing came, carton lost",{})');
+    s.ok('B3 a checker with no PIN check is sent to the PIN first',!noPin.ok&&noPin.code==='pin',JSON.stringify(noPin));
+    const go=async P=>{await P.go('mg-short');P.R('qcsmaArrivals(true)');await until(()=>!P.R('qcsmaArrivals().busy'),'the arrivals');P.R('qcsRepaint(true)');};
+    await go(M);M.type(M.id('qcsma-find'),X);
+    s.ok('B3 the manager finds the uncounted note and is offered to close it',M.btns('Close '+X+', nothing arrived').length===1,M.text().slice(-400));
+    M.press('Close '+X+', nothing arrived');M.why('the carton never left the line');M.press('Confirm close');await tick(20);await M.done();
+    const cl=F.get('stock_transfers/'+X).recvClose||{};
+    s.ok('B3 it is closed with the reason, by the QC manager',Object.keys(cl).length===1&&/never left the line/.test(JSON.stringify(cl))&&JSON.stringify(cl).includes('qc_manager'),JSON.stringify(cl));
+    const t1=F.get('stock_transfers/'+X),cc={};t1.items.forEach(i=>{cc[i.size]=i.qty;});O.ctx.__c=cc;const cnt=await O.R("qcrwCount("+JSON.stringify(X)+",__c,'',{counter:'Umair'})");
+    s.ok('B3 a closed note cannot be counted',!cnt.ok&&/already closed/.test(cnt.error||''),JSON.stringify(cnt));
+    const again=await O.R('qcrwCloseNone('+JSON.stringify(X)+',"once more",{})');
+    s.ok('B3 closing twice answers already',again.ok&&again.already===true,JSON.stringify(again));
+    const rec=await O.R('qcrwRead('+JSON.stringify(X)+')');
+    s.ok('B3 the state is closed, with no count and the words "nothing arrived"',rec.ok&&rec.state==='closed'&&rec.count===null&&rec.none===true,JSON.stringify(rec).slice(0,300));
+    // Fulfilment sees it as finished, in words, without a failure
+    const A=RV.load('afnan','owner',{S:F});await A.open();
+    s.ok('B3 Fulfilment lists it as closed, nothing arrived',/Closed: nothing arrived/.test(A.text()),A.text().slice(0,500));
+    await A.press('Look at '+X);
+    s.ok('B3 and the note opens without a failure',/Nothing arrived/.test(A.text())&&/never left the line/.test(A.text()),A.text().slice(0,500));
+    // the messages
+    const down=sw=>O.R('_phQcwVoidDownstream({packingReceipts:[{size:"S",qty:10}],qcDispositions:[],stockTransfers:[{size:"S",qty:8}]},{S:5}'+(sw?',true':'')+')');
+    s.ok('B3 lot void, switch off: main\'s sentence, unchanged',/Undo the transfer first \(a manager can override with a reason\)\./.test(down(false)),down(false));
+    s.ok('B3 lot void, switch on: no "Undo the transfer first"; it says a transfer cannot be cancelled and what can be done',!/Undo the transfer first/.test(down(true))&&/cannot be cancelled in the app yet/.test(down(true))&&/QC manager/.test(down(true)),down(true));
+    const g=O.R('qcv1VoidBundleGuard({flow:2,qcDispositions:[],stockTransfers:[{size:"S",qty:5,ts:1e13}]},{id:"L1",at:1,bundles:[{id:"521",size:"S",qty:10}]},"521")');
+    s.ok('B3 bundle void: names the whole lot from the PO page',!/Undo the transfer first/.test(g)&&/void the whole lot from the PO page/.test(g)&&/cannot be cancelled in the app yet/.test(g),g);
+    const old=O.R('qcv1LotProblem({flow:2},"afnan",[{id:"9",size:"S",qty:1}],{S:1},[{id:"LX",status:"live",sizes:{S:3}}],[])');
+    s.ok('B3 (F) part-counted by size before the switch: the refusal names who voids the first part, and where',typeof old==='string'&&/the QC manager must first void the by-size lot from the PO page/.test(old),String(old));
+    // a sort that cannot be voided: the same
+    await O.go('ck-sort',POS.readyToSort);
+    const rs=await O.R("window.qcRecord("+JSON.stringify(POS.readyToSort)+",{size:'S',buckets:{passed:40}})");
+    const eid=F.colKeys('po_qc_entries').find(k=>/sort|disp/i.test(JSON.stringify(F.get(k)).slice(0,200))||true);
+    const po=F.get('pos/'+POS.readyToSort);po.stockTransfers=(po.stockTransfers||[]).concat([{size:'S',qty:40,ts:new Date().toISOString(),by:'x'}]);F.put('pos/'+POS.readyToSort,po);
+    const ent=F.colKeys('po_qc_entries').map(k=>Object.assign(F.get(k),{_id:k.split('/')[1]})).find(e=>e.poId===POS.readyToSort&&e.type!=='receive'&&e.status==='live');
+    const vr=ent?await O.R("qcwVoidEntry("+JSON.stringify(ent._id)+",'entered by mistake',{})"):{error:'no entry '+JSON.stringify(rs).slice(0,200)};
+    s.ok('B3 a sort under a transfer: the refusal says a transfer cannot be cancelled in the app',!vr.ok&&!/Undo the transfer first/.test(vr.error||vr.msg||'')&&/cannot be cancelled in the app yet/.test(vr.error||vr.msg||''),JSON.stringify(vr).slice(0,300));
+  },'B3');
+
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };

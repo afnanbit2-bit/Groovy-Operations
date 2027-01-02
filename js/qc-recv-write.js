@@ -102,7 +102,7 @@ function _qcrwRecord(stn,r){
 function qcrwStateOf(stn,receipts){
   const recs=(Array.isArray(receipts)?receipts:[]).filter(function(r){return r&&r.poRef===stn.id;}).map(function(r){return _qcrwRecord(stn,r);});
   const keyOf={};recs.forEach(function(r){keyOf[r.id]=qcfrKey(r);});
-  const mapOf=function(m){return(m&&typeof m==='object'&&!Array.isArray(m)?Object.keys(m):[]).map(function(id){return Object.assign({stn:stn.id,of:keyOf[m[id]&&m[id].of]||''},m[id],{of:keyOf[m[id]&&m[id].of]||''});});};
+  const mapOf=function(m){return(m&&typeof m==='object'&&!Array.isArray(m)?Object.keys(m):[]).map(function(id){const of=m[id]&&m[id].of,k=keyOf[of]||(of===QCFR_NONE?QCFR_NONE:'');return Object.assign({stn:stn.id,of:k},m[id],{of:k});});};
   const info=qcfrStateInfo(stn,recs,mapOf(stn.recvClose),mapOf(stn.recvVoid));
   return Object.assign({},info,{records:recs});
 }
@@ -227,6 +227,40 @@ async function qcrwClose(stnId,countRef,reason,cause,opts){
       tx.update(ref,{['recvClose.'+countRef]:row});
     });
     return already?{ok:true,already:true,of:countRef,stn:stnId}:{ok:true,of:countRef,stn:stnId,state:'closed',role:cl.role};
+  }catch(e){return e&&e.qcrwRefusal?_qcrwFail(e.qcrwRefusal.code,e.qcrwRefusal.error):_qcrwFromError(e);}
+}
+/* qcrwCloseNone(stnId, reason, opts{pin, now, actor}) -> {ok:true, state:'closed', role} | {ok:true, already:true} | {ok:false, code, error}
+   A booked transfer nothing arrived for: the QC manager, the Operations Manager or an owner closes it with a reason (5+ characters), without a count. It is written as recvClose.none on the transfer;
+   after it the note cannot be counted (the count's own transaction reads it). A note that has a count is closed through that count (qcrwClose), not here. (Review 8, B3.) */
+async function qcrwCloseNone(stnId,reason,opts){
+  const o=opts!==null&&typeof opts==='object'?opts:{};
+  const g=await _qcrwGate(stnId,o);if(g.ok===false)return g;
+  const a=g.a;
+  const w=typeof qcv1Who==='function'?qcv1Who(a.u,o.pin,g.now):{role:''};
+  if(w.error)return _qcrwFail('pin',w.error);
+  const cl=_qcrwCloser(a,w);
+  if(!cl.ok)return _qcrwFail('forbidden','Only the QC manager, the Operations Manager or an owner can close a transfer nothing arrived for. Ask them.');
+  const rd=await _qcrwReadAll(stnId,true);if(rd.ok===false)return rd;
+  if(rd.stn.recvClose&&rd.stn.recvClose[QCFR_NONE])return{ok:true,already:true,of:QCFR_NONE,stn:stnId};
+  const st=qcrwStateOf(rd.stn,rd.receipts);
+  if(st.count)return _qcrwFail('refused','Transfer '+stnId+' has a count ('+st.state.replace(/_/g,' ')+'). Close that count, or take it back, instead of closing the transfer as nothing arrived.');
+  const by=qcfrBuildCloseNone(stnId,a.u,cl.role,reason,g.now);
+  if(!by.ok)return _qcrwFail('invalid',by.error);
+  try{
+    const ref=doc(db,QCRW_STNS,stnId);
+    let already=false;
+    await runTransaction(db,async function(tx){
+      already=false;
+      const s=await tx.get(ref);
+      if(!s||!s.exists())throw _qcrwErr('missing','Transfer '+stnId+' does not exist.');
+      const d=s.data()||{};
+      if(d.status!=='booked')throw _qcrwErr('refused','Transfer '+stnId+' is not booked.');
+      if(d.recvClose&&d.recvClose[QCFR_NONE]){already=true;return;}
+      const row={of:QCFR_NONE,by:a.u,byName:String(w.byName||a.name||a.u).slice(0,60),role:cl.role,reason:by.close.reason.slice(0,300),at:g.now};
+      if(w.employeeId)row.emp=w.employeeId;
+      tx.update(ref,{['recvClose.'+QCFR_NONE]:row});
+    });
+    return already?{ok:true,already:true,of:QCFR_NONE,stn:stnId}:{ok:true,of:QCFR_NONE,stn:stnId,state:'closed',role:cl.role};
   }catch(e){return e&&e.qcrwRefusal?_qcrwFail(e.qcrwRefusal.code,e.qcrwRefusal.error):_qcrwFromError(e);}
 }
 function _qcrwErr(code,error){const e=new Error(error);e.qcrwRefusal={code:code,error:error};return e;}

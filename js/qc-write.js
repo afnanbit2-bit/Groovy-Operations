@@ -122,7 +122,7 @@ function qcwDispVoidProblem(po,rows){
   for(let i=0;i<sizes.length;i++){
     const sz=sizes[i];
     const ready=qcBarcodeReadyBySize(after)[sz]||0,tr=poTransferredBySize(after)[sz]||0;
-    if(tr>ready)return tr+' pcs of size '+sz+' are already on a stock transfer; voiding this disposition would leave only '+ready+' ready. Undo the transfer first.';
+    if(tr>ready)return tr+' pcs of size '+sz+' are already on a stock transfer; voiding this disposition would leave only '+ready+' ready. '+(typeof qcv1On==='function'&&typeof session!=='undefined'&&session&&qcv1On(session.u)?'A transfer cannot be cancelled in the app yet. Ask the QC manager.':'Undo the transfer first.');
     const bs=qcBstockBySize(after)[sz]||0,boxed=Number(po.bsBoxed&&po.bsBoxed[sz])||0;
     if(boxed>bs)return boxed+' pcs of size '+sz+' are already in B-stock cartons; voiding this disposition would leave only '+bs+' B-stock pieces. Take them out of the carton first.';
     const m=_qcSum(after),z=function(k){return(m[sz]&&m[sz][k])||0;};

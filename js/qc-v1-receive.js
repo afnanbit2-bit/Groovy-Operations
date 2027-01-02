@@ -164,8 +164,8 @@ function _qcsrWaits(i){return i.state==='awaiting'||i.state==='void';}
 function _qcsrOff(i){return i.state==='received_short'||i.state==='received_over';}   // counted, different, not closed
 function _qcsrRow(x){
   const i=x.i,st=QCSR_STATE[i.state],wait=_qcsrWaits(i);
-  const pcs=qcfrCount(x,{}).booked,when=_qcsrWhen(x.ts);
-  const more=wait?'':i.hides?'Newest count matched, an earlier one did not: the QC manager looks at it. ':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
+  const pcs=qcfrCount(x,{}).booked,when=_qcsrWhen(x.ts),none=(x.recvClose||{}).none;
+  const more=none?'Closed: nothing arrived. '+(none.reason?'Reason: '+none.reason+'. ':''):wait?'':i.hides?'Newest count matched, an earlier one did not: the QC manager looks at it. ':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
   return qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),
     text:[(x.productCode||x.poName||'')+(x.productCode||x.poName?'. ':'')+_qcsrPcs(pcs)+' booked'+(x.by?' by '+x.by:'')+(when?', '+when:'')+'. '+more,qcsBadge(st[0],st[1])],
     btn:wait?qcsBtn('Receive',{ur:'وصول کریں',big:true,label:'Receive '+x.id,on:function(){_qcsrGo(x.id);}}):qcsBtn('Look',{kind:'outline',big:true,label:'Look at '+x.id,on:function(){_qcsrGo(x.id);}})});
@@ -300,6 +300,12 @@ function _qcsrTaken(stn){
 }
 // A counted note, read only.
 function _qcsrDone(host,stn,i){
+  if(i.none){   // the QC manager closed it: nothing arrived, no count
+    const z=(stn.recvClose||{}).none||{};
+    host.appendChild(qcsCard({title:[stn.id+' · '+(stn.poId||'')+' ',qcsBadge('mute','Closed')],desc:'Nothing arrived.',body:[qcsEl('p','qcs-rgap','Closed by '+(z.byName||z.by||'the QC manager')+(z.at?', '+_qcsrWhen(z.at):'')+'. Reason: '+(z.reason||'none given')+'.')]}));
+    host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('ok','Closed: nothing arrived','It is not counted any more. If the pieces turn up, tell the QC manager.')));
+    return;
+  }
   const st=QCSR_STATE[i.state],c=i.count,z=(stn.recvClose||{})[c.id],why=qcsrReason(c);
   host.appendChild(qcsCard({title:[stn.id+' · '+(stn.poId||'')+' ',qcsBadge(st[0],st[1])],desc:'Counted by '+qcsrWho(c)+', '+_qcsrWhen(c.at)+'.',
     body:[qcsTable([{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'b',label:'Booked',num:true},{k:'n',label:'Counted',num:true}],c.lines.map(function(l){return{a:l.a||stn.poName||'',z:l.z,b:String(l.booked),n:String(l.counted),_bad:l.booked!==l.counted};})),
