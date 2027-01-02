@@ -105,6 +105,13 @@ module.exports=async function(){
     a.R("phqcCutActions=function(){return{lock:{on:true},relock:{on:false,why:'afloat.why_relock_owner'},adopt:null};};var __asked=[];phqcLockAsk=function(id,b){__asked.push(id+' '+b);return true;};qcsRepaint(true)");
     a.press('Lock cut');s.eq('Lock cut opens today\'s dialog, over this page',[a.R('__asked'),a.R('_phqcHost===_QCSPO_HOST')],[['PO-506 qcspo-lock'],true]);s.ok('a cut action that is not theirs is off, with the reason',a.btns('Replace the cut numbers')[0].disabled);
     a.R("var __n=0;qcdcOpen=function(){__n++;document.getElementById('qcd-host').textContent='check';}");a.press('QC data check');s.ok('the data check paints inside its own dialog',a.R('__n')===1&&/check/.test(a.dlg().textContent)&&/Lot|PO in QC/.test(a.dom.find('qcs-host').textContent));
+    // the real check, its box closed while it still reads: the page must stay
+    for(const again of[false,true]){
+      const c=load('mustafa');await c.go('po','PO-508');let free;c.ctx.__gate=new Promise(r=>{free=r;});c.R('qcdcLoad=async function(){await __gate;return{status:"error",message:"late answer"};}');
+      c.press('QC data check');await tick(3);c.key('Escape');if(again)c.press('QC data check');free();await tick(10);
+      if(again){c.ctx.__gate=new Promise(r=>{free=r;});c.press('Retry');await tick(3);c.key('Escape');free();await tick(10);s.ok('closed during a retry: the page stays',!!c.dom.find('qcs-host')&&!c.dlg());c.press('QC data check');await tick(10);}
+      s.ok('data check closed during its read'+(again?' and opened again: it draws in the new box':': the page stays'),!!c.dom.find('qcs-host')&&/PO-508/.test(c.dom.find('qcs-host').textContent)&&(again?!!c.dlg()&&/late answer|could not|error/i.test(c.dlg().textContent):!c.dlg()&&!/late answer/.test(c.dom.main.textContent)),c.text().slice(0,400));
+    }
   }
 
   s.section('the switch');

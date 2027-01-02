@@ -186,7 +186,7 @@ async function press() {
                  if (/^(Clear|Back)$/.test(nm) && await p.locator('.qcs-dlg [data-qcs-k="1"]').count()) await p.locator('.qcs-dlg [data-qcs-k="1"]').first().click();   // they need a digit to take away
                 const d0 = await sig(p); await q.click(); total++; c.n++; await p.waitForTimeout(80); if ((await sig(p)) === d0) { await p.waitForTimeout(600); if ((await sig(p)) === d0) note(u, s, at, 'dead button "' + nm + '" in the dialog of "' + names[i] + '"'); } } }
             if (!await shut(p)) { note(u, s, at, 'a box stays after Escape: "' + names[i] + '"'); await p.rig.reload(); } }
-        } catch (e) { note(u, s, at, 'stopped ' + a + ' ' + tab + ': ' + e.message.split('\n').slice(0, 3).join(' ').slice(0, 220)); await p.evaluate(() => 0).catch(() => {}); await shut(p).catch(() => {}); }
+        } catch (e) { note(u, s, at, 'stopped ' + a + ' ' + tab + ': ' + e.message.split('\n').slice(0, 3).join(' ').slice(0, 220) + ' | the page: ' + (await text(p).catch(() => '?')).slice(0, 260)); await shut(p).catch(() => {}); }
       } }
     const e = [...new Set(p.rig.errors)]; if (e.length) { cells[u].errors = cells[u].errors || { n: 0 }; note(u, 'errors', at, e.slice(0, 3).join(' || ').slice(0, 400)); } if (p.rig.dialogs.length) { cells[u].errors = cells[u].errors || { n: 0 }; note(u, 'errors', at, 'browser dialog ' + p.rig.dialogs[0]); } await p.rig.ctx.close(); console.log('done ' + u + ' ' + at + ', buttons so far ' + total);
   };

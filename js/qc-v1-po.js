@@ -113,11 +113,13 @@ function _qcspoCutRow(id){
   return out;
 }
 // today's read-only check paints into #qcd-host; here that box sits in a dialog
+// The check reads first and draws later, into #qcd-host, or over the whole page when that is gone. So when its box is closed during the read, the host stays, hidden, until the check is opened again.
 function _qcspoCheck(){
-  const h=qcsEl('div','qcs-classic');h.id='qcd-host';
-  const dlg=qcsDialog({title:'QC data check',wide:true,body:[h]});
+  const old=document.getElementById('qcd-host');if(old)old.parentNode.removeChild(old);
+  const h=qcsEl('div','qcs-classic',qcsEl('p','qcs-ro','Reading…'));h.id='qcd-host';
+  const dlg=qcsDialog({title:'QC data check',wide:true,body:[h],onClose:function(){if(_qcdc.busy){h.hidden=true;document.body.appendChild(h);}}});
   h.addEventListener('click',function(e){if(e.target&&e.target.closest&&e.target.closest('.qcdc-head button'))dlg.close();});   // its own Close button
-  qcdcOpen();
+  qcdcOpen();   // still reading from before: that read draws here
   return dlg;
 }
 
