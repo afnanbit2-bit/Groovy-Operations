@@ -164,7 +164,8 @@ module.exports=async function(){
     s.ok('the test login looks only',a.box('qcsr-n-M').disabled===true&&!a.btn(/^Save count/)&&!a.btn('Fawad'));
   }
   s.section('the file');
-  s.ok('it writes nothing itself and names no other collection',!/runTransaction|setDoc|updateDoc|addDoc|deleteDoc|tx\./.test(src)&&J([...src.matchAll(/collection\(db,'([^']+)'/g)].map(m=>m[1]))==='["stock_transfers","warehouse_receipts"]');
+  s.ok('it writes nothing itself and names no other collection',!/runTransaction|setDoc|updateDoc|addDoc|deleteDoc|tx\./.test(src)&&J([...new Set([...src.matchAll(/collection\(db,'([^']+)'/g)].map(m=>m[1]))])==='["stock_transfers","warehouse_receipts"]');
   s.ok('no em dash, no browser dialog',!/\u2014/.test(src)&&!/\b(alert|confirm|prompt)\(/.test(src));
   return s;
 };
+Object.assign(module.exports,{load,STN,store,STORE});

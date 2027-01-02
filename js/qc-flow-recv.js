@@ -71,19 +71,23 @@ function qcfrVoid(record,by,reason,at){
   return{ok:true,void:{stn:record.stn,of:qcfrKey(record),by:by,reason:reason.trim(),at:at}};
 }
 function _qcfrList(x){return Array.isArray(x)?x:(x&&typeof x==='object'?[x]:[]);}
-// Full answer: {state, count (latest non-void count or null), conflict, counts (how many non-void)}.
+// Full answer: {state, count (latest non-void count or null), conflict, counts (how many non-void), hides (see below)}.
 function qcfrStateInfo(stn,counts,close,voidDoc){
   const id=stn&&stn.id,voids=_qcfrList(voidDoc).filter(function(v){return v.stn===id;}),voided={};
   voids.forEach(function(v){voided[v.of]=true;});
   const live=_qcfrList(counts).filter(function(c){return c&&c.stn===id&&!voided[qcfrKey(c)];}).sort(function(x,y){return x.at-y.at;});
-  if(!live.length)return{state:voids.length?'void':'awaiting',count:null,conflict:false,counts:0};
+  if(!live.length)return{state:voids.length?'void':'awaiting',count:null,conflict:false,counts:0,hides:false};
   const last=live[live.length-1];
   const conflict=live.length>1&&live.some(function(c){return JSON.stringify(c.lines)!==JSON.stringify(last.lines);});
   let state;
   if(!_qcfrDiffers(last))state='received';
   else if(_qcfrList(close).some(function(k){return k.stn===id&&k.of===qcfrKey(last);}))state='closed';
   else{const o=last.lines.some(function(l){return l.counted>l.booked;});state=o&&!last.lines.some(function(l){return l.counted<l.booked;})?'received_over':'received_short';}
-  return{state:state,count:last,conflict:conflict,counts:live.length};
+  // hides: the newest count matches the booking, but an earlier count that still stands was short or over, nobody closed it, and the newest count was not made looking at it (its `after` is the id of the newest count
+  // its page had seen: a count made on a page that was opened before the other one names none, and a deliberate count again names the count it replaces).
+  const ai=last.after?live.map(function(c){return c.id;}).indexOf(last.after):-1;
+  const hides=state==='received'&&live.slice(0,-1).some(function(c,n){return _qcfrDiffers(c)&&n>ai&&!_qcfrList(close).some(function(k){return k.stn===id&&k.of===qcfrKey(c);});});
+  return{state:state,count:last,conflict:conflict,counts:live.length,hides:hides};
 }
 function qcfrState(stn,counts,close,voidDoc){return qcfrStateInfo(stn,counts,close,voidDoc).state;}
 // STNs still waiting: booked and not yet received or closed (awaiting, void, received_short, received_over).

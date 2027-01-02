@@ -6,13 +6,13 @@
    Urdu is copied from the approved design and has NOT been checked by a reader of Urdu yet. */
 const QCSR_MAX=200,QCSR_PAGE=15,QCSR_KEY='grvy_qcsr_draft_';
 const QCSR_SIZES=Object.freeze(['XS','S','M','L','XL','2XL','3XL']);
-let _qcsr={u:'',view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:0};
+let _qcsr={u:'',view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:0,note:null};
 
 function qcsrOn(){
   const u=_qcsUser();
   return!!u&&typeof _qcrwOn==='function'&&_qcrwOn(u)===true&&(qcfrCanCount(u)||qcfRoleOf(u)==='viewer');   // the writer's own switch: it knows the fulfilment login, which is not on the QC list
 }
-function _qcsrFresh(){const u=_qcsUser();if(_qcsr.u!==u)_qcsr={u:u,view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:_qcsr.seq+1};}
+function _qcsrFresh(){const u=_qcsUser();if(_qcsr.u!==u)_qcsr={u:u,view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:_qcsr.seq+1,note:null};}
 
 /* ── inside the Receive stock section ── */
 // Today's Receive stock stays one tap away for everybody who has it, and stays the first view for the people it is switched on for.
@@ -57,6 +57,21 @@ async function qcsrRead(){
     return{ok:false,denied:!!notes&&!!e&&e.code==='permission-denied',error:(notes?'The counts of the arrivals':'The stock transfers')+' could not be read.'+(_qcsOffline()?' There is no connection.':'')};
   }
 }
+// One note by its number, with its counts: for a note older than the newest ones read, or one the list leaves out. -> {ok:true, row} | {ok:true, row:null} (no such booked note) | {ok:false, error}
+async function qcsrReadOne(id){
+  if(!/^STN-[0-9]{1,9}$/.test(String(id)))return{ok:true,row:null};
+  try{
+    const s=await _whrWait(getDoc(doc(db,'stock_transfers',id)),20000);
+    if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');
+    if(!s.exists())return{ok:true,row:null};
+    const x=Object.assign({},s.data(),{id:id});
+    if(x.status!=='booked'||!Array.isArray(x.items))return{ok:true,row:null};
+    const q=await _whrWait(getDocs(query(collection(db,'warehouse_receipts'),where('poRef','==',id),limit(60))),20000);
+    if(q.metadata&&q.metadata.fromCache)throw new Error('no connection');
+    const recs=q.docs.map(function(d){return Object.assign({},d.data(),{id:d.id});});
+    return{ok:true,row:Object.assign({},x,{i:qcrwStateOf(x,recs)})};
+  }catch(e){return{ok:false,error:'The note '+id+' could not be read.'+(_qcsOffline()?' There is no connection.':'')};}
+}
 async function _qcsrLoad(){
   const S=_qcsr,n=++S.seq;S.busy=true;S.err='';_qcsrDraw();
   const r=await qcsrRead(),err=r.ok?'':r.error;
@@ -87,7 +102,7 @@ function _qcsrDiffText(c){   // "2 short" | "1 over" | "2 short and 1 over"
   let sh=0,ov=0;c.lines.forEach(function(l){const d=l.counted-l.booked;if(d<0)sh-=d;else ov+=d;});
   return[sh?sh+' short':'',ov?ov+' over':''].filter(Boolean).join(' and ');
 }
-function qcsrReason(c){return String(c.reason||'').replace(/\s*\[emp [^\]]*\]$/,'');}   // without the person's tag
+function qcsrReason(c){return String(c.reason||'').replace(/\s*\[emp [^\]]*\]$/,'').replace(/\s*\[after [^\]]*\]$/,'');}   // without the person's tag
 function qcsrWho(c){return c.countedBy+(c.byName&&c.byName!==c.countedBy?', saved by '+c.byName:'');}
 
 /* ── drawing ── */
@@ -100,7 +115,7 @@ function _qcsrDraw(){
   if(id){const f=document.getElementById(id);if(f)f.focus({preventScroll:true});}
 }
 function _qcsrGo(id){
-  _qcsr.stn=id;_qcsr.again='';_qcsr.clear=false;_qcsrDraw();
+  _qcsr.stn=id;_qcsr.again='';_qcsr.clear=false;if(!_qcsr.note||_qcsr.note.id!==id)_qcsr.note=null;_qcsrDraw();
   const m=document.getElementById('main-content');if(m)m.scrollTop=0;
   const t=document.getElementById('qcsr');if(t&&t.scrollIntoView)t.scrollIntoView({block:'start'});
 }
@@ -150,7 +165,7 @@ function _qcsrOff(i){return i.state==='received_short'||i.state==='received_over
 function _qcsrRow(x){
   const i=x.i,st=QCSR_STATE[i.state],wait=_qcsrWaits(i);
   const pcs=qcfrCount(x,{}).booked,when=_qcsrWhen(x.ts);
-  const more=wait?'':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
+  const more=wait?'':i.hides?'Newest count matched, an earlier one did not: the QC manager looks at it. ':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
   return qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),
     text:[(x.productCode||x.poName||'')+(x.productCode||x.poName?'. ':'')+_qcsrPcs(pcs)+' booked'+(x.by?' by '+x.by:'')+(when?', '+when:'')+'. '+more,qcsBadge(st[0],st[1])],
     btn:wait?qcsBtn('Receive',{ur:'وصول کریں',big:true,label:'Receive '+x.id,on:function(){_qcsrGo(x.id);}}):qcsBtn('Look',{kind:'outline',big:true,label:'Look at '+x.id,on:function(){_qcsrGo(x.id);}})});
@@ -190,6 +205,7 @@ function _qcsrCount(host,id){
   const back=function(){return qcsBtn('Back to the list',{kind:'outline',big:true,on:function(){_qcsrGo('');}});};
   host.appendChild(qcsHead('Count the arrival','آمد کی گنتی'));
   if(!_qcsrGate(host)){host.appendChild(qcsAct(back()));return;}
+  if(_qcsr.note&&_qcsr.note.id===id)host.appendChild(qcsAlert('warn','Not saved',_qcsr.note.text));   // the refusal of the last save: the page was read again and shows what is on file now
   const stn=_qcsrStn(id);
   if(!stn){host.appendChild(qcsAlert('warn',id+' is not among the booked notes','It may have been changed by Packing. Go back and read the list again.'));host.appendChild(qcsAct(back()));return;}
   const again=_qcsrOff(stn.i)&&qcsCanSave();
@@ -265,11 +281,11 @@ function _qcsrCount(host,id){
     keep();
     await qcsSave({btn:btn,key:'recv:'+id,label:'To save the count of '+id,
       check:{kind:'arrival',stn:id,id:cid},
-      run:function(pin){const o={opId:cid,pin:pin};if(d.w)o.counter=d.w;return qcsrSure(qcrwCount(id,c.counts,d.r.trim(),o));},
+      run:function(pin){const o={opId:cid,pin:pin,seen:stn.i.records.map(function(r){return r.id;})};if(d.w)o.counter=d.w;return qcsrSure(qcrwCount(id,c.counts,d.r.trim(),o));},
       toast:id+(chk.result.exact?' received.':' counted. It waits for the QC manager.'),
       done:function(){_qcsrKeep(id,null);_qcsr.again='';_qcsr.rows=null;_qcsrLoad();},   // the old state is not shown again
 
-      fail:function(r){if(r.gone){delete d.op;keep();}if(r.code==='refused')_qcsrLoad();}});
+      fail:function(r){if(r.gone){delete d.op;keep();}if(r.code==='refused'){_qcsr.note={id:id,text:String(r.error||'')};_qcsrLoad();}}});
   }
   paint();
 }
@@ -289,7 +305,8 @@ function _qcsrDone(host,stn,i){
     body:[qcsTable([{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'b',label:'Booked',num:true},{k:'n',label:'Counted',num:true}],c.lines.map(function(l){return{a:l.a||stn.poName||'',z:l.z,b:String(l.booked),n:String(l.counted),_bad:l.booked!==l.counted};})),
       why?qcsEl('p','qcs-rgap','Reason: '+why):null]}));
   const waits=_qcsrOff(i);
-  host.appendChild(qcsEl('div','qcs-rgap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it. Until then you can count it again.')
+  if(i.hides)host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('warn','An earlier count was different','The newest count matches, but an earlier count of this note was short or over and nobody closed it. The QC manager looks at it and may take the newest count back.')));
+  else host.appendChild(qcsEl('div','qcs-rgap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it. Until then you can count it again.')
     :qcsAlert('ok',i.state==='closed'?'Closed, '+_qcsrDiffText(c):'Received: the counts matched',i.state==='closed'&&z?'By '+(z.byName||z.by)+', '+_qcsrWhen(z.at)+'. Reason: '+z.reason:'Nothing more to do here.')));
   if(i.conflict)host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('warn','Counted '+i.counts+' times, with different numbers','The newest count is shown, and it is the one that stands.')));
 }

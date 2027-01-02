@@ -7,6 +7,8 @@ const {makeStore,clone}=require('./qc-m0-fs.js');
 const {CLOCK}=require('./qc-m0-kit.js');
 const {buildSeed,PEOPLE}=require('./e2e-qc/screens-seed.js');
 const CK=require('./qc-v1-checker.test.js');
+const RV=require('./qc-v1-receive.test.js');
+const FILES=['js/qc-datacheck.js','js/receive-core.js','js/qc-flow-recv.js','js/qc-recv-write.js','js/qc-v1-manager.js','js/qc-v1-packing.js','js/qc-v1-po.js','js/receive-stock.js','js/qc-v1-receive.js'];
 const J=JSON.stringify,ROOT=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const {tick,until}=CK.T;
 const segBtn=(P,lab,t)=>{const g=P.dom.all(P.dom.body,x=>x.getAttribute&&x.getAttribute('aria-label')===lab);return g.map(x=>x.children.find(b=>b.textContent===t));};
@@ -47,6 +49,65 @@ module.exports=async function(){
     Q.press('Save all sizes');await tick(20);if(Q.box())await Q.pin('Haris');else await Q.done();
     s.ok('B1 the reverse: Save all sizes after a lost single save writes nothing',D2().length===m,'rows '+D2().length+' wanted '+m);
   },'B1');
+
+  s.section('B2: a count the page did not see is never hidden by, or hiding, another');
+  await R(async()=>{
+    // (a1) two pages on one transfer: PC 1 saves 4+4 of 6+4 with a reason, PC 2 (opened before) then saves 6+4
+    const S=RV.store(),A=RV.load('umair','fulfillment',{S}),B=RV.load('umair','fulfillment',{S});
+    await A.open();await B.open();await B.press('Receive STN-141');
+    await A.count('STN-141',{M:4,L:4});A.fill('qcsr-why','two pieces short in each');await A.save();
+    B.fill('qcsr-n-M',6);B.fill('qcsr-n-L',4);await B.save();
+    s.ok('B2a the page opened earlier cannot save a matching count over a short one',A.recs().length===1,'receipts '+A.recs().length);
+    s.ok('B2a and it says why, in plain words',/was counted on another page after you opened this one/.test(B.text())&&/Nothing was saved/.test(B.text()),B.text().slice(0,400));
+    // (a2) a conflict already on file (made before this rule): the manager's list shows it, with Count again
+    const S2=RV.store(),W=RV.load('umair','fulfillment',{S:S2});
+    await W.open();await W.count('STN-141',{M:4,L:4});W.fill('qcsr-why','two pieces short in each');await W.save();
+    W.ctx.__x=1;const r=await W.R("qcrwCount('STN-141',{M:6,L:4},'',{counter:'Umair'})");
+    s.ok('B2a2 (setup) a writer called without seen still saves, as before',r.ok===true&&W.recs().length===2,JSON.stringify(r).slice(0,200));
+    const st=JSON.parse(W.R("JSON.stringify(qcrwStateOf("+JSON.stringify(RV.STN(141))+","+JSON.stringify(W.recs())+"))")||'{}');
+    s.ok('B2a2 the state alone says received, and that an earlier short count is hidden under it',st.state==='received'&&st.hides===true,JSON.stringify([st.state,st.hides]));
+    // the manager's list, read by the REAL reader
+    const F=fresh(),O=await page(F,'afnan',{files:FILES}),M=await page(F,'shahmeer',{files:FILES}),stns=F.colKeys('stock_transfers').map(k=>k.split('/')[1]);
+    O.R('globalThis.serverTimestamp=function(){return{__ts:true,ms:Date.now()};}');
+    const cnt=async(id,d,why,seen)=>{const t0=F.get('stock_transfers/'+id),c={};t0.items.forEach((i,n)=>{c[i.size]=(c[i.size]||0)+i.qty+(n?0:d);});O.ctx.__c=c;const o={counter:'Umair'};if(seen)o.seen=seen;O.ctx.__o=o;const r=await O.R('qcrwCount('+JSON.stringify(id)+',__c,'+JSON.stringify(why||'')+',__o)');return r;};
+    M.why=x=>M.type(M.dom.all(M.dom.body,n=>n.tagName==='TEXTAREA'||(n.tagName==='INPUT'&&n.type!=='search')).slice(-1)[0],x);
+    const [X,Y]=stns;
+    let r1=await cnt(X,-2,'two not in the carton'),r2=await cnt(X,0,'');
+    s.ok('B2a3 (setup) X: short, then matching, saved without the guard',r1.ok&&r2.ok);
+    const go=async P=>{await P.go('mg-short');P.R('qcsmaArrivals(true)');await until(()=>!P.R('qcsmaArrivals().busy'),'the arrivals');P.R('qcsRepaint(true)');};
+    await go(M);
+    s.ok('B2a3 the manager\'s list shows X with Count again, though its newest count matched',M.btns('Count '+X+' again').length===1,M.text().slice(-700));
+    M.press('Count '+X+' again');M.why('the first count was right');M.press('Take the count back');await tick(20);await M.done();
+    const vd=F.get('stock_transfers/'+X).recvVoid||{};
+    s.ok('B2a3 Count again takes the newest count back, and the short one stands again',Object.keys(vd).length===1&&vd[r2.id]&&!vd[r1.id],JSON.stringify(Object.keys(vd)));
+    await go(M);
+    s.ok('B2a3 then it is listed as a short arrival to close',M.btns('Close short '+X).length===1,M.text().slice(-500));
+    // (b) a matching count saved by mistake: found by its number
+    const r3=await cnt(Y,0,'');
+    await go(M);
+    s.ok('B2b Y is counted and matches: it is not in the table',r3.ok&&M.btns('Count '+Y+' again').length===0);
+    M.type(M.id('qcsma-find'),Y);
+    s.ok('B2b typing its number shows it, with Count again',M.btns('Count '+Y+' again').length===1,M.text().slice(-500));
+    M.press('Count '+Y+' again');M.why('a shortage was found later');M.press('Take the count back');await tick(20);await M.done();
+    s.ok('B2b the matching count is taken back',Object.keys(F.get('stock_transfers/'+Y).recvVoid||{}).length===1);
+    // the guard with seen: the count that is on file has been seen
+    const r4=await cnt(Y,-1,'one missing',[]),r5=await cnt(Y,-1,'one missing',[r3.id]);
+    s.ok('B2 the writer: a count with a seen list that lacks a count on file is refused; one that lists it is saved',!r4.ok&&r4.code==='refused'&&/counted on another page/.test(r4.error)&&r5.ok,JSON.stringify([r4.code,r5.ok]));
+  },'B2');
+  s.section('B6: a count that commits just after the manager\'s close does not replace the closed result');
+  await R(async()=>{
+    const F=fresh(),O=await page(F,'afnan',{files:FILES}),M=await page(F,'shahmeer',{files:FILES});
+    O.R('globalThis.serverTimestamp=function(){return{__ts:true,ms:Date.now()};}');
+    const X=F.colKeys('stock_transfers')[0].split('/')[1],t0=F.get('stock_transfers/'+X),cs=d=>{const c={};t0.items.forEach((i,n)=>{c[i.size]=(c[i.size]||0)+i.qty+(n?0:d);});return c;};
+    O.ctx.__c=cs(-2);const r1=await O.R("qcrwCount("+JSON.stringify(X)+",__c,'two not in the carton',{counter:'Umair'})");
+    // the close lands between the writer's read and its transaction
+    O.ctx.__close=()=>M.R('qcrwClose('+JSON.stringify(X)+','+JSON.stringify(r1.id)+",'searched twice','lost_in_line',{})");
+    O.R("__rt=runTransaction;runTransaction=async function(d,f){runTransaction=__rt;const c=await __close();if(!c.ok)throw new Error('close: '+JSON.stringify(c));return __rt(d,f);};");
+    O.ctx.__c=cs(-1);const r2=await O.R("qcrwCount("+JSON.stringify(X)+",__c,'one missing',{counter:'Umair'})");
+    const recs=F.colKeys('warehouse_receipts').filter(k=>F.get(k).poRef===X),st=JSON.parse(O.R("JSON.stringify(qcrwStateOf("+JSON.stringify(Object.assign({id:X},F.get('stock_transfers/'+X)))+","+JSON.stringify(recs.map(k=>Object.assign({id:k.split('/')[1]},F.get(k))))+").state)"));
+    s.ok('B6 the late count is refused, in plain words, and nothing is written',r1.ok&&!r2.ok&&r2.code==='refused'&&/closed by the QC manager while you were counting/.test(r2.error)&&recs.length===1,JSON.stringify([r2.code,r2.error,recs.length]));
+    s.ok('B6 the transfer stays closed',st==='closed',st);
+  },'B6');
 
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;

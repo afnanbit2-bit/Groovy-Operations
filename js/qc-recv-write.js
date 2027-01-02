@@ -96,7 +96,7 @@ function _qcrwRecord(stn,r){
   const art=String(stn.productCode||'');
   parse(r.lines).forEach(function(l){if(art&&String(l.a).trim().toLowerCase()!==art.trim().toLowerCase())return;counts[l.z]=(counts[l.z]||0)+l.s+l.t;});
   const c=qcfrCount(stn,counts);
-  return{stn:stn.id,lines:c.lines.map(function(l){return{a:art,z:l.size,booked:l.booked,counted:l.counted};}),reason:typeof r.note==='string'?r.note:'',by:r.id,at:_qcrwMs(r.at),id:r.id,countedBy:r.countedBy,byName:r.byName};
+  return{stn:stn.id,lines:c.lines.map(function(l){return{a:art,z:l.size,booked:l.booked,counted:l.counted};}),reason:typeof r.note==='string'?r.note:'',after:(/\[after ([A-Za-z0-9_-]{3,90})\]/.exec(typeof r.note==='string'?r.note:'')||[])[1]||'',by:r.id,at:_qcrwMs(r.at),id:r.id,countedBy:r.countedBy,byName:r.byName};
 }
 // The state of one STN from what the database holds: stn = the transfer document (with recvClose / recvVoid), receipts = its warehouse_receipts. -> qcfrStateInfo's answer + {records}.
 function qcrwStateOf(stn,receipts){
@@ -129,6 +129,14 @@ async function qcrwCount(stnId,counts,reason,opts){
   const b=qcfrBuildCount(rd.stn,counts,reason,a.u,g.now);
   if(!b.ok)return _qcrwFail('invalid',b.error);
   const st=qcrwStateOf(rd.stn,rd.receipts);
+  // The page that counts says which counts it saw (opts.seen = their ids). A count it did not see is on file: a count made now would hide it or be hidden by it. Nothing is saved; the page reads again. (Review 8, B2.)
+  if(Array.isArray(o.seen)){
+    const mine=typeof o.opId==='string'?o.opId:'',seen=o.seen.map(String),other=st.records.filter(function(r){return r.id!==mine&&seen.indexOf(r.id)<0;}).sort(function(x,y){return(x.at||0)-(y.at||0);});
+    if(other.length){
+      const c=other[other.length-1],diff=c.lines.reduce(function(a,l){return a+(l.counted-l.booked);},0);
+      return _qcrwFail('refused','Transfer '+stnId+' was counted on another page after you opened this one ('+(c.byName||c.countedBy||'someone')+', '+c.lines.reduce(function(a,l){return a+l.counted;},0)+' of '+c.lines.reduce(function(a,l){return a+l.booked;},0)+' pieces'+(diff?', '+(diff<0?'short':'over'):', matched')+'). Nothing was saved. Read the list again and look at that count first.');
+    }
+  }
   if(st.state==='received')return _qcrwFail('refused','Transfer '+stnId+' was already counted and matched what was booked. Nothing to count again.');
   if(st.state==='closed')return _qcrwFail('refused','Transfer '+stnId+' is already closed. It cannot be counted again.');
   const art=String(rd.stn.productCode||'').trim();
@@ -142,7 +150,10 @@ async function qcrwCount(stnId,counts,reason,opts){
   if(bad)return _qcrwFail('invalid','Size '+bad.size+': a count line holds 1 to '+QCRW_MAX_QTY+' pieces.');
   if(lines.length<1||total<1)return _qcrwFail('invalid','Nothing was counted. Enter at least 1 piece; if nothing arrived, tell the QC manager.');
   lines.sort();
-  const tag=w.tag||'';
+  // the newest count this page had seen is written into the note, so a later read can tell a count made on purpose over it from one made without seeing it
+  let after='';
+  if(Array.isArray(o.seen)){const sn=st.records.filter(function(r){return o.seen.map(String).indexOf(r.id)>-1;}).sort(function(x,y){return(x.at||0)-(y.at||0);}).pop();if(sn)after='[after '+sn.id+']';}
+  const tag=[after,w.tag||''].filter(Boolean).join(' ');
   const note=((b.record.reason||'')+(b.record.reason&&tag?' ':'')+tag).slice(0,299);
   const id=typeof o.opId==='string'&&o.opId?o.opId:'QCR-'+stnId+'-'+g.now+'-'+_qcrwRand();
   if(!QCRW_ID_RE.test(id))return _qcrwFail('invalid','The count id is not usable.');
@@ -155,11 +166,16 @@ async function qcrwCount(stnId,counts,reason,opts){
       already=false;
       const ex=await tx.get(ref);
       if(ex&&ex.exists()){already=true;return;}
+      // The transfer is read INSIDE the transaction: a manager's close that committed after the read above makes this count refuse (and a close that commits meanwhile makes it run again). (Review 8, B6.)
+      const sn=await tx.get(doc(db,QCRW_STNS,stnId)),sd=sn&&sn.exists()?sn.data()||{}:null;
+      if(!sd)throw _qcrwErr('missing','Transfer '+stnId+' does not exist.');
+      const vd=sd.recvVoid&&typeof sd.recvVoid==='object'?sd.recvVoid:{};
+      if(sd.recvClose&&typeof sd.recvClose==='object'&&Object.keys(sd.recvClose).some(function(k){return!vd[k];}))throw _qcrwErr('refused','Transfer '+stnId+' was closed by the QC manager while you were counting. It cannot be counted again. Nothing was saved.');
       tx.set(ref,{uid:uid,byName:String(w.byName||a.name||a.u).slice(0,60),at:serverTimestamp(),countedBy:counter,lines:lines,total:total,note:note,poRef:stnId,edits:[]});
     });
     if(already)return{ok:true,already:true,id:id,stn:stnId};
     return{ok:true,id:id,stn:stnId,total:total,lines:lines,result:b.result,state:b.result.exact?'received':(b.result.over&&!b.result.short?'received_over':'received_short')};
-  }catch(e){return _qcrwFromError(e);}
+  }catch(e){return e&&e.qcrwRefusal?_qcrwFail(e.qcrwRefusal.code,e.qcrwRefusal.error):_qcrwFromError(e);}
 }
 
 // The shared part of close and void: the STN, the count and its state; the close / void is refused when it does not fit. -> {ok, stn, rec, st} | a failure.
