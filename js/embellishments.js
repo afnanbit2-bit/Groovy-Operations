@@ -254,9 +254,6 @@ const DEFECT_CATS=[
   {cat:'Material / Garment',  nameUr:'کپڑے کا مسئلہ',    types:['Stain','Ink mark','Oil mark','Heat mark','Burn mark','Fabric damage','Shade issue','Dust mark','Distortion/stretching','White material quality issue']}
 ];
 
-// The room hygiene check and its policy live in qc_reports too (js/qc-v1-hygiene.js): they are not printing QC reports.
-function _embNotRoomDoc(d){return!/^hyg-/.test(d.id)&&!/^hygiene/.test(String((d.data()||{}).kind||''));}
-
 // ── Data loader ───────────────────────────────────────────────────────
 async function loadPrintingData(){
   if(printingDataLoaded)return;
@@ -278,7 +275,7 @@ async function loadPrintingData(){
     { const allJobs = jobSnap.docs.map(d=>({...d.data(),_id:d.id}));
       allPrintingJobs = allJobs.filter(j=>j.cancelled!==true);
       allCancelledPrintingJobs = allJobs.filter(j=>j.cancelled===true); }
-    allQCReports     = qcSnap.docs.filter(_embNotRoomDoc).map(d=>({...d.data(),_id:d.id}));
+    allQCReports     = qcSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allPrintBilling  = bilSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allSLAEvents     = slaSnap.docs.map(d=>({...d.data(),_id:d.id}));
     allCommNotes     = comSnap.docs.map(d=>({...d.data(),_id:d.id}));

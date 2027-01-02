@@ -86,6 +86,21 @@ module.exports=async function(){
     s.eq('before the start nothing is missed',jr(a,'qchygMissedDays("2027-01-02",{},'+J(P)+','+at(2027,1,2,15,0)+')'),[]);
   }
 
+  s.section('public holidays');
+  {
+    const hd=jr(a,'qchygHolidayDays({holidays:[{date:"2027-01-06",name:"x"},{date:"2027-01-06"},{date:"bad"},null,{name:"no date"},{date:"2027-01-08"}]})');
+    s.eq('valid dates only, once each, sorted',hd,['2027-01-06','2027-01-08']);
+    s.eq('nothing readable gives no days',jr(a,'qchygHolidayDays(null)').concat(jr(a,'qchygHolidayDays({holidays:"x"})')),[]);
+    const P={items:[],dueTime:'10:00',on:true},H=['2027-01-06'],st=(day,now,h)=>jr(a,'qchygDayState('+J(day)+',null,'+J(P)+','+now+','+J(h)+')').st;
+    s.eq('a listed holiday is a rest day, not missed',st('2027-01-06',at(2027,1,7,9,0),H),'rest');
+    s.eq('the same day without the list is missed',st('2027-01-06',at(2027,1,7,9,0),[]),'missed');
+    const now=at(2027,1,8,11,0);
+    s.eq('missed days skip the holiday',jr(a,'qchygMissedDays("2027-01-08",{},'+J(P)+','+now+','+J(H)+')'),['2027-01-04','2027-01-05','2027-01-07','2027-01-08']);
+    s.ok('the week rows leave the holiday out',!jr(a,'qchygWeekRows("2027-01-08",{},'+J(P)+','+now+','+J(H)+')').some(r=>r.day==='2027-01-06'));
+    const all={};jr(a,'qchygPolicyDefault()').items.forEach(i=>{all[i.id]={ok:true};});
+    s.ok('no report on a holiday',/rest day/.test(jr(a,'qchygBuildReport(qchygPolicyDefault(),'+J(all)+','+J(mgr)+','+at(2027,1,6,9,0)+',"x",'+J(H)+')').error));
+  }
+
   s.section('the answers and the report');
   {
     const items=[{id:'a',label:'Floor swept'},{id:'b',label:'Bins emptied'}],chk2=x=>jr(a,'qchygAnswersCheck('+J(items)+','+J(x)+')');
@@ -98,7 +113,7 @@ module.exports=async function(){
     const pol=jr(a,'qchygPolicyDefault()'),all={};pol.items.forEach(i=>{all[i.id]={ok:true};});
     const b=(u,now,p,ans)=>jr(a,'qchygBuildReport('+J(p||pol)+','+J(ans||all)+','+J(u)+','+now+',"Made Up")');
     const r=b(mgr,at(2027,1,5,9,40));
-    s.eq('the stored shape, on time',[r.id,Object.keys(r.doc).sort(),r.doc.kind,r.doc.day,r.doc.byRole,r.doc.late,r.doc.at===r.doc.createdAt],['hyg-2027-01-05',['at','by','byRole','createdAt','day','items','kind','late'],'hygiene','2027-01-05','qc_manager',false,true]);
+    s.eq('the stored shape, on time (id = the day)',[r.id,Object.keys(r.doc).sort(),r.doc.kind,r.doc.day,r.doc.byRole,r.doc.late,r.doc.at===r.doc.createdAt],['2027-01-05',['at','by','byRole','createdAt','day','items','kind','late'],'hygiene','2027-01-05','qc_manager',false,true]);
     s.ok('an item has id, label, ok, note, photo',Object.keys(r.doc.items[0]).sort().join()==='id,label,note,ok,photo');
     s.eq('after the due time it is marked late',b(mgr,at(2027,1,5,10,5)).doc.late,true);
     s.ok('the owner, ops manager, checker, station and packing cannot submit',[own,ops,chk,stn,pk].every(u=>b(u,at(2027,1,5,9,0)).code==='forbidden'));
@@ -107,19 +122,9 @@ module.exports=async function(){
     s.ok('an incomplete answer is refused',b(mgr,at(2027,1,5,9,0),null,{}).code==='refused');
     const pd=(u,p)=>jr(a,'qchygPolicyDoc('+J(p)+','+J(u)+','+at(2027,1,5,9,0)+')');
     const ok=pd(own,pol);
-    s.eq('the policy shape',[ok.id,Object.keys(ok.doc).sort(),ok.doc.kind],['hyg-policy',['dueTime','items','kind','on','updatedAt','updatedBy'],'hygiene-policy']);
+    s.eq('the policy shape (id policy)',[ok.id,Object.keys(ok.doc).sort(),ok.doc.kind],['policy',['dueTime','items','kind','on','updatedAt','updatedBy'],'hygiene-policy']);
     s.ok('ops manager saves, QC manager and floor do not',pd(ops,pol).ok&&[mgr,chk,stn,pk,vw].every(u=>pd(u,pol).code==='forbidden'));
     s.ok('an invalid policy is refused',pd(own,{items:[],dueTime:'10:00',on:true}).code==='refused');
-  }
-
-  s.section('the printing QC list leaves these documents out');
-  {
-    const e=read('js/embellishments.js'),m=/function _embNotRoomDoc\(d\)\{[^\n]*\}/.exec(e);
-    s.ok('the filter exists and the loader uses it',!!m&&/qcSnap\.docs\.filter\(_embNotRoomDoc\)\.map/.test(e));
-    const f=vm.runInNewContext('('+m[0].replace(/^function _embNotRoomDoc/,'function')+')');
-    const d=(id,k)=>({id,data:()=>k===undefined?{}:{kind:k}});
-    s.ok('a day report, the policy and any hygiene kind are skipped',!f(d('hyg-2027-01-05','hygiene'))&&!f(d('hyg-policy','hygiene-policy'))&&!f(d('zzz','hygiene'))&&!f(d('hyg-x')));
-    s.ok('a printing QC report stays',f(d('final_abc'))&&f(d('qc_1','final_qc')));
   }
 
   s.section('the screens, on a fake Firestore');
@@ -129,7 +134,7 @@ module.exports=async function(){
     await m.go('mg-hyg');await M.T.until(()=>/Floor swept and mopped/.test(m.text()),'the list');
     let t=m.text();
     s.ok('the title, the due time, the Due badge and the seven items',/Hygiene check/.test(t)&&/Today, 10:00/.test(t)&&/Due/.test(t)&&/Ventilation and windows/.test(t)&&/Submit today's check/.test(t),t.slice(0,300));
-    s.ok('reads were one document at a time: the policy and 7 days',m.reads.length===8&&m.reads[0]==='qc_reports/hyg-policy',m.reads.join());
+    s.ok('reads were one document at a time: the policy, 7 days and the holiday list',m.reads.length===9&&m.reads[0]==='qc_hygiene/policy'&&m.reads[8]==='hrm_public/holidays'&&m.reads.slice(1,8).every(r=>/^qc_hygiene\/\d{4}-\d{2}-\d{2}$/.test(r)),m.reads.join());
     m.press(SUB);await tick(10);
     s.ok('nothing answered: the error says so and nothing is written',/Answer every item/.test(m.text())&&!m.log.length);
     const ok=m.btns('Ok');s.ok('an Ok and a Not ok button for every item',ok.length===7&&m.btns('Not ok').length===7);
@@ -139,13 +144,13 @@ module.exports=async function(){
     s.ok('not ok without a note: refused, nothing written',/write a note/.test(m.text())&&!m.log.length,m.text().slice(0,400));
     const ta=m.dom.all(m.dom.body,n=>n.tagName==='TEXTAREA')[0];ta.value='Mop marks and dust near the door';m.dom.dispatch(ta,'input');
     m.press(SUB);await M.T.until(()=>m.log.length>0,'the save');await tick(20);
-    const rec=store['qc_reports/hyg-2027-01-05'];
-    s.ok('saved under hyg-<day>, not late, with the note',!!rec&&rec.kind==='hygiene'&&rec.late===false&&rec.byRole==='qc_manager'&&rec.items.length===7&&rec.items[0].ok===false&&rec.items[0].note==='Mop marks and dust near the door'&&!/^qc_reports\/(?!hyg-)/.test(m.log[0][1]),J(rec));
+    const rec=store['qc_hygiene/2027-01-05'];
+    s.ok('saved in qc_hygiene under the day, not late, with the note',!!rec&&rec.kind==='hygiene'&&rec.late===false&&rec.byRole==='qc_manager'&&rec.items.length===7&&rec.items[0].ok===false&&rec.items[0].note==='Mop marks and dust near the door'&&m.log[0][1]==='qc_hygiene/2027-01-05',J(rec));
     s.ok('the screen now shows Done 09:00 and no form',/Done 09:00/.test(m.text())&&!m.btns(SUB).length,m.text().slice(0,300));
     const re=load(mgr,{store});await re.go('mg-hyg');await M.T.until(()=>/Done 09:00/.test(re.text()),'the reload');
     s.ok('after a reload the result is still there, with the note and the week row',/Mop marks and dust near the door/.test(re.text())&&/Floor swept and mopped/.test(re.text())&&/Done 09:00/.test(re.text()));
     const again=await re.R('qchygSubmit({})');
-    s.ok('a second report for the day is refused, never written over',again.ok===false&&JSON.stringify(store['qc_reports/hyg-2027-01-05'])===JSON.stringify(rec),J(again));
+    s.ok('a second report for the day is refused, never written over',again.ok===false&&JSON.stringify(store['qc_hygiene/2027-01-05'])===JSON.stringify(rec),J(again));
   }
   {
     const late=load(mgr,{now:at(2027,1,5,10,30)});
@@ -153,7 +158,7 @@ module.exports=async function(){
     s.ok('after the due time: Missed, and it says it can still go in as late',/Missed/.test(late.text())&&/marked late/.test(late.text()));
     for(let i=0;i<7;i++)late.press('Ok',i);
     late.press(SUB);await M.T.until(()=>late.log.length>0,'the save');
-    s.eq('late report',late.store['qc_reports/hyg-2027-01-05'].late,true);
+    s.eq('late report',late.store['qc_hygiene/2027-01-05'].late,true);
   }
   {
     const v=load(ops);await v.go('mg-hyg');await M.T.until(()=>/Floor swept/.test(v.text()),'the list');
@@ -166,16 +171,18 @@ module.exports=async function(){
   {
     const h=load(mgr,{now:at(2027,1,7,11,0)});await h.go('mg-home');await M.T.until(()=>/Hygiene checks missed/.test(h.text())&&!/Hygiene checks missed…/.test(h.text()),'the tile');
     s.ok('Needs you: Mon, Tue, Wed and today after 10:00 are missed',/Hygiene checks missed4/.test(h.text())&&/Missed: Mon 4 Jan, Tue 5 Jan, Wed 6 Jan, Thu 7 Jan/.test(h.text()),h.text().slice(0,700));
+    const hh=load(mgr,{now:at(2027,1,7,11,0),store:{'hrm_public/holidays':{holidays:[{date:'2027-01-06',name:'Made up day'}]}}});await hh.go('mg-home');await M.T.until(()=>/Hygiene checks missed/.test(hh.text())&&!/Hygiene checks missed…/.test(hh.text()),'the tile');
+    s.ok('a public holiday is not a missed day',/Hygiene checks missed3/.test(hh.text())&&/Missed: Mon 4 Jan, Tue 5 Jan, Thu 7 Jan\./.test(hh.text()),hh.text().slice(0,700));
     const w=load(mgr,{now:at(2027,1,7,11,0)});await w.go('mg-hyg');await M.T.until(()=>/Floor swept/.test(w.text()),'the list');
     s.ok('the week table shows them as Missed',(w.text().match(/Missed/g)||[]).length>=5&&/not checked/.test(w.text()));
     const sun=load(mgr,{now:at(2027,1,10,12,0)});await sun.go('mg-hyg');await M.T.until(()=>/rest day/.test(sun.text()),'Sunday');
     s.ok('Sunday: a rest day, nothing due, no form',!sun.btns(SUB).length&&!/Hygiene checks missed5/.test(sun.text()));
-    const off=load(mgr,{now:at(2027,1,7,11,0),store:{'qc_reports/hyg-policy':{kind:'hygiene-policy',items:[{id:'a',label:'Floor swept',ur:''}],dueTime:'10:00',on:false,updatedBy:'x',updatedAt:1}}});
+    const off=load(mgr,{now:at(2027,1,7,11,0),store:{'qc_hygiene/policy':{kind:'hygiene-policy',items:[{id:'a',label:'Floor swept',ur:''}],dueTime:'10:00',on:false,updatedBy:'x',updatedAt:1}}});
     await off.go('mg-home');await M.T.until(()=>/Hygiene check/.test(off.text())&&!/…/.test(off.text().slice(off.text().indexOf('Room'))),'the tile');
     s.ok('policy off: the tile says Switched off, nothing is missed',/Hygiene checkSwitched off/.test(off.text())&&!/Missed:/.test(off.text()),off.text().slice(0,600));
     await off.go('mg-hyg');await M.T.until(()=>/switched off/.test(off.text()),'the alert');
     s.ok('policy off: the alert, no form',/The hygiene check is switched off/.test(off.text())&&!off.btns(SUB).length);
-    const bad=load(mgr,{store:{'qc_reports/hyg-policy':{kind:'hygiene-policy',items:[],dueTime:'10:00',on:true}}});await bad.go('mg-hyg');await M.T.until(()=>/Not read/.test(bad.text()),'the error');
+    const bad=load(mgr,{store:{'qc_hygiene/policy':{kind:'hygiene-policy',items:[],dueTime:'10:00',on:true}}});await bad.go('mg-hyg');await M.T.until(()=>/Not read/.test(bad.text()),'the error');
     s.ok('a saved policy that is not valid is Not read, never guessed',/Not read/.test(bad.text())&&!bad.btns(SUB).length);
   }
 
@@ -189,7 +196,7 @@ module.exports=async function(){
     o.dom.all(o.dom.body,n=>n.tagName==='SELECT'&&n.getAttribute('aria-label')==='Hygiene due time')[0].value='09:00';
     o.dom.dispatch(o.dom.all(o.dom.body,n=>n.tagName==='SELECT'&&n.getAttribute('aria-label')==='Hygiene due time')[0],'change');
     o.press('Save');await M.T.until(()=>o.log.length>0,'the save');
-    const p=store['qc_reports/hyg-policy'];
+    const p=store['qc_hygiene/policy'];
     s.ok('saved as hyg-policy: 8 items, 09:00, on',!!p&&p.kind==='hygiene-policy'&&p.items.length===8&&p.dueTime==='09:00'&&p.on===true&&p.items[7].label==='Fire exit clear'&&o.log.length===1,J(p));
     const q=load(mgr,{store});await q.go('mg-policy-hyg');
     s.ok('the QC manager cannot open the policy screen',/not part of your work/.test(q.text())&&!q.btns('Save').length);
