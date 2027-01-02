@@ -503,7 +503,14 @@ async function body(s, restores) {
     const added = env.cols.signup_requests[r.body.request.id];
     s.eq('stored like a public request, mobile normalised, plus addedBy', J([added.status, added.mobile, added.addedBy, !!added.personKey]), J(['pending', '03001234567', 'afnan@groovy.op', true]));
     s.eq('the match is computed on the server', J(added.flags.matchedEmployeeIds), J(['E1']));
-    s.ok('the reply carries no hash, salt, personKey or typed mobile', !/codeLookup|codeSalt|codeVerify|personKey|ipKey|0300/.test(r.raw));
+    // Inspect the reply's keys and STRING values, not the raw text: createdAt is a Date.now() number and can contain "0300" by chance.
+    const leaks = [];
+    (function walk(v, path) {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, path + '[' + i + ']'));
+      if (v && typeof v === 'object') return Object.keys(v).forEach(k => { if (/codeLookup|codeSalt|codeVerify|personKey|ipKey|mobile/i.test(k)) leaks.push('key ' + path + '.' + k); walk(v[k], path + '.' + k); });
+      if (typeof v === 'string' && /3001234567/.test(v.replace(/\D/g, ''))) leaks.push('mobile in ' + path);
+    })(r.body, 'reply');
+    s.eq('the reply carries no hash, salt, personKey or typed mobile', J(leaks), '[]');
     r = await adm('afnan', { action: 'list' });
     s.ok('the added request shows in the list with its matched employee', r.body.requests.some(x => x.id === added.id || (x.name === 'Sara Khan' && x.matchedEmployees.length > 0)));
     const cnt = () => reqDocs().filter(d => d.personKey === added.personKey && d.status === 'pending').length;

@@ -2089,3 +2089,10 @@
 - Not wired in the portal: its TypeScript copy (logic/ppol.ts) has the same functions and parity tests, but the portal loan screens, loan_limits writer and Employees form pass no slips, so there a `piecesimple` person is still `stored` (grade kept, no policy loan). Follow-up if wanted.
 - No Firestore rules change (nothing new is written; `paygradeBasis` has no value list).
 - Tests: tests/piece-simple-basis.test.js; hrm-portal/tests/ppol.parity.test.ts (parity on the new functions).
+
+## Approve-time consistency check (1 Jan 2027, branch claude/approve-consistency-r7k3, sw v626)
+- Goal: refuse to approve a saved draft or settlement when the person's pay type, basic or cycle changed since it was prepared. Text: "Pay details changed since this was prepared. Rebuild it before approving."
+- Files: js/payroll-core.js `pcorePayBasisChanged` (+ hrm-portal/src/logic/payrollCore.ts), js/payroll-individual.js (`_pindApprove`, `_pindSave` old-piece flag), js/hrm.js `_payZeroReasonGate`, hrm-portal stores/payrollWriter.ts (approveSlip, saveDraft, markPaid zero reason), stores/exits.ts `approveEnrich`.
+- Gotchas: a slip's own `monthlyBasic` is the copy to compare (`basicSalary` is prorated for weekly/fortnightly); a slip without a stored copy is not judged. Mark paid does not re-judge pay type or basic (on purpose). Old open tabs run old JS: cannot be fixed by code; min-version does not reload a tab with an open dialog.
+- Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts (both fail on v625, pass here).
+- Open (not fixed): blank-row amount misalignment (payslip-screen.js ~508), no zero-price warning, portal period sheet shows basic 0 for piecesimple (payroll.ts 128).

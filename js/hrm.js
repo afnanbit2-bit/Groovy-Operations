@@ -262,6 +262,11 @@ function _payNoCheckReason(raw){
   const r=typeof raw==='string'?raw.trim():'';
   return(r.length>=5&&r.length<=200)?r:null;
 }
+// A simple piece payslip of PKR 0 is paid only with the reason typed when it was approved (a slip approved before that rule existed has none: set it back to a draft and type one). null = fine.
+function _payZeroReasonGate(slip){
+  if(typeof pcoreSimpleNeedsZeroReason!=='function'||!pcoreSimpleNeedsZeroReason(slip))return null;
+  return{code:'zero-pay-reason',message:'This piece payslip is for PKR 0 and has no reason. Set it back to a draft, type the reason and approve it again. Nothing was paid.',short:'PKR 0 with no reason'};
+}
 // Why an APPROVED payslip may not be paid yet (null = fine). A slip with a valid check pays as always. A slip WITHOUT one pays only when the
 // call carries a reason (5 to 200 characters) AND the payer may manage payslips (Mustafa, Afnan, Ammar): the owner check stays the normal route.
 function _payCheckGate(slip,reason){
@@ -3594,6 +3599,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     {const g=_payCheckGate(live,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}
+    {const g=_payZeroReasonGate(live);if(g)throw _payMarkErr(g.code,g.message,g.short);}
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);
