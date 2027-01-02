@@ -593,12 +593,12 @@ function _qcsckSortSize(id,z,pend){
     const r=_qcsckSortRead(D,pend);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
     const op=qcsOp(D,{b:r.buckets,f:r.fault}),press={now:op.now,rnd:op.rand};   // the id of this press, new when the numbers change; it goes into the marker BEFORE the write (check.op)
-    qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
+    qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
       check:{kind:'sort',po:id,size:z,buckets:r.buckets,op:press},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin,press:press});});},
       done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
-  return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key)]);
+  return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key,'sortpo:'+id)]);
 }
 // ALL SIZES AT ONCE: every size that has a choice above is saved by ONE call of qcRecord: one PIN, one press id, one transaction (every size or none). A size with no choice stays for later.
 function _qcsckSortAll(id,sizes,pend){
@@ -616,13 +616,13 @@ function _qcsckSortAll(id,sizes,pend){
     const zs=Object.keys(pick);
     if(!zs.length){_qcsckSay(b,key,'Choose Passed, Rework or B-stock for at least one size first. Nothing was saved.');return;}
     const op=qcsOp(DA,pick),press={now:op.now,rnd:op.rand};   // one id for the whole press, kept in the tab's storage before the write
-    qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(total)+' of '+zs.length+' size'+(zs.length>1?'s':'')+' on '+id,
+    qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(total)+' of '+zs.length+' size'+(zs.length>1?'s':'')+' on '+id,
       check:{kind:'sort',po:id,sizes:pick,op:press},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{sizes:pick,pin:pin,press:press});});},
       done:function(){zs.forEach(function(z){_qcsckDone('sort:'+id+':'+z);});_qcsckDone(key);},
       toast:function(x){const l=zs.slice().sort().join(', ');return x.already?'Sizes '+l+' were sorted already: '+_qcsckPcs(total)+'. Nothing was added twice.':(zs.length>1?'Sizes ':'Size ')+l+' sorted: '+_qcsckPcs(total)+'.';}});
   }});
-  return qcsEl('div','qcs-card',[qcsEl('p','qcs-ro','One PIN for every size that has a choice above. If one size is refused, none of them is saved. A size with no choice waits.'),qcsSaveRow(b,key)]);
+  return qcsEl('div','qcs-card',[qcsEl('p','qcs-ro','One PIN for every size that has a choice above. If one size is refused, none of them is saved. A size with no choice waits.'),qcsSaveRow(b,key,'sortpo:'+id)]);
 }
 qcsRegister({id:'ck-sort',render:_qcsckSort,draft:true});
 
