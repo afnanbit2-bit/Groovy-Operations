@@ -33,7 +33,7 @@ class SimDate extends Date{constructor(...a){if(a.length===0)super(CLOCK.t);else
 
 function makeDevice(S,user,label,opts){
   opts=opts||{};
-  const d=deviceApi(S,label||user);
+  const d=opts.realApi?{api:opts.realApi,st:{name:label||user,reads:0,readLog:{}}}:deviceApi(S,label||user);   // opts.realApi: the real Firestore SDK against the emulator (tests/rules-emulator-qc-v1-stress.js); default: the fake
   const nav={onLine:true};
   const app=harness.loadApp({files:[],session:USERS[user],currentPage:opts.page||'qc-disposition',globals:Object.assign({},d.api,{
     Date:SimDate,navigator:nav,confirm:opts.confirm||(()=>false),_gpEsc:s=>String(s==null?'':s),allPOs:[],
@@ -142,6 +142,7 @@ function makeDevice(S,user,label,opts){
       return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     }
   };
+  if(opts.refreshFn)dev.refresh=()=>opts.refreshFn(dev);   // a real-SDK device re-reads through its own connection
   // the app's own loadData after each save = this device re-reads (as the real page does)
   app.ctx.__reload=()=>dev.refresh();
   app.run('loadData=async function(){await __reload();};');

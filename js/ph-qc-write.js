@@ -204,10 +204,13 @@ async function phQcAddLot(poId,input,opts){
   const o0=opts||{};
   const fixed=Object.assign({},o0,{now:_phNowOf(o0),rand:o0.rand||_phRand(4,'0123456789abcdefghijklmnopqrstuvwxyz')});
   let res=await _phQcwAddLotOnce(poId,input,fixed);
-  for(let n=0;n<3&&!res.ok&&res.code==='stale'&&o0.autoMerge!==false;n++){
-    const rev=await _phQcwLiveRev(poId);
-    if(rev===null)break;
-    fixed.expectedRev=rev;
+  // QC flow v1 (switch on): a save the rules refused (code 'permission') because another PC's commit moved qcEntryCount a moment before is tried again, up to 6 times, on the live revision (see _qcAgain, js/production.js);
+  // switch off: only the 'stale' merge below, exactly as before.
+  const sw=typeof qcv1On==='function'&&qcv1On(_phActor(o0).u);
+  for(let n=0,m=0;!res.ok;){
+    if(res.code==='stale'&&n<3&&o0.autoMerge!==false){n++;const rev=await _phQcwLiveRev(poId);if(rev===null)break;fixed.expectedRev=rev;}
+    else if(res.code==='permission'&&sw&&m<6){m++;await new Promise(function(r){setTimeout(r,Math.floor(Math.random()*40));});const rev=await _phQcwLiveRev(poId);if(rev!==null)fixed.expectedRev=rev;}
+    else break;
     res=await _phQcwAddLotOnce(poId,input,fixed);
   }
   return res;

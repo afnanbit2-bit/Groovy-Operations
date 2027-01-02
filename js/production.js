@@ -74,19 +74,27 @@ function _qcPatchPo(fbKey,patch){
 async function _qcTx(fn){
   for(let n=0;;n++){
     try{await runTransaction(db,fn);return;}
-    catch(e){if(e&&e.qcRefuse)throw e;if(!(e&&e.code==='aborted')||n>=3)throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
+    catch(e){if(e&&e.qcRefuse)throw e;if(!_qcAgain(e,n))throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
   }
 }
 // createWithNextId (its own runTransaction) retried like _qcTx when the SDK gives up on contention; a refusal is never retried.
+// QC flow v1 (switch on): an id that the counter said was free but already exists (createWithNextId: e.mintCollision) is another PC's save landing between the two reads of this
+// transaction, so it is retried like contention (up to 5 times) instead of ending as "already exists ... reload". Switch off: not retried, exactly as before.
+// Is this failure worth another try? 'aborted' (contention): up to 3 more, as always. QC flow v1 (switch on): also 'permission-denied', up to 5 more. The rules (po_qc_entries: getAfter(pos).qcEntryCount == get(pos).qcEntryCount + 1)
+// judge a commit against the document AS IT IS NOW, and the emulator judges the rules BEFORE the contention check, so a save computed from a read that another PC's commit has just outdated comes back
+// permission-denied instead of aborted (tests/rules-emulator-qc-v1-stress.js). A second try reads the live PO again and passes; a real refusal is refused again and ends as before, a moment later.
+function _qcAgain(e,n){return !!e&&((e.code==='aborted'&&n<3)||(e.code==='permission-denied'&&n<5&&_qcSwitchOn()));}
+function _qcSwitchOn(){return typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);}
 async function _qcMint(fn){
   for(let n=0;;n++){
     try{return await fn();}
-    catch(e){if(e&&e.qcRefuse)throw e;if(!(e&&e.code==='aborted')||n>=3)throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
+    catch(e){if(e&&e.qcRefuse)throw e;if(!_qcAgain(e,n)&&!(e&&e.mintCollision===true&&n<5&&_qcSwitchOn()))throw e;await new Promise(r=>setTimeout(r,Math.floor(Math.random()*40)));}
   }
 }
 function _qcFailToast(e){
   if(e&&e.qcRefuse){showToast(e.message,true);if(typeof qclConflict==='function')qclConflict(e);return;}   // QC M1: the refusal (live figure, who saved last) also stays on the screen
   if(e&&e.code==='permission-denied'){showToast('Not allowed: your account cannot save this. Nothing was saved. If you are allowed to, check that this phone\'s clock is right (more than 5 minutes off is refused).',true);return;}
+  if(e&&(e.code==='aborted'||e.code==='unavailable'||e.code==='deadline-exceeded')&&_qcSwitchOn()){showToast('The connection dropped or the server was busy, so it is not certain this was saved. Check the list, then press Save again if it is not there.',true);return;}   // QC flow v1 (switch on)
   showToast('Error: '+(e&&e.message||e),true);
 }
 // The live PO inside a transaction (never the page copy).
@@ -271,23 +279,32 @@ window.packRecord=async function(fbKey){
   if(_qcOfflineRefused())return;
   const bkey='pack:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('pack-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
+  let idemKey=null;
   try{
     const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
-    const receiptId='RCV-'+now+'-'+_qcRand4();
-    let merged=null;
+    // QC flow v1 (switch on, older PO: pw is set): this press has ONE id, kept while it ends in an error that may have saved, so Save again (or the SDK re-running the save after a lost answer)
+    // finds the first save instead of recording the receipt twice. Switch off: no idem, the id is new every time, exactly as before.
+    idemKey=pw?'older:'+fbKey+':'+JSON.stringify(entries):null;const idem=idemKey?_qcIdemTake(idemKey):null;
+    const receiptId='RCV-'+(idem?idem.now:now)+'-'+(idem?idem.rnd:_qcRand4());
+    let merged=null,already=false;
     await _qcTx(async tx=>{
-      merged=null;
+      merged=null;already=false;
       const live=await _qcLivePo(tx,poRef,po.id);
       if(live.flow===2)throw _qcRefusal(po.id+' is a new-style PO: QC receives it in the QC Department, not here. Nothing was saved.');
+      if(idem&&(Array.isArray(live.packingReceipts)?live.packingReceipts:[]).some(e=>e&&e.receiptId===receiptId)){already=true;return;}   // this press is already on the PO
       const newEntries=entries.map(e=>Object.assign({id:receiptId+'-'+e.size,receiptId,size:e.size,qty:e.qty,ts,by:pw&&pw.byName?pw.byName:session.name},pw&&pw.employeeId?{emp:pw.employeeId}:{}));
       merged=(Array.isArray(live.packingReceipts)?live.packingReceipts:[]).concat(newEntries);
       tx.update(poRef,{packingReceipts:merged});
     });
+    if(idemKey)_qcIdemDone(idemKey);
+    if(already)showToast('Already saved: this receipt was recorded.');
+    else{
     _qcPatchPo(fbKey,{packingReceipts:merged});
     await logActivity('Packing receipt',`${po.id} — ${entries.map(e=>e.size+'×'+e.qty).join(', ')} received by ${session.name}`).catch(()=>{});
     showToast(`Receipt recorded ✓ — ${entries.reduce((a,e)=>a+e.qty,0)} pcs`);
+    }
     {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
-  }catch(e){_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record receipt ✓';}}
+  }catch(e){if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record receipt ✓';}}
   finally{_qcBusyEnd(bkey);}
 };
 
@@ -1067,6 +1084,7 @@ window.bstockAssign=async function(fbKey,size,opts){
   if(!cartonSel){showToast('Choose or create a carton.',true);return RES({ok:false,code:'invalid',error:'Choose or create a carton.'});}
   if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved; your numbers are kept. Try again when you are back online.'});
   const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
+  let idemKey=null;
   try{
     if(byRes&&opts.pin===undefined&&typeof qcv1PinNeeded==='function'&&qcv1PinNeeded(session.u)){
       if(typeof qcv1KeypadReady!=='function'||!qcv1KeypadReady())throw _qcPinRefusal('Boxing B-stock needs your PIN, and this screen has no PIN keypad yet. Nothing was boxed.');
@@ -1079,7 +1097,13 @@ window.bstockAssign=async function(fbKey,size,opts){
     if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
     const poRef=doc(db,'pos',fbKey);
     {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
-    const now=_qcNowMs(),itemId='BSI-'+now+'-'+_qcRand4(),stampIso=new Date(now).toISOString();
+    const now=_qcNowMs(),stampIso=new Date(now).toISOString();
+    // QC flow v1 (switch on): this press has ONE item id, kept while it ends in an error that may have saved, so Save again (or the SDK re-running the save after a lost answer) finds the
+    // first item instead of boxing the pieces twice. Switch off: idem = null, the id is new every time, exactly as before.
+    idemKey=byRes?'box:'+fbKey+':'+size+':'+cartonSel+':'+qty:null;const idem=idemKey?_qcIdemTake(idemKey):null;
+    const itemId='BSI-'+(idem?idem.now:now)+'-'+(idem?idem.rnd:_qcRand4());
+    let dup=null;   // the item this very press already saved: nothing more is boxed
+    const dupCheck=async tx=>{if(!idem)return;const ex=await tx.get(doc(db,'bstock_items',itemId));if(ex&&typeof ex.exists==='function'&&ex.exists()){const x=_qcRefusal('Already boxed.');x.qcDup={cartonId:(ex.data()||{}).cartonId||''};throw x;}};
     let sg=null;   // QC flow v1: the person who boxes (null with the switch off or on an older PO)
     // the check, on the PO as it is NOW: B-stock made by QC less what is already boxed
     const judge=live=>{
@@ -1096,20 +1120,21 @@ window.bstockAssign=async function(fbKey,size,opts){
       const stamp=stampIso,stampTs=now;
       const made=await _qcMint(()=>createWithNextId({field:'bstock_carton',collection:'bstock_cartons',floor,idFor:_ctnIdFor,
         build:(n,cid)=>({id:cid,no:n,status:'open',createdBy:session.name,createdAt:stamp,ts:stampTs,itemCount:1}),
-        reads:async tx=>{const live=await _qcLivePo(tx,poRef,po.id);boxedNext=judge(live);return {data:()=>live};},
+        reads:async tx=>{await dupCheck(tx);const live=await _qcLivePo(tx,poRef,po.id);boxedNext=judge(live);return {data:()=>live};},
         writes:(tx,m)=>{
           const live=m.pre.data();itemDoc=itemRec(live,m.id);
           tx.set(doc(db,'bstock_items',itemId),itemDoc);
           tx.update(poRef,{bsBoxed:boxedNext});
         }
-      }));
-      cartonId=made.id;cartonDoc=Object.assign({},made.record,{_id:made.id});cartonCount=1;
+      })).catch(e=>{if(e&&e.qcDup){dup=e.qcDup;return null;}throw e;});
+      if(made){cartonId=made.id;cartonDoc=Object.assign({},made.record,{_id:made.id});cartonCount=1;}
     }else{
       const inCarton=await _bstockFreshItems('cartonId',cartonSel);
       if(inCarton===null)throw _qcRefusal('Could not check carton '+cartonSel+'. Nothing was saved. Check your connection and try again.');
       await _qcTx(async tx=>{
         boxedNext=null;itemDoc=null;
         const cRef=doc(db,'bstock_cartons',cartonSel);
+        await dupCheck(tx);
         const cs=await tx.get(cRef);
         if(!cs||typeof cs.exists!=='function'||!cs.exists())throw _qcRefusal('Carton '+cartonSel+' does not exist. Nothing was saved.');
         const c=cs.data()||{};
@@ -1122,7 +1147,13 @@ window.bstockAssign=async function(fbKey,size,opts){
         tx.update(cRef,{itemCount:count});
         tx.set(doc(db,'bstock_items',itemId),itemDoc);
         tx.update(poRef,{bsBoxed:boxedNext});
-      });
+      }).catch(e=>{if(e&&e.qcDup){dup=e.qcDup;return;}throw e;});
+    }
+    if(idemKey)_qcIdemDone(idemKey);
+    if(dup){
+      showToast(`${qty} ${size} → ${dup.cartonId||cartonSel} ✓ (already boxed: nothing more was boxed)`);
+      {const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();}
+      return RES({ok:true,itemId:itemId,cartonId:dup.cartonId||cartonSel,size:size,qty:qty});
     }
     _qcPatchPo(fbKey,{bsBoxed:boxedNext});
     // QC M1: the live listener may already have delivered these documents; adding them again would count the pieces twice
@@ -1133,7 +1164,7 @@ window.bstockAssign=async function(fbKey,size,opts){
     showToast(`${qty} ${size} → ${cartonId} ✓`);
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
     return RES({ok:true,itemId:itemId,cartonId:cartonId,size:size,qty:qty});
-  }catch(e){_qcFailToast(e);return RES({ok:false,code:e&&e.qcPin?'pin':e&&e.qcRefuse?'refused':e&&e.code==='permission-denied'?'permission':'failed',error:String(e&&e.message||e)});}
+  }catch(e){if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);return RES({ok:false,code:e&&e.qcPin?'pin':e&&e.qcRefuse?'refused':e&&e.code==='permission-denied'?'permission':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 // QC M0: the carton and ALL its lines change in ONE commit (it used to be a carton write then a loop of line writes, so a failure

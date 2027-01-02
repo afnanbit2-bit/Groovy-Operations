@@ -938,7 +938,9 @@ async function mintNextIdInTx(tx,opts){
     const id=opts.idFor(n),dref=doc(db,colName,id);
     const dsnap=await tx.get(dref);
     if(dsnap&&typeof dsnap.exists==='function'&&dsnap.exists()){
-      throw new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+      const ce=new Error(id+' already exists, so nothing was created and nothing was overwritten. Reload the page and try again.');
+      ce.mintCollision=true;   // QC flow v1 (js/production.js _qcMint): when the counter read was moved by another save a moment later this is contention, not a taken number; the message is unchanged
+      throw ce;
     }
     made.push({n,id,dref});
   }
