@@ -44,6 +44,11 @@ async function story(po,mut,legacy){
   R['9 pcs on the PO']=sum(S,po)===9;
   await f.refresh();r=await f.transfer(po,{S:3});
   R['after a success the same numbers are a NEW booking']=r.ok&&/booked/.test(r.msg)&&!/already/i.test(r.msg)&&sum(S,po)===12;
+  // transfer: after an error, DIFFERENT numbers are a different booking and save (PR 359's own case)
+  await f.refresh();S.hooks.ackError=unavailable();
+  await f.transfer(po,{S:2});await f.refresh();
+  r=await f.transfer(po,{S:4});
+  R['after an error, DIFFERENT numbers are a different booking and save']=r.ok&&!/already/i.test(r.msg);
   // transfer: a double click (two presses in the same moment)
   await f.refresh();const n2=stns(S).length;
   await Promise.all([f.transfer(po,{S:1}),f.transfer(po,{S:1})]);

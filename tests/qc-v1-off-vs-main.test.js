@@ -5,19 +5,17 @@
    2. The move check in phQcClose is live: a rules table that refuses `close` must stop a close (fails when the `if(mv)throw` is inside a comment).
    3. Differential: the same scenario runs on the code as it was BEFORE the v1 commits (git show of BASE, loaded into its own vm context) and on the
       working tree with the module loaded and the switch off; every answer and every resulting document must be equal.
-      BASE = aed72d1 (main when the v1 branch was cut). Without git history for it the differential part is skipped, loudly.
-      ONE DELIBERATE DIFFERENCE (Jan 2027): PR 359's double-booking fix (a3e112ac, js/production.js bookTransfer + qcRecord) is UNCONDITIONAL, so it
-      also holds with the switch off. The reference for js/production.js is therefore PR 359's version (FIXREF), not BASE's: the comparison says "with the
-      switch off, transfers and sorts behave exactly as on main + PR 359". Everything else is still compared with BASE. The story adds the PR 359 cases
-      (lost answer, Save again, double click, on a flow:2 and on a legacy PO) so the unconditional part is compared too, not only the old part. */
+      BASE = origin/main (7ae9298f, which CONTAINS PR 359's double-booking fix, unconditional: a3e112ac). Every file of the comparison is read from it, so the
+      statement is: "with the switch off, every writer behaves exactly as on main". Without git history for it the differential part is skipped, loudly.
+      The story covers the PR 359 cases (lost answer, Save again, double click, on a flow:2 and on a legacy PO) and (review 6) the packing and B-stock
+      writers of old POs too: packRecord, bstockAssign (new carton and an open one), bstockTransferCarton, plus phQcVoidLot and the QC close. */
 'use strict';
 const fs=require('fs'),path=require('path'),cp=require('child_process');
 const {suite}=require('./harness');
 const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,seed,CLOCK,REPO}=require('./qc-m0-kit');
 const J=JSON.stringify;
-const BASE='aed72d167614925c78fee366f701446c8ecb5a89';
-const FIXREF='a3e112ac693c616b7e28f90c7f4209383d8785b7';   // PR 359 (claude/fix-double-book-transfer): main + the double-booking fix; the reference for js/production.js
+const BASE='7ae9298f19239cf9a742499e7752f9eadb3e2a40';   // origin/main with PR 359 (#359, "Fix a transfer or sort booked twice when the connection drops")
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const SCAN=['js/ph-qc-write.js','js/qc-v1-write.js','js/qc-flow.js','js/production.js','js/ph-write.js','js/qc-write.js','netlify/functions/qc-pin.js','netlify/lib/qc-pin-core.js'];
 
@@ -43,10 +41,10 @@ function norm(v){
   if(Array.isArray(v))return v.map(norm);
   if(v&&typeof v==='object'){const o={};Object.keys(v).sort().forEach(k=>{o[k]=norm(v[k]);});return o;}
   if(typeof v==='number'&&v>1e12)return '<ms>';
-  if(typeof v==='string')return v.replace(/\d{13}/g,'<T>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,'<iso>').replace(/-[a-z0-9]{4}(?=$|-)/g,'-<r>');
+  if(typeof v==='string')return v.replace(/\d\d:\d\d PKT/g,'<hm>').replace(/\d{13}/g,'<T>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,'<iso>').replace(/-[a-z0-9]{4}(?=$|-)/g,'-<r>');
   return v;
 }
-const snapshot=S=>{const o={};['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications','counters','stock_transfers'].forEach(c=>S.colKeys(c).forEach(k=>{o[norm(k)]=norm(S.get(k));}));return o;};
+const snapshot=S=>{const o={};['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications','counters','stock_transfers','bstock_items','bstock_cartons'].forEach(c=>S.colKeys(c).forEach(k=>{o[norm(k)]=norm(S.get(k));}));return o;};
 const res=r=>({ok:!!r.ok,code:r.code,msg:norm(r.msg!==undefined?r.msg:r.error),already:!!r.already});
 
 /* the same story on one side; `mk` builds a device (base or branch) */
@@ -97,6 +95,19 @@ async function story(mk){
     S.hooks.ackError=unavailable();add('sort-err-'+po,await h.dispose(po,'S',{passed:1}));add('sort-again-'+po,await h.dispose(po,'S',{passed:1}));await h.refresh();
     S.hooks.lostAck=true;add('sort-lost-'+po,await h.dispose(po,'S',{passed:1}));await h.refresh();
   }
+  // review 6: the packing and B-stock writers of old (legacy) and new POs, and a void, switch off
+  for(const po of ['PO-300','PO-404']){
+    add('bs-make-'+po,await h.dispose(po,'S',{bstock:po==='PO-300'?4:9}).catch(e=>({ok:false,msg:String(e)})));await f.refresh();await h.refresh();
+    add('box-new-'+po,await f.box(po,'S',2,'__new__').catch(e=>({ok:false,msg:String(e)})));await f.refresh();
+    const cs=S.colKeys('bstock_cartons').map(k=>k.split('/').pop()).sort(),c=cs[cs.length-1];
+    add('box-open-'+po,await f.box(po,'S',1,c).catch(e=>({ok:false,msg:String(e)})));await f.refresh();
+    S.hooks.lostAck=true;add('box-lost-'+po,await f.box(po,'S',1,c).catch(e=>({ok:false,msg:String(e)})));await f.refresh();
+    add('box-toomany-'+po,await f.box(po,'S',99,c).catch(e=>({ok:false,msg:String(e)})));
+    add('carton-out-'+po,await f.cartonOut(c).catch(e=>({ok:false,msg:String(e)})));add('carton-out-again-'+po,await f.cartonOut(c).catch(e=>({ok:false,msg:String(e)})));await f.refresh();
+  }
+  add('old-recv-more',await f.legacyReceive('PO-300',{M:5}));S.hooks.lostAck=true;add('old-recv-lost',await f.legacyReceive('PO-300',{M:2}));add('old-recv-toomany',await f.legacyReceive('PO-300',{M:9999}));
+  {const lots=S.colKeys('po_qc_lots').map(k=>k.split('/').pop()).sort();
+   if(lots.length){add('void-lot-mgr',await m.voidLot(lots[0],'counted twice'));add('void-lot-again',await m.voidLot(lots[0],'counted twice'));add('void-lot-floor',await f.voidLot(lots[lots.length-1],'counted twice'));}}
   // a lot for a PO that does not exist in the store / a bad revision
   add('recv-stale',await f.receive('PO-402',{XS:1},{rev:7}));
   return{log,snap:snapshot(S)};
@@ -128,7 +139,7 @@ module.exports=async function(){
 
   s.section('switch OFF: every answer and every document equals the code before the v1 commits');
   const files=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
-  const base={};let have=true;files.forEach(f=>{const t=baseSrc(f,f==='js/production.js'?FIXREF:BASE);if(t===null)have=false;base[f]=t;});
+  const base={};let have=true;files.forEach(f=>{const t=baseSrc(f,BASE);if(t===null)have=false;base[f]=t;});
   if(!have){console.log('  SKIP differential: git history for '+BASE.slice(0,7)+' is not available here (shallow clone?)');return s;}
   const mkBase=(S,u)=>makeDevice(S,u,u,{srcOf:f=>base[f]});
   const mkNow=(S,u)=>makeDevice(S,u,u,{extraFiles:EXTRA});
