@@ -2304,3 +2304,10 @@
 - Tests changed on purpose: tests/qc-v1-ui, qc-v1-checker, qc-v1-real-saves (names first); tests/e2e-qc/screens-walk-all.js and screens-walk-packing.js pick the name before the digits. Walks under rules v2 (md5 f369dca4), enforced: checker 202/202, lost 30/30, packing 63/63, life 58/58, manager 75/75, receive 251/251, refuse 10 refusals (same text as before).
 - Gotcha: a hook line in js/qc-dept.js must start with `if(typeof qcsOn==='function'&&qcsOn())` (tests/qc-v1-ui counts 12).
 - Cache: CACHE_VERSION v645 (origin/main v627).
+
+## QC supplier claims (2 Jan 2027, thread "Build QC supplier claims and deductions")
+- Goal: QC logs claims vs vendor from failed/reworked pieces; owner approval -> vendor_book `adjust` (minus); behind QC switch.
+- Decisions: own collection `qc_claims` (no vendor_book rule change); deduction row id `VA-<claimId>` (idempotent); paid bill -> 'next_bill' owed; no bill/vendor -> 'unlinked'; undo rework reverses claim (`VA-<claimId>-R<n>`).
+- Files: js/qc-claims-core.js (pure, prefix qclaim), tests/qc-claims-core.test.js, index.html script tag, sw.js precache + v646.
+- Gotchas: fail-time rows need vendorId, vendorName, job, rate (whole rupees) or cannot be claimed; vendor_book row needs `claimId` field allowed by rule check; QC manager cannot read vendor_book.
+- Next: fail-time fields with core QC thread; data layer; claim list; vendor page hook (typeof-guarded); print-engine 'vendor-claim'; rules block < 1,000 B.
