@@ -26,7 +26,7 @@ const D = (p, name) => p.locator('.qcs-dlg').last().getByRole('button', { name }
 const idle = p => p.waitForFunction(() => !_qcs.saving && !document.querySelector('.qcs-pin'), null, { timeout: 30000 });
 
 async function life() {
-  const rig = await start({ rules: 'open' }), P = rig.pos, id = P.notStarted, db = rig.db;
+  const rig = await start({ rules: arg('--rules') || 'open' }), P = rig.pos, id = P.notStarted, db = rig.db;
   console.log('\n== LIFE of ' + id + ', RULES MODE ' + rig.rules);
   const keys = async (p, s) => { for (const c of s) await p.locator('.qcs-pin [data-qcs-k="' + c + '"]').click(); };
   const pin = async (p, who, o) => {

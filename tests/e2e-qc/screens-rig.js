@@ -118,7 +118,7 @@ async function startOnce(opts) {
     const rig = { pos: POS, people: PEOPLE, PASS, token, db, rules: '', ports: port, project: PROJECT, shotsDir: SHOTS, stop };
     rig.setRules = async mode => {
       if (mode !== 'repo' && mode !== 'open') throw new Error("rules: 'repo' or 'open'");
-      const content = mode === 'open' ? OPEN_RULES : fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+      const content = mode === 'open' ? OPEN_RULES : fs.readFileSync(process.env.QC_RIG_REPO_RULES || path.join(ROOT, 'firestore.rules'), 'utf8');   // env QC_RIG_REPO_RULES: test another rules text (a candidate) as 'repo'
       const j = await jget('http://' + FS + '/emulator/v1/projects/' + PROJECT + ':securityRules', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: 'security.rules', content }] } }) });
       const bad = (j.issues || []).filter(x => x.severity === 'ERROR'); if (bad.length) throw new Error('rules not loaded: ' + JSON.stringify(bad.slice(0, 2)));
       rig.rules = mode; return mode;
