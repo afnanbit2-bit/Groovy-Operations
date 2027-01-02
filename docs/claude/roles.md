@@ -8,6 +8,13 @@ Status (step 3): the grant function is **switched off**, so no token carries a c
 check by name reads "on the old list OR holds the role" (step 3, below); as nobody holds a role yet, the old lists still decide everything.
 Step 4 adds what the role screens ask of the server (below); each screen has its own switch, off.
 
+**Not done yet (2 Jan 2027, when the stack was merged onto main):**
+- `firestore.rules` and `firestore.hrm.rules` in this repo hold **no role text**. Where this page says "as in the rules" or "as `hasRole()`", it means the
+  prepared request in `tools/rules/drafts/`, which is not published. Until it is live a role opens a screen whose data the rules still refuse, so no role may be
+  given before that. `tests/roles-compare.test.js` says so itself and goes back to the full check once `firestore.rules` holds `hasRole()`; the assertions on the
+  rules text in the other suites are main's and change together with the rules.
+- The QC Department and the QC data check (`js/qc-dept.js`, `js/qc-datacheck.js`) ask their name lists only. `tests/role-checks-table.js` (`LIST_ONLY`) says what to put back.
+
 ## The table: `js/roles-core.js`
 
 The one source. id (long, stored in records), code (three letters, in the token), label, kind, group and hint (for the screens), `one` (one holder at a time), who may grant it, and `grantable`. Read it there; it is

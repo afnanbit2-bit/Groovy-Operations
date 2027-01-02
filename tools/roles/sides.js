@@ -35,10 +35,11 @@ function openVersion(root,table){
   return app;
 }
 const WORDS={'side menu':'rcIds(rcNav())','phone menu':'rcIds(rcPhone())','More sheet':'rcMore().slice().sort().join()','Project Denim role':"String(typeof pdv2rlRole==='function'?pdv2rlRole():'').replace(/^none$/,'')"};
-// Two checks inside a larger piece of page that the table does not hold.
+// Three checks inside a larger piece of page that the table does not hold.
 const MORE={
   'Seasons tab: may save':`(()=>{const d=_plibD;_plibD={P:{}};try{return _plibSeasonsTab().includes('data-k="seasons"');}finally{_plibD=d;}})()`,
-  'phone menu without the QC Department: the QC button':`(()=>{const f=qcdCanSee;qcdCanSee=()=>false;try{return rcPhone().includes("showPage('qc-disposition')");}finally{qcdCanSee=f;}})()`
+  'phone menu without the QC Department: the QC button':`(()=>{const f=qcdCanSee;qcdCanSee=()=>false;try{return rcPhone().includes("showPage('qc-disposition')");}finally{qcdCanSee=f;}})()`,
+  'phone menu with the QC Department: the QC button':`(()=>{const f=qcdCanSee;qcdCanSee=()=>true;try{return rcPhone().includes("showPage('qc-dept')");}finally{qcdCanSee=f;}})()`
 };
 /* p = {login,email,baseRole,signup,codes}; `bare` = only the codes: another login name, nothing that is written on the login itself. */
 function sessionOf(app,p,bare){
@@ -74,7 +75,7 @@ const ENV={FIREBASE_SERVICE_ACCOUNT:'{"project_id":"demo-test","client_email":"x
 /* Opens the functions of one version. ask(p, bare) answers {function: true | false}. targetClaims = the claims of the login
    that is acted on (a password reset, acting as somebody): only the count of call sites uses it. */
 function openServer(root,rol,stub){
-  const at=path.join(root,'netlify')+path.sep;Object.keys(require.cache).forEach(k=>{if(k.startsWith(at))delete require.cache[k];});   // a function keeps the first Firebase it was given
+  const at=path.join(fs.realpathSync(root),'netlify')+path.sep;Object.keys(require.cache).forEach(k=>{if(k.startsWith(at))delete require.cache[k];});   // a function keeps the first Firebase it was given; the cache holds real paths (on a Mac the temp folder is a link)
   let env=null;
   const live={apps:[{}],initializeApp(){},credential:{cert:()=>({})},auth:()=>env.auth,firestore:Object.assign(()=>env.db,{FieldPath:{documentId:()=>'__name__'}})};
   const jobs={'firebase-admin':()=>live,'../../scripts/board-seed-plan.js':()=>({runSeed:async()=>({})}),

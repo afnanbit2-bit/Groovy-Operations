@@ -13,6 +13,10 @@ const nav=id=>`rcNav().includes("showPage('${id}')")`;
 const phone=id=>`rcPhone().includes("showPage('${id}')")`;
 const more=id=>`rcMore().includes('${id}')`;
 const HR=['own','opm','hra'],OM=['own','opm'],QC=['qcm','qcc'],FLOOR=['qcm','qcc','pkg'];
+/* The QC Department and the QC data check (js/qc-dept.js, js/qc-datacheck.js) still stand on their name lists alone: the role codes were left out
+   when the roles stack was merged onto main, because those files were being worked on. When they ask gvUserHasRole, put the codes back here:
+   qcdCan and qcdCanSee OM+FLOOR, qcdcCan OM, the side menu OM+FLOOR, the phone button QC. */
+const LIST_ONLY=[];
 const rows=[
   // js/auth.js
   ['isBoardUser()',['own','opm','col','dsg']],['isBoardOwner()',['own']],['canApprovePaidPR()',['xpr']],['canEditScoring()',['xsc']],
@@ -45,7 +49,7 @@ const rows=[
   // production and QC
   ['phCanSee()',['own','opm','ctl']],['phCanManage()',OM],['phIsOwner()',['own']],['phCanQc()',FLOOR],['phCanQcOps()',OM.concat(FLOOR)],
   ['poeCanEnter(session.u)',['ctl']],['poeIsManager(session.u)',OM],['poCanCreateNow()',OM],['_poCanEdit()',OM],['_poCanDelete()',OM],['_poCanCancel()',OM],
-  ['_poCutCanOverride()',OM],["qcdCan('receive')",OM.concat(FLOOR)],['qcdCanSee()',OM.concat(FLOOR)],['qcdcCan()',OM],
+  ['_poCutCanOverride()',OM],["qcdCan('receive')",LIST_ONLY],['qcdCanSee()',LIST_ONLY],['qcdcCan()',LIST_ONLY],
   ["vgpCanMake(null,'x')",OM.concat(FLOOR)],["(()=>{const f=vgpFirst;vgpFirst=()=>({kind:'x'});try{return vgpCanMake({},'x');}finally{vgpFirst=f;}})()",OM.concat(FLOOR,'ctl')],
   // the library, profiles, backup, Project Denim
   ['plibCanEdit()',OM],['plibCanTrim()',OM.concat('str')],['_plibOwner()',['own']],
@@ -57,7 +61,7 @@ const rows=[
   // the menus (js/shared.js)
   ['_canSeeCreativeHub()',['own','opm','col','csl']],
   [nav('shopify-intel'),OM],[nav('recipe-directory'),['own','ppv','qcm','qcc']],[nav('printing-jobs'),['ppv','stl','qcm','qcc']],[nav('color-library'),['own','mgr','qcm','qcc']],
-  [nav('qc-dept'),OM.concat(FLOOR)],[nav('prod-ops'),['own','opm','ctl']],[phone('qc-dept'),QC],
+  [nav('qc-dept'),LIST_ONLY],[nav('prod-ops'),['own','opm','ctl']],[phone('qc-dept'),LIST_ONLY],
   [more('shopify-intel'),OM],[more('recipe-directory'),['own','ppv','qcm','qcc']],[more('printing-jobs'),['ppv','stl','qcm','qcc']]
 ];
 const ROLE_CHECKS=rows.map(([check,codes,base])=>({check,codes,base:base||'worker'}));

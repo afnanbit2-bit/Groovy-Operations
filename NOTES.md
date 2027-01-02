@@ -2166,3 +2166,10 @@
 - Files: netlify/lib/roles-server.js, netlify/functions/cmd-loan-approve.js, design/policy/policy.js, tests/{cmd-loan-approve,cmd-loan-approve-emulator,policy-roles,roles-copies}, docs/claude/roles.md.
 - Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
 - Not changed: env switch (off), rules, live data, sw.js (no served file changed).
+
+## Roles stack on main (2 Jan 2027, branch claude/roles-on-main, sw v628)
+- PR 340 (holds 335 to 340) and PR 345 merged onto main 01664b31. Everything off: `ROLES_ENABLED` unset, every `Roles:` flag empty.
+- Decision: `firestore.rules`, `firestore.hrm.rules`, `js/qc-dept.js`, `js/qc-datacheck.js` are main's, byte for byte. Details and what must follow: docs/claude/roles.md, "Not done yet".
+- Changed scripts carry `?v=20270102roles`; the tag is pinned in tests/payroll-check.test.js.
+- `tools/roles/compare.js`: BASE is now main 01664b31; it also runs on node 26 and on a Mac (temp folder is a link there).
+- Next: Afnan's review of the HRM, payroll, loan and exit files; the rules request before any role is given.

@@ -14,6 +14,7 @@ const {initializeTestEnvironment}=dep('@firebase/rules-unit-testing');
 const {doc,setDoc,updateDoc,getDoc,deleteDoc}=dep('firebase/firestore');
 try{dep('firebase/firestore').setLogLevel('silent');}catch(e){}
 const RULES=fs.readFileSync(process.env.RULES_FILE||path.join(REPO,'firestore.rules'),'utf8').replace(/\r/g,'');
+if(!/function hasRole\(/.test(RULES)){console.error('This rules text holds no role helper yet (the repo files are main\'s until the role rules are published). Give the text of the publish request with RULES_FILE.');process.exit(2);}
 const CODE=RULES.split('\n').filter(l=>!/^\s*\/\//.test(l)).join('\n');
 const MAIN=/match \/pos\/\{doc\}/.test(CODE);   // the default database; the hrm one holds only the HR collections
 

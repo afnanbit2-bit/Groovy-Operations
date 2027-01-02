@@ -21,7 +21,7 @@ const P=require('./portal-load');
 /* BEFORE: the last main without a role code in it (the BEFORE side never gets codes, so any later main commit is a good one too).
    MEANT: rights changed on purpose since then, by check and never by login: {side,check,why}. They are named in the report and are no failure.
    A change that moves rights adds its line; the next one may move BASE to a main commit that holds it and empty the list. */
-const BASE='077a93840c70610d96e5ba507f84946ac24337c1';
+const BASE='01664b319e62ca807344b06f145a4737127f4067';
 const MEANT=[];
 const PARTS=['js','netlify','design/policy','index.html','firestore.rules','firestore.hrm.rules','hrm-portal/src','tests/harness.js','scripts'];
 const RULES=['firestore.rules','firestore.hrm.rules'];

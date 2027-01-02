@@ -5,6 +5,9 @@
    4. The tool can fail: a wrong role choice put into a copy of the app, the server, the rules and the portal is found, on the right login.
    People here are made up; the logins of js/auth.js are read from it, not written. Part 1 compares the rules by never / depends / always, so that an
    unrelated change to a rule does not fail here; the exact comparison is the command itself (docs/claude/roles.md).
+   The role text of the two rules files is NOT IN THE REPO YET (RULES_PENDING below): the files are main's until the rules are published, so a role
+   opens nothing in them. Until then the suite holds them to exactly that, and the only refusals it accepts on a screen that a role opens are the
+   rules' own. Once firestore.rules holds hasRole() the full checks are back by themselves.
    The portal needs node 22.13 or its own node_modules: without them that side is skipped, and says so. */
 'use strict';
 const fs=require('fs');
@@ -15,6 +18,7 @@ const {ROLE_CHECKS}=require('./role-checks-table');
 const TOOL=require('../tools/roles/compare');
 const R=require('../js/roles-core');
 
+const RULES_PENDING=!/function hasRole\(/.test(fs.readFileSync(path.join(ROOT,'firestore.rules'),'utf8'));
 const BASES=['worker','viewer','store','packing','fulfillment'];
 const LABELS=R.ROL_TABLE.filter(x=>x.kind==='label').map(x=>x.code);
 /* A page added after the version compared with. The look-only login opens every new page (CLAUDE.md), so it, and nobody else, has the entry more. Exactly these lines, on that
@@ -42,7 +46,11 @@ module.exports=async function(){
     if(!all.portal)console.log('    note: the HR portal is not compared on this node version');
     const built=all.logins.filter(l=>all.known.includes(l.login));
     s.ok('all '+all.known.length+' logins of js/auth.js are compared',built.length===all.known.length&&built.length>15);
-    s.ok('on every side',all.app>150&&all.server>20&&Object.values(all.rules).every(n=>n>50)&&all.checks>all.app+all.server,all.checks+' checks each');
+    s.ok('on every side',all.app>150&&all.server>20&&(RULES_PENDING||Object.values(all.rules).every(n=>n>50))&&all.checks>=all.app+all.server,all.checks+' checks each');
+    if(RULES_PENDING){
+      console.log('    note: the rules files hold no role text yet: a role opens nothing in them');
+      s.ok('neither rules file asks for a role while the role text is unpublished',['firestore.rules','firestore.hrm.rules'].every(f=>!/hasRole|token\.r\b|'r' in /.test(fs.readFileSync(path.join(ROOT,f),'utf8'))));
+    }
     built.forEach((l,i)=>s.ok('login '+(i+1)+' ('+l.baseRole+')',!l.diffs.length&&!l.errors.length,l.diffs.length||l.errors.length?l.login+': '+text(l):undefined));
 
     s.eq('the look-only login has the new pages, and only those',seen.join(' || '),NEW_PAGES.join(' | '));
@@ -62,7 +70,9 @@ module.exports=async function(){
     s.ok('every place that asks for a role is reached with each of its codes',all.coverage.sites>100&&!all.coverage.holes.length,all.coverage.holes.join(' | ')||all.coverage.sites+' places');
     s.eq('the pairs of sides all exist',all.mismatch.dead.join(' | '),'');
     s.eq('the same path in the two rules files opens for the same roles',all.mismatch.twins.join(' | '),'');
-    s.eq('no screen lets a role in that the rules or the server refuse',all.mismatch.out.flatMap(x=>x.refused.map(r=>x.what+': '+r)).join(' | '),'');
+    const refused1=all.mismatch.out.flatMap(x=>x.refused.map(r=>x.what+': '+r)),byRules=/, firestore(\.hrm)?\.rules(, firestore\.hrm\.rules)? refuse$/;
+    s.eq('no screen lets a role in that the server refuses'+(RULES_PENDING?'':', or the rules'),refused1.filter(r=>!RULES_PENDING||!byRules.test(r)).join(' | '),'');
+    if(RULES_PENDING)s.ok('the rules refuse every role a screen opens, until their role text is published',refused1.length>50,refused1.length+' refusals');
 
     s.section('a wrong choice is found');
     const copy=path.join(tmp,'copy');T.copyTree(ROOT,copy);
@@ -82,8 +92,14 @@ module.exports=async function(){
     await planted('app: a check for Owners takes another role','js/hrm.js',/(function _canEditPolicy\(\).*?)gvHasRole\('own'\)/,"$1gvHasRole('own','opm')",only('app','_canEditPolicy()'));
     await planted('app: the old list is lost','js/hrm.js',/(function _canEditPolicy\(\)\{ return session&&\()\[[^\]]*\]\.includes\(session\.u\)\|\|/,'$1',bad=>bad.length===2&&bad.every(l=>l.baseRole==='owner'&&l.diffs.some(d=>d.loss&&d.check==='_canEditPolicy()')));
     await planted('server: a function for Owners takes another role','netlify/functions/board-seed.js','caller, "own"','caller, "opm"',only('server','board-seed'));
-    await planted('rules: a helper for Owners takes another role','firestore.rules',/(function isAcctSuper\(\).*?)hasRole\('own'\)/,"$1hasRole('own,opm')",only('firestore.rules','/acct_entries/{doc} delete'));
-    await planted('rules: the role is asked besides the list, not instead of it','firestore.rules',/(function isManager\(\)[^}]*?)\|\| hasRole/,'$1&& hasRole',bad=>bad.some(l=>l.baseRole==='manager'&&l.diffs.some(d=>d.loss)));
+    const held=c=>`(signedIn() && 'r' in request.auth.token && request.auth.token.r is list && request.auth.token.r.hasAny(['${c}']))`;   // while the files have no hasRole()
+    if(RULES_PENDING){
+      await planted('rules: a helper for Owners takes another role','firestore.rules',/(function isAcctSuper\(\) \{ return signedIn\(\) && userEmail\(\) in \[[^\]]*\]);/,'$1 || '+held('opm')+';',only('firestore.rules','/acct_entries/{doc} delete'));
+      await planted('rules: the role is asked besides the list, not instead of it','firestore.rules',/(function isManager\(\) \{\s*return signedIn\(\) && userEmail\(\) in \[[^\]]*\]);/,'$1 && '+held('mgr')+';',bad=>bad.some(l=>l.baseRole==='manager'&&l.diffs.some(d=>d.loss)));
+    }else{
+      await planted('rules: a helper for Owners takes another role','firestore.rules',/(function isAcctSuper\(\).*?)hasRole\('own'\)/,"$1hasRole('own,opm')",only('firestore.rules','/acct_entries/{doc} delete'));
+      await planted('rules: the role is asked besides the list, not instead of it','firestore.rules',/(function isManager\(\)[^}]*?)\|\| hasRole/,'$1&& hasRole',bad=>bad.some(l=>l.baseRole==='manager'&&l.diffs.some(d=>d.loss)));
+    }
     if(all.portal)await planted('portal: a check for Owners takes another role','hrm-portal/src/stores/shifts.ts',"session.has('own')","session.has('own', 'opm')",only('portal','shifts.isOwner'));
     {
       const p=path.join(copy,'js/hrm.js'),was=fs.readFileSync(p,'utf8');

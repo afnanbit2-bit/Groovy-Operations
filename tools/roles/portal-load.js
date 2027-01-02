@@ -9,11 +9,13 @@ const {pathToFileURL}=require('url');
 
 function stripper(root){
   const m=require('module');
-  if(typeof m.stripTypeScriptTypes==='function'){
-    const quiet=f=>{const w=process.emitWarning;process.emitWarning=()=>{};try{return f();}finally{process.emitWarning=w;}};
-    return code=>quiet(()=>{try{return m.stripTypeScriptTypes(code);}catch(e){return m.stripTypeScriptTypes(code,{mode:'transform'});}});
-  }
-  try{const es=require(path.join(root,'hrm-portal/node_modules/esbuild'));return code=>es.transformSync(code,{loader:'ts',tsconfigRaw:{compilerOptions:{verbatimModuleSyntax:true}}}).code;}catch(e){return null;}
+  let es=null;try{es=require(path.join(root,'hrm-portal/node_modules/esbuild'));}catch(e){}
+  const byEs=es&&(code=>es.transformSync(code,{loader:'ts',tsconfigRaw:{compilerOptions:{verbatimModuleSyntax:true}}}).code);
+  const quiet=f=>{const w=process.emitWarning;process.emitWarning=()=>{};try{return f();}finally{process.emitWarning=w;}};
+  // node's own 'transform' mode is gone in node 26: there, without the portal's esbuild, the portal is not compared
+  const own=typeof m.stripTypeScriptTypes==='function'&&quiet(()=>{try{m.stripTypeScriptTypes('enum A{B}',{mode:'transform'});return true;}catch(e){return false;}});
+  if(own)return code=>quiet(()=>{try{return m.stripTypeScriptTypes(code);}catch(e){return m.stripTypeScriptTypes(code,{mode:'transform'});}});
+  return byEs||null;
 }
 
 const VUE=`
