@@ -6,6 +6,7 @@
 let _siLoaded=false;
 let _siLinesScope='none',_siLinesCut='';
 let _siProducts=[],_siOrders=[],_siLineItems=[],_siWeeklyCloses=[],_siSnapshot=null,_siPrevSnapshot=null,_siSyncMeta={},_siSnapNone=false,_siSnapFallback=false;
+let _siExch=null; // exchanges: {exchange order id: original order id}, or null = not known
 let _siSkuSearch='',_siSkuSort='s7',_siSkuDir=-1,_siSection='today',_siSub='',_siSecTouched=false,_siLandDone=false;
 let _siSkuLimit=200;        // SKU table page size; grows by 200 via Load more
 let _siSeason='all';        // global season filter: 'all' | 'winter' | 'summer'
@@ -224,6 +225,7 @@ const _siRunners={
     }catch(_){}
     // the 4-hourly order sync's own status doc (the 'orders' entry above is the backfill's); missing = "unknown" on screen
     try{const s4=await getDoc(doc(db,'shopify_sync_meta','order_sync'));_siSyncMeta.orderSync=s4.exists()?s4.data():null;}catch(_){}
+    if(!_siExch)try{const x=await getDoc(doc(db,'shopify_sync_meta','exchanges'));_siExch=x.exists()&&x.data().p||null;}catch(_){} // once per visit; not there = exchanges are not counted, and Data quality says so
   },
   build:async function(){ // the first index over the loaded rows — real CPU the first render would otherwise pay for after the bar said 100
     if(_siLoad.shown)await new Promise(r=>setTimeout(r,16)); // let the "Counting the stock" paint before the thread is busy
@@ -1810,7 +1812,7 @@ function _siComputeSkuTable(){
   const items30=_siRecentItems(30);
   const allNonRefunded=_siLineItems.filter(li=>li.financial_status!=='refunded');
 
-  const sold7Map={},sold30Map={},firstSold={},lastSold={},totalSoldMap={},refundMap={};
+  const sold7Map={},sold30Map={},firstSold={},lastSold={},totalSoldMap={},backMap={},keptMap={};
 
   allNonRefunded.forEach(li=>{
     const k=li.sku||'NO-SKU';
@@ -1819,10 +1821,10 @@ function _siComputeSkuTable(){
     if(!lastSold[k]||li.order_created_at>lastSold[k])lastSold[k]=li.order_created_at;
   });
 
-  _siLineItems.filter(li=>li.financial_status==='refunded').forEach(li=>{
-    const k=li.sku||'NO-SKU';
-    refundMap[k]=(refundMap[k]||0)+(li.quantity||0);
-  });
+  // Returned and kept: the same rows as the restock sum
+  _siAxIndex();
+  _siCleanLast.excluded.forEach(x=>{if(_siIsBack(x))backMap[x.sku]=(backMap[x.sku]||0)+x.qty;});
+  _siCleanLast.lineItems.forEach(r=>{keptMap[r.nsku]=(keptMap[r.nsku]||0)+r.qty;});
 
   items7.forEach(li=>{const k=li.sku||'NO-SKU';sold7Map[k]=(sold7Map[k]||0)+(li.quantity||0);});
   items30.forEach(li=>{const k=li.sku||'NO-SKU';sold30Map[k]=(sold30Map[k]||0)+(li.quantity||0);});
@@ -1862,7 +1864,7 @@ function _siComputeSkuTable(){
     const sellThrough=onHand==null?null:onHand+s7>0?s7/(onHand+s7):null;
     const fs=firstSold[sku]||null;
     const ls=lastSold[sku]||null;
-    const refunds=refundMap[sku]||0;
+    const refunds=backMap[_siCleanSku(sku)]||0,kept=keptMap[_siCleanSku(sku)]||0;
 
     // Normalize swapped options: some products have size in color field and vice versa
     const _rc=(prod.color||'').trim(),_rs=(prod.size||'').trim();
@@ -1875,7 +1877,7 @@ function _siComputeSkuTable(){
       tags:prod.tags||[],season:_siSavedSeasonOfSku(sku)||_siGetCustomSeasons()[sku]||_siSeasonOfTags(prod.tags),
       garmentType:_siGetCustomTypes()[sku]||'',
       onHand,s7,s30,daysLeft,sellThrough,
-      firstSold:(fs||'').slice(0,10),lastSold:(ls||'').slice(0,10),refunds,totalSold:totalSoldMap[sku]||0,
+      firstSold:(fs||'').slice(0,10),lastSold:(ls||'').slice(0,10),refunds,kept,totalSold:totalSoldMap[sku]||0,
       price:prod.price||0,make:plan.make,created_at:prod.created_at||'',
       liveAt:prod.published_at||prod.created_at||'',
       // complete only if the product went live inside the window (or the whole history is loaded); otherwise the window undercounts it
@@ -2310,12 +2312,12 @@ function _siSkuHeadCells(){
   const rest=[
     {key:'onHand',label:'On Hand'},{key:'s7',label:'Sold 7d'},{key:'s30',label:'Sold 30d'},{key:'totalSold',label:'Sold since live'},
     {key:'daysLeft',label:'Days Left'},{key:'make',label:'Suggested'},{key:'sellThrough',label:'Sell-Thru'},
-    {key:'refunds',label:'Returned'},{key:'firstSold',label:'First sold'},{key:'lastSold',label:'Last sold'},
+    {key:'refunds',label:'Returned',title:_SI_BACK_WORDS},{key:'firstSold',label:'First sold'},{key:'lastSold',label:'Last sold'},
   ];
   return`<th style="width:28px;padding:4px 8px"><input type="checkbox" onchange="window._siSelectAllSku(this.checked)" title="Select all visible"></th>`+
     sortable.map(c=>`<th style="cursor:pointer;white-space:nowrap" onclick="window._siSortSku('${c.key}')">${c.label}${arrow(c.key)}</th>`).join('')+
     `<th>Sizes</th>`+
-    rest.map(c=>`<th style="cursor:pointer;white-space:nowrap" onclick="window._siSortSku('${c.key}')">${c.label}${arrow(c.key)}</th>`).join('');
+    rest.map(c=>`<th style="cursor:pointer;white-space:nowrap"${c.title?` title="${c.title}"`:''} onclick="window._siSortSku('${c.key}')">${c.label}${arrow(c.key)}</th>`).join('');
 }
 
 // Filter + sort (reused by the shell render and the tbody-only repaint).
@@ -2391,7 +2393,7 @@ const _siDaysCell=d=>d==null?'—':d===999?'∞':d<=7?`<span style="color:var(--
 // Returned, first sold, last sold. They need every order line, so part of the history gives no number.
 function _siSoldCells(vs){
   if(_siLinesPartial())return`<td colspan="3">${_siFullNeedsCell()}</td>`;
-  const back=vs.reduce((s,r)=>s+(r.refunds||0),0),all=vs.reduce((s,r)=>s+(r.totalSold||0),0)+back,days=f=>vs.map(r=>r[f]).filter(Boolean).sort();
+  const back=vs.reduce((s,r)=>s+(r.refunds||0),0),all=vs.reduce((s,r)=>s+(r.kept||0),0)+back,days=f=>vs.map(r=>r[f]).filter(Boolean).sort();
   return`<td style="font-size:12px;white-space:nowrap">${back?`${_siFmt(back)} (${Math.round(back/all*100)}%)`:'—'}</td><td style="font-size:12px;white-space:nowrap">${days('firstSold')[0]||'—'}</td><td style="font-size:12px;white-space:nowrap">${days('lastSold').pop()||'—'}</td>`;
 }
 // Above the table: why Suggested is empty, or what it leaves out.
@@ -2774,7 +2776,7 @@ let _siAxModeSel='overview',_siAxOvCat='',_siAxOvAll=false,_siAxQuery='',_siAxSe
 let _siAxWin='all',_siAxWinYear=null,_siAxPrev=false,_siAxCmpSeen=false;
 let _siAxCache=null,_siAxHov=null;
 
-// Refunded AND voided orders are left out of every Explorer figure. (Other Inventory Intel
+// Refunded, refused, exchanged AND voided pieces are left out of every Explorer figure. (Other Inventory Intel
 // tables exclude refunded only, so totals can differ from them by the voided orders.)
 function _siAxCode(sku){return _siCleanCode(_siCleanSku(sku));} // one SKU/code rule: the _siClean one
 function _siAxDayOf(iso){const s=String(iso||'').slice(0,10);return/^\d{4}-\d{2}-\d{2}$/.test(s)?s:'';}
@@ -2850,10 +2852,13 @@ function _siCleanIsRefunded(li){return String(li&&li.financial_status||'').trim(
 // Voided: Shopify's financial_status 'voided' on the line item (copied from the order at sync time),
 // or the order's own cancelled_at (joined via order_id). Line items mostly do NOT carry cancelled_at (live check: 242 of ~1,573 lines on cancelled orders do), so the cancelled ORDERS are read (only those: where cancelled_at > '')
 function _siCleanIsVoided(li){return String(li&&li.financial_status||'').trim().toLowerCase()==='voided';}
+// A row of `excluded` whose pieces were sold and came back: refused, refunded or exchanged. 'voided' is no sale and no return.
+const _SI_BACK_WORDS='Returned (refused, sent back or exchanged)';
+function _siIsBack(x){return x.kind!=='voided';}
 function _siClean(src){
   const products=(src&&src.products)||[],lineItems=(src&&src.lineItems)||[],orders=(src&&src.orders)||[],snap=src&&src.snapshot;
   const q={
-    lineItems:{total:lineItems.length,used:0,refunded:0,voided:0,cancelledOrder:0,noSku:0,badDate:0,duplicateId:0,nonMerch:0,voidedStillInExisting7d30d:0},
+    lineItems:{total:lineItems.length,used:0,refunded:0,refused:0,exchanged:0,voided:0,cancelledOrder:0,noSku:0,badDate:0,duplicateId:0,nonMerch:0,voidedStillInExisting7d30d:0},
     nonMerch:{articles:0,examples:[]},
     products:{total:products.length,noSku:0,duplicateSkuRows:0,used:0},
     snapshot:{entries:0,noSku:0,negativeClamped:0,duplicateSkus:0,duplicateEntries:0,used:0},
@@ -2861,7 +2866,8 @@ function _siClean(src){
     categories:{groups:0,spellingsMerged:0,blankProducts:0},
     // Later returns: per-line refunded_quantity / status_synced_at exist only once the returns sync has run.
     // A line without them is UNSYNCED (never assumed clean). synced = 95%+ of the last 60 days' lines carry the stamp.
-    returns:{stamped:0,recentTotal:0,recentStamped:0,units:0,lines:0,synced:false}
+    returns:{stamped:0,recentTotal:0,recentStamped:0,units:0,lines:0,synced:false},
+    exchange:{known:false,units:0,unknown:0} // unknown = pieces of an exchange whose old piece is not known: nothing was taken off
   };
   const retCut=_siPktDate(-60);
   const normCount=raw=>{if(raw!=null&&String(raw)!==''&&_siCleanSku(raw)!==String(raw))q.skuNormalised++;};
@@ -2884,15 +2890,19 @@ function _siClean(src){
   const cancelled=new Set();orders.forEach(o=>{if(o&&o.cancelled_at)cancelled.add(String(o._id!=null?o._id:o.order_id));});
   const seen=new Set(),lis=[],out=[];
   lineItems.forEach(li=>{
-    const ref=_siCleanIsRefunded(li),voi=!ref&&_siCleanIsVoided(li);
+    const dead=!!li.cancelled_at||li.order_id!=null&&cancelled.has(String(li.order_id)),ref=!dead&&_siCleanIsRefunded(li),voi=_siCleanIsVoided(li);
     if(ref||voi){
-      // kept aside (never counted as sold) so the Explorer can report voided / refunded units per article
+      // kept aside so returned and voided pieces can be reported. Voided with pieces refunded, not cancelled: the customer refused the parcel
+      const xr=Number(li.refunded_quantity),refused=voi&&!dead&&xr>0;
       const xn=_siCleanSku(li.sku),xd=String(li.order_created_at||'').slice(0,10),xq=Number(li.quantity);
-      if(xn&&/^\d{4}-\d{2}-\d{2}$/.test(xd)&&isFinite(xq))out.push({code:_siCleanCode(xn),sku:xn,day:xd,qty:xq,kind:ref?'refunded':'voided'});
+      if(xn&&/^\d{4}-\d{2}-\d{2}$/.test(xd)&&isFinite(xq)){
+        const put=(qty,kind)=>{if(qty>0)out.push({code:_siCleanCode(xn),sku:xn,day:xd,qty,kind});},cut=refused?Math.min(xr,xq):0;
+        put(cut,'refused');put(xq-cut,ref?'refunded':'voided');
+      }
       if(ref){q.lineItems.refunded++;return;}
-      q.lineItems.voided++;q.lineItems.voidedStillInExisting7d30d++;return;
+      q.lineItems[refused?'refused':'voided']++;q.lineItems.voidedStillInExisting7d30d++;return;
     }
-    if(li.order_id!=null&&cancelled.has(String(li.order_id))){q.lineItems.cancelledOrder++;return;}
+    if(dead){q.lineItems.cancelledOrder++;return;}
     if(li.order_id!=null&&li.line_item_id!=null){
       const k=li.order_id+'_'+li.line_item_id;
       if(seen.has(k)){q.lineItems.duplicateId++;return;}
@@ -2910,7 +2920,7 @@ function _siClean(src){
     const rq=Number(li.refunded_quantity);
     if(isFinite(qty)&&isFinite(rq)&&rq>0){
       // units already returned after the sale: taken off net units, counted as refunded
-      const cut=Math.min(rq,qty);qty-=cut;q.returns.units+=cut;
+      const cut=Math.min(rq,qty);qty-=cut;
       out.push({code:_siCleanCode(n),sku:n,day,qty:cut,kind:'refunded'});
       if(qty<=0){q.returns.lines++;q.lineItems.refunded++;return;}
     }
@@ -2933,6 +2943,22 @@ function _siClean(src){
     prods.forEach(p=>{if(nonMerch.has(p._code)&&!ex.has(p._code)&&p.product_title)ex.set(p._code,p.product_title);});
     q.nonMerch.articles=nonMerch.size;q.nonMerch.examples=[...ex.values()].slice(0,3);
   }
+  // exchanges: the new piece stays sold, the old piece came back. Which one: the same article in another size first, then in the same size, else the original's only line
+  const ex=src&&src.exchanges;q.exchange.known=!!ex;
+  if(ex){
+    const own=new Map();lisKept.forEach(r=>{const id=String(r.li.order_id),l=own.get(id);if(l)l.push(r);else own.set(id,[r]);});
+    lisKept.filter(r=>ex[r.li.order_id]).map(r=>[r,r.qty]).forEach(([r,n])=>{
+      const old=own.get(String(ex[r.li.order_id]));if(!old)return; // not in the loaded days, or already all returned
+      const same=old.filter(x=>x.code===r.code).sort((a,b)=>(a.nsku===r.nsku)-(b.nsku===r.nsku));
+      (same.length?same:old.length===1?old:[]).forEach(x=>{
+        const cut=Math.min(x.qty,n);if(!(cut>0))return;
+        x.qty-=cut;n-=cut;q.exchange.units+=cut;out.push({code:x.code,sku:x.nsku,day:x.day,qty:cut,kind:'exchange'});
+        if(!x.qty){x.gone=true;q.lineItems.exchanged++;q.lineItems.used--;}
+      });
+      q.exchange.unknown+=n;
+    });
+    lisKept=lisKept.filter(r=>!r.gone);
+  }
   // stock: clamp negatives to 0, skip no-SKU, sum duplicate SKUs
   const stockBy=new Map();
   if(snap&&snap.items){
@@ -2951,17 +2977,22 @@ function _siClean(src){
   q.snapshot.used=stockBy.size;
   q.returns.synced=q.returns.recentTotal>0&&q.returns.recentStamped/q.returns.recentTotal>=_SI_AX_CFG.returnsSyncedShare;
   const stockKept=[...stockBy.values()].filter(x=>!nonMerch.has(x.code));
-  return{products:prods.filter(p=>!nonMerch.has(p._code)),prodBySku,lineItems:lisKept,stock:stockKept,excluded:out.filter(x=>!nonMerch.has(x.code)),quality:q};
+  const excluded=out.filter(x=>!nonMerch.has(x.code));q.returns.units=excluded.reduce((s,x)=>s+(_siIsBack(x)?x.qty:0),0);
+  return{products:prods.filter(p=>!nonMerch.has(p._code)),prodBySku,lineItems:lisKept,stock:stockKept,excluded,quality:q};
 }
 function _siCleanProd(sku){const m=_siCleanLast&&_siCleanLast.prodBySku;return(m&&m.get(_siCleanSku(sku)))||_siGetProd(sku);}
 function _siCleanQualityHtml(q){
   if(!q)return'';
   const L=q.lineItems,P=q.products,S=q.snapshot;
-  const skipped=L.refunded+L.voided+L.cancelledOrder+L.noSku+L.badDate+L.duplicateId+L.nonMerch;
+  const skipped=L.refunded+L.refused+L.exchanged+L.voided+L.cancelledOrder+L.noSku+L.badDate+L.duplicateId+L.nonMerch;
   const row=(n,t)=>n?`<li><strong>${n}</strong> ${t}</li>`:'';
   const items=[
     (q.returns&&!q.returns.synced)?'<li class="si-ax-quiet">Returns not yet synced: '+(_siMoneyHidden()?'recent units are':'recent units and revenue are')+' before later returns and cancellations, so treat them as an upper limit.</li>':'',
+    (q.exchange&&!q.exchange.known)?'<li class="si-ax-quiet">Exchanges are not counted: the list of exchanges is not there. An exchanged piece still counts as sold.</li>':'',
+    row(q.exchange&&q.exchange.unknown,'exchanged pieces not taken off, because the order does not say which old piece came back'),
     row(L.refunded,'refunded line items left out'),
+    row(L.refused,'refused line items left out'),
+    row(L.exchanged,'exchanged line items left out'),
     row(L.voided,'voided line items left out'),
     row(L.cancelledOrder,'line items of cancelled orders left out'),
     row(L.noSku,'line items with no SKU skipped'),
@@ -2976,7 +3007,7 @@ function _siCleanQualityHtml(q){
     row(q.skuNormalised,'SKUs tidied (case / spaces)'),
     row(q.categories.spellingsMerged,'category spellings merged into one label')
   ].join('');
-  const warn=L.voidedStillInExisting7d30d?`<div style="margin-top:4px">Note: the Sold 7d / 30d columns elsewhere on this page still count the ${L.voidedStillInExisting7d30d} voided line items; this tab leaves them out.</div>`:'';
+  const warn=L.voidedStillInExisting7d30d?`<div style="margin-top:4px">Note: the Sold 7d / 30d columns elsewhere on this page still count the ${L.voidedStillInExisting7d30d} voided line items (cancelled or refused); this tab leaves them out.</div>`:'';
   return`<details class="si-ax-note" id="si-ax-quality"><summary>Data quality — ${L.used} of ${L.total} line items counted, ${skipped} left out</summary><ul style="margin:4px 0 0 18px;padding:0">${items||'<li>Nothing needed cleaning.</li>'}</ul>${warn}</details>`;
 }
 // ═══ end _siClean ═══
@@ -2984,8 +3015,8 @@ function _siCleanQualityHtml(q){
 // Per-article index, built once per data load (keyed on the loaded arrays).
 function _siAxIndex(){
   const c=_siAxCache;
-  if(c&&c.li===_siLineItems&&c.n===_siLineItems.length&&c.pr===_siProducts&&c.sn===_siSnapshot&&c.pv===_siPrevSnapshot&&c.hv===_siHist)return c;
-  const cl=_siClean({products:_siProducts,lineItems:_siLineItems,orders:_siOrders,snapshot:_siSnapshot});
+  if(c&&c.li===_siLineItems&&c.n===_siLineItems.length&&c.pr===_siProducts&&c.sn===_siSnapshot&&c.pv===_siPrevSnapshot&&c.hv===_siHist&&c.ex===_siExch)return c;
+  const cl=_siClean({products:_siProducts,lineItems:_siLineItems,orders:_siOrders,snapshot:_siSnapshot,exchanges:_siExch});
   _siCleanLast=cl;
   const arts=new Map();
   const get=code=>{
@@ -3020,7 +3051,7 @@ function _siAxIndex(){
   cl.excluded.forEach(x=>{
     const a=arts.get(x.code);if(!a)return; // only articles that have a catalog row or counted sales
     const m=a.xdaily||(a.xdaily=new Map());let d=m.get(x.day);if(!d){d={v:0,r:0};m.set(x.day,d);}
-    if(x.kind==='voided')d.v+=x.qty;else d.r+=x.qty;
+    if(_siIsBack(x))d.r+=x.qty;else d.v+=x.qty;
   });
   cl.stock.forEach(it=>{
     if(!arts.has(it.code))return;
@@ -3048,7 +3079,7 @@ function _siAxIndex(){
   list.sort(_siSortArticles);
   // A comparison can hold codes the reloaded data no longer has; they must not count toward the cap.
   _siAxCmp=_siAxCmp.filter(c=>arts.has(c));
-  _siAxCache={li:_siLineItems,n:_siLineItems.length,pr:_siProducts,sn:_siSnapshot,pv:_siPrevSnapshot,hv:_siHist,list,map:arts,catUnits,catUnits28,cov:_siEarliestOrderDate(),quality:cl.quality};
+  _siAxCache={li:_siLineItems,n:_siLineItems.length,pr:_siProducts,sn:_siSnapshot,pv:_siPrevSnapshot,hv:_siHist,ex:_siExch,list,map:arts,catUnits,catUnits28,cov:_siEarliestOrderDate(),quality:cl.quality};
   return _siAxCache;
 }
 // The catalog live date, unless a counted sale predates it (published_at can be
@@ -3380,7 +3411,7 @@ function _siAxStatsCalc(a,idx){
   if(En!=null&&En<=Tn){
     const days=Tn-En+1;o.days=days;
     const u=_siAxUnitsBetween(a,E,today);o.units=u;
-    // voided / refunded units in the same counted window; they never enter net units, rates, sell-through or cover
+    // voided / returned units in the same counted window; they never enter net units, rates, sell-through or cover
     let vu=0,ru=0;if(a.xdaily)a.xdaily.forEach((d,day)=>{if(day>=E&&day<=today){vu+=d.v;ru+=d.r;}});
     o.voided=vu;o.refunded=ru;
     if(u+vu+ru>0){o.voidRate=vu/(u+vu+ru);o.refundRate=ru/(u+vu+ru);}
@@ -3522,7 +3553,7 @@ function _siAxConfChip(c){
 // Trust note: later returns and cancellations are not in these units until the returns sync has stamped the lines.
 function _siAxTrustBanner(){
   const q=_siAxIndex().quality.returns;
-  if(q.synced)return`<div class="si-ax-trust ok" role="note">Returns are synced: ${q.units} unit${q.units===1?'':'s'} already returned or cancelled are taken off the totals.</div>`;
+  if(q.synced)return`<div class="si-ax-trust ok" role="note">Returns are synced: ${q.units} unit${q.units===1?'':'s'} refused, sent back or exchanged are taken off the totals.</div>`;
   return'';// owner's call (1 Oct 2026): no banner while returns are unsynced; the quiet note sits in Data quality and Data checks
 }
 
@@ -3651,9 +3682,9 @@ function _siAxClassCounts(){
 // measured" list and docs/UNITS_METRICS.md. Keys 'net'..'curve' are the ten headline
 // metrics; the rest are supporting figures.
 const _SI_AX_DEFS=[
-  {k:'net',label:'Net units',how:'units on lines that were neither refunded nor voided, in the counted window',use:'Volume: what actually moved. Always read it with the counted days beside it.',read:'Low can simply mean few live days; high can simply mean long exposure.',cav:'Orders refunded when synced are left out; later refunds and cancellations are not seen.'},
-  {k:'void',label:'Voided units / void rate',how:'units on voided orders in the counted window; void rate = voided ÷ (net + voided + refunded units)',use:'A high rate points to a payment, fraud or cancellation problem on this article: investigate the orders. Voided units are kept out of net units, sell-through and pace.',read:'High: many orders were started and never paid or were cancelled. Near 0: normal.',cav:'financial_status is read when the order is synced, so later voids are not seen and the rate may understate.'},
-  {k:'refund',label:'Refunded units',how:'units on orders that were already refunded when synced, in the counted window',use:'Returns review: a product that comes back often (quality, fit, sizing).',read:'High against net units: a return problem.',cav:'Later refunds are not synced, so this understates; partial refunds are not seen.'},
+  {k:'net',label:'Net units',how:'units sold and kept: not refused, sent back, exchanged or voided, in the counted window',use:'Volume: what actually moved. Always read it with the counted days beside it.',read:'Low can simply mean few live days; high can simply mean long exposure.',cav:'A parcel can come back weeks later, so the last weeks still fall a little.'},
+  {k:'void',label:'Voided units / void rate',how:'units on voided orders that were cancelled or never sent, in the counted window; a refused parcel is a return, not this. Void rate = voided ÷ (net + voided + returned units)',use:'A high rate points to a payment, fraud or cancellation problem on this article: investigate the orders. Voided units are kept out of net units, sell-through and pace.',read:'High: many orders were started and never paid or were cancelled. Near 0: normal.',cav:'Orders voided after the last order refresh are not seen yet.'},
+  {k:'refund',label:'Returned units',how:'units refused at the door, sent back or exchanged, in the counted window',use:'Returns review: a product that comes back often (quality, fit, sizing).',read:'High against net units: a return problem.',cav:'A parcel can come back weeks later, so the last weeks understate. Exchanges count only when the list of exchanges is there.'},
   {k:'rate',label:'Units per week (live week rate)',how:'net units ÷ counted days × 7; when the article was out of stock on more than 10% of measured days, the headline figure is the in-stock pace (units on in-stock days ÷ in-stock days × 7) and the plain rate is printed beside it',use:'Compare products of different ages.',read:'Low: slow or under-exposed. High: strong demand. Compare to the peer lines, not to zero.',cav:'Counted window only (later of live date and first synced order). Needs 7+ counted days.'},
   {k:'st',label:'Sell-through %',how:'units sold ÷ (units sold + stock left at the end of the span)',use:'How much of what was available has gone.',read:'Low: stock is not moving. High: nearly everything is gone.',cav:'Never above 100%. Span shown on screen; needs 7+ contiguous snapshot days. Stock lost without a sale (shrinkage, transfers) counts as sold; returns restocked count as unsold.'},
   {k:'inrate',label:'In-stock rate',how:'days in stock ÷ measured days (a day is out only when stock was 0 at the end of the day before and of that day)',use:'Separate “not selling” from “not available”.',read:'Low: sales are capped by availability, so velocity is understated. High: velocity is fair.',cav:'Only days with two snapshots are measured; article level (any size in stock counts).'},
@@ -3908,7 +3939,7 @@ window._siAxLeave=function(el,ev){if(ev&&ev.pointerType==="touch")return;
 // ── Coverage honesty ────────────────────────────────────────────────
 function _siAxCoverage(arts){
   const cov=_siAxIndex().cov;
-  let h=`<div class="si-ax-note">Data counted from <strong>${_siEsc(cov?_siAxFmtDay(cov):'—')}</strong> — line items only cover orders synced so far (refunded orders excluded${_siMoneyHidden()?'':'; revenue = unit price × quantity before discounts'}). Nothing is estimated for earlier dates.`;
+  let h=`<div class="si-ax-note">Data counted from <strong>${_siEsc(cov?_siAxFmtDay(cov):'—')}</strong> — line items only cover orders synced so far (refunded orders and returned pieces excluded${_siMoneyHidden()?'':'; revenue = unit price × quantity before discounts'}). Nothing is estimated for earlier dates.`;
   const early=(arts||[]).filter(a=>cov&&a.liveDay&&a.liveDay<cov);
   early.forEach(a=>{h+=`<br>⚠ ${_siEsc(_siAxLabel(a))} went live ${_siEsc(_siAxFmtDay(a.liveDay))}, before that date — its earlier sales are not in this data.`;});
   return h+'</div>';
@@ -4781,7 +4812,7 @@ function _siAxSearchBody(){
     ${kpi('Sold since live',a.units,'counted from '+_siEsc(idx.cov?_siAxFmtDay(idx.cov):'—'))}
     ${kpi('Sold 7d / 30d / 90d',s7.u+' / '+s30.u+' / '+s90.u,'')}
     ${kpi('Voided units',m.voided!=null?m.voided:'—',m.voidRate!=null?'void rate '+_siAxPct(m.voidRate)+' of '+(m.units+m.voided+m.refunded)+' ordered':'no counted days','void')}
-    ${kpi('Refunded units',m.refunded!=null?m.refunded:'—',m.refundRate!=null?'refund rate '+_siAxPct(m.refundRate)+' · later refunds not synced':'no counted days','refund')}
+    ${kpi('Returned units',m.refunded!=null?m.refunded:'—',m.refundRate!=null?_siAxPct(m.refundRate)+' refused, sent back or exchanged':'no counted days','refund')}
     ${_siMoneyHidden()?'':kpi('Revenue (counted)',a.hasPrice?_siEsc(_siPKR(Math.round(a.rev))):'—','30d: '+(a.hasPrice?_siEsc(_siPKR(Math.round(s30.r))):'—'))}
     ${kpi('On hand',a.hasStock?a.onHand:'—',a.hasStock?'today\'s snapshot':'not in snapshot')}
     ${kpi('Units per week',_siAxNum(m.paceHead),m.paceHead!=null?(m.paceHeadBasis==='in stock'?'while in stock — sold out '+m.outDays+' of '+m.measured+' days, so real demand is higher (plain rate '+_siAxNum(m.rateWeek)+')':_siEsc(win)):'needs 7+ counted days','rate')}
@@ -5319,7 +5350,7 @@ function _siAxCompareBody(){
     {key:'share',label:'Share of category (28 d)',title:_siAxTip('share'),type:'num',get:r=>r.m.catShare28,cell:r=>`<td>${_siAxPct(r.m.catShare28)}</td>`},
     {key:'void',label:'Voided units',title:_siAxTip('void'),type:'num',get:r=>r.m.voided,cell:r=>`<td>${r.m.voided!=null?r.m.voided:'—'}</td>`},
     {key:'vrate',label:'Void rate',title:_siAxTip('void'),type:'num',get:r=>r.m.voidRate,cell:r=>`<td>${_siAxPct(r.m.voidRate)}</td>`},
-    {key:'refund',label:'Refunded units',title:_siAxTip('refund'),type:'num',get:r=>r.m.refunded,cell:r=>`<td>${r.m.refunded!=null?r.m.refunded:'—'}</td>`},
+    {key:'refund',label:'Returned units',title:_siAxTip('refund'),type:'num',get:r=>r.m.refunded,cell:r=>`<td>${r.m.refunded!=null?r.m.refunded:'—'}</td>`},
     {key:'asp',money:true,label:'Avg unit price',title:_siAxTip('asp'),type:'num',get:r=>r.m.asp,cell:r=>`<td>${r.m.asp!=null?_siEsc(_siPKR(Math.round(r.m.asp))):'—'}</td>`}
   ])),d.rows,{def:{key:'n',dir:1},defText:'the order you added them',minWidth:900,ties});
   const winNote=_siAxBasis!=='calendar'?'':(_siAxWin==='winter'?' Winter window: '+_siAxFmtDay(d.ser.win.from)+' to '+_siAxFmtDay(d.ser.win.to)+' (October to the end of January); part of the window that has not happened yet is left empty, not zero.':(monthsView?' Month by month: every month from the first synced orders up to the current one (the latest twelve; use the arrows for earlier ones), winter months frosted; units'+(_siMoneyHidden()?'':' (or revenue)')+' per month, the current month is marked so far, and an article not yet live in a month reads no data. Months before the synced orders and months still ahead are not shown.':''));
@@ -5349,8 +5380,9 @@ const _SI_NA={
   voidRate:0.10,voidUnits:5,
   staleSnapHours:26,staleOrderHours:8,gapDays:14,
   saleMinUnits:5,                                    // Sales loss: an estimated 5+ units lost to stock-outs in the last 90 days (the Portfolio's own estimate)
-  retDays:90                                         // High return rate: the line itself is STK.retMin and STK.retHigh of the shared count
+  retDays:90,retSettle:35                            // returns are judged on the orders of 35 to 90 days ago (also in js/stock-plan-data.js): younger ones have not had time to come back. The line itself is STK.retMin and STK.retHigh
 };
+const _SI_NA_RETSPAN=_SI_NA.retSettle+' to '+_SI_NA.retDays+' days ago';
 const _SI_NA_REASON={rising:'Demand rising, thin stock',demanddrop:'Demand dropped',datatrust:'Check the numbers',saleloss:'Sales loss',returns:'High return rate',winner:'Top seller',
   stockout:'Out of stock',sizehole:'Sizes empty',runout:'Runs out before a new batch',preseason:'Make for its season',overstock:'Left over',dead:'No sale for 60 days',calm:'Nothing to do now'};
 const _SI_NA_BANDS=[{k:'act',l:'Act this week',cap:'capAct',sub:'decide this week'},{k:'watch',l:'Watch',cap:'capWatch',sub:'plan, no action yet'}];
@@ -5359,7 +5391,7 @@ const _SI_NA_REASONS=[
   {k:'returns',l:'High returns',types:['returns'],what:'Many pieces come back. Check size chart, photos and fabric before making more.'},
   {k:'saleloss',l:'Sales loss',types:['saleloss'],what:'Stock-outs in the last 90 days that cost sales. The figures are estimates from the stock-vs-sales timeline (the Portfolio sums the same ones), not counts.'},
   {k:'demand',l:'Demand shifts',types:['rising','demanddrop'],what:'Selling faster with thin stock, or a seller that has slowed. Find out why before ordering or discounting.'},
-  {k:'data',l:'Data checks',types:['datatrust'],what:'Many units of these were voided, so their numbers may be off.'}
+  {k:'data',l:'Data checks',types:['datatrust'],what:'Many units of these were on voided orders that are not returns, so their numbers may be off.'}
 ];
 const _SI_NA_FILTER_KEYS=['all'].concat(_SI_NA_REASONS.map(x=>x.k));
 let _siNaSel='',_siNaPart='',_siNaFilter='all',_siNaBand='',_siNaFlash='',_siAxOvSit='',_siNaShow={act:false,watch:false},_siNaWatchOpen=false,_siNaReturnY=0,_siNaMemo=null,_siNaKeyWired=false,_siNaNowMs=null;
@@ -5685,7 +5717,7 @@ function _siNaDetect(r,ctx){
   const a=r.a,m=r.m,cls=r.c.cls,C=_SI_NA,out=[],asp=m.asp,money=u=>(asp!=null&&u!=null)?u*asp:null,mk=(type,band,extra)=>{const x=_siNaMk(r,ctx,type,band,extra);out.push(x);return x;};
   // much comes back: the same days, the same floor and the same line as the shared count (js/stock-calc.js), so a product is flagged here and there or nowhere
   const ret=ctx.returnsSynced===true&&ctx.ret?ctx.ret(a):null;
-  if(ret&&ret.gross>=STK.retMin&&ret.rate>=STK.retHigh)mk('returns','act',{lost:ret.ref,at:money(ret.ref),atKind:'returned at selling price, last '+C.retDays+' days'}).n.ret=ret;
+  if(ret&&ret.gross>=STK.retMin&&ret.rate>=STK.retHigh)mk('returns','act',{lost:ret.ref,at:money(ret.ref),atKind:'returned at selling price, orders of '+_SI_NA_RETSPAN}).n.ret=ret;
   if(cls==='early'||cls==='unrated')return out;
   // sales lost while it was out
   const s=ctx.lost?ctx.lost(a):null;
@@ -5715,11 +5747,11 @@ function _siNaCmp(x,y){
   const lx=x.lost==null?-1:x.lost,ly=y.lost==null?-1:y.lost;if(lx!==ly)return ly-lx;
   return(_siSortClassRank(x.clsLabel)-_siSortClassRank(y.clsLabel))||_siSortNat(x.code,y.code);
 }
-// Units sold, returned and the share that came back over the 90 days before today (the shared count's days). gross = net units + refunded units; voided units are not sales.
-function _siNaRet90(a,today){
-  const from=_siAxDayAdd(today,-_SI_NA.retDays),to=_siAxDayAdd(today,-1),units=_siAxUnitsBetween(a,from,to);let ref=0;
+// Units sold, returned and the share that came back, orders of 35 to 90 days ago (the shared count's days). gross = net units + returned units; voided units are not sales.
+function _siNaRet(a,today){
+  const from=_siAxDayAdd(today,-_SI_NA.retDays),to=_siAxDayAdd(today,-_SI_NA.retSettle),units=_siAxUnitsBetween(a,from,to);let ref=0;
   if(a.xdaily)a.xdaily.forEach((d,day)=>{if(day>=from&&day<=to)ref+=d.r;});
-  return units+ref>0?{ref,gross:units+ref,rate:ref/(units+ref),days:_SI_NA.retDays}:null;
+  return units+ref>0?{ref,gross:units+ref,rate:ref/(units+ref)}:null;
 }
 // Rows -> {issues (ranked, one per article: its strongest signal, the others ride along as `also`), counts (UNCAPPED), reasons (one list of ARTICLES per chip)}.
 function _siNaBuild(rows,ctx){
@@ -5734,7 +5766,7 @@ function _siNaBuild(rows,ctx){
 }
 function _siNaCtx(){
   const today=_siPktDate(0);let rs=null;try{rs=_siAxIndex().quality.returns.synced;}catch(_){}
-  return{today,returnsSynced:rs,disc:a=>_siNaDiscount(a,today),sudden:(a,m)=>_siNaSudden(a,m,today),ret:a=>_siNaRet90(a,today),lost:_siHistState==='ok'?_siAxPfLostOf:null,lostDays:_SI_PF.lostDays,plan:_siPlanOf};
+  return{today,returnsSynced:rs,disc:a=>_siNaDiscount(a,today),sudden:(a,m)=>_siNaSudden(a,m,today),ret:a=>_siNaRet(a,today),lost:_siHistState==='ok'?_siAxPfLostOf:null,lostDays:_SI_PF.lostDays,plan:_siPlanOf};
 }
 // The ranked signals for the loaded data. Memoised on the index object, today and the shared plan, so the tab pill, the Today tile and the list read ONE computation.
 function _siNaState(){
@@ -6007,7 +6039,7 @@ function _siNaPlaybook(i){
       avoid=['Do not read it as weak demand: it could not sell while out.','Do not quote the figure as a count: it is an estimate.'];break;}
     case'returns':{
       const T=n.ret||{},pct=v=>v==null?'—':(Math.round(v*1000)/10)+'%';
-      situation=R(T.ref)+' of '+R(T.gross)+' units sold in the last '+(T.days||_SI_NA.retDays)+' days came back ('+pct(T.rate)+'). The line is '+Math.round(STK.retHigh*100)+'% of at least '+STK.retMin+' units'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
+      situation=R(T.ref)+' of '+R(T.gross)+' units ordered '+_SI_NA_RETSPAN+' came back ('+pct(T.rate)+'). The line is '+Math.round(STK.retHigh*100)+'% of at least '+STK.retMin+' units'+(i.at!=null&&!hid?'. About '+money(i.at)+' at selling price came back':'')+'.';
       why='Every return costs the sale, shipping both ways and handling, and a high rate on one article usually means the size chart, photos, fabric or description set the wrong expectation.';
       actions=[{owner:'Mustafa',text:'Read the return reasons on the Shopify orders for this article; check the size chart, photos and description against the real garment.'},
         {owner:'Saim',text:'Check fit and fabric against the size chart in the Product Library and say if the pattern or the sample needs a fix.'},
@@ -6023,7 +6055,7 @@ function _siNaPlaybook(i){
         {owner:'Saim',text:'Brief a sibling or a new colourway while the demand is there.'}];
       avoid=['Do not discount a winner.','Do not let it run empty.'];break;
     default:
-      situation='Numbers for '+lab+' may be off: '+(n.voidRate!=null?Math.round(n.voidRate*100)+'% of its units were voided ('+n.voided+' units).':'data check.');
+      situation='Numbers for '+lab+' may be off: '+(n.voidRate!=null?Math.round(n.voidRate*100)+'% of its units were on voided orders that are not returns ('+n.voided+' units).':'data check.');
       why='Acting on bad numbers is worse than waiting.';
       actions=[{owner:'Raees',text:'Count the shelf for it.'},{owner:'Mustafa',text:'Compare Shopify inventory and the voided orders with what is on the shelf.'}];
       avoid=['Do not make more or mark down on this figure until it is checked.'];
@@ -6103,7 +6135,7 @@ function _siNaBandHtml(b,list,trustRed){
 }
 // What a reason chip says while it cannot list anything: how it will light up, never a zero.
 function _siNaWaitHtml(k){
-  if(k==='returns')return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Return rate is waiting for the returns sync.</strong> Shopify refunds reach this app only when the order refresh stamps each line item with its refunded quantity (shopify-order-refresh). Until about 95% of the last 60 days’ lines carry that stamp, a rate would be a guess, so nothing is listed and no count is shown. Once it is synced this chip lists the articles that sold ${STK.retMin}+ units in ${_SI_NA.retDays} days and of which ${Math.round(STK.retHigh*100)}% or more came back.</div>`;
+  if(k==='returns')return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Return rate is waiting for the returns sync.</strong> Shopify refunds reach this app only when the order refresh stamps each line item with its refunded quantity (shopify-order-refresh). Until about 95% of the last 60 days’ lines carry that stamp, a rate would be a guess, so nothing is listed and no count is shown. Once it is synced this chip lists the articles with ${STK.retMin}+ units ordered ${_SI_NA_RETSPAN} and of which ${Math.round(STK.retHigh*100)}% or more came back.</div>`;
   return`<div class="si-ax-empty si-na-waitbox" role="note"><strong>Sales loss needs the stock history.</strong> It could not be read, so no estimate is shown. Retry the history from the notice above.</div>`;
 }
 function _siNaEmptyHtml(res,trust){

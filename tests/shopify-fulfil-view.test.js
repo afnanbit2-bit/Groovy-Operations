@@ -2,7 +2,7 @@
    stake, the average selling price, revenue charts and shares, the Weekly Close and Ignored views and every write to the shared
    ignore list are hidden. ONE predicate (_siMoneyHidden) decides; _siPKR, the one money formatter, can only print an em dash
    for a hidden role. The owner / Mustafa / CSR lead / Marketing lead views are held byte for byte against digests, taken again on 26 Dec 2026
-   when the stock side moved to the shared count. The clock is pinned to 2026-08-31 and the checks DRIVE the real renderers over a fixture with real issues in every band.
+   when the stock side moved to the shared count, and on 2 Jan 2027 when the words for returned pieces changed. The clock is pinned to 2026-08-31 and the checks DRIVE the real renderers over a fixture with real issues in every band.
    Each "break" mutates the source and requires the named check to FAIL. On-screen redaction only: shopify_* is readable by every signed-in user. */
 'use strict';
 const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
@@ -125,7 +125,7 @@ const dig=h=>crypto.createHash('sha1').update(String(h)).digest('hex').slice(0,1
 const digAll=o=>dig(Object.keys(o).map(k=>k+'\u0001'+o[k]).join('\u0002'));
 
 // Digests over this exact fixture: the audiences that keep money must not move by accident. A change on purpose takes them again.
-const GOLDEN={owner:'30536f6fa3ca',mustafa:'7e4d8a9b2fdc',csr:'7e4d8a9b2fdc',mkt:'7e4d8a9b2fdc'};
+const GOLDEN={owner:'d304c18e7592',mustafa:'53a136754468',csr:'53a136754468',mkt:'53a136754468'};
 const GOLDEN_COUNT=76;
 
 function check(src){

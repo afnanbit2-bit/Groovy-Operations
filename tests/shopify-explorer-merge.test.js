@@ -37,10 +37,10 @@ module.exports=async function(){
   eq('no voids: rate is 0, not missing',R('_siAxStats(_siAxIndex().map.get("GN")).voidRate'),0);
   R('_siAxSel="GA";_siAxModeSel="search"');
   const body=R('_siAxSearchBody()');
-  s.ok('Search shows Voided units and Refunded units tiles',/Voided units/.test(body)&&/void rate 15%/.test(body)&&/Refunded units/.test(body));
+  s.ok('Search shows Voided units and Returned units tiles',/Voided units/.test(body)&&/void rate 15%/.test(body)&&/Returned units/.test(body)&&/10% refused, sent back or exchanged/.test(body));
   R('_siAxModeSel="compare";_siAxCmp=["GA","GN"]');
   s.ok('Compare table carries the voided / void rate / refunded columns',/data-key="void"/.test(R('_siAxCompareBody()'))&&/data-key="vrate"/.test(R('_siAxCompareBody()'))&&/data-key="refund"/.test(R('_siAxCompareBody()')));
-  s.ok('definitions explain the use and the limit',/payment, fraud or cancellation/.test(R('_siAxDefsHtml()'))&&/later refunds are not synced/i.test(R('_siAxDefsHtml()')));
+  s.ok('definitions explain the use and the limit',/payment, fraud or cancellation/.test(R('_siAxDefsHtml()'))&&/refused at the door, sent back or exchanged/.test(R('_siAxDefsHtml()')));
   s.section('Enter in the search box');
   R('_siAxModeSel="search";_siAxSel="";_siAxQuery="alp";window.__f=[];var _e={value:"",innerHTML:"",focus(){window.__f.push("input");}};var _g=document.getElementById;document.getElementById=function(i){return i==="si-ax-input"?_e:null;};');
   const pd=R('(()=>{let p=0;window._siAxKey({key:"Enter",preventDefault(){p++;}});return p;})()');

@@ -125,6 +125,7 @@ When the owner says "open brain", "brain", "operating brain" or "graphify" (mean
 | Gate Pass (all phases) | docs/claude/gate-pass.md | js/gatepass.js, gp-*.js |
 | Support order lookup (late list, holds, PKT due dates) | docs/claude/support-lookup.md | js/order-lookup.js, shopify-fulfil.js, order_holds |
 | Warehouse returns, courier settings, WhatsApp share | docs/claude/warehouse-fulfilment.md | js/warehouse-returns.js, js/fulfillment.js |
+| Couriers section (PostEx and Bridge side by side), nightly courier count, exchange pairs | docs/claude/courier-performance.md | js/courier-view.js, netlify/lib/courier-core.js, courier-count-background |
 | Bridge courier (oyeah.pk): booking, cancel, label, sync | docs/claude/bridge-courier.md | netlify/lib/bridge-core.js, bridge-* functions, bridge_parcels |
 | Login, fingerprint lock, phone sweep | docs/claude/login-and-phone.md | js/auth.js login, passkeys, phone UI |
 | QA account / debug access | docs/claude/qa-access.md | claude@groovy.op, QA rules |

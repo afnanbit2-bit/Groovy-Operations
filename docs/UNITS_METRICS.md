@@ -21,7 +21,7 @@ the median item count is dropped as truncated (none seen: counts only ever rose 
 the session, never rejects (named error state + Retry). Today that is 128 document reads per session (each ~2k items; payload size is a hypothesis, not measured).
 Non-merchandise (every priced sale under Rs 1, e.g. TIPQUIK-TG Tip/Gratuity: 11,000 units at Rs 0.01) is left out of the Explorer and reported in the Data quality expander.
 
-**Voided and refunded units** (per article, counted window): `voided` = units on voided orders, `refunded` = units on orders refunded when synced, `void rate` = voided ÷ (net + voided + refunded). Use it for: a high void rate points at a payment, fraud or cancellation problem to investigate. They never enter net units, pace, sell-through or cover. Limit: financial_status is read at sync time, so later voids/refunds are not seen and both understate.
+**Voided and returned units** (per article, counted window): `voided` = units on voided orders that were cancelled or never sent, `refunded` = units refused, sent back or exchanged, `void rate` = voided ÷ (net + voided + returned). Use it for: a high void rate points at a payment, fraud or cancellation problem to investigate. They never enter net units, pace, sell-through or cover. Limit: a parcel can come back weeks later, so the last weeks understate.
 
 Other Inventory Intel tables still exclude `refunded` only, so their totals differ from the Explorer by the voided orders.
 
@@ -34,7 +34,7 @@ a **stock-out day** if both were 0.
 
 | # | Metric | Formula | Use it for | Low / high | Limit |
 |---|---|---|---|---|---|
-| 1 | Net units | non-refunded, non-voided units in the counted window | volume | low can just be few live days | later refunds/cancels unseen |
+| 1 | Net units | units sold and kept (not refused, sent back, exchanged or voided) in the counted window | volume | low can just be few live days | the last weeks still fall a little as parcels come back |
 | 2 | Units per live week | units ÷ counted days × 7 | compare ages; reorder or stop | low slow or under-exposed | needs 7+ counted days |
 | 3 | Sell-through % | sold ÷ (sold + stock left at the end of the span), over the longest contiguous measured span | reorder vs markdown | low: not moving; high: short of stock | needs 7+ contiguous snapshot days; span printed; fallback is the two loaded snapshots (labelled); never above 100%; stock lost without a sale counts as sold, restocked returns count as unsold |
 | 4 | In-stock rate | in-stock days ÷ measurable days | separate "not selling" from "not available" | low: sales capped by supply | needs 7+ measurable days |
@@ -76,11 +76,11 @@ What to make and what to sell off is not here any more: two tiles with counts le
 
 | Signal | Rule | Band |
 |---|---|---|
-| High returns | 20+ pieces in the last 90 days (net + refunded), 35%+ of them refunded; not judged while returns are not synced | Act |
+| High returns | 20+ pieces ordered 35 to 90 days ago (net + returned), 35%+ of them came back; not judged while returns are not synced | Act |
 | Sales loss | an estimated 5+ units lost to stock-outs in 90 days (`_siAxPfLostOf`) | Act while still out, else Watch |
 | Demand rising | seller class, momentum Rising, stock lasts less than the making time + 28 days (stock, pace and making time from the shared count), 10+ units in 28 days or 1+ per in-stock day, not a sale | Act |
 | Demand dropped | Winner/Solid, Fading, in stock 70%+ of days; or the last 7 days against the 4 weeks before (base 5+, z < -2.5, in stock 5+ of 7 days) | Act at -40% or worse, else Watch |
-| Data check | 10%+ of its units voided, 5+ | Watch |
+| Data check | 10%+ of its units voided (refused parcels are returns, not voided), 5+ | Watch |
 
 - One row per article (its strongest signal, the others as "also"); 8 of Act and 5 of Watch are shown first. There is no Critical band. Ranked by rupees at stake, for the fulfilment role by units. The pill counts Act only.
 - Reason chips: High returns, Sales loss, Demand shifts, Data checks. Each count is the length of its list.

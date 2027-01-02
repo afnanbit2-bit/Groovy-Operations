@@ -40,7 +40,7 @@ function stkmSalesNow(from,to){
   const by=new Map(),get=c=>{let o=by.get(c);if(!o)by.set(c,o={kept:0,val:0,back:0});return o;},cl=_siCleanLast;
   if(!cl)return by;
   cl.lineItems.forEach(r=>{if(r.day>=from&&r.day<=to){const o=get(r.code);o.kept+=r.qty;o.val+=r.qty*r.price;}});
-  cl.excluded.forEach(x=>{if(x.kind==='refunded'&&x.day>=from&&x.day<=to)get(x.code).back+=x.qty;});
+  cl.excluded.forEach(x=>{if(_siIsBack(x)&&x.day>=from&&x.day<=to)get(x.code).back+=x.qty;});
   return by;
 }
 function _stkmRates(){const o={};try{if(typeof PRINTING_RATE_MASTER!=='undefined')PRINTING_RATE_MASTER.forEach(r=>{if(r&&r.active!==false&&o[r.articleCode]==null)o[r.articleCode]=Number(r.ratePerPiece);});}catch(e){}return o;}   // a code that stands twice takes the first

@@ -152,6 +152,7 @@ module.exports=async function(){
   t('Courier Performance: Settings tab',"_fulfillCanLookSettings()",true);
   t('Courier Performance: Returns tab',"_fulfillCanReturns()",true);
   t('Courier Performance: Purchases tab',"_fulfillCanPurchases()",true);
+  t('Courier Performance: Couriers section, when its switch is on',"_fulfillCanCouriers()===CRV_ON",true);
   t('Gate Pass: Reports tab button is drawn',"gprTabButton().indexOf('gptab-reports')>-1",true);
   t('Gate Pass: Settings panel',"gppCanLookSettings()",true);
   t('Edit Inbox approvals',"_canApproveEdits()",true);

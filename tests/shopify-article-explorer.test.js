@@ -114,7 +114,7 @@ module.exports=async function(){
   const d2=R('_siAxSearchBody()');
   s.ok('caption names the earliest synced order',d2.includes(R('_siAxFmtDay(_siAxIndex().cov)')));
   s.ok('warns when the article went live before coverage',/went live .* before that date/.test(d2x));
-  s.ok('caption states refunds are excluded and revenue is pre-discount',/refunded orders excluded/.test(d2)&&/before discounts/.test(d2));
+  s.ok('caption states refunds are excluded and revenue is pre-discount',/refunded orders and returned pieces excluded/.test(d2)&&/before discounts/.test(d2));
   s.ok('shows the weekly close only for that article',d2.includes('2026-09-19')&&!d2.includes('2026-09-26'));
   s.ok('says what weekly closes do not hold',/stores only its top SKU/.test(R('(_siAxSel="GHW001",_siAxSearchBody())')));
 

@@ -51,11 +51,11 @@ async function checks(si,ad){
   o['M: empty all month: 0 days, no pace, no number']=z('M').on===0&&z('M').pace===null&&z('M').make===null&&z('M').empty===true;
   o['XXL is shown as 2XL, in stock and never sold: a pace of 0, which is known']=z('2XL').q===5&&z('2XL').on===30&&z('2XL').pace===0;
   o['stock below 0 is kept: S -3, 3 pieces owed']=z('S').q===-3&&h.owed===3;
-  // returns, 90 days: GH901 ordered 40 + 70 + 5 + 4 = 119, back 5 + 3 = 8. GP901 140, GP902 0. Shop 8 / 259.
-  const share=8/259,ret=(8+20*share)/(119+20);
-  o['returns of 90 days: 8 of 119 ordered, steadied by the shop (8 of 259)']=h.p.ord===119&&h.p.rtd===8&&Math.abs(r.returns-share)<1e-9&&Math.abs(h.returns-ret)<1e-9;
+  // returns, orders of 35 to 90 days ago: GH901 ordered 36 + 4 = 40, back 3 (the 5 back of 10 days ago are too young). GP901 72, GP902 0. Shop 3 / 112.
+  const share=3/112,ret=(3+20*share)/(40+20);
+  o['returns of 35 to 90 days ago: 3 of 40 ordered, steadied by the shop (3 of 112)']=h.p.ord===40&&h.p.rtd===3&&Math.abs(r.returns-share)<1e-9&&Math.abs(h.returns-ret)<1e-9;
   o['making: 13 days from the work on its library record']=h.making.days===13&&h.making.sure===true;
-  // S: pace 40 / 11 x keep, 37 days, PO of 10 raised 3 days ago arrives in 10: 3 go to waiting customers, 7 are sold in the 3 days until a new PO -> pace x 24 = 85 (3.64 x .912 = 3.32 -> 79.6 -> 80)
+  // S: pace 40 / 11 x keep, 37 days, PO of 10 raised 3 days ago arrives in 10: 3 go to waiting customers, 7 are sold in the 3 days until a new PO -> pace x 24 = 83 (3.64 x .941 = 3.42 -> 82.1 -> 83)
   o['S: the open PO is taken off by its own sizes and pays the waiting orders first']=z('S').po===10&&z('S').make===Math.ceil(40/11*(1-ret)*24);
   o['L: 200 in stock, left when winter ends in 37 days']=z('L').left===Math.floor(200-35/30*(1-ret)*37)&&r.sell.end[0].code==='GH901';
   o['an old-style PO of 500 on the same product is in no quantity: it is only named beside it']=h.p.pos.length===1&&h.onOrder===12&&J(h.p.oldPos)===J([{id:'PO-8',q:500}]);
@@ -109,8 +109,9 @@ module.exports=async function(){
     const k=Object.keys(r).find(x=>x.startsWith(label));s.ok('break "'+name+'" is caught',!!k&&r[k]!==true,label);
   };
   await brk('sales on days out of stock divide by 30',"if(s>0||stock&&(","if(true||stock&&(",'S: 40 sold');
-  await brk('pieces that came back are not a sale',"if(x.kind!=='refunded')return;","return;",'L: 30 days');
-  await brk('voided orders are sales',"if(x.kind!=='refunded')return;","",'L: 30 days');
+  await brk('pieces that came back are not a sale',"if(!_siIsBack(x))return;","return;",'L: 30 days');
+  await brk('voided orders are sales',"if(!_siIsBack(x))return;","",'L: 30 days');
+  await brk('young orders judge returns','d<=retTo)rtd','d<today)rtd','returns of 35 to 90');
   await brk('stock below 0 becomes 0',"+(Number(x.available)||0)","+Math.max(0,Number(x.available)||0)",'stock below 0');
   await brk('an old-style PO counts','_siPoOpenFor(a.code,today)','(p=>Object.assign({},p,{qty:p.qty+p.legacy.reduce((s,x)=>s+x.qty,0),open:p.open.concat(p.legacy)}))(_siPoOpenFor(a.code,today))','an old-style PO of 500');
   await brk('PO sizes dropped',"sizes:(raised.get(o.id)||{}).sizes||null","sizes:null",'S: the open PO');
@@ -124,3 +125,4 @@ module.exports=async function(){
   await brk('the plan forgets the ignore list changed','_siIgKey(),_siMetaState','_siMetaState','a restored product');
   return s;
 };
+module.exports.app=app;

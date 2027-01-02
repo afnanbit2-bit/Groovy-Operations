@@ -125,6 +125,11 @@
 [functions."ma-rollup-background"]
   schedule = "45 3 * * *"
 
+# 5:40am UTC = 10:40am PKT - PostEx and Bridge side by side, and the exchange pairs (netlify/functions/courier-count-background.js,
+# docs/claude/courier-performance.md). After the 04:00 UTC PostEx and order syncs, before the article rollup. A background function (15-min budget).
+[functions."courier-count-background"]
+  schedule = "40 5 * * *"
+
 # 6:15am UTC = 11:15am PKT — Inventory Intel article rollup (plan 10, P0):
 # shopify_line_items + shopify_products + shopify_inventory_snapshots into
 # shopify_article_daily / shopify_article_summary / shopify_rollup_meta (see

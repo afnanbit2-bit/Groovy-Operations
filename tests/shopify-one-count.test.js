@@ -36,11 +36,11 @@ async function checks(si,sp){
   o['What each person does: on the product pages, with the same pieces, and another text for what to clear']=/id="stkp-do"/.test(pg)&&pg.includes('Make '+IT.n+' pieces')&&/Raees/.test(advice[0])&&/Promote it/.test(advice[1])&&advice[0]!==advice[1];
   o['the situation of a product opens from the count too']=R('window._siNaOpen("GH902","make")')===true&&R('_siNaSectionHtml()').includes('Make '+K.n+' pieces');
   R('_siNaSel="";_siNaPart=""');
-  // ── high returns: the line of the shared count ──
-  R('__b=_siAxIndex().map.get("GH902");__b.xdaily=new Map([["'+DAY.slice(0,8)+'10",{v:0,r:230}]]);_siNaMemo=null');
-  const ret=R('_siNaRet90(__b,"'+DAY+'")'),hit=()=>R('_siNaBuild([_siNaRow(__b)],Object.assign(_siNaCtx(),{returnsSynced:true})).reasons.returns.length');
-  const over=hit();R('__b.xdaily.get("'+DAY.slice(0,8)+'10").r=220');
-  o['high returns: flagged from 35% of at least 20 pieces, as in Make next, and not under it']=ret.ref===230&&ret.rate>=.35&&over===1&&R('_siNaRet90(__b,"'+DAY+'").rate')<.35&&hit()===0&&R('STK.retHigh')===.35;
+  // ── high returns: the line of the shared count. 36 loaded days stand 35 to 90 days back: 6 x 36 = 216 kept; the 500 of 15 days ago are too young to judge ──
+  R('__b=_siAxIndex().map.get("GH902");__b.xdaily=new Map([["2026-11-10",{v:0,r:117}],["2026-12-10",{v:0,r:500}]]);_siNaMemo=null');
+  const ret=R('_siNaRet(__b,"'+DAY+'")'),hit=()=>R('_siNaBuild([_siNaRow(__b)],Object.assign(_siNaCtx(),{returnsSynced:true})).reasons.returns.length');
+  const over=hit();R('__b.xdaily.get("2026-11-10").r=116');
+  o['high returns: flagged from 35% of at least 20 pieces, as in Make next, and not under it']=ret.ref===117&&ret.gross===333&&ret.rate>=.35&&over===1&&R('_siNaRet(__b,"'+DAY+'").rate')<.35&&hit()===0&&R('STK.retHigh')===.35;
   // ── a PO comes off everywhere; an old-style one nowhere, and is said ──
   const b=await X();b.R('_siPoByCode=new Map([["GH902",[{id:"PO1",qty:102,day:"2026-12-24",start:"",got:null,legacy:false}]],["GT901",[{id:"OLD1",qty:500,day:"2026-12-20",start:"",got:null,legacy:true}]]]);_siPoAll=_siPoByCode;_siPoVer++;_siPoMemo=null');
   const p2=b.R('stkPlanNow()');

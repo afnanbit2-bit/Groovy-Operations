@@ -15,14 +15,14 @@ function load(src){
   vm.runInContext(src,a.ctx,{filename:'shopify.js'});
   return a;
 }
-/* RETURNS (synced): K1, K3, K5 sell 2 a day, 180 in the 90 days before today; 63 / 80 / 62 come back = 35.0% / 44.4% / 34.4%. K4 sold 10 and 5 came back: under 20 pieces.
-   The line is 35% of at least 20 pieces -> K1 63,000 and K3 80,000, act. */
+/* RETURNS (synced): K1, K3, K5 sell 2 a day, 112 on the 56 days of 35 to 90 days ago (2 June to 27 July); 40 / 50 / 39 come back = 35.7% / 44.6% / 34.8%. K4 sold 10 there and 5 came back:
+   under 20 pieces. The line is 35% of at least 20 pieces -> K1 40,000 and K3 50,000, act. K6 had 30 back of August only: too young to judge. */
 function withReturns(a){
   fixture(a);const R=c=>a.run(c);
   const li=JSON.parse(R('J=JSON.stringify(_siLineItems)')),prods=JSON.parse(R('J=JSON.stringify(_siProducts)')),n=d=>R('_siAxDayNum("'+d+'")'),ds=x=>R('_siAxDayStr('+x+')');
   const art=(c,title,q,from,refs,refFrom)=>{prods.push({_id:c+'-M',sku:c+'-M',product_title:title,color:'Blue',size:'M',product_type:'Tees',status:'active',published_at:'2025-01-01T10:00:00+05:00'});
     for(let k=n(from);k<=n('2026-08-31');k++)li.push(Object.assign({sku:c+'-M',quantity:q,price:1000,order_created_at:ds(k)+'T12:00:00+05:00',financial_status:'paid'},k>=n(refFrom)&&k<n(refFrom)+refs?{refunded_quantity:1}:{}));};
-  art('K1','Art K1',2,'2026-06-01',63,'2026-06-10');art('K3','Art <b>K3</b>',2,'2026-06-01',80,'2026-06-10');art('K5','Art K5',2,'2026-06-01',62,'2026-06-10');art('K4','Art K4',1,'2026-08-21',5,'2026-08-21');
+  art('K1','Art K1',2,'2026-06-01',40,'2026-06-10');art('K3','Art <b>K3</b>',2,'2026-06-01',50,'2026-06-07');art('K5','Art K5',2,'2026-06-01',39,'2026-06-10');art('K4','Art K4',1,'2026-07-18',5,'2026-07-18');art('K6','Art K6',1,'2026-07-01',30,'2026-08-01');
   li.forEach(l=>{l.status_synced_at='2026-08-31T00:00:00.000Z';});
   R('_siLineItems='+J(li)+';_siProducts='+J(prods)+';_siAxCache=null;_siNaMemo=null');
 }
@@ -179,11 +179,11 @@ async function checks(src){
   o['Retry reads the history again and says so meanwhile']=R('_siHistState')==='loading'&&/Reading the stock history/.test(R('_siNaSectionHtml()'));
   // returns: not synced, then synced
   R('_siHistState="ok"');R('window._siSwitchTab("attention");window._siNaSetFilter("returns")');
-  o['returns not synced: the chip is a dash, never 0, and says how it will light up (20 pieces, 35%)']=/data-reason="returns"[^>]*>Return rate: waiting for returns sync <b>—<\/b>/.test(html())&&/waiting for the returns sync/.test(html())&&/20\+ units in 90 days/.test(html())&&/35% or more/.test(html())&&rows()===0&&chipN('demand')==='1';
+  o['returns not synced: the chip is a dash, never 0, and says how it will light up (20 pieces, 35%)']=/data-reason="returns"[^>]*>Return rate: waiting for returns sync <b>—<\/b>/.test(html())&&/waiting for the returns sync/.test(html())&&/20\+ units ordered 35 to 90 days ago/.test(html())&&/35% or more/.test(html())&&rows()===0&&chipN('demand')==='1';
   {const b=load(src),B=c=>b.run(c);withReturns(b);
-    o['returns synced: K3 44.4% and K1 35.0% are flagged; K5 34.4% and K4 (10 pieces) are not']=B('J=JSON.stringify(_siNaState().reasons.returns.map(i=>[i.code,i.band,i.n.ret.ref,i.n.ret.gross]))')===J([['K3','act',80,180],['K1','act',63,180]]);
+    o['returns synced: K3 44.6% and K1 35.7% are flagged; K5 34.8%, K4 (10 pieces) and K6 (only orders under 35 days old) are not']=B('J=JSON.stringify(_siNaState().reasons.returns.map(i=>[i.code,i.band,i.n.ret.ref,i.n.ret.gross]))')===J([['K3','act',50,112],['K1','act',40,112]]);
     B('window._siNaGo("returns")');const l=b.el('si-content').innerHTML;B('window._siNaOpen("K3")');const v=b.el('si-content').innerHTML;
-    o['returns: the row and the situation carry the figures and the escaped name']=/80 of 180 units returned \(44\.4%\)/.test(l)&&/44\.4%/.test(v)&&[l,v].every(h=>/Art &lt;b&gt;K3/.test(h)&&!/Art <b>K3/.test(h));}
+    o['returns: the row and the situation carry the figures and the escaped name']=/50 of 112 units returned \(44\.6%\)/.test(l)&&/44\.6%/.test(v)&&[l,v].every(h=>/Art &lt;b&gt;K3/.test(h)&&!/Art <b>K3/.test(h));}
   // the empty state, in its own instance (no articles at all)
   {
     const b=load(src),B=c=>b.run(c);
@@ -226,6 +226,12 @@ async function checks(src){
     B('getDoc=async function(r){if(r.id==="order_sync")throw new Error("denied");return{exists:()=>true,data:()=>({__id:r.id,date:"2026-08-31",items:{}})};};_siLoaded=false;_siSnapshot=null;_siSyncMeta={};');
     await B('loadShopifyData()');
     o['loader: a refused order_sync read is never fatal (the page still loads, the meta is just absent)']=B('_siLoaded')===true&&B('_siSyncMeta.orderSync')===undefined;
+    // the list of exchanges: one read per visit; refused or not there = not known
+    const x=load(src),X=c=>x.run(c),again=async()=>{X('_siLoaded=false');await X('loadShopifyData()');};
+    X('window.__x=0;window.__has=null;doc=function(d,c,id){return{c,id};};getDoc=async function(r){if(r.id==="exchanges"){window.__x++;if(window.__has===null)throw new Error("denied");return{exists:()=>window.__has,data:()=>({p:{"9":"1"}})};}return{exists:()=>true,data:()=>({date:"2026-08-31",items:{}})};};_siCollectionsLoaded=true;_siSnapshot=null;');
+    await again();const no=X('_siLoaded&&_siExch===null');X('window.__has=false');await again();const gone=X('_siLoaded&&_siExch===null');
+    X('window.__has=true');await again();await again();
+    o['loader: reads the exchanges once per visit; refused or not there is never fatal']=no&&gone&&X('_siExch["9"]')==='1'&&X('window.__x')===3&&X('_siAxIndex().quality.exchange.known')===true;
   }
   return o;
 }
@@ -261,6 +267,9 @@ module.exports=async function(){
   await brk('Escape does nothing',"if(e&&e.key==='Escape'){window._siNaBack();}","if(false){window._siNaBack();}",'Escape closes');
   await brk('pill shows while loading','${t.badge&&n?','${t.badge?','tab bar: no pill');
   await brk('page never starts the history read',"if(_siHistState==='idle'&&typeof getDocs==='function')_siAxEnsureHistory();",'','the page starts the stock-history read');
+  await brk('young orders judge returns','_siAxDayAdd(today,-_SI_NA.retSettle)','_siAxDayAdd(today,-1)','returns synced: K3');
+  await brk('exchanges not read',"'shopify_sync_meta','exchanges'","'shopify_sync_meta','x'",'loader: reads the exchanges once');
+  await brk('exchanges read at every opening','if(!_siExch)try','try','loader: reads the exchanges once');
   await brk('order_sync not read',"'shopify_sync_meta','order_sync'","'shopify_sync_meta','order_backfill'",'loader: reads shopify_sync_meta/order_sync');
   return s;
 };

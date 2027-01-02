@@ -2,7 +2,6 @@
    Prefix: stkd (stkPlanNow is the one door). What is not loaded or not known is null, and plan.state says which part. docs/claude/inventory-intel.md, "Stock calculator". */
 const STKD_LOOK=60;        // a size's last 30 days in stock are looked for in this many days
 const STKD_KNOWN=20;       // of the last 30 days, at least this many must have a stock count by size; fewer: the days in stock are "not known"
-const STKD_RETURNS=90;     // returns are counted on the orders of this many days, because a parcel comes back weeks after it was ordered
 let _stkdMemo=null,_stkdLib=null;
 
 /* The library's copy on this device, when the library was not opened yet in this visit. Gives true when there is a copy. The three who have the library: no database read.
@@ -18,12 +17,12 @@ function stkLibrary(){
   })();
   return _stkdLib;
 }
-/* Every counted sale by code and size and day, BEFORE returns: {code:{S:Map(day -> pieces)}}, with the pieces that came back beside it. Voided and cancelled orders are left out by _siClean. */
+/* Every counted sale by code and size and day, BEFORE returns: {code:{S:Map(day -> pieces)}}, with the pieces that came back beside it. Came back = refused, refunded or exchanged. Voided and cancelled orders are left out. */
 function _stkdSales(cl){
   const by=new Map(),get=c=>{let o=by.get(c);if(!o)by.set(c,o={sizes:{},days:new Map(),back:new Map()});return o;};
   const add=(code,sku,li,day,n)=>{const o=get(code),z=stkSizeName(_siAxSizeOf(sku,li)),m=o.sizes[z]||(o.sizes[z]=new Map());m.set(day,(m.get(day)||0)+n);o.days.set(day,(o.days.get(day)||0)+n);};
   cl.lineItems.forEach(r=>add(r.code,r.nsku,r.li,r.day,r.qty));
-  cl.excluded.forEach(x=>{if(x.kind!=='refunded')return;add(x.code,x.sku,null,x.day,x.qty);const b=get(x.code).back;b.set(x.day,(b.get(x.day)||0)+x.qty);});
+  cl.excluded.forEach(x=>{if(!_siIsBack(x))return;add(x.code,x.sku,null,x.day,x.qty);const b=get(x.code).back;b.set(x.day,(b.get(x.day)||0)+x.qty);});
   return by;
 }
 /* Which sizes were in stock at the close of each day: {code:{day:Set of sizes}}, from the folds of the daily stock records. */
@@ -46,7 +45,7 @@ function _stkdDays(z,stock,sold,ins,today){
 function _stkdInput(today){
   const idx=_siAxIndex(),cl=_siCleanLast,sales=_stkdSales(cl),ins=_siHistState==='ok'&&_siHistIn||new Map(),stock=_stkdStock(ins,_siAxDayAdd(today,-STKD_LOOK-2));
   let known=0;for(let i=1;i<=STK.inStock;i++){const d=_siAxDayAdd(today,-i);if(ins.has(d)&&ins.has(_siAxDayAdd(d,-1)))known++;}
-  const lib=_plibD&&_plibD.art?_plibModel():null,synced=idx.quality.returns.synced,retFrom=_siAxDayAdd(today,-STKD_RETURNS),q={},prod={};
+  const lib=_plibD&&_plibD.art?_plibModel():null,synced=idx.quality.returns.synced,retFrom=_siAxDayAdd(today,-_SI_NA.retDays),retTo=_siAxDayAdd(today,-_SI_NA.retSettle),q={},prod={};
   for(const id in _siSnapshot.items){const x=_siSnapshot.items[id]||{},c=_siAxCode(x.sku);if(!c)continue;const o=q[c]||(q[c]={}),z=stkSizeName(_siAxSizeOf(x.sku,null));o[z]=(o[z]||0)+(Number(x.available)||0);}   // below 0 stays below 0: sold, not delivered
   cl.products.forEach(p=>{const o=prod[p._code]||(prod[p._code]={price:null,live:false});if(o.price===null&&Number(p.price)>0)o.price=Number(p.price);if(!p.status||p.status==='active')o.live=true;});
   const products=[];
@@ -57,7 +56,7 @@ function _stkdInput(today){
     const [cat,sub]=it?[it.group,it.kind]:_plibKind(a.code,a.category,names.some(z=>/^\d\d$/.test(z)));
     if(cat==='Not a garment')return;
     const months={};let last='',ord=0,rtd=0;
-    s.days.forEach((n,d)=>{months[d.slice(0,7)]=(months[d.slice(0,7)]||0)+n;if(d>last)last=d;if(d>=retFrom&&d<today)ord+=n;});s.back.forEach((n,d)=>{if(d>=retFrom&&d<today)rtd+=n;});
+    s.days.forEach((n,d)=>{months[d.slice(0,7)]=(months[d.slice(0,7)]||0)+n;if(d>last)last=d;if(d>=retFrom&&d<=retTo)ord+=n;});s.back.forEach((n,d)=>{if(d>=retFrom&&d<=retTo)rtd+=n;});
     const tag=k=>it&&Array.isArray(it.tags[k])?it.tags[k]:[],des=tag('design'),prn=plibPrintTags(des,tag('method')),w=it&&(it.work||it.po.work),lead=it?_plibLead(it,{}):null,po=_siPoOpenFor(a.code,today),old=_siMetaOf(a.code).season||it&&it.old;
     const other=new Set((it&&it.others||[]).map(p=>p.fbKey||p.id)),mine=o=>!other.has(o.id);   // POs under this code with another product's name (js/product-library.js): not counted, as New PO says
     const raised=new Map((_siPoByCode.get(a.code)||[]).map(x=>[x.id,x]));

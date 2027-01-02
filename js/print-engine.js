@@ -116,6 +116,7 @@ const _PRINT_DOC_LABELS = {
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
   'vendor-invoice': 'Vendor Invoice',
+  'courier-list': 'Parcels with no update',
   'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
@@ -157,6 +158,7 @@ const _PRINT_URDU_DEFAULTS = {
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
   'vendor-invoice': 'none',   // English only
+  'courier-list': 'none',
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -964,6 +966,30 @@ function _renderStockTransfer(doc, data) {
 
   _renderSignatureRow(doc, { roleEn: 'Issued by', roleUr: '', name: by, startY: doc.__groovyY });
   _renderSignatureRow(doc, { roleEn: 'Received by', roleUr: '', name: '', startY: doc.__groovyY });
+}
+
+/* ── Courier list (js/courier-view.js, Jan 2027) ───────────────────────────
+   Parcels of ONE courier with no update, to send or hand to the courier. A4 portrait, the column heads again on every page.
+   data: { documentNumber, title, subtitle, cols:[[head, share of the width]], rows:[[text]] }. */
+function _renderCourierList(doc, data) {
+  const P = PRINT_LAYOUT, L = P.marginLeft, W = P.contentWidth, rowH = 19, line = _pc(PRINT_COLORS.greyLine), shade = _pc(PRINT_COLORS.greyShade);
+  _renderHeader(doc, { documentType: doc.__groovyDocType, documentNumber: data.documentNumber, issuedDate: new Date().toLocaleDateString('en-GB'), issuedBy: data.issuedBy });
+  _renderTitleBlock(doc, { title: data.title, subtitle: data.subtitle, startY: doc.__groovyY });
+  let y = doc.__groovyY + 8;
+  const draw = function (cells, bold) {
+    let x = L;
+    _setFont(doc, PRINT_FONTS.bodyRegular, bold ? 'bold' : 'normal', PRINT_SIZES.bodySmall, PRINT_COLORS.text);
+    cells.forEach(function (t, i) { const w = W * data.cols[i][1]; doc.text(doc.splitTextToSize(String(t), w - 8)[0] || '', x + 4, y + 13); x += w; });
+    y += rowH;
+  };
+  const head = function () { doc.setFillColor(shade[0], shade[1], shade[2]); doc.rect(L, y, W, rowH, 'F'); draw(data.cols.map(function (c) { return c[0]; }), true); };
+  head();
+  data.rows.forEach(function (r) {
+    if (y + rowH > P.pageHeight - P.marginBottom - 28) { doc.addPage(); y = P.marginTop; head(); }
+    draw(r);
+    doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.25); doc.line(L, y, L + W, y);
+  });
+  doc.__groovyY = y;
 }
 
 /* ── Exit Settlement variant (Employee exit, phase 3, Dec 2026) ────────────
@@ -5029,7 +5055,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'vendor-invoice', 'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'vendor-invoice', 'courier-list', 'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -5046,6 +5072,7 @@ window.printDocument = async function (opts) {
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
     'vendor-invoice': _renderVendorInvoice,
+    'courier-list': _renderCourierList,
     'ma-ledger': _renderMaLedger,
     'ma-statement-party': _renderMaStatementParty,
     'ma-statement-holder': _renderMaStatementHolder,

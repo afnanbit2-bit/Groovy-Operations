@@ -911,6 +911,15 @@ async function olkSearch() {
   _olk.busy = false; olkPaint();
 }
 
+/* Another screen opens one order here (js/courier-view.js). */
+async function olkOpen(order) {
+  _olk.tab = 'lookup'; _olk.q = order; _olk.result = null;
+  await window.showPage('order-lookup');
+  if (document.getElementById('olk-body')) return olkSearch();
+  try { _olk.result = await olkRunLookup(order); } catch (e) { _olk.result = { kind: 'error', err: olkErr(e) }; }   // the new look: drawn again with the answer
+  if (_olk.main && _olk.main.isConnected !== false) olkRenderPage(_olk.main);
+}
+
 /* Loads the late list once per session (cached in _olk.late, shown with its load time). force = the Refresh button. */
 async function olkLoadLate(force) {
   if (_olk.lateBusy) return;

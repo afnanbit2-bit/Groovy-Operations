@@ -393,6 +393,7 @@ window.showFulfillTab=function(tab){
   else if(tab==='purchases'&&_fulfillCanPurchases()){_fulfillSection='purchases';}
   else if(tab==='returns'&&_fulfillCanReturns()){_fulfillSection='returns';}
   else if(tab==='receive'&&_fulfillCanReceive()){_fulfillSection='receive';}
+  else if(tab==='couriers'&&_fulfillCanCouriers()){_fulfillSection='couriers';}
   else{_fulfillSection='reporting';_fulfillTab=(['entry','log'].includes(tab)||(tab==='settings'&&_fulfillCanLookSettings())?tab:'analytics');}
   // No .then/.catch here: the render marks the nav itself (see
   // renderFulfillmentPage), and a render that THROWS must stay an unhandled
@@ -411,6 +412,8 @@ function _fulfillCanPurchases(){return typeof pbuyCanLook==='function'&&pbuyCanL
 function _fulfillCanReturns(){return typeof wrtCanLook==='function'&&wrtCanLook();}
 // The Receive stock section (js/receive-stock.js): the names in WHR_PILOT_USERS. typeof-guarded, fails closed.
 function _fulfillCanReceive(){return typeof whrCanLook==='function'&&whrCanLook();}
+// The Couriers section (PostEx and Bridge side by side, js/courier-view.js): whoever sees this page, while its switch CRV_ON is on. typeof-guarded, fails closed.
+function _fulfillCanCouriers(){return typeof crvCanSee==='function'&&crvCanSee();}
 // Every tab here is one page id ('fulfillment'), so showPage can only ever
 // light the first button. Light the one that matches what is on screen.
 function _fulfillMarkNav(){
@@ -1545,7 +1548,7 @@ function _fulfillSectionBar(){
   // flex-wrap: three segments (with Accounts) are wider than a 390px phone,
   // and an unwrapped pill pushed the last one off the screen.
   return `<div style="display:inline-flex;flex-wrap:wrap;max-width:100%;gap:3px;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:16px">
-      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}${_fulfillCanReceive()?seg('receive','📦','Receive stock'):''}
+      ${seg('reporting','📋','Daily Reporting')}${seg('postex','⚡','PostEx')}${typeof brgCanSee==='function'&&brgCanSee()?seg('bridge','🌉','Bridge'):''}${_fulfillCanCouriers()?seg('couriers','⚖','Couriers'):''}${_fulfillCanAccounts()?seg('accounts','🧾','Accounts'):''}${_fulfillCanPurchases()?seg('purchases','🛍','Purchases'):''}${_fulfillCanReturns()?seg('returns','↩','Returns'):''}${_fulfillCanReceive()?seg('receive','📦','Receive stock'):''}
     </div>`;
 }
 
@@ -1609,6 +1612,15 @@ function _renderFulfillmentPage(){
     _fulfillSection='reporting';
   }
 
+  // ── Couriers section (js/courier-view.js) ──
+  if(_fulfillSection==='couriers'){
+    if(_fulfillCanCouriers())
+      return `${head('PostEx and Bridge side by side, counted every night')}
+        ${_fulfillSectionBar()}
+        <div id="fulfill-body">${crvSectionHTML()}</div>`;
+    _fulfillSection='reporting';
+  }
+
   // ── PostEx section (API-driven) ──
   if(_fulfillSection==='postex'){
     _postexSchedule();  // load + fill once innerHTML is set
@@ -1631,7 +1643,7 @@ function _renderFulfillmentPage(){
 
 // Switch the primary section and re-render the whole page.
 window.switchFulfillSection=function(sec){
-  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':sec==='receive'&&_fulfillCanReceive()?'receive':'reporting');
+  _fulfillSection=(sec==='postex'?'postex':sec==='bridge'&&typeof brgCanSee==='function'&&brgCanSee()?'bridge':sec==='accounts'&&_fulfillCanAccounts()?'accounts':sec==='purchases'&&_fulfillCanPurchases()?'purchases':sec==='returns'&&_fulfillCanReturns()?'returns':sec==='receive'&&_fulfillCanReceive()?'receive':sec==='couriers'&&_fulfillCanCouriers()?'couriers':'reporting');
   const m=document.getElementById('main-content');
   if(m)m.innerHTML=renderFulfillmentPage();
   _fulfillMarkNav();
