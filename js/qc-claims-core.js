@@ -27,7 +27,7 @@ const qclaimAsk=c=>!qclaimPriced(c)?null:c.adjAmount===null||c.adjAmount===undef
    -> {ok, claim, skipped:[{id,reason}]} | {ok:false,error}. Nothing is cut off silently: more than 20 rows, or rows of two vendors, two jobs or two POs, is an error. */
 function qclaimBuild(entries,opts){
   const o=opts||{},skipped=[],ok=[];
-  if(!/^CL-\d+$/.test(String(o.id||'')))return qclaimBad('The claim needs an id like CL-12.');
+  if(!/^CL-\d{1,7}$/.test(String(o.id||'')))return qclaimBad('The claim needs an id like CL-12 (7 digits at most).');
   (Array.isArray(entries)?entries:[]).forEach(e=>{
     const n=e&&e.total!==undefined?e.total:e&&e.qty,why=!e||!e.id?'no id':e.claimId?'already in claim '+e.claimId:e.outcome!=='failed'?'not failed':!Number.isInteger(n)||n<1?'no whole pieces':
       !qclaimText(e.fault,60)?'no fault':qclaimJobs.indexOf(e.job)<0?'no job':!e.poId?'no PO':!qclaimText(e.size,10)?'no size':'';
@@ -94,14 +94,18 @@ function qclaimCanApprove(claim,user,isOwner){
   return{ok:true};
 }
 
-const qclaimRowId=(claim,tail)=>'VA-'+claim.id+(tail||'');
-/* The vendor_book row, in the shape vacAdjust writes, with an id made from the claim: writing it twice is the same row. */
+/* The row id is made from the claim so writing it twice is the same row, and it fits the vendor book rule (VA- and 13 of 0-9 A-Z -): CL-0000012-A0 (the deduction), CL-0000012-R1 .. R9 (reversals). */
+const qclaimRowId=(claim,tail)=>'VA-CL-'+String(claim.id).slice(3).padStart(7,'0')+(tail||'-A0');
+/* A bill id is <PO>-<job>: the row carries that bill's own po and job (the rule holds them equal to the bill's), which is not the claim's PO when the claim is taken off the next bill. */
+const qclaimBillParts=id=>{const m=/^(.+)-([a-z]+)$/.exec(String(id||''));return m?{po:m[1],job:m[2]}:null;};
+/* The vendor_book row, in the shape vacAdjust writes (exactly its keys: the rule takes no others) with an id made from the claim. The claim is named in the note. */
 function qclaimRow(claim,amount,note,meta){
-  return{id:qclaimRowId(claim,meta.tail),data:{kind:'adjust',no:qclaimRowId(claim,meta.tail),vendor:claim.vendorId,date:meta.date,amount,note:qclaimText(note,500),status:'posted',by:meta.by,ts:meta.at,rev:1,edits:[],
-    bill:meta.bill,po:claim.poId,job:claim.job,pieces:amount<0?claim.pieces:0,claimId:claim.id},was:null};
+  const b=qclaimBillParts(meta.bill)||{po:claim.poId,job:claim.job};
+  return{id:qclaimRowId(claim,meta.tail),data:{kind:'adjust',no:qclaimRowId(claim,meta.tail),vendor:claim.vendorId,date:meta.date,amount,note:qclaimText(note,200),status:'posted',by:meta.by,ts:meta.at,rev:1,edits:[],
+    bill:meta.bill,po:b.po,job:b.job,pieces:amount<0?claim.pieces:0},was:null};
 }
 
-/* An owner approves. ctx: {user, isOwner, at, date:'YYYY-MM-DD', bill:{id,total}|null, billPaid}.
+/* An owner approves. ctx: {user, isOwner, at, date:"YYYY-MM-DD", bill:{id,total}|null (id = <PO>-<job>), billPaid}.
    -> {ok, claim, row|null, adjustNo, noop?, owed?} | {ok:false,error}.
    Bill open: status 'deducted', row = minus the asked amount (reason = the claim), never more than bill.total.
    Bill paid: status 'next_bill', no row, owed = {vendorId, amount}; approve it again when the next bill is there and it is booked then.
@@ -141,6 +145,7 @@ function qclaimReject(claim,ctx,reason){
 function qclaimReverse(claim,undoneEntryIds,ctx){
   const x=ctx||{},gone=new Set(Array.isArray(undoneEntryIds)?undoneEntryIds:[]),hit=(claim.items||[]).filter(i=>gone.has(i.srcEntryId));
   if(!hit.length||claim.status==='closed'||claim.status==='rejected')return{ok:true,noop:true,claim,row:null};
+  if((claim.reversals||0)>=9)return qclaimBad('This claim was cut back 9 times already; ask Accounts to adjust it by hand.');
   const c=qclaimCopy(claim),keep=c.items.filter(i=>!gone.has(i.srcEntryId)),t=qclaimTotals({items:keep,rate:claim.rate,adjAmount:null});
   c.items=keep;c.pieces=t.pieces;if(t.amount!==null)c.amount=t.amount;c.rev=claim.rev+1;c.reversals=(claim.reversals||0)+1;
   const had=claim.deducted||0;let back=0;
@@ -167,5 +172,5 @@ function qclaimPdfData(claim,ctx){
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={qclaimJobs,qclaimStatuses,qclaimMaxItems,qclaimBuild,qclaimPrice,qclaimAdjust,qclaimTotals,qclaimStatusFor,qclaimSubmit,qclaimCanApprove,qclaimApprove,qclaimReject,qclaimReverse,qclaimPdfData};
+  module.exports={qclaimBillParts,qclaimRowId,qclaimAsk,qclaimJobs,qclaimStatuses,qclaimMaxItems,qclaimBuild,qclaimPrice,qclaimAdjust,qclaimTotals,qclaimStatusFor,qclaimSubmit,qclaimCanApprove,qclaimApprove,qclaimReject,qclaimReverse,qclaimPdfData};
 }

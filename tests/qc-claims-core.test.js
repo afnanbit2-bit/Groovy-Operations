@@ -109,8 +109,8 @@ module.exports=async function(){
   {
     const c=pw(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx());
     s.ok('approved into a deduction',r.ok&&r.claim.status==='deducted'&&r.claim.decidedBy==='owner1'&&r.claim.decidedAt===AT);
-    s.eq('its row id comes from the claim',r.row.id,'VA-CL-1');
-    s.eq('same number on the claim',r.claim.adjustNo,'VA-CL-1');
+    s.eq('its row id comes from the claim',r.row.id,'VA-CL-0000001-A0');
+    s.eq('same number on the claim',r.claim.adjustNo,'VA-CL-0000001-A0');
     s.eq('minus the amount',r.row.data.amount,-80);
     s.eq('kind adjust, posted',r.row.data.kind+'/'+r.row.data.status,'adjust/posted');
     s.eq('on the vendor and the bill',r.row.data.vendor+'/'+r.row.data.bill+'/'+r.row.data.po+'/'+r.row.data.job,'v-a/PO-017-stitching/PO-017/stitching');
@@ -121,7 +121,7 @@ module.exports=async function(){
     s.eq('the input claim is untouched',c.status,'waiting');
     s.eq('the same claim gives the same row id again',C.qclaimApprove(c,ctx({at:AT+5})).row.id,r.row.id);
     const twice=C.qclaimApprove(r.claim,ctx());
-    s.ok('approving twice is a no-op with the same number',twice.ok&&twice.noop&&twice.row===null&&twice.adjustNo==='VA-CL-1'&&twice.claim===r.claim);
+    s.ok('approving twice is a no-op with the same number',twice.ok&&twice.noop&&twice.row===null&&twice.adjustNo==='VA-CL-0000001-A0'&&twice.claim===r.claim);
     const big=C.qclaimAdjust(c,90,'extra').claim,k=C.qclaimApprove(big,ctx());
     s.eq('the manager’s figure is what is taken',k.row.data.amount,-90);
     s.ok('the reason is in the row',/extra/.test(k.row.data.note));
@@ -144,7 +144,7 @@ module.exports=async function(){
     s.ok('again while still paid: no-op, no row',again.ok&&again.noop&&again.row===null);
     const next=C.qclaimApprove(r.claim,ctx({bill:{id:'PO-018-stitching',total:300}}));
     s.ok('the next bill books it',next.ok&&next.claim.status==='deducted'&&next.row.data.amount===-80&&next.row.data.bill==='PO-018-stitching');
-    s.eq('the row id is the same claim-made id',next.row.id,'VA-CL-1');
+    s.eq('the row id is the same claim-made id',next.row.id,'VA-CL-0000001-A0');
     s.ok('once deducted it is not booked a second time',C.qclaimApprove(next.claim,ctx({bill:{id:'PO-019-stitching',total:300}})).noop===true);
   }
 
@@ -188,14 +188,14 @@ module.exports=async function(){
     s.eq('deducted 100',ded.deducted,100);
     const all=C.qclaimReverse(ded,['PO-017-W-1','PO-017-W-2'],{by:'owner1',at:AT+9,date:DAY});
     s.ok('undo after deduct: a reversing row of the full amount',all.ok&&all.claim.status==='closed'&&all.row.data.amount===100&&all.row.data.kind==='adjust'&&all.row.data.pieces===0);
-    s.eq('its id is made from the claim',all.row.id,'VA-CL-1-R1');
+    s.eq('its id is made from the claim',all.row.id,'VA-CL-0000001-R1');
     s.eq('nothing is left deducted',all.claim.deducted,0);
     s.ok('once: the same undo again gives no second row',C.qclaimReverse(all.claim,['PO-017-W-1','PO-017-W-2'],{}).noop===true);
     s.eq('the same undo on the same state gives the same row id',C.qclaimReverse(ded,['PO-017-W-1','PO-017-W-2'],{date:DAY}).row.id,all.row.id);
     const part=C.qclaimReverse(ded,['PO-017-W-2'],{by:'owner1',at:AT+9,date:DAY});
     s.ok('one row undone: the difference goes back',part.row.data.amount===60&&part.claim.deducted===40&&part.claim.amount===40&&part.claim.status==='deducted');
     const rest=C.qclaimReverse(part.claim,['PO-017-W-1'],{date:DAY});
-    s.ok('the second partial undo has its own row and the total returned is the whole',rest.row.id==='VA-CL-1-R2'&&rest.row.data.amount===40&&rest.claim.deducted===0);
+    s.ok('the second partial undo has its own row and the total returned is the whole',rest.row.id==='VA-CL-0000001-R2'&&rest.row.data.amount===40&&rest.claim.deducted===0);
     const nb=C.qclaimApprove(pw(make([row(1)])),ctx({billPaid:true})).claim,nr=C.qclaimReverse(nb,['PO-017-W-1'],{});
     s.ok('waiting for the next bill: closed, nothing to reverse',nr.claim.status==='closed'&&nr.row===null);
   }
@@ -216,6 +216,17 @@ module.exports=async function(){
     s.ok('showMoney not exactly true: no money',hide({showMoney:1})&&hide({showMoney:'yes'}));
     s.ok('an unpriced claim shows no money even with showMoney',(()=>{const q=C.qclaimPdfData(make([row(1),row(2)]),{showMoney:true});return q.priced===false&&q.rate===null&&q.amount===null&&q.ask===null&&!/rupee/.test(q.adjustRequest)&&/stitching/.test(q.adjustRequest)&&q.pieces===8;})());
     s.ok('the QC-side sheet (no showMoney) names the faults in the request',/4 stitching/.test(C.qclaimPdfData(make([row(1)])).adjustRequest));
+  }
+
+  s.section('the row fits the vendor book rule');
+  {
+    const r=C.qclaimApprove(pw(make([row(1)])),ctx({bill:{id:'PO-018-printing',total:500}}));
+    s.eq('exactly the keys vacAdjust writes, and no claimId',Object.keys(r.row.data).sort().join(),'amount,bill,by,date,edits,job,kind,no,note,pieces,po,rev,status,ts,vendor');
+    s.ok('the id is VA- and 13 of 0-9 A-Z -',/^VA-[0-9A-Z-]{13}$/.test(r.row.id)&&r.row.id==='VA-CL-0000001-A0');
+    s.eq('po and job are the bill\'s own (the next bill is not the claim\'s PO)',JSON.stringify([r.row.data.po,r.row.data.job]),JSON.stringify(['PO-018','printing']));
+    s.ok('the note is 200 characters at most',r.row.data.note.length<=200);
+    s.eq('bill parts',JSON.stringify(C.qclaimBillParts('PO-1404-embroidery')),JSON.stringify({po:'PO-1404',job:'embroidery'}));
+    s.ok('a claim number of 8 digits is not built',!C.qclaimBuild([row(1)],{id:'CL-12345678'}).ok);
   }
 
   s.section('source rules');

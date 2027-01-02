@@ -1,0 +1,11 @@
+// QC supplier claims: DRAFT, not published. Insert before `function isGpManager() {` in the live text (same level as match /vendor_book).
+// Helpers used, all in the live v2 candidate: sp, kEq, revInc, rqd, rsd, isQcOps, isQcManager, isMasterAccounts, isQaRead.
+// No vendor_book change: the claim's deduction row is a plain `adjust` row (id VA-CL-0000012-A0, exactly the keys vacAdjust writes, note <= 200, the bill touched with rev + 1 in the same write).
+function qclKeys() { return sp('id,poId,vendorId,vendorName,job,items,pieces,status,proofRef,openedBy,openedAt,decidedBy,decidedAt,rejectReason,adjustNo,billId,reversals,rev'); }
+function qclOk(id) { return kEq(rqd(), qclKeys()) && rqd().id == id && revInc(rqd(), rsd()); }
+match /qc_claims/{id} {
+allow read: if isQaRead() || isQcOps();
+allow create: if isQcManager() && kEq(rqd(), qclKeys()) && rqd().id == id && rqd().status in sp('draft,waiting') && rqd().rev == 1;
+allow update: if qclOk(id) && (isQcManager() ? rsd().status == 'draft' && rqd().status in sp('draft,waiting,closed') : isMasterAccounts());
+}
+match /qc_claim_money/{id} { allow read, create, update: if isMasterAccounts(); }
