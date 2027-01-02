@@ -7,7 +7,7 @@ const harness=require('./harness.js'),domkit=require('./ph-dom.js'),{makeStore,d
 const {suite}=harness,ROOT=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 const J=JSON.stringify,tick=n=>new Promise(r=>setTimeout(r,n||0)),until=async(f,w)=>{for(let i=0;i<400;i++){if(f())return;await tick(2);}throw new Error('waited too long for '+w);};
 const STORE=()=>{const m={};return{getItem:k=>k in m?m[k]:null,setItem(k,v){m[k]=String(v);},removeItem(k){delete m[k];},m};};
-const STN=(n,o)=>Object.assign({id:'STN-'+n,poId:'PO-1'+n,poName:'EX Tee',productCode:'EX1',items:[{size:'M',qty:6},{size:'L',qty:4}],total:10,by:'Basit (Packing Team)',ts:'2027-01-01T05:00:00.000Z',status:'booked'},o);
+const STN=(n,o)=>Object.assign({id:'STN-'+n,poId:'PO-1'+n,poName:'EX Tee',productCode:'EX1',items:[{size:'M',qty:6},{size:'L',qty:4}],total:10,by:'Basit (Packing Team)',ts:'2027-01-07T05:00:00.000Z',status:'booked'},o);
 const store=rows=>{const S=makeStore();(rows||[STN(141),STN(140)]).forEach(r=>S.put('stock_transfers/'+r.id,r));return S;};
 // o: on, users (QCV1_USERS), pilot, S, ls, ss, readFails, cached, mine
 function load(u,role,o){
@@ -66,11 +66,11 @@ module.exports=async function(){
     const a=load('umair','fulfillment',{rows:[STN(141),STN(140,{status:'cancelled'}),STN(139)]});await a.open();const t=a.text();
     s.ok('booked notes only, waiting',t.includes('STN-141')&&t.includes('STN-139')&&!t.includes('STN-140')&&/Waiting/.test(t)&&!/Not ready yet/.test(t));
     s.ok('no button for a refusal, nor for a receipt with no STN',!a.btn('Refuse this STN')&&!a.btn('Receive without STN')&&!a.btn('Open Receive stock'));
-    s.eq('the notes, then their counts',J(a.reads),'["stock_transfers","warehouse_receipts"]');
+    s.eq('the notes, the newest counts (so an old short count is never cut by the 200 limit), then the counts of the notes',J(a.reads),'["stock_transfers","warehouse_receipts","warehouse_receipts"]');
   }
   {
     const many=Array.from({length:65},(x,i)=>STN(200+i)),a=load('umair','fulfillment',{rows:many});await a.open();
-    s.eq('the counts are asked for 30 notes at a time',a.reads.filter(x=>x==='warehouse_receipts').length,3);
+    s.eq('the counts are asked for 30 notes at a time (and once for the newest counts)',a.reads.filter(x=>x==='warehouse_receipts').length,4);
   }
   for(const[n,o]of[['a failed read',{readFails:true}],['the device\'s own copy',{cached:true}],['a failed read of the counts',{readFails:'warehouse_receipts'}]]){
     const a=load('afnan','owner',o);await a.open();

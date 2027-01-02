@@ -148,7 +148,7 @@ async function startOnce(opts) {
     async function served(src, on, whr) {
       const key = [src, on, whr].join('|'); if (servers[key]) return servers[key].url;
       const dir = sourceDir(src), rw = { '/js/env.js': [["port:8080}", 'port:' + port.fs + '}'], ['127.0.0.1:9099', '127.0.0.1:' + port.auth], ['port:9000}', 'port:' + port.none + '}']] };
-      if (on) rw['/js/qc-v1-write.js'] = [['const QCV1_ALL=false;', 'const QCV1_ALL=true;']];
+      if (on) rw['/js/qc-v1-write.js'] = [['const QCV1_ALL=false;', 'const QCV1_ALL=true;'], ["const QCV1_GOLIVE_DAY='2027-01-06';", "const QCV1_GOLIVE_DAY='';"]];   // the made-up floor is dated before the go-live day
       if (whr) rw['/js/receive-stock.js'] = [['const WHR_PILOT_USERS=[];', "const WHR_PILOT_USERS=['umair','afnan','ammar'];"]];
       const server = http.createServer((req, res) => {
         try {

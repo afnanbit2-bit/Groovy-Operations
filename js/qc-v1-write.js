@@ -42,6 +42,11 @@
 
 const QCV1_ALL=false;
 const QCV1_USERS=Object.freeze([]);
+// The day the new flow goes live (a PKT day, YYYY-MM-DD; '' = no cut). Set it with the switch. A booked stock transfer made BEFORE this day is not listed as "Waiting" for Fulfilment on day one (up to 200 old notes would be):
+// it is one tap away under "Older transfers" and is found by its number. A short or over count, and a note taken back for a new count, show at once whatever their date.
+const QCV1_GOLIVE_DAY='2027-01-06';
+function qcv1GoLiveMs(){return/^\d{4}-\d{2}-\d{2}$/.test(QCV1_GOLIVE_DAY)?Date.parse(QCV1_GOLIVE_DAY+'T00:00:00+05:00'):0;}
+function qcv1BookedBeforeGoLive(ts){const g=qcv1GoLiveMs(),x=typeof ts==='number'?ts:Date.parse(ts);return g>0&&isFinite(x)&&x<g;}
 const QCV1_DEVICE_KEY='grvy_qcv1_on';
 // the bell goes to the QC manager, the Operations Manager and the owners, by ROLE (qcfBellRecipients); the v2 rules' forUser list (qcBellOk) is exactly those four logins
 const _qcv1BellUsers=function(){return qcfBellRecipients('');};

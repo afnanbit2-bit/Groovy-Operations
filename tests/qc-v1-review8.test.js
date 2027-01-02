@@ -218,6 +218,43 @@ module.exports=async function(){
     }
   },'B5');
 
+  s.section('B9: a go-live day, older transfers findable, an open short count never cut by the 200 limit');
+  await R(async()=>{
+    // (a) 260 notes, the short one is the 261st by the reader's order (the fake store returns the first 200 keys): it must still be listed
+    const rows=[];for(let n=100;n<360;n++)rows.push(RV.STN(n));rows.push(RV.STN(9999));
+    const S=RV.store(rows),O=RV.load('afnan','owner',{S});
+    O.R('globalThis.serverTimestamp=function(){return{__ts:true,ms:Date.now()};}');
+    const c=await O.R("qcrwCount('STN-9999',{M:6,L:2},'two not in the carton',{counter:'Umair'})");
+    const r=await O.R('qcsrRead()');
+    const x=r.ok&&r.rows.find(q=>q.id==='STN-9999');
+    s.ok('B9 the old short count is read although 200 newer notes come first',c.ok&&!!x&&x.i.state==='received_short',JSON.stringify([c.ok,r.ok,r.full,x&&x.i.state]));
+    s.ok('B9 and the list still says only the newest 200 notes are read',r.ok&&r.full===true);
+    // the manager's list: read with the real reader, listed with Close short
+    const M=RV.load('shahmeer','worker',{S});
+    // (b) the go-live day
+    const S2=RV.store([RV.STN(150,{ts:'2026-12-20T05:00:00.000Z'}),RV.STN(151),RV.STN(152,{ts:'2026-12-20T05:00:00.000Z'})]);
+    const A=RV.load('afnan','owner',{S:S2});A.R('globalThis.serverTimestamp=function(){return{__ts:true,ms:Date.now()};}');
+    await A.R("qcrwCount('STN-152',{M:6,L:2},'two not in the carton',{counter:'Umair'})");
+    await A.open();const t=A.text();
+    s.ok('B9 a note booked after the go-live day is Waiting; one before it is not listed',/STN-151/.test(t)&&!/STN-150/.test(t),t.slice(0,400));
+    s.ok('B9 an old note that has a short count is listed at once',/STN-152/.test(t)&&/Received short/.test(t),t.slice(0,600));
+    s.ok('B9 "Older transfers" says how many, and shows them on a tap',!!A.btn(/^Older transfers \(1\)/));
+    await A.press(/^Older transfers/);
+    s.ok('B9 an older note can still be received',/STN-150/.test(A.text())&&!!A.btn('Receive STN-150'),A.text().slice(0,500));
+    const B=RV.load('afnan','owner',{S:S2});await B.open();B.fill('qcsr-find','STN-150');
+    s.ok('B9 it is found by its number, without the Older button',/STN-150/.test(B.text()),B.text().slice(0,400));
+    // (c) a note beyond the 200 read is found by its number
+    const S3=RV.store(rows.filter(q=>q.id!=='STN-9999').concat([RV.STN(9999)])),C=RV.load('afnan','owner',{S:S3});await C.open();C.fill('qcsr-find','STN-9999');
+    s.ok('B9 a note the list did not read: it says so and offers to look for it',/Not among the notes read/.test(C.text())&&!!C.btn('Look for STN-9999'),C.text().slice(0,300));
+    await C.press('Look for STN-9999');await tick(10);
+    s.ok('B9 looked for by its number: it is there, to receive',!!C.btn('Receive STN-9999'),C.text().slice(0,400));
+    // (d) the constant
+    const src=read('js/qc-v1-write.js'),day=/const QCV1_GOLIVE_DAY='([^']*)';/.exec(src);
+    s.ok('B9 the go-live day is a constant in the switch settings, a real date',!!day&&/^\d{4}-\d{2}-\d{2}$/.test(day[1])&&!isNaN(Date.parse(day[1])),day&&day[1]);
+    const bf=q=>O.R('qcv1BookedBeforeGoLive('+JSON.stringify(q)+')');
+    s.ok('B9 before the day: older; on or after it: not; no usable time: not older',bf('2027-01-05T18:59:59.000Z')===true&&bf('2027-01-05T19:00:00.000Z')===false&&bf('')===false&&bf(undefined)===false);
+  },'B9');
+
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };
