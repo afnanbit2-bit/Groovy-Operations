@@ -1,6 +1,19 @@
 // Display model of ONE stored payslip (payslips/{id}, built by js/payroll-core.js:917-940) for the worker's "Payslip History" screen
 // (mock: portal-mock/screens-c.js PAYSLIPS). Display only: nothing is recalculated here; every figure is the stored one. The pay
 // calculation, the PDF and every status change stay in the main app.
+export interface SimplePieceLine { variant?: string; qty?: number; pricePaisa?: number; price4?: number; amount?: number }
+/** A stored simple-piece line's price as rupees text with 2 to 4 decimals (js/payroll-core.js pcoreSimplePriceText): '12.34', '8.3333'. */
+export function simplePriceText(l: SimplePieceLine | null | undefined): string {
+  if (!l || typeof l !== 'object') return ''
+  let p4: number | null = null
+  if (Number.isSafeInteger(l.price4) && (l.price4 as number) >= 0) p4 = l.price4 as number
+  else if (Number.isSafeInteger(l.pricePaisa) && (l.pricePaisa as number) >= 0) p4 = (l.pricePaisa as number) * 100
+  if (p4 === null) return ''
+  let frac = String(p4 % 10000).padStart(4, '0')
+  if (frac.slice(2) === '00') frac = frac.slice(0, 2)
+  else if (frac.slice(3) === '0') frac = frac.slice(0, 3)
+  return Math.floor(p4 / 10000) + '.' + frac
+}
 export interface SlipRecord {
   name: string
   employee: string
@@ -37,6 +50,10 @@ export interface SlipRecord {
   piece_pay?: number
   /** simple piece pay (payType 'piecesimple'): the sum of its typed variant lines */
   piece_simple_gross?: number
+  /** simple piece pay: the typed lines, as stored (pricePaisa; price4 = price in 1/10000 rupee, only on a price with 3 or 4 decimals) */
+  piece_simple_lines?: SimplePieceLine[]
+  /** simple piece pay: the typed reason of a payslip of PKR 0 */
+  zero_pay_reason?: string
   overtime_pay?: number
   /** stored pieceAdjustment (an owner's signed correction on a piece payslip; gross = piece earnings + amount) */
   piece_adjustment?: { amount?: number; reason?: string } | null

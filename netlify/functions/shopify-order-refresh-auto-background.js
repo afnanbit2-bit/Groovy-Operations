@@ -6,6 +6,7 @@
  * It does only what the button does (lib refreshOrders, metaDoc order_refresh_now, mode manual), with no token of anyone's:
  * the lib has no auth, the owner check lives in the button's HTTP wrapper only. Per tick, in order:
  *   doc status "complete"                 -> nothing (it catches up once; later repairs stay on the button)
+  doc status "complete_short"           -> nothing (skipped:complete_short; Shopify returned a shorter window than asked)
  *   doc absent                            -> start a 365-day run, only 16:00-22:00 UTC (21:00-03:00 Karachi)
  *   doc "partial" with resume_url         -> continue with the SAME days stored in the doc (a different number would restart)
  *   any other status                      -> nothing (owners use the button)
@@ -51,6 +52,8 @@ function decide(inp) {
 
   if (String(env.ORDER_REFRESH_AUTO || "").trim().toLowerCase() === "off") return skip("kill_switch");
   if (doc && doc.status === "complete") return skip("complete");
+  // Shopify cut the window short (token without read_all_orders): looping would only repeat it. An owner fixes the scope, presses the button.
+  if (doc && doc.status === "complete_short") return skip("complete_short");
 
   const lastRun = doc ? (toMs(doc.last_run_at) != null ? toMs(doc.last_run_at) : toMs(doc.updated_at)) : null;
 

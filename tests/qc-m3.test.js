@@ -328,7 +328,7 @@ const MUT=[
   ['the disposition writes no entry','oneEntry','each disposition save writes exactly one disp entry (two saves, two entries)',M(PRO,"        tx.set(eref,eb.data);\n","")],
   ['the disposition does not move qcEntryCount','oneEntry','the invariant holds: qcEntryCount == number of entry documents',M(PRO,"entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;","entryCount=qcwNextCount(live);")],
   ['the receive does not move qcEntryCount','oneEntry','pos.qcEntryCount counts the entries (3)',M(QCWR,"          ppatch.qcEntryCount=qcwNextCount(po);\n","")],
-  ['no entry id check on retry (disposition)','idempotent','the repeated disposition (same entry id) is "already saved": the rows are NOT doubled',M(PRO,"if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}","")],
+  ['no entry id check on retry (disposition)','idempotent','the repeated disposition (same entry id) is "already saved": the rows are NOT doubled',{[PRO]:[["if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}",""],["some(e=>e&&e.dispId===dispId)","some(e=>false)"]]}],
   ['the author may void after 24 hours','voidDisp','after 24 hours the author is refused ...',M(QCW,"if(now-(typeof entry.at==='number'?entry.at:0)>QCW_VOID_WINDOW_MS)return","if(false)return")],
   ['anyone may void anyone\'s entry','voidDisp','another floor person cannot void someone else\'s entry',M(QCW,"if(entry.by!==u)return'Only a manager","if(false)return'Only a manager")],
   ['no compensating rows','voidDisp','compensating NEGATIVE rows were appended (voidOf the disposition), the originals stay',M(QCW,"qty:-Number(e.qty),ts:ts","qty:0,ts:ts")],

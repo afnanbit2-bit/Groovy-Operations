@@ -19,7 +19,7 @@
 //   footer         print-engine 2230-2240 (computer-generated disclaimer) + hrm.js 4114-4117 (signature line, fallback only, not carried over)
 //   filename       hrm.js 4023 `Payslip-<name with spaces -> '-'>-<_payFileKey>.pdf` (js/hrm.js 2247: month for monthly, else `<cycle>-<start>`)
 // The legacy engine draws NO draft marker; `draft` here is NEW, so the drawing layer can print a DRAFT / مسودہ watermark on an unapproved slip.
-import { slipCapNote, slipPieceAdj, slipUnpaid, type SlipRecord } from '@/logic/payslip'
+import { simplePriceText, slipCapNote, slipPieceAdj, slipUnpaid, type SlipRecord } from '@/logic/payslip'
 
 export interface Bi { en: string; ur: string }
 
@@ -130,7 +130,16 @@ export function buildPayslipDoc(inp: PayslipDocInput): PayslipDoc {
   const earn: DocRow[] = [row(piece ? L.basicPiece : L.basic, piece ? 0 : n(s.basic_salary))]
   if (n(s.overtime_pay) > 0) earn.push(row(L.overtime, n(s.overtime_pay)))
   if (n(s.piece_pay) > 0) earn.push(row(L.pieceEarnings, n(s.piece_pay)))
-  if (n(s.piece_simple_gross) > 0) earn.push(row(L.pieceEarnings, n(s.piece_simple_gross)))
+  // simple piece pay: EVERY typed line, each with its full name, pieces and price (the rows add up to the gross); a slip stored without lines keeps the single total row
+  const simpleLines = Array.isArray(s.piece_simple_lines) ? s.piece_simple_lines.filter((l) => l && typeof l === 'object') : []
+  if (simpleLines.length) {
+    simpleLines.forEach((l, i) => {
+      const name = String(l.variant || '').trim() || `Variant ${i + 1}`
+      const txt = `${name} · ${n(l.qty).toLocaleString('en-US')} × ${simplePriceText(l)}`
+      earn.push(row({ en: txt, ur: txt }, n(l.amount)))
+    })
+  } else if (n(s.piece_simple_gross) > 0) earn.push(row(L.pieceEarnings, n(s.piece_simple_gross)))
+  if (typeof s.zero_pay_reason === 'string' && s.zero_pay_reason.trim()) earn.push(row({ en: 'Reason for PKR 0', ur: 'صفر ادائیگی کی وجہ' }, 0, s.zero_pay_reason.trim()))
 
   // Absence and unpaid days are already taken off the gross (js/payroll-core.js:736-740), and totalDeductions never holds them (:850). They are printed as
   // reductions of the EARNINGS, so the earnings rows add up to Gross Pay and the deduction rows add up to Total Deductions. (The legacy print, js/hrm.js 4050-4056,

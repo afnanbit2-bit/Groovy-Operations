@@ -262,6 +262,11 @@ function _payNoCheckReason(raw){
   const r=typeof raw==='string'?raw.trim():'';
   return(r.length>=5&&r.length<=200)?r:null;
 }
+// A simple piece payslip of PKR 0 is paid only with the reason typed when it was approved (a slip approved before that rule existed has none: set it back to a draft and type one). null = fine.
+function _payZeroReasonGate(slip){
+  if(typeof pcoreSimpleNeedsZeroReason!=='function'||!pcoreSimpleNeedsZeroReason(slip))return null;
+  return{code:'zero-pay-reason',message:'This piece payslip is for PKR 0 and has no reason. Set it back to a draft, type the reason and approve it again. Nothing was paid.',short:'PKR 0 with no reason'};
+}
 // Why an APPROVED payslip may not be paid yet (null = fine). A slip with a valid check pays as always. A slip WITHOUT one pays only when the
 // call carries a reason (5 to 200 characters) AND the payer may manage payslips (Mustafa, Afnan, Ammar): the owner check stays the normal route.
 function _payCheckGate(slip,reason){
@@ -303,6 +308,10 @@ async function _hrmEstimate(emp,monthSummary){
     return r.unread?null:{net:r.doc.netPayable,doc:r.doc};
   }catch(e){console.warn('salary estimate failed:',e&&e.message);return null;}
 }
+/* Simple piece pay: nothing is known in advance (the pay is the lines typed on the payslip), so no estimate is made from the basic salary; the screens say so. */
+const HRM_PAID_BY_PIECE='Paid by piece';
+function _hrmPaidByPiece(emp){return !!emp&&emp.payType==='piecesimple';}
+function _hrmEstText(emp,est){return _hrmPaidByPiece(emp)?HRM_PAID_BY_PIECE:_hrmFmtPKR(est?est.net:(emp&&emp.basicSalary)||0);}
 function _hrmEstSalary(emp,monthSummary){
   if(!emp||!emp.basicSalary)return 0;
   const policies=hrmPolicies||HRM_DEFAULT_POLICIES;
@@ -410,7 +419,7 @@ function renderHRMDashboardWidget(){
         <div class="month-stat amber"><div class="stat-num" id="hrm-m-late">—</div><div class="stat-label">Late</div></div>
         <div class="month-stat red"><div class="stat-num" id="hrm-m-absent">—</div><div class="stat-label">Absent</div></div>
       </div>
-      <div class="salary-preview"><span id="hrm-est-label">Est. salary this month:</span> <strong id="hrm-est-salary">${emp?_hrmFmtPKR(emp.basicSalary):'PKR —'}</strong></div>
+      <div class="salary-preview"><span id="hrm-est-label">Est. salary this month:</span> <strong id="hrm-est-salary">${emp?(_hrmPaidByPiece(emp)?HRM_PAID_BY_PIECE:_hrmFmtPKR(emp.basicSalary)):'PKR —'}</strong></div>
       ${advRow}
     </div>`;
   }
@@ -442,11 +451,11 @@ async function _hrmPopulateDashboard(){
         const eM=document.getElementById('mgr-my-month');if(eM)eM.textContent=m.present+' days';
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent=`${m.late} late · ${m.absent} absent`;
         const est=await _hrmEstimate(emp,m);
-        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
-        const eSS=document.getElementById('mgr-my-salary-sub');if(eSS)eSS.textContent=est?'After deductions':'Basic salary, before deductions';
+        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmEstText(emp,est);
+        const eSS=document.getElementById('mgr-my-salary-sub');if(eSS)eSS.textContent=_hrmPaidByPiece(emp)?'Pieces cut x price, typed on the payslip':est?'After deductions':'Basic salary, before deductions';
       } else {
         const eMS=document.getElementById('mgr-my-month-sub');if(eMS)eMS.textContent='No K40 ID';
-        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(emp.basicSalary||0);
+        const eS=document.getElementById('mgr-my-salary');if(eS&&emp)eS.textContent=_hrmEstText(emp,null);
       }
     }catch(e){}
     return;
@@ -484,8 +493,8 @@ async function _hrmPopulateDashboard(){
       const e2=document.getElementById('hrm-m-late');if(e2)e2.textContent=m.late;
       const e3=document.getElementById('hrm-m-absent');if(e3)e3.textContent=m.absent;
       const est=await _hrmEstimate(emp,m);
-      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
-      const eL=document.getElementById('hrm-est-label');if(eL&&!est)eL.textContent='Basic salary, before deductions:';
+      const eS=document.getElementById('hrm-est-salary');if(eS&&emp)eS.textContent=_hrmEstText(emp,est);
+      const eL=document.getElementById('hrm-est-label');if(eL&&!est)eL.textContent=_hrmPaidByPiece(emp)?'Pay this month:':'Basic salary, before deductions:';
     }catch(e){}
   }
 }
@@ -847,7 +856,7 @@ function _hrmGradeTarget(empBase,over){
   if(typeof ppolTargetGrade!=='function'||typeof ppolPolicy!=='function')return null;
   try{
     const emp=Object.assign({},empBase||{},over||{});
-    const t=ppolTargetGrade(emp,ppolPolicy(hrmPolicies||{}));
+    const t=ppolTargetGrade(emp,ppolPolicy(hrmPolicies||{}),typeof allPayslips!=='undefined'?allPayslips:[]);   // slips: a simple-piece person is judged on the average of their paid ones
     if(!t||typeof t.grade!=='string')return null;
     const kind=typeof t.basis==='string'?t.basis:((t.basis&&t.basis.kind)||'');
     const from=(empBase&&empBase.paygrade)||'';
@@ -877,6 +886,21 @@ window.hrmGradeNotice=function(){
 const _HRM_REF_INCOME_NOTE='Calculated from piece payslips - coming later';
 // The notice text a form shows when it opens (a stored grade already out of step with the bands). '' = nothing to say.
 function _hrmGradeInitial(e){return e?_hrmGradeChangeText(_hrmGradeTarget(e,{})):'';}
+/* A person paid 'piecesimple' has no basic salary, so the bands cannot give a grade, and a purchase (staff discount) needs one. An OWNER can set it by hand on the employee form:
+   P1 to P5, only for that pay type; it is written with basis 'manual' (grade, paygradeFrom, paygradeSetAt, paygradeSetBy) in the same save. '' = nothing to set. */
+const HRM_MANUAL_GRADES=['P1','P2','P3','P4','P5'];
+function _hrmManualGradeOwner(){return typeof _canProcessPayroll==='function'&&_canProcessPayroll();}
+function _hrmManualGradeChoice(payType,stored){
+  if(payType!=='piecesimple'||!_hrmManualGradeOwner())return'';
+  const el=typeof document!=='undefined'?document.getElementById('ef-grade-manual'):null;
+  const v=el?String(el.value||''):'';
+  return HRM_MANUAL_GRADES.indexOf(v)>=0&&v!==String(stored||'')?v:'';
+}
+function _hrmManualGradeHTML(e,pt){
+  if(!_hrmManualGradeOwner())return'';
+  return`<div id="ef-grade-manual-wrap" style="${pt==='piecesimple'?'':'display:none;'}margin-top:8px"><label style="font-size:12px;color:var(--muted)">Set the grade by hand (owners only): a person paid by piece has no basic salary to work it out from</label>
+        <select id="ef-grade-manual"><option value="">Keep as it is</option>${HRM_MANUAL_GRADES.map(g=>`<option value="${g}">${g}</option>`).join('')}</select></div>`;
+}
 function _hrmPayStructureFormHTML(e){
   const pt=_payTypeOf(e);
   return`<div class="hrm-section-title" id="ef-paystructure-title">Pay structure</div>
@@ -891,6 +915,7 @@ function _hrmPayStructureFormHTML(e){
         <div id="ef-grade" style="padding:8px 0;font-weight:600">${e?_hrmEsc(e.paygrade||'—'):'<em style="color:var(--muted);font-weight:500">set from the salary bands when created</em>'}</div>
         <div id="ef-grade-note" style="font-size:12px;color:var(--muted)">${_hrmGradeNoteText()}</div>
         <div id="ef-grade-change" role="status" style="${_hrmGradeInitial(e)?'':'display:none;'}font-size:12px;color:var(--accent-warning);background:var(--accent-warning-soft);padding:6px 8px;border-radius:6px;margin-top:6px">${_hrmEsc(_hrmGradeInitial(e))}</div>
+        ${_hrmManualGradeHTML(e,pt)}
       </div>
       <div class="field"><label>On payroll</label>
         <label style="display:flex;align-items:center;gap:8px;font-weight:500"><input type="checkbox" id="ef-onpayroll" ${_onPayrollOf(e)?'checked':''}> Pay this person through payroll</label>
@@ -901,6 +926,8 @@ function _hrmPayStructureFormHTML(e){
 }
 window.hrmPayTypeChanged=function(){
   window.hrmGradeNotice();
+  const mw=document.getElementById('ef-grade-manual-wrap'),pts=document.getElementById('ef-paytype');
+  if(mw&&pts)mw.style.display=pts.value==='piecesimple'?'':'none';
   const sel=document.getElementById('ef-paytype'),wrap=document.getElementById('ef-refincome-wrap'),line=document.getElementById('ef-refincome');
   if(!sel||!wrap||!line)return;
   const piece=sel.value==='piece';
@@ -1084,14 +1111,16 @@ async function _hrmSaveEmployeeForm(id){
         // with the same change on screen, saves it.
         const now=Date.now(),after=Object.assign({},live,changes),patch=Object.assign({},changes);
         const g=_hrmGradeTarget(live,{basicSalary:Number(after.basicSalary)||0,payType:_hrmEmpFieldNorm('payType',after),status:_hrmEmpFieldNorm('status',after)});
-        if(g&&g.change){
+        const manual=_hrmManualGradeChoice(_hrmEmpFieldNorm('payType',after),live.paygrade);      // an owner's hand-set grade for a simple-piece person wins over the bands
+        if(manual)Object.assign(patch,{paygrade:manual,paygradeBasis:'manual',paygradeFrom:live.paygrade||'',paygradeSetAt:now,paygradeSetBy:session.u});
+        else if(g&&g.change){
           if(_hrmGradeAck!==id+'|'+g.from+'>'+g.to)return{live,ask:g};
           Object.assign(patch,{paygrade:g.to,paygradeBasis:g.basis,paygradeFrom:g.from,paygradeSetAt:now,paygradeSetBy:session.u});
         }
         if(!Object.keys(patch).length)return{live,same:true};
         patch.updatedAt=now;
         tx.update(ref,patch);
-        return{live,patch,grade:g&&g.change?g:null};
+        return{live,patch,grade:manual?{from:live.paygrade||'',to:manual,basis:'manual'}:g&&g.change?g:null};
       });
       if(r.gone)return showToast('This employee record no longer exists. Nothing was saved. Reload the page.',true);
       const i=allEmployees.findIndex(e=>e._id===id),emp=Object.assign({},r.live,r.patch||{});
@@ -1133,6 +1162,8 @@ async function _hrmSaveEmployeeForm(id){
         if(g.to){data.paygradeBasis=g.basis;data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
       }else if(typeof pcoreGradeFor==='function')data.paygrade=(pcoreGradeFor(data.basicSalary,(hrmPolicies&&hrmPolicies.paygrades)||HRM_DEFAULT_POLICIES.paygrades)||'');
       else data.paygrade='';
+      const manualNew=_hrmManualGradeChoice(data.payType,'');
+      if(manualNew){data.paygrade=manualNew;data.paygradeBasis='manual';data.paygradeFrom='';data.paygradeSetAt=Date.now();data.paygradeSetBy=session.u;}
       data.createdBy=session.name;
       data.createdAt=Date.now();
       const ref=doc(collection(db,'employees'));
@@ -1477,11 +1508,12 @@ async function _populateWorkerHRMWidget(){
     const latesPerDay=_attLatesPerDay(hrmPolicies,_payTodayPkt());
     const advance=emp.advanceBalance||0;
     const est=await _hrmEstimate(emp,m),d=est&&est.doc;
-    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmFmtPKR(est?est.net:emp.basicSalary||0);
+    const eS=document.getElementById('wrk-est-salary');if(eS)eS.textContent=_hrmEstText(emp,est);
     const eB=document.getElementById('wrk-est-breakdown');
     if(eB){
       const parts=[`Basic ${_hrmFmtPKR(emp.basicSalary||0)}`];
       if(!est)parts[0]='Before deductions. Your payslip shows what is taken off.';
+      if(_hrmPaidByPiece(emp))parts[0]='Your pay is the pieces cut x the price, typed on your payslip.';
       if(d){
         if(d.absentDeduction>0)parts.push(`− ${_hrmFmtPKR(d.absentDeduction)} (${d.effectiveAbsentDays}d)`);
         if(d.overtimePay>0)parts.push(`+ overtime ${_hrmFmtPKR(d.overtimePay)}`);
@@ -1958,7 +1990,7 @@ async function _renderAttendanceMonthly(){
     const deduction=Math.round(totalDeductDays*dailyRate);
     const advance=e.advanceBalance||0;
     const loanDed=e.loanMonthlyDeduction||0;
-    const netEst=Math.max(0,Math.round((e.basicSalary||0)-deduction-advance-loanDed));
+    const netEst=_hrmPaidByPiece(e)?null:Math.max(0,Math.round((e.basicSalary||0)-deduction-advance-loanDed));      // null = paid by piece: no estimate
     let rowBg='';
     if((s.absent||0)>3)rowBg='background:var(--accent-urgent-soft)';
     else if((s.late||0)>=Math.max(1,latesPerDay-1))rowBg='background:var(--accent-warning-soft)';
@@ -1992,7 +2024,7 @@ async function _renderAttendanceMonthly(){
           ${showEm?`<td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.early||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.s.missingOut||0}</td><td style="padding:10px;text-align:center;color:var(--accent-warning)">${r.emq.earlyEq+r.emq.missingOutEq}</td>`:''}
           <td style="padding:10px;text-align:center;color:var(--accent-urgent)">${r.s.absent}${Array.isArray(r.s.leaveDays)&&r.s.leaveDays.length&&typeof hleaveChipHTML==='function'?hleaveChipHTML(r.s.leaveDays.map(x=>x.d+' '+x.t+(x.half?' (half day)':'')+(x.auto?' (taken automatically)':'')+(x.worked?' (worked)':'')).join(', '),'leave '+r.s.leaveDays.length):''}</td>
           <td style="padding:10px;text-align:center">${_hrmFmtPKR(r.deduction)}</td>
-          <td style="padding:10px;text-align:center;font-weight:700">${_hrmFmtPKR(r.netEst)}</td>
+          <td style="padding:10px;text-align:center;font-weight:700">${r.netEst===null?HRM_PAID_BY_PIECE:_hrmFmtPKR(r.netEst)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table>
@@ -3567,6 +3599,7 @@ async function _payMarkPaidTx(slipId,opts){
     if(opts.requireApproved&&live.status!=='approved')throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     if(live.createdVia==='individual'&&live.status!=='approved'&&live.paidExternally!==true)throw _payMarkErr('not-approved','This payslip is not approved (any more). Reload the page.');
     {const g=_payCheckGate(live,opts.paidWithoutCheckReason);if(g)throw _payMarkErr(g.code,g.message,g.short);}
+    {const g=_payZeroReasonGate(live);if(g)throw _payMarkErr(g.code,g.message,g.short);}
     if(live.employeeId!==empId)throw _payMarkErr('invalid','This payslip belongs to another employee now. Reload the page.');
     if(opts.skipVariable&&live.loanVariable)throw _payMarkErr('variable','loan installment not entered');
     const eSnap=await tx.get(empRef);

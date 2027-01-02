@@ -30,6 +30,9 @@ const fulfil = require("./shopify-fulfil.js");
 const SHOPIFY_API_VERSION = "2026-04";
 const PAGE_SIZE = 100;
 const MAX_RETRIES = 3;
+// Honest completion (Jan 2027): a manual run whose oldest order seen is this much newer than the oldest order the app
+// already holds inside the same window was cut short by Shopify (token without read_all_orders shows ~60 days).
+const REACH_TOLERANCE_DAYS = 14;
 
 function parseNextUrl(linkHeader) {
   if (!linkHeader) return null;
@@ -45,6 +48,30 @@ function diff(existing, next) {
   const out = {};
   for (const k of Object.keys(next)) if (!same(existing && existing[k], next[k])) out[k] = next[k];
   return out;
+}
+
+/* Read-only: which Admin API scopes the token holds. Never throws, never returns the token. */
+async function checkScopes(fetchFn, store, token) {
+  const out = { scopes_checked_at: new Date().toISOString(), has_read_all_orders: null };
+  try {
+    const res = await fetchFn(`https://${store}/admin/oauth/access_scopes.json`, { headers: { "X-Shopify-Access-Token": token } });
+    if (!res || !res.ok) { out.scopes_error = "http_" + (res && res.status); return out; }
+    const list = ((await res.json()).access_scopes || []).map((x) => x && x.handle).filter(Boolean);
+    out.scopes = list;
+    out.has_read_all_orders = list.includes("read_all_orders");
+  } catch (e) { out.scopes_error = String(e && e.message || e).slice(0, 120); }
+  return out;
+}
+
+/* Oldest created_at already stored at or after windowStart (such an order has updated_at >= windowStart, so Shopify must
+ * return it). null = none stored or the query failed (then no judgement is made). */
+async function oldestStoredInWindow(db, windowStart) {
+  try {
+    const snap = await db.collection("shopify_orders").where("created_at", ">=", windowStart).orderBy("created_at", "asc").limit(1).get();
+    let v = null;
+    snap.forEach((d) => { v = (d.data() || {}).created_at || null; });
+    return v;
+  } catch (_) { return null; }
 }
 
 /* opts: { db, token, store, metaDoc, mode: 'scheduled'|'manual', days,
@@ -84,6 +111,7 @@ async function refreshOrders(opts) {
   } else {
     windowStart = new Date(startMs - days * 86400000).toISOString();
   }
+  let oldestSeen = canResume && prev.oldest_created_seen ? prev.oldest_created_seen : null;
   if (!url) {
     url = `https://${store}/admin/api/${SHOPIFY_API_VERSION}/orders.json?limit=${PAGE_SIZE}&status=any&updated_at_min=${encodeURIComponent(windowStart)}`;
   }
@@ -100,6 +128,8 @@ async function refreshOrders(opts) {
   }, extra), { merge: true });
 
   try {
+    // Read-only scope check, never fails the run.
+    await metaRef.set(await checkScopes(fetchFn, store, token), { merge: true });
     while (url) {
       if (left() < 3000) { stoppedBecause = "time_budget"; break; }
 
@@ -122,6 +152,7 @@ async function refreshOrders(opts) {
       const orders = (await res.json()).orders || [];
       const next = parseNextUrl(res.headers && res.headers.get && res.headers.get("link"));
       c.orders_seen += orders.length;
+      for (const o of orders) if (o.created_at && (!oldestSeen || Date.parse(o.created_at) < Date.parse(oldestSeen))) oldestSeen = o.created_at;
 
       if (orders.length) {
         const oRefs = orders.map((o) => db.collection("shopify_orders").doc(String(o.id)));
@@ -169,11 +200,11 @@ async function refreshOrders(opts) {
 
       c.pages++;
       url = next;
-      if (url) await save({ status: "partial", resume_url: url, last_status: "partial" });
+      if (url) await save({ status: "partial", resume_url: url, last_status: "partial", oldest_created_seen: oldestSeen });
     }
 
     if (url) {
-      await save(Object.assign({ status: "partial", resume_url: url, last_status: "partial", stopped_because: stoppedBecause, last_error: null }, c));
+      await save(Object.assign({ status: "partial", resume_url: url, last_status: "partial", stopped_because: stoppedBecause, last_error: null, oldest_created_seen: oldestSeen }, c));
     } else {
       // Open-order pass: the parcels of orders still on their way are re-read every run, whether or not Shopify bumped the
       // order's updated_at (a courier event may not). Read-only against Shopify; a failure here never fails the status refresh.
@@ -182,12 +213,22 @@ async function refreshOrders(opts) {
           c.open_pass = await fulfil.refreshOpenFulfilments({ db, token, store, apiVersion: SHOPIFY_API_VERSION, fetchFn, ts: TS, leftMs: left });
         } catch (e) { c.open_pass_error = String(e && e.message || e).slice(0, 200); }
       }
+      // Honest completion (manual runs): did Shopify reach back as far as the orders the app already holds in this window?
+      let short = false;
+      if (mode === "manual") {
+        const stored = await oldestStoredInWindow(db, windowStart);
+        short = !!(stored && oldestSeen && Date.parse(oldestSeen) - Date.parse(stored) > REACH_TOLERANCE_DAYS * 86400000);
+      }
+      const finalStatus = short ? "complete_short" : "complete";
       await save(Object.assign({
-        status: "complete", last_status: "success", last_error: null, stopped_because: null,
-        last_complete_at: runStarted, last_success_at: TS,
-      }, c));
+        status: finalStatus, last_status: short ? "complete_short" : "success", last_error: null, stopped_because: null,
+        last_complete_at: runStarted,
+        oldest_created_seen: oldestSeen, reached_back_to: oldestSeen, requested_from: windowStart,
+        short_reason: short ? "window_cut_short" : null,
+      }, short ? {} : { last_success_at: TS }, c));
+      return Object.assign({ status: finalStatus, stopped_because: null, window_start: windowStart, reached_back_to: oldestSeen }, c);
     }
-    return Object.assign({ status: url ? "partial" : "complete", stopped_because: stoppedBecause, window_start: windowStart }, c);
+    return Object.assign({ status: "partial", stopped_because: stoppedBecause, window_start: windowStart }, c);
   } catch (err) {
     try { await metaRef.set({ last_run_at: TS, last_status: "error", last_error: err.message }, { merge: true }); } catch (_) {}
     throw err;
@@ -218,4 +259,4 @@ function getDb() {
 
 const REQUIRED_ENV = ["SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET", "SHOPIFY_STORE_DOMAIN", "FIREBASE_SERVICE_ACCOUNT"];
 
-module.exports = { getShopifyToken, getDb, REQUIRED_ENV, refreshOrders, parseNextUrl, PAGE_SIZE };
+module.exports = { getShopifyToken, getDb, REQUIRED_ENV, refreshOrders, parseNextUrl, PAGE_SIZE, REACH_TOLERANCE_DAYS };

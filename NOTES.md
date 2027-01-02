@@ -14,6 +14,7 @@
 - Over-receiving allowed for flow:2 (warning, not block).
 - D1-D19 defaults approved by owner.
 - D1-D19 design docs were at /tmp/claude-0/s/603512507986/scratchpad/qcdesign2/ and qcsim/ — may be gone (scratchpad can be cleared).
+- Refresh honesty: manual run is `complete_short` when oldest created_at seen is >14 days newer than the oldest stored created_at inside the window (one limit-1 query); scheduled runs unchanged; auto tick skips `complete_short`.
 
 ## Files touched
 - js/qc-live.js (M1 live sync; verified exists; M3 adds qclWantEntries/qclStopEntries/qclEntriesOf).
@@ -21,6 +22,7 @@
 - CLAUDE.md (Session memory rules section added, 921961b).
 - NOTES.md (this file).
 - Earlier QC work (see git log): QC writers (M0), data check (M0.5), carton PDF (M0.7), QC Department phases 0-5.
+- netlify/lib/shopify-order-refresh.js (checkScopes, oldestStoredInWindow, complete_short), netlify/functions/shopify-order-refresh-auto-background.js (skip complete_short), tests/order-refresh-honest.test.js (new), tests/order-refresh.test.js + order-refresh-auto.test.js, docs/RETURNS_REFRESH_RUNBOOK.md, docs/claude/support-lookup.md.
 
 ## Gotchas
 - main firestore.rules is NOT the live ruleset (live = compacted text, md5 49f2f7da..., on branch ccr-04503767-u2ty4l). Live-only blocks (a republish of main's file would DROP them): shift_requests, announcements, announcement_reads, job_openings, job_applicants, interviews, onboarding_tasks, kiosk_requests. Main-only (unpublished): hrm_policy_public, leave_adjustments (leave rules v2). Also main's empReadOwn/psReadOwn add !isFulfil() (live lacks it). Never publish main's file as is.
@@ -47,6 +49,7 @@
 - M3: qcEntryCount on the PO must move +1 in the same commit as each entry (rules getAfter); a non-QC-ops saver (Arfat) writes no entry (rules would refuse) so the log can be shorter than the PO arrays; device clock >5 min off refuses the save.
 - M3: a voided disp appends NEGATIVE rows (voidOf, src) to qcDispositions; _qcReworkGroups subtracts them; do not delete them.
 - M3: emulator runs locally: npm install firebase-tools@13 @firebase/rules-unit-testing firebase in a scratch dir, then EMU_DEPS=... firebase emulators:exec --only firestore --project demo-qc "node tests/rules-emulator-qc-m3.js"; kill the java emulator if a pipe closes early.
+- 365-day refresh said `complete` after seeing only ~60 days of orders (token probably lacks read_all_orders, hypothesis). Check `has_read_all_orders` on shopify_sync_meta/order_refresh_now. A finished doc is restartable by the button (resume needs status partial + same days).
 
 ## Done
 - 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.
@@ -2032,7 +2035,7 @@
 - Why a new value and not a branch on `piece`: every `piece` check (weekly only, cutting master name, gate passes) would have had to be bypassed; a distinct value leaves all of them as they are.
 - Money: price is integer paisa (`pricePaisa`), line amount is whole rupees, `floor((qty x pricePaisa + 50) / 100)`, one rounding per line (same convention as the old engine). Pieces are whole numbers 0 to 1,000,000; price up to 2 decimals; at most 30 lines; a blank variant name only on a 0 line; a fully blank row is skipped; bad input is a problem that blocks save, never a guess.
 - Attendance block is `treatment:'piece'` (reuses "Paid by piece, not paid for time" on the screen, the print and the portal). No overtime (`hshiftOtEligible` says no).
-- Grade basis of a `piecesimple` person is `stored` (grade kept, no policy loan). The "average of the last 3 to 6 paid slips, at least 3" basis was NOT built: it needs the slip list inside `ppolGradeBasis` and a stored value on the employee (follow-up).
+- Grade basis of a `piecesimple` person: see "Grade and loan basis" below (average of the last 3 to 6 paid slips, at least 3; fewer = `stored`, grade kept, no policy loan).
 - The portal never makes or approves one (`piece-in-main`, same as `piece`); it shows the lines read-only in PayslipDialog. The portal Employees form now keeps `piecesimple` on save (it used to turn any unknown value into `fixed`).
 - No Firestore rules change: `payslips` has no field allow-list and `employees` has no allow-list of `payType` values (firestore.rules `match /payslips`, `match /employees`).
 
@@ -2054,7 +2057,6 @@
 - Core, writer, screen, print, portal display, employee form, tests, two-part browser test (see the PR).
 
 ### Next
-- Follow-up: grade / loan basis from the average of the last 3 to 6 paid `piecesimple` slips (at least 3).
 - Follow-up: delete the old piece engine and its tests in one go (separate PR).
 - Real phone, Safari, and a live write are not tested.
 
@@ -2230,3 +2232,34 @@
   - The lock wording comes from QCF_POLICY_DEFAULTS.pinLockAfter and QCF_PIN_DAY_CAP. The PIN client drops the server's end time, so the box says "at the latest" (now + 15 minutes).
 - How to run the browser rig (made-up data, local emulators, Chrome): set QC_RIG_TOOLS to a folder with playwright-core, firebase-tools and firebase-admin (header of tests/e2e-qc/screens-rig.js), then `node tests/e2e-qc/screens-walk-<checker|manager|packing|receive|lost|all>.js [--rules repo|open]`. 'open' allows every save and proves nothing about firestore.rules. screens-walk-lost.js cuts the network between the commit and its reply.
 - Next: results and arguments for STN, older receipt and carton transfer out; the person on a carton transfer out; the lock's end time through the PIN client; rules that let the two managers read warehouse_receipts.
+## Simple piece pay: review fixes (1 Jan 2027, branch claude/piece-simple-fixes-m4x9, draft PR, sw v624)
+### Goal
+- Fix confirmed problems from two reviews of PR 351 (A1-A6, B1-B4). Separate from PR 353 (loan/grade basis, not merged).
+### Decisions
+- price4 (1/10,000 rupee) stored only for 3-4 decimals: old lines byte-identical; per-dozen unit NOT built (no form change).
+- Zero-pay reason typed, 5-200 chars, stored as `zeroPayReason` only when gross 0. Warnings (dup, large) never block; Approve asks twice.
+- Exit: piece pay typed by the owner (no basic to prorate). A5: owner-only manual grade select (`paygradeBasis:'manual'`), 353 has no manual path.
+- B4 fixed->old piece draft was approvable: now `stale`. Other switches already refused.
+### Files touched
+- js/payroll-core.js, payroll-individual.js, payslip-screen.js, print-engine.js, hrm.js (HRM), hrm-exit.js (HRM), portal exits.ts, ExitSettlement.vue, payrollWriter.ts, payslip.ts, payslipDoc.ts, PayslipDialog.vue, registry.ts, attendance.ts, Attendance.vue; tests piece-simple-fixes, pieceSimpleFixes.test.ts.
+### Gotchas
+- No rules change (payslips/employees have no field allow-list). HRM files need Afnan's review. New small UI (reason box, warnings, manual grade, exit piece-pay fields) needs Ammar's mock OK.
+### Next
+- Draft PR; merge 353 afterwards -> merge main, bump sw past both.
+
+### Grade and loan basis of a `piecesimple` person (1 Jan 2027, sw v615; Ammar approved)
+- Basis = AVERAGE monthly gross of the person's last 3 to 6 PAID `piecesimple` slips, at least 3. Fewer than 3: kind `stored` (stored grade kept, no policy loan, the loan screen says at least 3 paid piece-rate payslips are needed). Draft, approved, rejected, other-type and duplicate-id slips never count; the newest 6 by periodEnd are used.
+- Monthly figure: monthly slip x1, 15-day (`fortnightly`) x2, weekly x52/12 (the `_payProrate` convention: fortnightly is two a month in this app, not 26 a year). One pure function, `ppolSimplePieceBasis(paidSlips)` in js/payroll-policy.js; exact whole-number working in thirds of a rupee, ONE rounding at the end, half up. Returns `{amount|null, slips, slipIds}`.
+- Cycle of each slip (1 Jan 2027 fix): the payslip save writes it as `cycle` (js/payroll-core.js pcoreComputeSlip doc, `cycle:P.cycle`, values 'weekly' | 'fortnightly' | 'monthly'; period in `periodStart`/`periodEnd`). Basis reads: stored `cycle` if one of those three; else the slip's own period length (6-8 days weekly, 13-16 fortnightly, 27-31 monthly); else the slip is LEFT OUT (not counted toward the minimum). Never defaults to monthly. Fortnightly x2 confirmed by Ammar's coordinator. Same rule in logic/ppol.ts. Tests: end-to-end section in tests/piece-simple-basis.test.js saves, approves and pays through pindSaveSlip / pindMarkPaid on the fake Firestore and feeds the stored docs to the basis.
+- How it reaches `ppolGradeBasis(emp)` without a stored field: the caller attaches a COPY with `ppolWithSimplePiece(emp, slips)` (key `_simplePieceMonthly`, never written to the database; a non-array list attaches nothing; anyone who is not `piecesimple` comes back as the same object). `ppolTargetGrade(emp,pol,slips)` and `ppolRegradePlan(emps,pol,{slips})` do it themselves. New basis kind string `average` (stored in `paygradeBasis` when a grade moves, like `salary` / `reference`).
+- Wired in the main app: js/loans-policy.js (`_plnCompute` attaches; `_plnReadLive` reads that person's payslips from the server only for a `piecesimple` person and ignores a cached answer; request, re-check in the transaction and approve pass them; panel text + one explanation line), js/hrm.js `_hrmGradeTarget` (allPayslips), js/policy-engine-c.js (both regrade plans pass allPayslips).
+- Not wired in the portal: its TypeScript copy (logic/ppol.ts) has the same functions and parity tests, but the portal loan screens, loan_limits writer and Employees form pass no slips, so there a `piecesimple` person is still `stored` (grade kept, no policy loan). Follow-up if wanted.
+- No Firestore rules change (nothing new is written; `paygradeBasis` has no value list).
+- Tests: tests/piece-simple-basis.test.js; hrm-portal/tests/ppol.parity.test.ts (parity on the new functions).
+
+## Approve-time consistency check (1 Jan 2027, branch claude/approve-consistency-r7k3, sw v626)
+- Goal: refuse to approve a saved draft or settlement when the person's pay type, basic or cycle changed since it was prepared. Text: "Pay details changed since this was prepared. Rebuild it before approving."
+- Files: js/payroll-core.js `pcorePayBasisChanged` (+ hrm-portal/src/logic/payrollCore.ts), js/payroll-individual.js (`_pindApprove`, `_pindSave` old-piece flag), js/hrm.js `_payZeroReasonGate`, hrm-portal stores/payrollWriter.ts (approveSlip, saveDraft, markPaid zero reason), stores/exits.ts `approveEnrich`.
+- Gotchas: a slip's own `monthlyBasic` is the copy to compare (`basicSalary` is prorated for weekly/fortnightly); a slip without a stored copy is not judged. Mark paid does not re-judge pay type or basic (on purpose). Old open tabs run old JS: cannot be fixed by code; min-version does not reload a tab with an open dialog.
+- Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts (both fail on v625, pass here).
+- Open (not fixed): blank-row amount misalignment (payslip-screen.js ~508), no zero-price warning, portal period sheet shows basic 0 for piecesimple (payroll.ts 128).

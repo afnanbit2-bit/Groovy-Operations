@@ -43,10 +43,10 @@ function _qcRand4(){const a='0123456789abcdefghijklmnopqrstuvwxyz';let r=a.charA
 // The time of a QC save: with the QC flow v1 switch on, the server-synced time (js/qc-v1-write.js qcv1Now, read after qcv1ClockReady); else Date.now() exactly as before.
 function _qcNowMs(){const w=typeof qcv1Now==='function'&&typeof session!=='undefined'&&session?qcv1Now(session.u):null;return w===null||w===undefined?Date.now():w;}
 function _qcNewId(prefix){return prefix+'-'+Date.now()+'-'+_qcRand4();}
-// QC flow v1 (switch on, flow:2 PO only; switch off: _qcIdemOn is false and nothing below runs): ONE client id per button press, kept while the press ended in an error that may
-// have saved (a lost answer), so pressing Save again finds the first save instead of writing a second. Cleared when the save succeeded or was refused (nothing saved).
+// ONE id per button press (its first-press time and a random part), kept while the press ended in an error that may have saved (a dropped connection), so pressing
+// the button again, or the SDK running the transaction again, finds the first save instead of writing a second. Cleared when the save succeeded or was refused.
+// UNCONDITIONAL (PR 359, Jan 2027): it applies with the QC switch off and to every PO, old or new. The time is the server-synced one when QC v1 is on, else Date.now().
 const _qcIdem={};
-function _qcIdemOn(po){return typeof qcv1IdemOn==='function'&&typeof session!=='undefined'&&!!session&&qcv1IdemOn(po,session.u);}
 function _qcIdemTake(key){if(!_qcIdem[key])_qcIdem[key]={now:_qcNowMs(),rnd:_qcRand4()};return _qcIdem[key];}
 function _qcIdemDone(key){delete _qcIdem[key];}
 function _qcOfflineRefused(){
@@ -426,9 +426,8 @@ window.bookTransfer=async function(fbKey){
   if(_qcOfflineRefused())return;
   const bkey='transfer:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('bc-book-btn');if(btn){btn.disabled=true;btn.textContent='Booking…';}
-  const idemKey=_qcIdemOn(po)?'transfer:'+fbKey+':'+JSON.stringify(entries):null;   // QC flow v1: this booking's own id, the same on every retry and on a second press after an error
+  const idemKey='transfer:'+fbKey+':'+JSON.stringify(entries);   // this booking's own id: the same on every retry and on a second press after an error (unconditional: switch off and old POs too)
   try{
-    const idem=idemKey?_qcIdemTake(idemKey):null;
     // The STN number is minted INSIDE the transaction that writes the transfer
     // document AND appends it to the PO (createWithNextId, js/shared.js). QC M0:
     // the availability check is made INSIDE it too, on the PO as it is NOW (it
@@ -437,18 +436,15 @@ window.bookTransfer=async function(fbKey){
     // had been lost). A refusal spends no STN number.
     const floor=await _stnFloorNow();
     const poRef=doc(db,'pos',fbKey);
-    const now=_qcNowMs(),ts=new Date(idem?idem.now:now).toISOString();   // QC flow v1: the time of the FIRST press is this booking's id (ts is on the document and on every row; no new field)
+    const now=_qcNowMs(),ts=new Date(_qcIdemTake(idemKey).now).toISOString();   // the time of the FIRST press of this booking is its id: ts is on the document and on every row (no new field)
     const total=entries.reduce((a,e)=>a+e.qty,0);
-    let mergedT=null;
-    let dupId='';   // the transfer this very press already saved (the answer was lost): nothing more is booked
+    let mergedT=null,dupId='';   // dupId: the transfer this very press already saved (the answer was lost)
     const made=await _qcMint(()=>createWithNextId({field:'stock_transfer',collection:'stock_transfers',floor,idFor:_stnIdFor,
       build:(n,transferId)=>Object.assign({id:transferId,poId:po.id,poName:po.name||'',productCode:po.code||'',items:entries,total,by:pw&&pw.byName?pw.byName:session.name,ts,status:'booked'},pw&&pw.employeeId?{emp:pw.employeeId}:{}),
       reads:async tx=>{
         const live=await _qcLivePo(tx,poRef,po.id);
-        if(idem){   // QC flow v1: this very press was already saved (the answer was lost, or Save was pressed again after an error): book nothing, spend no number
-          const hit=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).find(e=>e&&e.ts===ts&&e.size===entries[0].size&&e.qty===entries[0].qty);
-          if(hit){const dup=_qcRefusal('Already booked.');dup.qcDup={transferId:hit.transferId};throw dup;}
-        }
+        {const hit=(Array.isArray(live.stockTransfers)?live.stockTransfers:[]).find(e=>e&&e.ts===ts&&e.size===entries[0].size&&e.qty===entries[0].qty);   // this very press is already saved: book nothing, spend no number
+         if(hit){const dup=_qcRefusal('Already booked.');dup.qcDup={transferId:hit.transferId};throw dup;}}
         const avail=poToBarcodeBySize(live);
         const over=entries.find(e=>e.qty>(avail[e.size]||0));
         if(over)throw _qcRefusal(`Only ${avail[over.size]||0} pcs of size ${over.size} are ready to transfer now (you entered ${over.qty}).${_qcLastBy(live.stockTransfers)} Nothing was booked and no transfer number was used.`);
@@ -462,12 +458,11 @@ window.bookTransfer=async function(fbKey){
         tx.update(poRef,{stockTransfers:mergedT});
       }
     })).catch(e=>{if(e&&e.qcDup){dupId=e.qcDup.transferId;return null;}throw e;});
+    _qcIdemDone(idemKey);
     if(dupId){
-      if(idemKey)_qcIdemDone(idemKey);
       showToast(`${dupId} was already booked ✓ — nothing more was booked and no new transfer number was used.`);
     }else{
     const transferId=made.id;
-    if(idemKey)_qcIdemDone(idemKey);
     if(mergedT)_qcPatchPo(fbKey,{stockTransfers:mergedT});
     await logActivity('Stock transfer',`${transferId} — ${po.id} ${entries.map(e=>e.size+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     if(typeof printDocument==='function'){
@@ -478,7 +473,7 @@ window.bookTransfer=async function(fbKey){
     }
     {const m=_qcdSlot('packing');if(m)m.innerHTML=renderPacking();}
   }catch(e){
-    if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);   // nothing was saved (a refusal) or it was saved before (qcDup): the next press is a new booking
+    if(e&&e.qcRefuse)_qcIdemDone(idemKey);   // nothing was saved (a refusal) or it was saved before (qcDup): the next press is a new booking
     _qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Book stock transfer & print ✓';}
   }
   finally{_qcBusyEnd(bkey);}
@@ -720,14 +715,12 @@ window.qcRecord=async function(fbKey,opts){
   if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
   const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
-  let idemKey=null;
+  const idemKey='disp:'+fbKey+':'+size+':'+JSON.stringify(entries);
   try{
     // QC M0: the live PO is read INSIDE the transaction and the pieces still waiting for QC are counted from it. Two people saving
     // on one PO both succeed (each appends to what is there NOW); a real over-count is refused with the live figure.
     const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
-    // QC flow v1 (switch on, flow:2): the ids of this press are kept while it ends in an error that may have saved, so Save again finds the first save (idem = null otherwise: exactly as before)
-    idemKey=_qcIdemOn(po)?'disp:'+fbKey+':'+size+':'+JSON.stringify(entries):null;const idem=idemKey?_qcIdemTake(idemKey):null;
-    const idNow=idem?idem.now:now,rnd=idem?idem.rnd:_qcRand4(),dispId='QCD-'+idNow+'-'+rnd;
+    const idem=_qcIdemTake(idemKey),idNow=idem.now,rnd=idem.rnd,dispId='QCD-'+idNow+'-'+rnd;   // the ids of this press (the same after an error that may have saved); `now` above stays the time of this attempt (unconditional: switch off and old POs too)
     // QC M3: a flow:2 PO also gets ONE entry document (js/qc-write.js) in this same transaction; its id is fixed here, so a retry finds it
     const entryId=typeof qcwEntryId==='function'?qcwEntryId(fbKey,'disp',idNow,rnd):null;
     let merged=null,already=false,entryCount=null;
@@ -738,7 +731,7 @@ window.qcRecord=async function(fbKey,opts){
       if(sg&&sg.error)throw _qcRefusal(sg.error);
       const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
       if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
-      if(idem&&(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).some(e=>e&&e.dispId===dispId)){already=true;return;}   // QC flow v1: this press is already on the PO
+      if((Array.isArray(live.qcDispositions)?live.qcDispositions:[]).some(e=>e&&e.dispId===dispId)){already=true;return;}   // this press is already on the PO
       const pend=qcPendingBySize(live)[size]||0;
       if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
@@ -754,14 +747,14 @@ window.qcRecord=async function(fbKey,opts){
       }
       tx.update(poRef,patch);
     });
-    if(idemKey)_qcIdemDone(idemKey);
+    _qcIdemDone(idemKey);
     if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return RES({ok:true,already:true,dispId:dispId,entryId:entryId,total:sum});}
     _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
     await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
     showToast(`Disposition recorded ✓ — ${sum} pcs`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
     return RES({ok:true,dispId:dispId,entryId:entryId,total:sum});
-  }catch(e){if(idemKey&&e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}return RES({ok:false,code:e&&e.qcRefuse?'refused':'failed',error:String(e&&e.message||e)});}
+  }catch(e){if(e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}return RES({ok:false,code:e&&e.qcRefuse?'refused':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };
 // QC R0 (17 Dec 2026): what is still open in rework for one size, GROUP by group. A group is one disposition row that sent pieces to
