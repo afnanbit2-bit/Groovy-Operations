@@ -2,7 +2,7 @@
    Nothing here runs while the switch is off. Writers: phQcClose (js/ph-qc-write.js), window.qcRecordBundleDecision and qcv1VoidBundle (js/qc-v1-write.js), qcrwClose and qcrwVoid
    (js/qc-recv-write.js), qcv1PinAdmin (js/qc-v1-pin.js).
    What these screens say on purpose, because the code works that way today:
-   - the ask bell rings only for the logins of phQcAskBells (PHQC_ASK_BELLED): "Bell is with" is read from there, not written down here;
+   - the ask bell rings only for the logins of phQcAskBells (_phQcAskBelled): "Bell is with" is read from there, not written down here;
    - a PO whose count was opened under the old rule keeps its 2 percent allowance (qcv1CloseOn false) and closes the old way (qcdClosePlan);
    - a decision can be saved for a bundle that NEVER arrived. A bundle counted short ends in one of two ways: voided and counted again, or closed short with the PO;
    - the arrivals Fulfilment counted are read from the database once in five minutes, not live, and not every manager's login may read them: then it says so, never an empty list;

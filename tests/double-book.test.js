@@ -17,7 +17,7 @@ const sum=(S,po)=>(S.get('pos/'+po).stockTransfers||[]).reduce((a,e)=>a+e.qty,0)
    DUP = the "this press is already saved" checks inside the transaction are gone (the SDK's second run of the transaction books again). */
 const MEM={'js/production.js':[["function _qcIdemTake(key){if(!_qcIdem[key])","function _qcIdemTake(key){if(true)"]]};
 const DUP={'js/production.js':[["if(hit){const dup=_qcRefusal('Already booked.');dup.qcDup={transferId:hit.transferId};throw dup;}}","}"],
-  ["if((Array.isArray(live.qcDispositions)?live.qcDispositions:[]).some(e=>e&&e.dispId===dispId)){already=true;return;}","/* removed */"]]};
+  ["if(have.some(e=>e&&e.dispId===x.dispId))there=true;","/* removed */"]]};
 
 /* One story on one PO (`po`); returns {name: true|false|detail} so the same story is asserted (fix on) and must-fail (fix off). */
 async function story(po,mut,legacy){

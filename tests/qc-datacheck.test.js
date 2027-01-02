@@ -127,7 +127,7 @@ real.forEach(c=>s.ok(c[0],c[1]));
 s.section('writer templates still match the fixtures (js/production.js)');
 ['logActivity(\'Packing receipt\',`${po.id} — ${entries.map(e=>e.size+\'×\'+e.qty).join(\', \')} received by ${session.name}`)',
  'logActivity(\'Stock transfer\',`${transferId} — ${po.id} ${entries.map(e=>e.size+\'×\'+e.qty).join(\', \')} by ${session.name}`)',
- 'logActivity(\'QC disposition\',`${po.id} ${size} — ${entries.map(e=>e.kind+\'×\'+e.qty).join(\', \')} by ${session.name}`)',
+ 'logActivity(\'QC disposition\',list.map(x=>`${po.id} ${x.size} — ${x.entries.map(e=>e.kind+\'×\'+e.qty).join(\', \')}`).join(\'; \')+` by ${session.name}`)',
  'logActivity(\'QC rework resolved\',`${po.id} ${size} — ${detail} by ${session.name}`)',
  'const detail=fixed&&failed?`fixed ${fixed}, failed ${failed}${from?\' (\'+from+\')\':\'\'}`:`${qty} → ${fixed?\'barcode\':\'bstock\'}`',
  'logActivity(\'B-stock boxed\',`${po.id} ${size}×${qty} → ${cartonId} by ${session.name}`)'

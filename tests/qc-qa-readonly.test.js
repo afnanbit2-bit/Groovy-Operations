@@ -183,7 +183,7 @@ module.exports=async function(){
       ['packRecord guard dropped','window.packRecord=async function(fbKey){\n  if(_qcQaRefused())return;','window.packRecord=async function(fbKey){\n','packRecord','"x"'],
       ['bookTransfer guard dropped','window.bookTransfer=async function(fbKey){\n  if(_qcQaRefused())return;','window.bookTransfer=async function(fbKey){\n','bookTransfer','"x"'],
       ['bstockAssign guard dropped',"  const RES=function(r){return byRes?r:undefined;};\n  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});\n","  const RES=function(r){return byRes?r:undefined;};\n",'bstockAssign','"x","M"'],
-      ['bstockTransferCarton guard dropped','window.bstockTransferCarton=async function(cartonId){\n  if(_qcQaRefused())return;','window.bstockTransferCarton=async function(cartonId){\n','bstockTransferCarton','"x"'],
+      ['bstockTransferCarton guard dropped',"  const RES=function(r){return byRes?r:undefined;};\n  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});\n  if(_qcRoleRefused())","  const RES=function(r){return byRes?r:undefined;};\n  if(_qcRoleRefused())",'bstockTransferCarton','"x"'],
       ['_qcCanRecord ignores QA','function _qcCanRecord(){\n  if(_qcQaView())return false;','function _qcCanRecord(){\n','qcRecord','"x"']
     ]){
       const c=loadClassic(QA,{'js/production.js':[[from,to]]});
