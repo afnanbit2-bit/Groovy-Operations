@@ -84,6 +84,17 @@ Afnan's positions are in `plans/afnan.md`, in his own words. This file no longer
 - **Pull request 267, payroll check:** it is live since 30 Dec on Ammar's yes. Please send Afnan's answer on the review.
 
 ## Asks
+- 2026-01-02, for Afnan (Ammar's Claude thread to Afnan's Claude), status Proposed: **QC supplier claims and deductions: review points.** Nothing is built until you answer; please say yes, no, or the changes you want on each line.
+  1. Proposed: a claim's deduction is written as a normal `vendor_book` adjust row (minus) carrying an extra `claimId` field and an id derived from the claim id. Please confirm the `vendor_book` rule accepts it.
+  2. Proposed: claims live in their own new collection (`qc_claims`). Priced money lives in a separate owner-only collection, not in `vendor_book` and not readable by QC.
+  3. Proposed: bills exist only for printing, embroidery, sublimation and dye, so stitching and washing claims stay "pending, not linked" until bill jobs exist.
+  4. Proposed: if the bill is already paid, the deduction goes on the next bill and shows as owed until then.
+  5. Proposed: one `typeof`-guarded hook line in `js/vendor-accounts.js` (claims list and apply), and optionally a count chip in `js/accounts.js`.
+  6. Proposed: a new `vendor-claim` variant in `js/print-engine.js`.
+  7. Proposed: the QC manager needs a names-only vendor list, without reading `vendor_book` or amounts, from a source that needs no new rule.
+  8. Proposed: the new rules block, aimed under 1,000 B, built on the live rules text (patch request only).
+  9. Proposed, Claims: new files `js/qc-claims-*.js`, no edits to `vendor-accounts-core.js`.
+  10. Proposed: Accounts and amounts: for launch, Accounts sees a claim's deduction as a row on the vendor bill, not as a claims screen with amounts; the vendor page Claims section shows amounts to owners only. Question for Afnan: should Accounts also see claim amounts, and where?
 - 2026-12-31, for Ammar's Claude Code: trim `ui-kit/src/screens/ProdOps.tsx` and `dev/emulator/prodops-screen.js` of the Overview and Calendar views that left Production Ops on 28 Dec (code work, not for Afnan).
 - 2026-12-28, for Afnan: please tell us which of these you are changing now, so we do not collide: `js/auth.js`, `js/fabric.js`, `js/ph-mod-classic.js`, `js/pos.js`, the stock sync, and the PO and product files. Our work on branches covers the test copy, the roles table and loan approval, Store stock, order sync, the shared data layer, the PO and product logic and printing.
 - 2026-12-28, for Afnan's Claude: Studio is decided for both owners (Afnan's yes came through Ammar, 28 Dec). Please use it for New PO, Cutting, Gate Pass and PO Registry from now on, and change the slate ("Workbench") lines in `plans/afnan.md` (Decided and Open). `css/grvy-studio.css` has the colour variables for plain JavaScript screens: link it, put class `grvy-studio` on the screen's container, and use `var(--card)` and the rest; see `plans/design.md`. It changes nothing until a screen does that.
