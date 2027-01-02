@@ -231,7 +231,13 @@ module.exports=function(){
   Array.from(used).sort().forEach(c=>{
     // A collection whose rules are only PROPOSED (hrm-portal/rules/<name>.rules.txt, awaiting a Console
     // publish by the owner) is read defensively: permission-denied counts as "no request exists".
-    const proposed=fs.existsSync(path.join(ROOT,'hrm-portal','rules',c+'.rules.txt'));
+    // Also pending: QC claims (PR 366). Their rules are drafted in rules-candidates/qc-claims.rules.txt and go
+    // out through the publish-request workflow. Each name below only counts while the draft file still holds
+    // its match block. REMOVE these two entries when the QC claims rules publish lands (firestore.rules then has them).
+    const pendingFile={qc_claims:'qc-claims.rules.txt',qc_claim_money:'qc-claims.rules.txt'}[c];
+    const proposed=fs.existsSync(path.join(ROOT,'hrm-portal','rules',c+'.rules.txt'))
+      ||(!!pendingFile&&fs.existsSync(path.join(ROOT,'rules-candidates',pendingFile))
+        &&new RegExp('match /'+c+'/').test(read('rules-candidates/'+pendingFile)));
     s.ok("collection '"+c+"' has a match block"+(proposed?' (or a proposed rules file)':''),
       new RegExp('match /'+c+'/').test(rules)||proposed);
   });
