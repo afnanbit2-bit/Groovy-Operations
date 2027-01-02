@@ -491,6 +491,13 @@ function _pslipPaintPieceEarn(st,v){
    pcoreSimplePieceLines' (this screen adds no money logic). While the payslip is editable the lines are boxes with "Add another variant" and a remove
    button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
 const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
+// The computed lines, each tagged with the typed row (0-based) it came from: pcoreSimplePieceLines skips a fully blank row, so line k is not always box k.
+function _pslipSpLinesByRow(st,lines){
+  const ls=Array.isArray(lines)?lines:[];
+  const sp=pcoreSimplePieceLines(st&&st.input&&st.input.pieceSimpleLines);
+  const rows=sp.rows.length===ls.length?sp.rows:ls.map((_,k)=>k);
+  return ls.map((l,k)=>l&&typeof l==='object'?Object.assign({},l,{row:rows[k]}):l);
+}
 function _pslipSpLinePrice(l){return pcoreSimplePriceText(l);}      // rupees with 2 to 4 decimals (a per-dozen rate typed as 8.3333 reads back as 8.3333)
 function _pslipPaintSimpleEarn(st,v){
   const s=st.refs.earn,d=v.d;
@@ -505,14 +512,15 @@ function _pslipPaintSimpleEarn(st,v){
     });
   }else{
     // the boxes stay where they are (so typing keeps its place); only each line's amount is repainted
-    st.refs.spRows.forEach((r,i)=>{const l=lines[i];r.amt.textContent=l&&typeof l==='object'?_hrmFmtPKR(l.amount):'—';});
+    const byRow={};_pslipSpLinesByRow(st,lines).forEach(l=>{byRow[l.row]=l;});     // box i shows ITS OWN row's amount (a fully blank row makes no line, so line i is not always box i)
+    st.refs.spRows.forEach((r,i)=>{const l=byRow[i];r.amt.textContent=l&&typeof l==='object'?_hrmFmtPKR(l.amount):'—';});
   }
   const t=_pslipRow('Piece pay (gross)',_hrmFmtPKR(d.pieceSimpleGross!==undefined?d.pieceSimpleGross:d.grossSalary));t.id='ps-sp-gross';t.className+=' pslip-piece-total';s.appendChild(t);
   if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
     const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
   });
   // Soft warnings (never a block): the same variant name twice, an unusually large line. Approve asks once more, see _pslipSave.
-  if(editing)pcoreSimpleWarnings(lines).forEach((q,i)=>{const n=_pslipNote(q.message,'pslip-warn');n.id='ps-sp-warn-'+i;n.setAttribute('role','status');s.appendChild(n);});
+  if(editing)pcoreSimpleWarnings(_pslipSpLinesByRow(st,lines)).forEach((q,i)=>{const n=_pslipNote(q.message,'pslip-warn');n.id='ps-sp-warn-'+i;n.setAttribute('role','status');s.appendChild(n);});
   if(!editing&&typeof d.zeroPayReason==='string'&&d.zeroPayReason.trim()){const n=_pslipNote('Reason for a payslip of PKR 0: '+d.zeroPayReason.trim());n.id='ps-sp-zero-shown';s.appendChild(n);}
   if(editing&&st.refs.spZeroBox)st.refs.spZeroBox.style.display=_pslipZeroNeeded(st)?'':'none';
   s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
@@ -1190,7 +1198,7 @@ async function _pslipSave(st,approve){
   if(approve&&st.ot&&st.ot.unread){_pslipSay(st,'Overtime could not be read for this period, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
   if(approve&&_pslipZeroBlocked(st)){_pslipPaint(st);_pslipSay(st,'This payslip pays PKR 0. Type why nothing is paid first.',true);return;}
   if(approve&&st.emp.payType==='piecesimple'&&!st.spWarnAck){      // the soft warnings are shown again on the approval: one more press approves anyway
-    const w=pcoreSimpleWarnings(st.doc&&st.doc.pieceSimpleLines);
+    const w=pcoreSimpleWarnings(_pslipSpLinesByRow(st,st.doc&&st.doc.pieceSimpleLines));
     if(w.length){st.spWarnAck=true;_pslipPaint(st);_pslipSay(st,'Check before approving: '+w.map(q=>q.message).join(' ')+' Press Approve again to approve anyway.',true);return;}
   }
   const expected=st.slip?(Number(st.slip.rev)||0):0;
