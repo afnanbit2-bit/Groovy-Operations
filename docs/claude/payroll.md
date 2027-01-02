@@ -607,7 +607,7 @@ Fixes to the `piecesimple` pay type after two reviews of PR 351 (tests/piece-sim
 - Mark paid: a simple piece payslip of PKR 0 with no `zeroPayReason` is refused (`zero-pay-reason`), main app `_payZeroReasonGate` (js/hrm.js) and portal `zeroReasonGate`. Mark paid does NOT re-judge pay type or basic of an approved slip (the approval and the second check already fixed the amount).
 - Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts. No rules change, no data migration.
 
-### Simple piece pay: blank rows and zero-price warnings (2 Jan 2027, sw v627)
+### Simple piece pay: blank rows and zero-price warnings (2 Jan 2027, sw v628)
 - `pcoreSimplePieceLines` returns `rows` beside `lines`: `rows[k]` is the typed row (0-based) line k came from (a fully blank or bad row makes no line). The payslip editor pairs each box with its line through it (`_pslipSpLinesByRow`); never by position. `rows` is not stored on the payslip.
 - `pcoreSimpleWarnings` (soft, never a block, repeated on the first Approve): repeated name, large line and `zero-price` (pieces > 0, price 0). 0 pieces with a price is deliberately not warned (a 0-piece line is how a zero payslip is made). Lines passed with a `row` key are named by their typed row number.
 - The portal register and its CSV show "Piece" for `piece` and `piecesimple` (hrm-portal/src/logic/payroll.ts `registerRows`).
