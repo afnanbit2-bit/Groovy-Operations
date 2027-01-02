@@ -195,6 +195,14 @@ module.exports=async function(){
       const S=fresh(),id=POS.askedExact,M=await mk(S,'shahmeer');await M.go('mg-short');M.press(new RegExp('^Close (short|as Ready|over|.*) ?'+id));M.R(RERUN);M.press('Confirm close');await M.end();
       s.ok('B5 a PO close that worked is not "Not saved"',S.get('po_qc_recon/'+id).status==='closed'&&!/Not saved|already closed/.test(M.say()),M.say());
     }
+    // 2b. two managers close the same PO at once: the second is told, it is not "saved" by the first one's close
+    {
+      const S=fresh(),id=POS.askedExact,M=await mk(S,'shahmeer'),W=await mk(S,'mustafa');
+      await M.go('mg-short');await W.go('mg-short');
+      M.press(new RegExp('^Close (short|as Ready|over|.*) ?'+id));W.press(new RegExp('^Close (short|as Ready|over|.*) ?'+id));
+      M.press('Confirm close');await M.end();W.press('Confirm close');await W.end();
+      s.ok('B5 the second manager is told it was closed already (not shown as saved)',S.get('po_qc_recon/'+id).closedBy==='shahmeer'&&/already closed/.test(W.say())&&!/closed as Ready\./.test(W.toasts().slice(-1).join('')),W.say());
+    }
     // 3. a bundle decision: the history row may only be created
     {
       const S=fresh(),H=POS.manyBundles,M=await mk(S,'shahmeer'),hist=()=>S.colKeys('pos/'+H+'/history').map(k=>S.get(k)).filter(x=>x.type==='qc_bundle_decision');

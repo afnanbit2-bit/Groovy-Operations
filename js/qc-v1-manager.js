@@ -58,7 +58,7 @@ function qcsmaAsk(o){
 }
 
 /* ── is it on the server? (the kinds of qcsCheck; 'reopen' and 'voidentry' are used by js/qc-v1-po.js) ── */
-qcsCheck('close',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status==='closed'};});
+qcsCheck('close',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status==='closed'&&(!d.u||r.closedBy===d.u)};});   // closed by THIS login: two managers closing at once are not one save
 qcsCheck('reopen',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status!=='closed'};});
 qcsCheck('voidentry',async function(d){const e=await qcsFresh('po_qc_entries',d.id);return{saved:!!e&&e.status==='void'};});
 qcsCheck('decision',async function(d){return{saved:!!await qcsFresh('pos',d.po,'history',d.id)};});

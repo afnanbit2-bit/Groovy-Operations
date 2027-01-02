@@ -771,7 +771,7 @@ async function qcsFresh(){
   return s.exists()?s.data()||{}:null;
 }
 // two checks more than one screen uses
-qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'};});
+qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'&&(!d.u||!l.voidedBy||l.voidedBy===d.u)};});   // voided by THIS login
 qcsCheck('undo',async function(d){return{saved:!!await qcsFresh('po_qc_entries',qcfReworkUndoId(d.id))};});
 // The id of one save, fixed while its contents (sig) stay the same: a retry finds the first save, a changed form is a new save.
 function qcsOp(d,sig){
