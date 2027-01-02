@@ -1,0 +1,20 @@
+{
+ "mode": "publish",
+ "who": "Ammar's Claude",
+ "what_changed": "QC floor: two checkers by email and packers by the packing role",
+ "session": "ammar",
+ "expires_at": "2027-01-03T15:46:09Z",
+ "patch": {
+  "edits": [
+   {
+    "label": "QC floor: two checkers by exact email and Packing role by token",
+    "old_text": "function isQcFloor() { return signedEmailIn(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op', 'qcteam@groovy.op', 'packing@groovy.op']); }",
+    "new_text": "function isQcFloor() { return signedEmailIn(['faizan@groovy.op', 'haris@groovy.op', 'shahmeer@groovy.op', 'qcteam@groovy.op', 'packing@groovy.op', 'muhammadusman@groovy.op', 'ridamehak@groovy.op']) || (signedIn() && rtk().get('role', '') == 'packing'); }"
+   }
+  ],
+  "transform": [
+   "shortnames"
+  ]
+ },
+ "pin_result_md5": "2b9915a2a6a651e6b665795d109007ef"
+}

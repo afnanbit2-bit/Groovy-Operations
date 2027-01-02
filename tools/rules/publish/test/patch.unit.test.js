@@ -95,7 +95,7 @@ for (const f of files) {
   eq(L.md5(P.apply(t.text, { edits: [], transform: ['diet'] }).text), L.md5(t.text), 'the diet of a dieted text is the same text');
   const o = P.apply(live, { edits: [], transform: ['lists'] });                // lists = the long field-name lists only, same proof
   eq(o.equivalence.mismatches, 0); ok(P.compiledSize(live).bytes - P.compiledSize(o.text).bytes > 4500, 'lists frees more than 4,500 B compiled'); ok(P.compiledSize(t.text).bytes < P.compiledSize(o.text).bytes, 'the diet frees more');
-  const mail = x => x.split('\n').filter(y => /@/.test(y)).join('\n'); eq(mail(o.text), mail(live), 'no line with an e-mail address is touched'); ok(!/sp\('[^',]*(,[^',]*){0,6}'\)/.test(o.text), 'no list under 8 items is touched');
+  const mail = x => x.split('\n').filter(y => /@/.test(y)).join('\n'); eq(mail(o.text), mail(live), 'no line with an e-mail address is touched'); { const shortSp = x => (x.match(/sp\('[^',]*(,[^',]*){0,6}'\)/g) || []).length; eq(shortSp(o.text), shortSp(live), 'no list under 8 items is touched (short sp() calls already in live stay, none are added)'); }
   eq(L.md5(P.apply(o.text, { edits: [], transform: ['diet'] }).text), L.md5(t.text), 'the diet after lists is the diet'); eq(L.md5(P.apply(o.text, { edits: [], transform: ['lists'] }).text), L.md5(o.text), 'lists twice is lists');
   if (KNOWN[md5]) { eq(L.md5(t.text), KNOWN[md5].diet, 'the diet of live ' + md5.slice(0, 8) + ' is the known md5'); eq(n0, KNOWN[md5].nodes[0]); eq(n1, KNOWN[md5].nodes[1]); }
   console.log('  ' + path.basename(f) + ' ' + md5.slice(0, 8) + ': diet -> ' + L.md5(t.text).slice(0, 8) + ', nodes ' + n0 + ' -> ' + n1 + ' (-' + drop.toFixed(2) + '%), proof ' + t.equivalence.paths + ' paths / ' + t.equivalence.allows + ' allows, 0 mismatches');
@@ -119,7 +119,27 @@ throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace(firstSp[0], "sp(re
 throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace(P.SP_DEF, "function sp(s) { return s.split(';'); }"), tools, tmp), 'NOT_EQUIVALENT', /canonical/);
 // a foreign function that already uses a helper's name is refused, not silently replaced
 throwsCode(() => P.apply(lastLive.replace(/^(match \/databases\/\{database\}\/documents \{)$/m, '$1\nfunction nul(a) { return a == 7; }'), { edits: [], transform: ['diet'] }), 'TRANSFORM_FAILED', /different function named nul/);
-throwsCode(() => P.apply(lastLive.replace(/^(match \/databases\/\{database\}\/documents \{)$/m, '$1\nfunction sp(a) { return [a]; }'), { edits: [], transform: ['diet'] }), 'TRANSFORM_FAILED', /named sp/);
+// (main already carries the canonical sp helper, so take it out first: the case is a live that has a DIFFERENT sp and not the canonical one)
+throwsCode(() => P.apply(lastLive.split('\n').filter(l => l !== P.SP_DEF).join('\n').replace(/^(match \/databases\/\{database\}\/documents \{)$/m, '$1\nfunction sp(a) { return [a]; }'), { edits: [], transform: ['diet'] }), 'TRANSFORM_FAILED', /named sp/);
+// a live that has BOTH the canonical helper and a different one is refused by the proof
+throwsCode(() => P.apply(lastLive.replace(/^(match \/databases\/\{database\}\/documents \{)$/m, '$1\nfunction sp(a) { return [a]; }'), { edits: [], transform: ['diet'] }), 'NOT_EQUIVALENT', /canonical/);
+// computed sp() calls: only the two that are written by hand in the vendor book rules, unchanged and the same number of times
+const VB = "sp({'bill': 'po,job,article,articleName,pieces,rate,auto,hand,once', 'payment': 'method,bill,proof', 'adjust': 'bill,po,job,pieces', 'vendor': 'name,names,stores', 'invoice': 'lines,old,range'}[d.kind])";
+ok(P.COMPUTED_SP_ALLOWED.has(VB) && P.COMPUTED_SP_ALLOWED.has('sp(f)') && P.COMPUTED_SP_ALLOWED.size === 2, 'the allow-list is exactly the two vendor book calls');
+const cnt = (t, s) => t.split(s).length - 1;
+ok(cnt(lastLive, VB) === 1 && cnt(lastDiet, VB) === 1 && cnt(lastLive, 'sp(f)') === 1, 'the vendor book computed calls are in the text once, before and after the diet (this test needs main-like text)');
+const sn = P.apply(lastLive, { edits: [], transform: ['diet', 'shortnames'] });   // the diet and then the shortnames step: the computed calls pass through both
+eq(sn.equivalence.mismatches, 0); ok(sn.names && cnt(sn.readable, VB) === 1 && cnt(sn.text, VB.slice(2)) === 1, 'shortnames renames the helper but leaves the computed argument alone'); eq(L.sanity(sn.text).errors.length, 0);
+// (2) a computed call that a transform or edit creates is refused
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace(VB, VB + " && sp(d.kind + 'x')"), tools, tmp), 'NOT_EQUIVALENT', /argument the proof does not cover/);
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace("sp('posted,open')", 'sp(d.status)'), tools, tmp), 'NOT_EQUIVALENT', /argument the proof does not cover/);
+// (3) the allowed call changed by one character, on either side, is refused
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace(VB, VB.replace("'lines,old,range'", "'lines,old,ranges'")), tools, tmp), 'NOT_EQUIVALENT', /argument the proof does not cover/);
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace('sp(f)', 'sp( f)'), tools, tmp), 'NOT_EQUIVALENT', /argument the proof does not cover/);
+throwsCode(() => P.proveEquivalent(lastLive.replace(VB, VB.replace("'lines,old,range'", "'lines,old,ranges'")), lastDiet.replace(VB, VB.replace("'lines,old,range'", "'lines,old,ranges'")), tools, tmp), 'NOT_EQUIVALENT', /argument the proof does not cover/);
+// (4) a second copy of an allowed call, or a removed one, is refused (the count must stay the same)
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace(VB, VB + ' && ' + VB), tools, tmp), 'NOT_EQUIVALENT', /not the same before and after/);
+throwsCode(() => P.proveEquivalent(lastLive, lastDiet.replace('&& vbKept(id, \'proof\')', '&& sp(f) == sp(f) && vbKept(id, \'proof\')'), tools, tmp), 'NOT_EQUIVALENT', /not the same before and after/);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log('rules-publish patch unit: all ' + n + ' assertions passed');
