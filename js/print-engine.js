@@ -248,15 +248,16 @@ function _pc(hex) {
 /* One picture as {dataUrl, fmt, w, h} for addImage(), or null after 8 seconds at most. Asked for at about 900 px, the size a paper needs: an original of many MB, or
    of a kind the browser cannot open (HEIC), comes as a small ordinary picture. The first answer may be a copy that a screen left in the browser without the right to
    read it, so a failed load is asked again past every kept copy, then once as the original. */
-async function _loadImgDataURL(url) {
+async function _loadImgDataURL(url, asPng) {
   if (!url) return null;
-  const sized = typeof _plibImg === 'function' && _plibImg(url, 900) || url, stop = new AbortController(), limit = setTimeout(function () { stop.abort(); }, 8000);
+  const sized = !asPng && typeof _plibImg === 'function' && _plibImg(url, 900) || url, stop = new AbortController(), limit = setTimeout(function () { stop.abort(); }, 8000);
   const draw = async function (src) {
     const img = new Image();
     await new Promise(function (ok, no) { img.onload = ok; img.onerror = no; img.src = src; });
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext('2d').drawImage(img, 0, 0);
+    if (asPng) return { dataUrl: c.toDataURL('image/png'), fmt: 'PNG', w: c.width, h: c.height };   // asPng: a flat brand picture whose clear parts must stay clear
     return { dataUrl: c.toDataURL('image/jpeg', 0.85), fmt: 'JPEG', w: c.width, h: c.height };
   };
   const ask = async function (src, cache) {
@@ -500,7 +501,15 @@ function _renderHeader(doc, o) {
   let top = P.marginTop;
 
   _setFont(doc, PRINT_FONTS.display, 'bold', PRINT_SIZES.hero, PRINT_COLORS.black);
-  if (o.boldMark) {
+  // o.logo (QC sheets only): {dataUrl, fmt, w, h} drawn where the word sat, 160pt wide; a bad picture falls back to the word
+  let logoDone = false;
+  if (o.logo && typeof o.logo.dataUrl === 'string' && o.logo.w > 0 && o.logo.h > 0) {
+    const lw = 160, lh = lw * o.logo.h / o.logo.w;
+    try { doc.addImage(o.logo.dataUrl, o.logo.fmt || 'PNG', L, top + 18 - lh, lw, lh); logoDone = true; } catch (e) { logoDone = false; }
+  }
+  if (logoDone) {
+    // the wordmark picture stands in for the text word
+  } else if (o.boldMark) {
     // PO only: AptosDisplay-Bold is the heaviest real face, so thicken the
     // wordmark with a stroke in the text colour (fill + stroke text).
     const bk = _pc(PRINT_COLORS.black);

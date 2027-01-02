@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v648';
+const CACHE_VERSION = 'v649';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -206,6 +206,7 @@ const PRECACHE_URLS = [
   '/assets/icons/apple-touch-icon-180.png',
   '/assets/auth-tile-192.png',
   '/assets/groovy-loader.webp',
+  '/assets/groovy-operations-wordmark.png.png',
   '/assets/fonts/inter-latin-wght-normal-5.3.2.woff2'
 ];
 

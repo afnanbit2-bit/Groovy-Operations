@@ -316,6 +316,27 @@ module.exports=async function(){
   const empty=await draw(e,'qc-clear',pure(e,'qcvsClearData({id:"PO-2",cutQty:{S:5}},[],{filled:true})'));
   s.ok('a PO with nothing saved says so',empty.log.text.some(t=>t.t==='Nothing has been saved on this PO yet.'));
 
+  s.section('the GRVY wordmark on the QC sheets only');
+  const LOGO={dataUrl:'data:image/png;base64,iVBORw0KGgo=',fmt:'PNG',w:744,h:90};
+  const lw=await draw(e,'qc-clear',Object.assign({},wdata,{logo:LOGO}));
+  const lpics=lw.log.images.filter(i=>i.url===LOGO.dataUrl);
+  s.ok('the clearance sheet: the wordmark picture on both pages',J(lpics.map(i=>i.page).sort())==='[1,2]');
+  s.ok('about 160 pt wide, not stretched, left where the word sat',lpics.every(i=>Math.abs(i.w-160)<1e-6&&Math.abs(i.h-160*90/744)<1e-6&&i.x===work.log.rect.reduce((m,r)=>Math.min(m,r.x),1e9)));
+  s.ok('the text word is gone, the rest of the header stays',!lw.log.text.some(t=>t.t==='GROOVY')&&lw.log.text.some(t=>t.t==='PO-9001'&&t.size>=22)&&lw.log.text.some(t=>t.t==='QC Clearance Sheet'));
+  s.ok('nothing else moves: same page count and same text places',J([lw.log.pages,lw.log.text.filter(t=>t.t!=='GROOVY').map(t=>[t.t,t.x,t.y,t.page])])===J([work.log.pages,work.log.text.filter(t=>t.t!=='GROOVY').map(t=>[t.t,t.x,t.y,t.page])]));
+  s.ok('no picture: the text word as before',work.log.text.some(t=>t.t==='GROOVY')&&!work.log.images.some(i=>i.url===LOGO.dataUrl));
+  const bad=await draw(e,'qc-clear',Object.assign({},wdata,{logo:{dataUrl:'x',w:0,h:0}}));
+  s.ok('a picture that is not usable: the text word, silently',bad.log.text.some(t=>t.t==='GROOVY')&&bad.log.images.length===work.log.images.length);
+  const ld=await draw(e,'qc-day',Object.assign({},pure(e,'qcvsDayData("receiving",'+J(POS)+',"2027-01-05",{now:Date.UTC(2027,0,6,9)})'),{logo:LOGO}));
+  s.ok('the daily report: the wordmark, no text word',ld.log.images.some(i=>i.url===LOGO.dataUrl&&i.page===1)&&!ld.log.text.some(t=>t.t==='GROOVY'));
+  s.eq('the picture cannot be loaded (offline, no fetch): null, so the word stays',await e.run('_qcvsLogo()'),null);
+  e.run('__hd=new FakePDF();_renderHeader(__hd,{documentType:"Vendor Invoice",documentNumber:"VI-1",issuedDate:"2 Jan 2027",issuedBy:"x"});');
+  const other=e.run('__hd');
+  s.ok('another print type (no logo asked for) keeps the text word and draws no picture',other.log.text.some(t=>t.t==='GROOVY')&&other.log.images.length===0);
+  s.ok('another print type keeps the text word and no logo',other.log.text.some(t=>t.t==='GROOVY')&&!other.log.images.some(i=>/^data:image\/png/.test(i.url)&&i.w===160));
+  s.ok('only the QC sheet code passes a logo to the header',(read('js/print-engine.js').match(/logo:/g)||[]).length===0&&read('js/qc-v1-sheets.js').split('\n').filter(l=>/_renderHeader\(/.test(l)&&/logo:data\.logo/.test(l)).length===1);
+  s.ok('the wordmark file is precached and exists',/'\/assets\/groovy-operations-wordmark\.png\.png'/.test(read('sw.js'))&&fs.existsSync(path.join(ROOT,'assets/groovy-operations-wordmark.png.png')));
+
   s.section('the daily reports on paper');
   const rd=pure(e,'qcvsDayData("receiving",'+J(POS)+',"2027-01-05",{now:Date.UTC(2027,0,6,9)})');
   const rp=await draw(e,'qc-day',rd);

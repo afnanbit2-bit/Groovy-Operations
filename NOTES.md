@@ -2324,3 +2324,4 @@
 - Next: native Urdu check of QCVS_UR; real print on an office printer; owner review.
 
 - 2 Jan: tally pad count now kept on the device (localStorage grvy_qcvt:<draft key>, 2 days, cleared by _qcsckDone after save): js/qc-v1-tally.js qcvtLoad/qcvtSave/qcvtForget; checker passes key. Tests +8. sw v648.
+- 2 Jan: GRVY wordmark on the QC sheets only (Ammar approved the sheets, asked for the logo): `_renderHeader` takes opt-in `o.logo` {dataUrl,fmt,w,h} (160 pt wide, left, no block moves; absent or unusable = old text word, byte-for-byte); `_loadImgDataURL(url, asPng)` keeps transparency; js/qc-v1-sheets.js `_qcvsLogo` loads /assets/groovy-operations-wordmark.png.png and passes `data.logo` from `_qcvsTop`; a failed load falls back to the word. Asset added to sw.js PRECACHE, sw v649, ?v= bumped on print-engine and qc-v1-sheets. Tests +10 in tests/qc-v1-tally.test.js. Compare pictures regenerated.

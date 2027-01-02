@@ -230,7 +230,7 @@ function _qcvsFootNote(doc,data){
 }
 function _qcvsTop(doc,k,data,docType,number,title,sub,bandH){
   const h=bandH||40;
-  _renderHeader(doc,{documentType:docType,documentNumber:number,numberSize:number?22:0,boldMark:true,issuedDate:data.printedOn||'',issuedBy:data.printedBy||'GROOVY Ops'});
+  _renderHeader(doc,{documentType:docType,documentNumber:number,numberSize:number?22:0,boldMark:true,issuedDate:data.printedOn||'',issuedBy:data.printedBy||'GROOVY Ops',logo:data.logo});
   let y=doc.__groovyY+8;
   k.fill(k.shadeL);k.stroke(0.8);doc.rect(k.L,y,k.W,h,'FD');
   _setFont(doc,PRINT_FONTS.display,'bold',h<36?17:20,PRINT_COLORS.text);doc.text(title,k.L+10,y+h/2+(h<36?6:7));
@@ -380,6 +380,11 @@ function _qcvsRenderDay(doc,data){
 function qcvsDraw(doc,data,kind){return kind==='day'?_qcvsRenderDay(doc,data):_qcvsRenderClear(doc,data);}
 
 /* ── from the screen to the printer ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+// the brand wordmark for the sheet header; null (offline, slow) = the text word
+async function _qcvsLogo(){
+  if(typeof _loadImgDataURL!=='function')return null;
+  try{return await _loadImgDataURL('/assets/groovy-operations-wordmark.png.png',true);}catch(e){return null;}
+}
 async function _qcvsPictures(keys){
   const out={};
   if(typeof _washRasterUrdu!=='function')return out;
@@ -400,6 +405,7 @@ async function qcvsPrintClear(po,tickets,opts){
   if(!_qcvsHasPrinter())return false;
   const filled=!!(opts&&opts.filled),data=qcvsClearData(po,tickets,{filled:filled,by:_qcvsWho(),checker:_qcvsStation()?'':_qcvsWho()});
   data.urduImages=await _qcvsPictures(data.urduKeys);
+  data.logo=await _qcvsLogo();
   return window.printDocument({type:'qc-clear',filename:(data.poNo||'PO')+(filled?'-clearance-record.pdf':'-clearance-sheet.pdf'),data:data,deliver:opts&&opts.deliver});
 }
 // a daily report of the POs the screen holds, for one PKT day
@@ -407,6 +413,7 @@ async function qcvsPrintDay(kind,pos,day,opts){
   if(!_qcvsHasPrinter())return false;
   const data=qcvsDayData(kind,pos,day,{by:_qcvsWho()});
   data.urduImages=await _qcvsPictures(data.urduKeys);
+  data.logo=await _qcvsLogo();
   return window.printDocument({type:'qc-day',filename:'qc-'+data.def.file+'-report-'+day+'.pdf',data:data,deliver:opts&&opts.deliver});
 }
 function _qcvsButton(label,run){
