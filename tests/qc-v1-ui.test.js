@@ -75,8 +75,8 @@ module.exports=async function(){
     s.eq('checker menu, in order',menu('qcteam'),'ck-home station ck-recv ck-sort ck-rework older po');
     s.eq('a checker\'s own login needs a PIN, so it has the sign-in too',menu('haris'),menu('qcteam'));
     s.eq('packing menu',menu('packing'),'pk-home station');
-    s.eq('manager, ops manager and owner menu',[menu('shahmeer'),menu('mustafa'),menu('ammar')],['mg-home older po','mg-home older po','mg-home older po']);
-    s.eq('the test login sees all 15',a.R('qcsMenu("claude")').length,15);
+    s.eq('manager, ops manager and owner menu',[menu('shahmeer'),menu('mustafa'),menu('ammar')],['mg-home older po rep','mg-home older po rep','mg-home older po rep']);
+    s.eq('the test login sees all 16',a.R('qcsMenu("claude")').length,16);
     const can=(u,id)=>a.R('qcsCanOpen('+J(id)+','+J(u)+')');
     s.ok('each role opens only its own screens',can('qcteam','ck-bundle')&&!can('qcteam','mg-short')&&!can('qcteam','pk-stn')&&can('packing','pk-bstock')&&!can('packing','po')&&can('ammar','mg-pins')&&!can('shahmeer','ck-sort')&&!can('shahmeer','station'));
     const names=u=>a.R('qcsPeople('+J(u)+')').map(p=>p.name);
