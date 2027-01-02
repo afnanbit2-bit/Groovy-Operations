@@ -923,6 +923,12 @@ async function qcsSave(o){
     }else if(res.ok&&res.already&&o.check){   // "already saved" counts only when that save still stands and is what was typed
       const r=await _qcsAsk(lock,'');
       res=r.ok?Object.assign(r,res):r.code==='unknown'?r:Object.assign(r,{code:'refused',gone:true});
+    }else if(!res.ok&&res.code==='refused'&&o.check&&/\balready (void|closed)\b/i.test(String(res.error||''))){
+      // A save whose answer was lost and that the SDK ran again finds its own result ("already void", "already closed"): the server is asked before "Not saved" is said (review 8, B5).
+      // Found = it stands; not there = the writer's own refusal stays; not known = locked as for any lost answer.
+      const r=await _qcsAsk(lock,'');
+      if(r.ok)res=Object.assign(r,{already:true});
+      else if(r.code==='unknown')res=r;
     }else if(o.check)_qcsUnsureSet(lock,null);
     if(_qcsUser()!==u)return res;
     if(res.ok)await _qcsGood(o,res,slot,key);

@@ -176,6 +176,48 @@ module.exports=async function(){
     s.ok('B4 and it is not told as refused',!/Nothing was saved now/.test(say()),say());
   },'B4');
 
+  s.section('B5: a save that worked is not reported as "Not saved" after a lost answer and a re-run by the SDK');
+  await R(async()=>{
+    // the SDK re-runs a transaction whose answer was lost: the first run committed, the second finds its own result
+    const RERUN="__rt=runTransaction;runTransaction=async function(d,f){await __rt(d,f);runTransaction=__rt;return __rt(d,f);};";
+    // the same, and a history row may only be created, never written over (the database rule)
+    const RERUN_CREATE="__rt=runTransaction;runTransaction=async function(d,f){await __rt(d,f);runTransaction=__rt;return __rt(d,async function(tx){const t2=Object.create(tx);t2.set=function(ref,data,o){if(/\\/history\\//.test(ref.path)&&__S.get(ref.path))throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return tx.set(ref,data,o);};return f(t2);});};";
+    const mk=async(S,u)=>{const P=await page(S,u,{files:FILES});P.ctx.__S=S;P.why=x=>P.type(P.dom.all(P.dom.body,n=>n.tagName==='TEXTAREA'||(n.tagName==='INPUT'&&n.type!=='search')).slice(-1)[0],x);
+      P.say=()=>P.alerts().join(' | ')+' / '+P.toasts().slice(-2).join(' | ');P.end=async()=>{await tick(5);await until(()=>!P.busy(),'the save to end');await tick(5);};return P;};
+    // 1. one bundle voided: the lot is void already on the re-run
+    {
+      const S=fresh(),H=POS.halfCounted,lots=()=>S.colKeys('po_qc_lots').map(k=>S.get(k)).filter(x=>x.poId===H),bad=lots()[0].bundles.slice(-1)[0].id;
+      const M=await mk(S,'shahmeer');await M.go('mg-bundles');M.press('Void bundle '+bad+' of '+H+' and count it again');M.R(RERUN);M.why('one piece turned up');M.press('Void and count again',M.btns('Void and count again').length-1);await M.end();
+      s.ok('B5 a bundle void that worked is not "Not saved"',lots()[0].status==='void'&&!/Not saved|already void/.test(M.say()),lots()[0].status+' '+M.say());
+    }
+    // 2. a PO closed: closed already on the re-run
+    {
+      const S=fresh(),id=POS.askedExact,M=await mk(S,'shahmeer');await M.go('mg-short');M.press(new RegExp('^Close (short|as Ready|over|.*) ?'+id));M.R(RERUN);M.press('Confirm close');await M.end();
+      s.ok('B5 a PO close that worked is not "Not saved"',S.get('po_qc_recon/'+id).status==='closed'&&!/Not saved|already closed/.test(M.say()),M.say());
+    }
+    // 3. a bundle decision: the history row may only be created
+    {
+      const S=fresh(),H=POS.manyBundles,M=await mk(S,'shahmeer'),hist=()=>S.colKeys('pos/'+H+'/history').map(k=>S.get(k)).filter(x=>x.type==='qc_bundle_decision');
+      await M.go('mg-bundles',H);M.type(M.inputs()[0],'look in cutting');M.R(RERUN_CREATE);M.press(/^Hold the bundle/);await M.end();
+      s.ok('B5 a bundle decision that worked is not "Refused by the database rules"',hist().length===1&&!/Refused by the database rules|Not saved/.test(M.say()),hist().length+' '+M.say());
+    }
+    // 3b. the writer itself: the same press twice, a history row that may only be created
+    {
+      const S=fresh(),H=POS.manyBundles,M=await mk(S,'shahmeer'),po=Object.assign({id:H},S.get('pos/'+H));
+      M.R("__rt=runTransaction;runTransaction=async function(d,f){return __rt(d,async function(tx){const t2=Object.create(tx);t2.set=function(ref,data,o){if(/\\/history\\//.test(ref.path)&&__S.get(ref.path))throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});return tx.set(ref,data,o);};return f(t2);});};");
+      M.ctx.__po=po;const T0=Date.now(),h0=S.colKeys('pos/'+H+'/history').map(k=>S.get(k)).filter(x=>x.type==='qc_bundle_decision').length,call=()=>M.R("window.qcRecordBundleDecision(__po,['77'],'hold','look in cutting',undefined,{now:"+T0+",rand:'zz01'})");
+      const a=await call(),b=await call();
+      s.ok('B5 the same decision pressed again: answered as already saved, not refused by the database',a.ok&&b.ok&&b.already===true,JSON.stringify([a.ok,a.code,b.ok,b.code,b.already]));
+      s.ok('B5 and it is one row more, not two',S.colKeys('pos/'+H+'/history').map(k=>S.get(k)).filter(x=>x.type==='qc_bundle_decision').length===h0+1);
+    }
+    // 4. a question to the QC manager
+    {
+      const S=fresh(),H=POS.halfCounted,P=await mk(S,'qcteam');
+      await P.go('ck-recv',H);P.R(RERUN);P.press(/^Ask the QC manager to close/);await until(P.box,'box');await P.pin('Haris');
+      s.ok('B5 an ask that worked is not "Not saved"',!!S.get('pos/'+H).qcAsk&&!/Not saved/.test(P.say()),JSON.stringify(S.get('pos/'+H).qcAsk)+' '+P.say());
+    }
+  },'B5');
+
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };

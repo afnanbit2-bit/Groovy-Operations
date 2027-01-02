@@ -344,16 +344,20 @@ window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts
   const h=phBuildHistoryRow({type:'qc_bundle_decision',from:'',to:decision,reason:why,data:data},ctx);
   if(h.error)return fail('invalid',h.error);
   try{
-    const pref=doc(db,'pos',poId);
+    const pref=doc(db,'pos',poId);let already=false;
     await _qcTx(async tx=>{
+      already=false;
       const ps=await tx.get(pref);
       if(!ps||!ps.exists())throw _qcRefusal('PO '+poId+' does not exist.');
       if(!_qcv1Flow2(ps.data()))throw _qcRefusal(poId+' is not a new-style PO any more. Reload the page.');
-      tx.set(doc(db,'pos',poId,'history',h.id),h.data);
+      // a history row can only be created, never written over (the database rule): a second run of the same press finds its own row and writes nothing (review 8, B5)
+      const hr=doc(db,'pos',poId,'history',h.id),hs=await tx.get(hr);
+      if(hs&&typeof hs.exists==='function'&&hs.exists()){already=true;return;}
+      tx.set(hr,h.data);
     });
     if(typeof phHistoryForget==='function')phHistoryForget(poId);
     if(typeof logActivity==='function'){try{Promise.resolve(logActivity('QC bundle decision',poId+' '+decision+' ('+list.length+' bundles) by '+ctx.name+' - '+why)).catch(function(){});}catch(e){}}
-    return{ok:true,id:h.id,decision:decision,bundles:data.bundles};
+    return already?{ok:true,already:true,id:h.id,decision:decision,bundles:data.bundles}:{ok:true,id:h.id,decision:decision,bundles:data.bundles};
   }catch(e){
     if(e&&e.qcRefuse)return fail('refused',e.message);
     if(e&&e.code==='permission-denied')return fail('permission','Refused by the database rules. Nothing was saved.');
