@@ -132,6 +132,32 @@ module.exports=async function(){
     s.eq('the pad makes no card without its parts',ctx.qcvtPad({sizes:['S'],store:{},select:null,input:inp}),null);
   }
 
+  s.section('the count is kept on this device until the lot is saved');
+  {
+    const mem={},ls={getItem:k=>(k in mem?mem[k]:null),setItem:(k,v)=>{mem[k]=String(v);},removeItem:k=>{delete mem[k];}};
+    const app=harness.loadApp({files:['js/qc-v1-ui.js','js/qc-v1-tally.js'],currentPage:'qc-dept',globals:{localStorage:ls,console:{log(){},info(){},error(){},warn(){}}}});
+    const ctx=app.ctx,dom=domkit.install(ctx),mk=ctx.document.createElement;
+    ctx.document.createElement=t=>{const n=mk(t);n.dispatchEvent=ev=>{dom.dispatch(n,ev.type,ev);return true;};return n;};
+    const make=store=>{const sel=ctx.qcsSelect({options:[{v:'',label:'Choose'},{v:'S',label:'S'},{v:'M',label:'M'}],value:'',on:()=>{}}),inp=ctx.qcsInput({value:'',mode:'numeric',max:5,on:()=>{}});return{sel,inp,store,pad:ctx.qcvtPad({sizes:['S','M'],store,select:sel,input:inp,key:'size:PO-1'})};};
+    const all=n=>[n].concat((n.children||[]).reduce((a,c)=>a.concat(all(c)),[]));
+    let a=make({});
+    const plus=(x,z)=>dom.click(all(x.pad).filter(b=>b.tagName==='BUTTON').find(b=>b.getAttribute('aria-label')==='plus one size '+z));
+    plus(a,'M');plus(a,'M');plus(a,'S');
+    s.eq('taps are written to the device',JSON.stringify(JSON.parse(mem['grvy_qcvt:size:PO-1']).s),'{"M":2,"S":1}');
+    const b=make({});   // the tab was refreshed: a new screen, an empty draft
+    s.eq('the count comes back after a refresh',b.store.M+':'+b.store.S,'2:1');
+    s.eq('the pad shows it',b.pad.textContent.indexOf('Running count 3 (S 1, M 2).')>-1,true);
+    ctx.qcvtForget('size:PO-1');
+    s.eq('saving the lot clears it',mem['grvy_qcvt:size:PO-1'],undefined);
+    s.eq('a fresh screen is empty after that',JSON.stringify(make({}).store),'{}');
+    mem['grvy_qcvt:old']=JSON.stringify({t:Date.now()-3*24*3600*1000,s:{S:5}});
+    s.eq('a count older than 2 days is ignored',JSON.stringify(ctx.qcvtLoad('old')),'{}');
+    mem['grvy_qcvt:bad']='{not json';
+    s.eq('a damaged entry is ignored',JSON.stringify(ctx.qcvtLoad('bad')),'{}');
+    mem['grvy_qcvt:odd']=JSON.stringify({t:Date.now(),s:{S:-4,M:'x',L:7}});
+    s.eq('only whole numbers above 0 come back',JSON.stringify(ctx.qcvtLoad('odd')),'{"L":7}');
+  }
+
   const ts=(d,h)=>'2027-01-'+d+'T'+String(h).padStart(2,'0')+':00:00.000Z';
   const R=(size,qty,t,by)=>({size,qty,ts:t,by});
   const D=(id,size,kind,qty,t,by,x)=>Object.assign({id,size,kind,qty,ts:t,by},x||{});

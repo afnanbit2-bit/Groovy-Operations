@@ -2322,3 +2322,5 @@
 - Gotcha: record has no per-line Check (received/sorted on different days); Check is by size and total.
 - cache v647. Pictures: /mnt/project-files/qc-sheets/compare/*.png. Tests run: qc-v1-tally, qc-v1, print, sw-, invariants (qc-dept and full run skipped).
 - Next: native Urdu check of QCVS_UR; real print on an office printer; owner review.
+
+- 2 Jan: tally pad count now kept on the device (localStorage grvy_qcvt:<draft key>, 2 days, cleared by _qcsckDone after save): js/qc-v1-tally.js qcvtLoad/qcvtSave/qcvtForget; checker passes key. Tests +8. sw v648.

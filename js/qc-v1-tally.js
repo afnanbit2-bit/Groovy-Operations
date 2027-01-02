@@ -4,11 +4,13 @@
    Where it sits: "Bundles in: receive and count", the card "Lot typed by size" (js/qc-v1-checker.js _qcsckBySize). "Count a bundle" already has a -1 / +1 box
    (qcsStepper in js/qc-v1-ui.js), so it gets no second pad.
    The running count of every size lives in the screen's draft (D.tally), so it survives a redraw and is cleared by the screen's own qcsDraftClear after a save.
-   It is NOT kept on disk: a closed tab loses it, like every other draft of these screens (the approved mock also says "saved on this PC"; that part is not built).
+   It is ALSO kept on this device (localStorage 'grvy_qcvt:'+the screen's draft key): a closed or refreshed tab gets the count back, until the lot is saved (qcvtForget,
+   called by the screen's done step) or 2 days pass. Counts only, no names, no pay, no PO data beyond the draft key. Nothing is sent anywhere.
    Pure helpers (qcvtClamp, qcvtTap, qcvtTotal, qcvtLine, qcvtSwitch) are held by tests/qc-v1-tally.test.js. Dead while the QC switch is off: the screens that
    call qcvtPad only exist with the switch on. */
 'use strict';
-const QCVT_MAX=99999;   // the count box takes five digits (qcsInput max:5)
+const QCVT_MAX=99999;
+const QCVT_KEY='grvy_qcvt:',QCVT_KEEP_MS=2*24*3600*1000;   // kept this long on the device   // the count box takes five digits (qcsInput max:5)
 
 // a whole number from 0 up; anything else is 0
 function qcvtClamp(v){
@@ -38,6 +40,22 @@ function qcvtSwitch(store,prev,cur,typed){
   if(n!==null)s[cur]=n;
   return{store:s,text:n!==null?String(n):String(typed===undefined||typed===null?'':typed)};
 }
+/* the count kept on this device for one screen key: {size:n} of whole numbers above 0, or {} (nothing, too old, or damaged) */
+function qcvtLoad(key){
+  try{
+    const j=JSON.parse(localStorage.getItem(QCVT_KEY+key)||'null'),out={};
+    if(!j||typeof j!=='object'||!j.s||typeof j.s!=='object'||!(Date.now()-Number(j.t)<QCVT_KEEP_MS))return out;
+    Object.keys(j.s).forEach(function(z){const n=qcvtClamp(j.s[z]);if(n>0)out[String(z).slice(0,12)]=n;});
+    return out;
+  }catch(e){return{};}
+}
+function qcvtSave(key,store){
+  try{
+    const s={};Object.keys(store||{}).forEach(function(z){const n=qcvtClamp(store[z]);if(n>0)s[z]=n;});
+    if(Object.keys(s).length)localStorage.setItem(QCVT_KEY+key,JSON.stringify({t:Date.now(),s:s}));else localStorage.removeItem(QCVT_KEY+key);
+  }catch(e){}
+}
+function qcvtForget(key){try{localStorage.removeItem(QCVT_KEY+key);}catch(e){}}
 function _qcvtFire(n,type){
   let e;
   try{e=new Event(type,{bubbles:true});}catch(x){e=document.createEvent('Event');e.initEvent(type,true,true);}
@@ -45,12 +63,14 @@ function _qcvtFire(n,type){
 }
 /* The pad for one screen. o = {sizes:[..], store:{} (the screen's draft, filled in here), select:<size list>, input:<count box>}.
    Gives a card, or null when the parts it needs are not there. A tap sets the size list and the count box and lets the screen hear an 'input' event,
-   so the screen's own handlers see the number exactly as if it had been typed. */
+   so the screen's own handlers see the number exactly as if it had been typed. o.key (the screen's draft key) keeps the count on this device: a size with nothing
+   in the store yet takes the kept number back when the screen opens again. */
 function qcvtPad(o){
   if(typeof qcsEl!=='function'||typeof qcsBtn!=='function'||typeof qcsCard!=='function'||!o||!o.select||!o.input||!Array.isArray(o.sizes)||!o.sizes.length)return null;
   const store=o.store||{},sizes=o.sizes.slice();let cur=o.select.value||'';
+  if(o.key){const kept=qcvtLoad(o.key);Object.keys(kept).forEach(function(z){if(sizes.indexOf(z)>-1&&!(store[z]>0))store[z]=kept[z];});}
   const say=qcsEl('p','qcs-ro qcs-vt-say',qcvtLine(store,sizes)),cells={};
-  const paint=function(){sizes.forEach(function(z){cells[z].textContent=String(qcvtClamp(store[z]));cells[z].parentNode.className='qcs-vt-row'+(z===cur?' qcs-vt-cur':'');});say.textContent=qcvtLine(store,sizes);};
+  const paint=function(){sizes.forEach(function(z){cells[z].textContent=String(qcvtClamp(store[z]));cells[z].parentNode.className='qcs-vt-row'+(z===cur?' qcs-vt-cur':'');});say.textContent=qcvtLine(store,sizes);if(o.key)qcvtSave(o.key,store);};
   const put=function(text){o.input.value=text;_qcvtFire(o.input,'input');};
   let busy=false;   // our own events are not the person's typing
   const tap=function(z,d){

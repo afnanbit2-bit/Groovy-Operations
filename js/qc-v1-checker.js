@@ -15,7 +15,7 @@ function _qcsckTyped(s){return String(s).trim().replace(/^#/,'').replace(/^b-(?=
 function _qcsckSum(m){return Object.keys(m||{}).reduce(function(a,k){return a+_qcsckNum(m[k]);},0);}
 function _qcsckSay(btn,key,text){_qcsSay(_qcsSlot(btn,key),key,text,'alert');}   // a refusal before the PIN is asked
 // after a good save: the typed values go, and so does the focus (some phones leave it in the number box, and a live update waits while a box has it)
-function _qcsckDone(key){qcsDraftClear(key);const a=document.activeElement;if(a&&a.blur&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName||''))a.blur();}
+function _qcsckDone(key){qcsDraftClear(key);if(typeof qcvtForget==='function')qcvtForget(key);const a=document.activeElement;if(a&&a.blur&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName||''))a.blur();}
 function _qcsckFault(f,t){const k=f!==null&&typeof f==='object'?f.type:f,x=f!==null&&typeof f==='object'?f.text:t;return k==='other'&&x?'Other: '+x:QCS_FAULT_LABELS[k]||String(k||'');}
 function _qcsckSizes(m){return PO_FLOW_SIZES.filter(function(z){return m[z]>0;}).concat(Object.keys(m).filter(function(z){return PO_FLOW_SIZES.indexOf(z)<0&&m[z]>0;}));}
 function _qcsckName(r){return r.id+' · '+(r.name||r.code||'');}
@@ -254,7 +254,7 @@ function _qcsckBySize(id,d){
       fail:function(x){if(x.gone)delete D.op;},done:function(){_qcsckDone(key);},toast:function(x){return x.already?'This lot was saved already. Nothing was added twice.':'Lot saved: '+_qcsckPcs(r.total)+' of size '+D.size+'.';}});
   }});
   paint();
-  D.tally=D.tally||{};const pad=typeof qcvtPad==='function'?qcvtPad({sizes:sizes,store:D.tally,select:sel,input:n}):null;   // the tally pad only fills Size and Pieces
+  D.tally=D.tally||{};const pad=typeof qcvtPad==='function'?qcvtPad({sizes:sizes,store:D.tally,select:sel,input:n,key:key}):null;   // the tally pad only fills Size and Pieces
   if(old)return qcsCard({title:'Count the rest by size',body:[pad,
     qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n)]),qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','This PO was started without bundle numbers, so none are asked. Count only pieces that are not in a lot yet.')]});
