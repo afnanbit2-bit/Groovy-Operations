@@ -72,8 +72,8 @@ module.exports=async function(){
     s.eq('asked first (oldest question first), then counts that are all in; a PO still receiving is not listed',a.R("qcsmaCounts(qcsData()).map(function(r){return r.id;})"),['PO-502','PO-501','PO-503','PO-507','PO-509','PO-504']);
     const t=a.text();
     s.ok('short, exact and over, who asked, and nobody',/5 short/.test(t)&&/exact/.test(t)&&/2 over/.test(t)&&/Checker A \(QC Team\)/.test(t)&&/Nobody yet/.test(t));
-    s.eq('the bell column is read from the code that rings',a.R("['PO-501','PO-502','PO-504'].map(function(i){return _qcsmaBellWith(qcsData().get(i).po);})"),['Operations Manager and owners','owners','Nobody asked yet']);
-    s.ok('the QC manager is told that the question rings no bell there',/rings no bell on your login/.test(t));
+    s.eq('the bell column is read from the code that rings',a.R("['PO-501','PO-502','PO-504'].map(function(i){return _qcsmaBellWith(qcsData().get(i).po);})"),['QC manager, Operations Manager and owners','QC manager and owners','Nobody asked yet']);
+    s.ok('the QC manager is no longer told that (the question now rings on the QC manager login)',!/rings no bell on your login/.test(t));
     const m=load('mustafa');await m.go('mg-short');s.ok('a login it does ring is not told that',!/rings no bell on your login/.test(m.text()));
     const c=load('haris');await c.go('mg-short');s.ok('a checker cannot open it',/not part of your work/.test(c.text())&&!c.btns('Close short').length);
     await a.go('mg-short','PO-505');s.ok('a PO opened on purpose stands first, asked or not',a.R("document.getElementById('qcs-host').textContent.indexOf('PO-505')")<a.text().indexOf('PO-502')&&a.btns('Close short PO-505').length===1);

@@ -39,6 +39,8 @@ const PHQC_WRITE_ROOTS=Object.freeze(['pos','po_qc_recon','po_qc_lots','po_qc_en
 // The pos fields the close writes (the classic completeQC fields, then the two additive ones).
 const PHQC_CLOSE_POS_FIELDS=Object.freeze(['currentStage','stages.qc.done','stages.qc.doneAt','stages.qc.doneBy','stages.qc.notes','qcReconClosedAt','qcReconClosedBy']);
 const PHQC_BELL_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
+// Who the QC question "please close this short/over PO" rings: the same three plus the QC manager, who is the one that closes it. Nothing is written for this bell (it is drawn from po.qcAsk), so no database rule is involved.
+const PHQC_ASK_BELLED=Object.freeze(['afnan','ammar','mustafa','shahmeer']);
 
 function _phQcwEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 // The bell rows that go with a manager's decision, to every OTHER manager (the owners among them), in the hand-built shape of
@@ -578,7 +580,7 @@ async function phQcAsk(poId,n,opts){
 }
 // The bell of a manager: one notice for every open question he did not dismiss. The shape is that of an hrm_notifications row.
 function phQcAskBells(pos,u){
-  return PHQC_BELL_MANAGERS.indexOf(u)<0?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
+  return PHQC_ASK_BELLED.indexOf(u)<0?[]:(pos||[]).filter(function(p){const q=phQcAsked(p);return q&&(q.readBy||[]).indexOf(u)<0;}).map(function(p){
     const q=p.qcAsk,id=p.id||p.fbKey,d=q.want-q.recv;
     return{_id:'qcask:'+id,type:'po_qc_ask',title:id+': QC asks you to close it',message:q.byName+' received '+q.recv+' of '+q.want+' pieces of '+(p.name||p.code||id)+', '+Math.abs(d)+(d>0?' short':' over')+'. Close it with a reason, or tell QC what to do.',
       forUser:u,createdAt:q.at,readBy:[],priority:'high',actionUrl:'qc-dept:'+id};
