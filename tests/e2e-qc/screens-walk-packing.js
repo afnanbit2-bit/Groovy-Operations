@@ -34,6 +34,7 @@ const fs = require('fs'), { start } = require('./screens-rig.js');
     await book(A); await typePin(A, 'basit', '0001'); await A.waitForFunction(() => /wrong|not right|does not match|try/i.test(document.querySelector('.qcs-pin').innerText));
     await rig.shot(A, 'pk-pin-wrong-1280', { full: false });
     ok('STN: cancel and a wrong PIN write nothing', (await notes(id)).length === before.length);
+    await A.locator('.qcs-pin').getByRole('button', { name: 'Basit', exact: true }).click().catch(() => {});   // a wrong PIN goes back to "Who is saving?" (review 7, C3)
     await A.keyboard.type(rig.PIN.basit); await A.locator('.qcs-pin').getByRole('button', { name: /Check PIN/ }).dblclick(); await settled(A); await A.waitForFunction(() => /is booked/.test(document.querySelector('.qcs').innerText));
     const d1 = await po(id), n1 = (await notes(id)).filter(x => !before.includes(x)), e1 = d1.stockTransfers.filter(e => n1.includes(e.transferId));
     ok('STN: one note of M 10 with the packer\'s name', n1.length === 1 && e1.length === 1 && e1[0].size === 'M' && e1[0].qty === 10 && /basit/i.test(JSON.stringify(e1)), e1);

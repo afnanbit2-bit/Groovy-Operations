@@ -29,6 +29,8 @@ async function life() {
   const rig = await start({ rules: arg('--rules') || 'open' }), P = rig.pos, id = P.notStarted, db = rig.db;
   console.log('\n== LIFE of ' + id + ', RULES MODE ' + rig.rules);
   const keys = async (p, s) => { for (const c of s) await p.locator('.qcs-pin [data-qcs-k="' + c + '"]').click(); };
+  // review 7, C3: every save, and every refused PIN, starts at "Who is saving?": the name first, then the digits
+  const pickWho = async (p, who) => { const n = p.locator('.qcs-pin .qcs-names button', { hasText: new RegExp('^' + who, 'i') }); if (await n.count()) await n.click(); };
   const pin = async (p, who, o) => {
     const x = o || {}; await p.waitForSelector('.qcs-pin');
     if (!await p.locator('.qcs-pin .qcs-names button').count() && !new RegExp(who, 'i').test(await p.locator('.qcs-pin').innerText())) await p.locator('.qcs-pin button', { hasText: 'Not you?' }).click();   // the box remembers the last person
@@ -49,7 +51,7 @@ async function life() {
     await go(M, 'mg-short'); ok('manager: not asked for it yet', !(await text(M)).includes(id)); await go(K, 'pk-stn'); ok('packer: nothing of it yet', !(await text(K)).includes(id + ' '));
     await go(C, 'ck-recv', id); await B(C, /^Start receiving/).click(); await pin(C, 'haris', { digits: '0000', stay: true });
     ok('wrong PIN: the box stays and says so', await sees(C, /Wrong PIN/)); ok('wrong PIN: nothing started', !(await po()).qcStartedAt);
-    await keys(C, rig.PIN.haris); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await idle(C); ok('right after wrong: started', typeof (await po()).qcStartedAt === 'number', await why(C));
+    await pickWho(C, 'haris'); await keys(C, rig.PIN.haris); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await idle(C); ok('right after wrong: started', typeof (await po()).qcStartedAt === 'number', await why(C));
     await go(C, 'ck-bundle', id + '/' + tk[0].bundleNumber); await sheet(C, 12); await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin');
     await C.locator('.qcs-pin button', { hasText: 'Cancel' }).click(); await idle(C); await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin'); await C.keyboard.press('Escape'); await idle(C);
     ok('Cancel and Escape: nothing saved, typing kept', !(await lots()).length && await C.inputValue('#qcsck-n') === '12');
@@ -64,18 +66,18 @@ async function life() {
     ok('Not you?: the lot carries the new name', (await lots()).some(x => x.bundles[0].id === String(tk[1].bundleNumber) && /^Rida/.test(x.byName)), await why(C));
     // one short, and "Not you?" inside the box
     await go(C, 'ck-bundle', id + '/' + tk[2].bundleNumber); await sheet(C, 11); const f = C.locator('#qcs-host select'); if (await f.count()) await f.first().selectOption('count');
-    await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin'); await C.locator('.qcs-pin button', { hasText: 'Not you?' }).click(); await pin(C, 'haris');
+    await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin'); await pickWho(C, 'rida'); await C.locator('.qcs-pin button', { hasText: 'Not you?' }).click(); await pin(C, 'haris');
     ok('short: saved as counted, by the name chosen in the box', (await lots()).some(x => x.total === 11 && /^Haris/.test(x.byName)), await why(C)); ok('short: said on the screen', await sees(C, /Stopped: count wrong, 11 of 12/)); await shot(C, '1-short');
   });
   await step('lock', async () => {
     await go(C, 'ck-bundle', id + '/' + tk[3].bundleNumber); await sheet(C, 12); await B(C, /^Save bundle/).click(); await C.waitForSelector('.qcs-pin');
-    for (let i = 0; i < 6; i++) { await keys(C, '0000'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); }
+    for (let i = 0; i < 6; i++) { await pickWho(C, 'haris'); await keys(C, '0000'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); }
     ok('six wrong tries: locked, in words, until when', /locked for 15 minutes[^]*opens by itself at \d\d:\d\d/i.test(await C.locator('.qcs-pin').innerText()), await C.locator('.qcs-pin').innerText());
-    await keys(C, rig.PIN.haris); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); ok('locked: even the right PIN saves nothing', (await lots()).length === 3); await shot(C, '2-locked');
+    await pickWho(C, 'haris'); await keys(C, rig.PIN.haris); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await C.waitForFunction(() => !/Checking/.test(document.querySelector('.qcs-pin').innerText)); ok('locked: even the right PIN saves nothing', (await lots()).length === 3); await shot(C, '2-locked');
     await C.keyboard.press('Escape'); await idle(C);
     await go(M, 'mg-pins'); await sees(M, /Haris/); await M.evaluate(() => qcsmaPins(true)); ok('manager: sees Haris locked', await sees(M, /Haris \(Checker\) Locked/), await text(M));
     await B(M, 'Reset PIN of Haris').click(); await D(M, 'Reset PIN').click(); await sees(M, /New PIN: Haris/); const q = M.locator('.qcs-dlg input'); await q.nth(0).fill('6802'); await q.nth(1).fill('6802'); await D(M, 'Save new PIN').click(); await idle(M); await sees(M, /New PIN saved/); rig.PIN.haris = '6802';
-    ok('the typed count waited', await C.inputValue('#qcsck-n') === '12'); await B(C, /^Save bundle/).click(); await pin(C, 'haris', { digits: '4821', stay: true }); ok('the old PIN is dead', await sees(C, /Wrong PIN/)); await keys(C, '6802'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await idle(C);
+    ok('the typed count waited', await C.inputValue('#qcsck-n') === '12'); await B(C, /^Save bundle/).click(); await pin(C, 'haris', { digits: '4821', stay: true }); ok('the old PIN is dead', await sees(C, /Wrong PIN/)); await pickWho(C, 'haris'); await keys(C, '6802'); await C.locator('.qcs-pin button', { hasText: 'Check PIN' }).click(); await idle(C);
     ok('the new PIN saves', (await lots()).length === 4, await why(C));
   });
   await step('lot by size and ask', async () => {
