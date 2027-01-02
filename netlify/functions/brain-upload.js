@@ -19,7 +19,7 @@ const SAFE = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' 
 const COMMIT_RE = /^[0-9a-f]{7,40}$/;
 
 function tokenOk(event) {
-  const want = process.env.BRAIN_UPLOAD_TOKEN || '';
+  const want = (process.env.BRAIN_UPLOAD_TOKEN || '').trim();   // a stray space or line break from pasting must not lock the build out
   if (want.length < 24) return null;                       // not set up (or too short to trust)
   const got = lib.bearer(event);
   const a = crypto.createHash('sha256').update(got).digest();

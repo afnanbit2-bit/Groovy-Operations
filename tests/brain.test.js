@@ -46,6 +46,9 @@ module.exports=async function(){
         const r=await run(up,post(body(),UP));
         s.eq('secret not set on the server: 503, even with a token sent',r.status,503);
       });
+      await withEnv({BRAIN_UPLOAD_TOKEN:UP+'\n'},async()=>{
+        s.eq('a secret saved with a trailing line break still matches: not 401',(await run(up,post(body(),UP))).status===401,false);
+      });
       await withEnv({BRAIN_UPLOAD_TOKEN:'short'},async()=>{
         s.eq('a too-short secret counts as not set: 503',(await run(up,post(body(),'short'))).status,503);
       });
