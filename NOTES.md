@@ -52,6 +52,7 @@
 - 365-day refresh said `complete` after seeing only ~60 days of orders (token probably lacks read_all_orders, hypothesis). Check `has_read_all_orders` on shopify_sync_meta/order_refresh_now. A finished doc is restartable by the button (resume needs status partial + same days).
 
 ## Done
+- 1 Jan 2027 branch claude/project-thread-1su708 (no PR): simple piece payslip soft warning for a gross over 5x the last paid piece slip (`pcoreSimpleJumpWarning` in js/payroll-core.js; shown by js/payslip-screen.js `_pslipSpPrevGross` as a pslip-warn note, id ps-sp-jump-N). The repeated-variant warning and the portal `piecesimple` refusal in `approveSlip` are NOT here: PR 354 has them (`pcoreSimpleWarnings`, payrollWriter.ts). No pay figure changed. css: `.pslip-sec .pslip-warn{margin:8px 0}` so a warning in the earnings box lines up with its rows. sw v625 (354 says v624: bump past both on merge).
 - 31 Dec 2026 branch claude/loan-log-months (draft PR, needs Afnan's review): the Loan edited Activity Log sentence comes from `loanEditSummary` (hrm-portal/src/logic/loanEdit.ts); a loan with no calcMonths reads "no fixed term" instead of "undefined months". Old rows are not touched. Test: hrm-portal/tests/loanEditLog.test.ts. 11 other portal tests fail on main today (overtime / excuse / attendance files, date-dependent); not this change.
 - 31 Dec 2026 branch claude/small-faults-perf (draft PR): PostEx tab read = olkLoadWindow with `_postexFields()` (live 33,166 parcels: ~26 s -> ~5 s; the localStorage copy never fit, now written only up to 5,000 rows); Master Accounts maLoad starts the Store Accounts read beside the ma_* reads and paints without it (`_maMirrorStart`); Gate Pass tab count = `gpnAllCount()` (voided included). Tests: postex-load (new), master-accounts-screens, gp-nav. Gotcha: a new parcel field read by a PostEx screen must go into `_POSTEX_FIELDS` or the screen sees it undefined.
 - 28 Dec 2026 branch claude/parcelstage-step1 (1b): fulfillment.js Overview/Pipeline/cohort/daily/COD/CPR all count by psStage (no statusCategory left); Returned = stage returned only, new 'On the way back' (out_for_return); olkIsUnbooked = psStage unbooked; sw v549 (claude/gvd-store-step2 also says v549: bump to 550 when rebasing).
@@ -2175,9 +2176,9 @@
 - Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
 - Not changed: env switch (off), rules, live data, sw.js (no served file changed).
 
-## Roles stack on main (2 Jan 2027, branch claude/roles-on-main, sw v629)
-- PR 340 (holds 335 to 340) and PR 345 merged onto main 01664b31, then main ef69cf0c (#360, #361) merged in. Everything off: `ROLES_ENABLED` unset, every `Roles:` flag empty.
+## Roles stack on main (2 Jan 2027, branch claude/roles-on-main, sw v630)
+- PR 340 (holds 335 to 340) and PR 345 merged onto main 01664b31, then main up to 23ae99c7 (#357, #360, #361) merged in. Everything off: `ROLES_ENABLED` unset, every `Roles:` flag empty.
 - Decision: `firestore.rules`, `firestore.hrm.rules`, `js/qc-dept.js`, `js/qc-datacheck.js` are main's, byte for byte. Details and what must follow: docs/claude/roles.md, "Not done yet".
 - Changed files carry `?v=20270102r<file name>`, one tag per file (several suites require distinct tags); three are pinned in tests/payroll-check.test.js.
-- `tools/roles/compare.js`: BASE is now main ef69cf0c; it also runs on node 26 and on a Mac (temp folder is a link there).
+- `tools/roles/compare.js`: BASE is now main 23ae99c7; it also runs on node 26 and on a Mac (temp folder is a link there).
 - Next: Afnan's review of the HRM, payroll, loan and exit files; the rules request before any role is given.

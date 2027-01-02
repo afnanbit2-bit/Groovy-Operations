@@ -785,6 +785,21 @@ function pcoreSimpleWarnings(lines){
   return out;
 }
 
+/* Soft warning for a simple piece payslip (never a block, never changes a figure): a typo catcher for the preparer. The repeated-name and very-large-line warnings are
+   elsewhere (pcoreSimpleWarnings, PR 354); this one is only the jump against the person's own last paid piece payslip.
+   pcoreSimpleJumpWarning(lines, prevGross) -> [{code:'piecesimple-big',message}] or []. `lines` = the computed lines [{variant,qty,pricePaisa,amount}];
+   `prevGross` = whole-rupee gross of the person's previous PAID simple piece payslip, or null/0 when there is none (then no check). Reads only. */
+const PCORE_SIMPLE_BIG_FACTOR=5;
+function pcoreSimpleJumpWarning(lines,prevGross){
+  const out=[];
+  if(!Array.isArray(lines))return out;
+  const prev=Math.round(Number(prevGross));
+  if(!(Number.isFinite(prev)&&prev>0))return out;
+  const gross=lines.reduce((a,l)=>a+(l&&typeof l==='object'&&Number.isFinite(Number(l.amount))?Math.round(Number(l.amount)):0),0);
+  if(gross>prev*PCORE_SIMPLE_BIG_FACTOR)out.push({code:'piecesimple-big',message:'This pay is more than '+PCORE_SIMPLE_BIG_FACTOR+' times the last paid piece payslip. Check the pieces and the prices against the paper tally.'});
+  return out;
+}
+
 /* The payslip document fields for one person and one period. `att` = {present,late,absent[,failedDays]} counted over the
    COUNTED window only (null = none); it is ignored when the window says 'ignored'. `pol` = hrm_policies (normalised here).
    `period` = {cycle,periodStart,periodEnd[,month,label]}.
