@@ -125,7 +125,7 @@ export interface RegisterRow { n: number; id: string; empId: string; name: strin
 export function registerRows(slips: Row[]): RegisterRow[] {
   const sorted = slips.slice().sort((a, b) => String(a.employeeName || '').localeCompare(String(b.employeeName || '')))
   return sorted.map((s, i) => ({
-    n: i + 1, id: s._id, empId: s.employeeId, name: String(s.employeeName || ''), department: String(s.department || ''), grade: String(s.paygrade || ''), basic: n(s.basicSalary), piece: s.payType === 'piece',
+    n: i + 1, id: s._id, empId: s.employeeId, name: String(s.employeeName || ''), department: String(s.department || ''), grade: String(s.paygrade || ''), basic: n(s.basicSalary), piece: s.payType === 'piece' || s.payType === 'piecesimple',
     days: n(s.workingDays), present: n(s.presentDays), absent: n(s.effectiveAbsentDays), gross: n(s.grossSalary), advance: n(s.advanceDeduction), loan: n(s.loanDeduction), purchases: n(s.purchasingDeduction),
     other: n(s.otherDeductions), ded: n(s.totalDeductions), net: n(s.netPayable), state: slipState(s),
   }))

@@ -711,7 +711,7 @@ function pcoreSimplePriceText(l){
   return w+'.'+frac;
 }
 function pcoreSimplePieceLines(raw){
-  const out={ok:true,lines:[],gross:0,problems:[]};
+  const out={ok:true,lines:[],rows:[],gross:0,problems:[]};      // rows[k] = the typed row (0-based) that line k came from: a fully blank row makes no line
   const bad=(code,field,message)=>{out.ok=false;out.problems.push({code,field,message});};
   if(!Array.isArray(raw)){bad('piecesimple-no-lines','pieceSimpleLines','Add at least one variant with the pieces cut and the price.');return out;}
   if(raw.length>PCORE_SIMPLE_MAX_LINES){bad('piecesimple-too-many','pieceSimpleLines','A payslip can have at most '+PCORE_SIMPLE_MAX_LINES+' variants.');return out;}
@@ -737,7 +737,7 @@ function pcoreSimplePieceLines(raw){
     if(amount>0&&label===''){bad('piecesimple-label',f,'Variant '+n+': name the variant (a line with an amount needs a name).');return;}
     const line={variant:label,qty,pricePaisa:p4%100===0?p4/100:Math.round(p4/100),amount};
     if(p4%100!==0)line.price4=p4;                                   // only a price with 3 or 4 decimals carries it: every other stored line is exactly what it was
-    out.lines.push(line);
+    out.lines.push(line);out.rows.push(i);
     gross+=amount;
   });
   if(!out.lines.length&&out.ok)bad('piecesimple-no-lines','pieceSimpleLines','Add at least one variant with the pieces cut and the price.');
@@ -764,7 +764,7 @@ function pcorePayBasisChanged(slip,emp){
   }
   return false;
 }
-/* Soft warnings about typed lines (never a block): [{code:'dup'|'large', line:<1-based>, message}]. `lines` = the parsed lines (pcoreSimplePieceLines(...).lines, or a stored
+/* Soft warnings about typed lines (never a block): [{code:'dup'|'large'|'zero-price', line:<1-based>, message}]. A price of 0 with pieces cut pays nothing on that line. (0 pieces with a price is NOT warned: a 0-piece line is how a zero payslip is made, see A6, and it would ask twice on every one.) `lines` = the parsed lines (pcoreSimplePieceLines(...).lines, or a stored
    payslip's pieceSimpleLines). A name is the same when it matches with case and all spaces ignored. */
 function pcoreSimpleWarnings(lines){
   const out=[];
@@ -772,11 +772,13 @@ function pcoreSimpleWarnings(lines){
   const seen={};
   lines.forEach((l,i)=>{
     if(!l||typeof l!=='object')return;
-    const n=i+1,name=String(l.variant==null?'':l.variant).replace(/\s+/g,'').toLowerCase();
+    const n=Number.isSafeInteger(l.row)&&l.row>=0?l.row+1:i+1,name=String(l.variant==null?'':l.variant).replace(/\s+/g,'').toLowerCase();   // n = the row number the preparer sees (l.row, 0-based, when the caller knows it)
     if(name!==''){
       if(seen[name]!==undefined)out.push({code:'dup',line:n,message:'Variant '+n+' ('+String(l.variant).trim()+') has the same name as variant '+seen[name]+'. Both lines are paid. Is that right?'});
       else seen[name]=n;
     }
+    const nm=String(l.variant==null?'':l.variant).trim(),tag='Variant '+n+(nm?' ('+nm+')':'');
+    if(Number(l.qty)>0&&Number(l.pricePaisa)===0&&!(Number(l.price4)>0))out.push({code:'zero-price',line:n,message:tag+': price is 0 for this variant, so this line pays nothing. Is that right?'});
     const big=Number(l.qty)>PCORE_SIMPLE_WARN_QTY||Number(l.amount)>PCORE_SIMPLE_WARN_AMOUNT;
     if(big)out.push({code:'large',line:n,message:'Variant '+n+' is unusually large ('+Number(l.qty).toLocaleString('en-US')+' pieces, PKR '+Number(l.amount).toLocaleString('en-US')+'). Check the pieces and the price for a typing slip.'});
   });

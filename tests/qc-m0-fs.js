@@ -10,7 +10,7 @@ const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 const tick=()=>new Promise(r=>setImmediate(r));
 function makeStore(){
   const docs=new Map(),ver=new Map(),listeners=new Set();
-  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null}};
+  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null,lostAck:false,ackError:null}};
   const bump=p=>ver.set(p,(ver.get(p)||0)+1);
   function setPath(obj,k,v){const parts=k.split('.');let o=obj;for(let i=0;i<parts.length-1;i++){if(!o[parts[i]]||typeof o[parts[i]]!=='object'||Array.isArray(o[parts[i]]))o[parts[i]]={};o=o[parts[i]];}o[parts[parts.length-1]]=v;}
   S.apply=function(w){
@@ -75,6 +75,10 @@ function deviceApi(S,name){
         if(missing)throw new Error('No document to update: '+missing.path);
         buf.forEach(S.apply);st.writes+=buf.length;S.commits++;S.log.push({by:name,paths:buf.map(b=>b.path)});
         S.notify(buf.map(b=>b.path));
+        /* a dropped connection AFTER the commit reached the server: lostAck = the answer is lost and the SDK runs the callback again on fresh reads;
+           ackError = the call ends in an error although the write is saved (the person presses the button again). One shot each. */
+        if(S.hooks.lostAck){S.hooks.lostAck=false;lastErr=Object.assign(new Error('connection lost'),{code:'unavailable'});continue;}
+        if(S.hooks.ackError){const e=S.hooks.ackError;S.hooks.ackError=null;throw e;}
         return res;
       }
       throw lastErr;
