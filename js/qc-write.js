@@ -92,6 +92,12 @@ function qcwNextCount(po){return(Number(po&&po.qcEntryCount)||0)+1;}
 function qcwVoidWho(entry,u,now,pin){
   if(typeof phCanManage==='function'&&phCanManage(u)===true)return'';
   if(pin!==false&&typeof qcv1VoidAnyOk==='function'&&qcv1VoidAnyOk(u,pin,now))return'';   // QC flow v1 (switch on, review 3 item 4): the QC manager's chain may void a sort someone else made (false with the switch off)
+  // QC flow v1 (review 6): a SHARED station login is one login for every checker (entry.by === u for all of them), so the PERSON of the PIN is judged: a checker's PIN takes back only THEIR OWN entry
+  // (byName carries the person); someone else's needs the QC manager's PIN (above) or an owner / the Operations Manager on their own login. pin === false (a screen asking, an undo) skips this.
+  if(pin&&typeof pin==='object'&&typeof qcfStampRequired==='function'&&qcfStampRequired(u)===true&&typeof qcv1Who==='function'){
+    const w=qcv1Who(u,pin,now);
+    if(!w.error&&w.employeeId&&entry.byName!==w.byName)return'Only the QC manager can void an entry someone else made. Ask them.';
+  }
   if(entry.by!==u)return'Only a manager can void an entry someone else made.';
   if(now-(typeof entry.at==='number'?entry.at:0)>QCW_VOID_WINDOW_MS)return'Your entry is more than 24 hours old; only a manager can void it now.';
   return'';

@@ -401,6 +401,9 @@ async function phQcVoidLot(lotId,reason,opts){
         const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
         if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
         if(vAny&&!phCanManage(a.u)&&!sg)throw _phRefuse('forbidden','Only a manager can void a lot of an older PO that someone else received.');
+        // QC flow v1 (review 6): on a SHARED station login every checker is the same login (L.by === a.u), so that test cannot tell them apart; the PERSON of the PIN is judged. A checker's PIN takes
+        // back only THEIR OWN count (byName carries the person, see the stamp); someone else's needs the QC manager's PIN (vAny) or an owner / the Operations Manager on their own login.
+        if(sg&&sg.employeeId&&!phCanManage(a.u)&&!vAny&&L.byName!==sg.byName)throw _phRefuse('forbidden','Only the QC manager can void a count someone else made. Ask them.');
         // QC M3: the lot's entry document (flow:2 lots saved since M3) is voided in this same transaction
         let eref=null;
         if(po.flow===2&&typeof qcwLotEntryId==='function'){
