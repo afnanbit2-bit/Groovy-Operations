@@ -1,8 +1,8 @@
 {
-  "md5": "6c7a330bc6d44c46761f5054f5f815b2",
-  "bytes": 135099,
-  "rulesetName": "projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
-  "releasedAt": "2027-01-01T10:34:38.037229Z",
-  "seenAt": "2027-01-01T10:34:38.630Z",
-  "request": "20261231-1237utc-afnan-vendor-book"
+  "md5": "f369dca47a3bbdcd8994974630f70c33",
+  "bytes": 135288,
+  "rulesetName": "projects/groovy-gatepass/rulesets/31003998-0cbf-4c39-9deb-c4e050eed4a9",
+  "releasedAt": "2027-01-02T14:12:50.133312Z",
+  "seenAt": "2027-01-02T14:12:50.530Z",
+  "request": "20270102-1330utc-ammar-qc-db-rules"
 }

@@ -1,0 +1,544 @@
+{
+  "tool": "rules-publish",
+  "version": 2,
+  "mode": "publish",
+  "phase": "release",
+  "project": "groovy-gatepass",
+  "database": "(default)",
+  "status": "published",
+  "stop": null,
+  "exit": 0,
+  "startedAt": "2027-01-02T14:12:40.694Z",
+  "request": {
+    "id": "20270102-1330utc-ammar-qc-db-rules",
+    "source": "rules-publish-requests/20270102-1330utc-ammar-qc-db-rules.json @ 24129b508cb028635671ee7a3a5b9fdfdd9b8d2b"
+  },
+  "who": "Ammar's Claude",
+  "what": "QC v2 database rules: station void, counts read, no qcteam stock write, rules diet",
+  "warnings": [
+    "[W] 2114:27 Ternary operator result if condition is true has a different type than if condition is false."
+  ],
+  "steps": [
+    "authenticated as rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+    "live: md5 6c7a330bc6d44c46761f5054f5f815b2, 135,099 B, projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38, released 2027-01-01T10:34:38.037229Z, published by Afnan's Claude",
+    "rollback copy saved: ROLLBACK-live-20270102-1412utc-6c7a330b.rules",
+    "live is the shortened text of the readable copy READABLE-6c7a330bc6d44c46761f5054f5f815b2.rules: the patch is applied to the readable text and the result shortened again",
+    "edits applied: #15 at line 114, #16 at line 120, #17 at line 161, #18 at line 203, #19 at line 225, #59 at line 291, #20 at line 341, #21 at line 386, #2 at line 460, #22 at line 511, #23 at line 535, #24 at line 573, #25 at line 598, #26 at line 866, #27 at line 955, #28 at line 1000, #29 at line 1030, #30 at line 1058, #31 at line 1097, #32 at line 1122, #33 at line 1141, #34 at line 1156, #9 at line 1184, #10 at line 1186, #35 at line 1227, #36 at line 1317, #37 at line 1338, #38 at line 1372, #14 at line 1397, #39 at line 1421, #40 at line 1474, #41 at line 1643, #42 at line 1752, #43 at line 1878, #44 at line 1915, #1 at line 2080, #3 at line 2081, #4 at line 2166, #12 at line 2218, #5 at line 2230, #6 at line 2233, #7 at line 2250, #8 at line 2258, #13 at line 2263, #11 at line 2272, #45 at line 2440, #46 at line 2462, #47 at line 2495, #48 at line 2617, #49 at line 2924, #50 at line 2975, #51 at line 2998, #52 at line 3024, #53 at line 3048, #54 at line 3183, #55 at line 3225, #56 at line 3261, #57 at line 3321, #58 at line 3334",
+    "transform shortnames: 152,377 B -> 135,288 B, 311 function names (live is shortened: kept so)",
+    "result: md5 f369dca47a3bbdcd8994974630f70c33, 135,288 B",
+    "match blocks: live 177, result 177, added 0, missing 0, waived 0",
+    "compiled size (calculated): live 252,009 B, result 253,765 B compiled against the 256,000 B cap",
+    "AST nodes: live 18,888, result 18,971, ceiling 19,300",
+    "live is the text of the preview; result equals the previewed md5 f369dca47a3bbdcd8994974630f70c33",
+    "compile test: no errors",
+    "ruleset created: projects/groovy-gatepass/rulesets/31003998-0cbf-4c39-9deb-c4e050eed4a9",
+    "release updated -> projects/groovy-gatepass/rulesets/31003998-0cbf-4c39-9deb-c4e050eed4a9",
+    "verified: live md5 f369dca47a3bbdcd8994974630f70c33 equals the deployed md5",
+    "no foreign ruleset was created since the base text was released"
+  ],
+  "kind": "patch",
+  "pin": "f369dca47a3bbdcd8994974630f70c33",
+  "expectedLiveMd5": null,
+  "expiresAt": "2027-01-03T13:11:42Z",
+  "lock": {
+    "session": "ammar",
+    "locks": [
+      {
+        "who": "Afnan's Claude",
+        "owner": "afnan",
+        "since": "2026-12-22T09:07:00.000Z",
+        "ageMin": 16146,
+        "fresh": false,
+        "mine": false
+      }
+    ],
+    "blocking": []
+  },
+  "serviceAccount": "rules-publisher@groovy-gatepass.iam.gserviceaccount.com",
+  "live": {
+    "md5": "6c7a330bc6d44c46761f5054f5f815b2",
+    "bytes": 135099,
+    "rulesetName": "projects/groovy-gatepass/rulesets/c12e013d-e338-4829-bde5-9db310d95e38",
+    "updateTime": "2027-01-01T10:34:38.037229Z",
+    "file": "ROLLBACK-live-20270102-1412utc-6c7a330b.rules",
+    "source": "api",
+    "note": "Google, fetched by this run",
+    "publishedBy": "Afnan's Claude",
+    "nodes": 18888,
+    "compiledBytes": 252009
+  },
+  "maxNodes": 19300,
+  "readableMd5": "4d5abe7100663ff5e21b0d95d0046eed",
+  "patch": {
+    "edits": [
+      {
+        "index": 15,
+        "label": "inline pofEntryKeys",
+        "line": 114,
+        "removedBytes": 279,
+        "addedBytes": 198
+      },
+      {
+        "index": 16,
+        "label": "inline pofDraftOk pofFlowSame pofEntryOk",
+        "line": 120,
+        "removedBytes": 1135,
+        "addedBytes": 22
+      },
+      {
+        "index": 17,
+        "label": "inline pofLegacyCutOk pofEntryKeys",
+        "line": 161,
+        "removedBytes": 1065,
+        "addedBytes": 125
+      },
+      {
+        "index": 18,
+        "label": "inline pofDraftOk pofFlowSame pofLegacyCutOk pofEntryOk",
+        "line": 203,
+        "removedBytes": 242,
+        "addedBytes": 2142
+      },
+      {
+        "index": 19,
+        "label": "inline gpPassCreateOk gpPassDeleteOk",
+        "line": 225,
+        "removedBytes": 131,
+        "addedBytes": 1290
+      },
+      {
+        "index": 59,
+        "label": "stock collections: no qcteam write and floor delete removed",
+        "line": 291,
+        "removedBytes": 305,
+        "addedBytes": 449
+      },
+      {
+        "index": 20,
+        "label": "inline acctReview",
+        "line": 341,
+        "removedBytes": 128,
+        "addedBytes": 24
+      },
+      {
+        "index": 21,
+        "label": "inline acctReview",
+        "line": 386,
+        "removedBytes": 81,
+        "addedBytes": 140
+      },
+      {
+        "index": 2,
+        "label": "printing QC report: QC Team login",
+        "line": 460,
+        "removedBytes": 104,
+        "addedBytes": 124
+      },
+      {
+        "index": 22,
+        "label": "inline hppOk",
+        "line": 511,
+        "removedBytes": 875,
+        "addedBytes": 890
+      },
+      {
+        "index": 23,
+        "label": "inline empReadOwn empMe empSelfOk empSelfKeys",
+        "line": 535,
+        "removedBytes": 968,
+        "addedBytes": 790
+      },
+      {
+        "index": 24,
+        "label": "inline pieceAdjOk",
+        "line": 573,
+        "removedBytes": 142,
+        "addedBytes": 22
+      },
+      {
+        "index": 25,
+        "label": "inline pieceAdjOk",
+        "line": 598,
+        "removedBytes": 27,
+        "addedBytes": 90
+      },
+      {
+        "index": 26,
+        "label": "inline hrmExcuseOk hrmOtCreateOk hrmOtMinutesOk  list helper otKeys",
+        "line": 866,
+        "removedBytes": 2046,
+        "addedBytes": 1883
+      },
+      {
+        "index": 27,
+        "label": "inline hcorrCreateOk  list helper hcorrKeys",
+        "line": 955,
+        "removedBytes": 1033,
+        "addedBytes": 958
+      },
+      {
+        "index": 28,
+        "label": "list helper leaveKeys",
+        "line": 1000,
+        "removedBytes": 733,
+        "addedBytes": 601
+      },
+      {
+        "index": 29,
+        "label": "inline hladjOk",
+        "line": 1030,
+        "removedBytes": 565,
+        "addedBytes": 576
+      },
+      {
+        "index": 30,
+        "label": "inline hexitItemOk",
+        "line": 1058,
+        "removedBytes": 1200,
+        "addedBytes": 1126
+      },
+      {
+        "index": 31,
+        "label": "inline hexitCreateOk",
+        "line": 1097,
+        "removedBytes": 581,
+        "addedBytes": 31
+      },
+      {
+        "index": 32,
+        "label": "inline hexitSettleMoveOk",
+        "line": 1122,
+        "removedBytes": 356,
+        "addedBytes": 28
+      },
+      {
+        "index": 33,
+        "label": "list helper exitKeys",
+        "line": 1141,
+        "removedBytes": 267,
+        "addedBytes": 310
+      },
+      {
+        "index": 34,
+        "label": "inline hexitCreateOk hexitSettleMoveOk  list helper exitKeys",
+        "line": 1156,
+        "removedBytes": 667,
+        "addedBytes": 1282
+      },
+      {
+        "index": 9,
+        "label": "QC close bell: helper",
+        "line": 1184,
+        "removedBytes": 32,
+        "addedBytes": 866
+      },
+      {
+        "index": 10,
+        "label": "QC close bell: create path",
+        "line": 1186,
+        "removedBytes": 89,
+        "addedBytes": 185
+      },
+      {
+        "index": 35,
+        "label": "inline boardSharedEditor boardSharingUntouched",
+        "line": 1227,
+        "removedBytes": 1029,
+        "addedBytes": 901
+      },
+      {
+        "index": 36,
+        "label": "list helper rcptKeys",
+        "line": 1317,
+        "removedBytes": 235,
+        "addedBytes": 278
+      },
+      {
+        "index": 37,
+        "label": "list helper rcptKeys",
+        "line": 1338,
+        "removedBytes": 167,
+        "addedBytes": 21
+      },
+      {
+        "index": 38,
+        "label": "list helper rcptCityKeys",
+        "line": 1372,
+        "removedBytes": 231,
+        "addedBytes": 282
+      },
+      {
+        "index": 14,
+        "label": "QC manager and Mustafa may read warehouse_receipts counts",
+        "line": 1397,
+        "removedBytes": 128,
+        "addedBytes": 167
+      },
+      {
+        "index": 39,
+        "label": "list helper rcptCityKeys",
+        "line": 1421,
+        "removedBytes": 163,
+        "addedBytes": 25
+      },
+      {
+        "index": 40,
+        "label": "inline isDenimRestock",
+        "line": 1474,
+        "removedBytes": 275,
+        "addedBytes": 222
+      },
+      {
+        "index": 41,
+        "label": "inline isContentOpsLead isScoringAdmin",
+        "line": 1643,
+        "removedBytes": 291,
+        "addedBytes": 159
+      },
+      {
+        "index": 42,
+        "label": "inline isScoringAdmin",
+        "line": 1752,
+        "removedBytes": 33,
+        "addedBytes": 51
+      },
+      {
+        "index": 43,
+        "label": "inline phIssueOk",
+        "line": 1878,
+        "removedBytes": 394,
+        "addedBytes": 349
+      },
+      {
+        "index": 44,
+        "label": "inline phJobTimes phJobWho",
+        "line": 1915,
+        "removedBytes": 714,
+        "addedBytes": 592
+      },
+      {
+        "index": 1,
+        "label": "QC floor: QC Team and Packing Team department logins",
+        "line": 2080,
+        "removedBytes": 109,
+        "addedBytes": 150
+      },
+      {
+        "index": 3,
+        "label": "QC manager helper list form and isQcOps",
+        "line": 2081,
+        "removedBytes": 64,
+        "addedBytes": 219
+      },
+      {
+        "index": 4,
+        "label": "close short or over: QC manager joins owners and Mustafa",
+        "line": 2166,
+        "removedBytes": 57,
+        "addedBytes": 76
+      },
+      {
+        "index": 12,
+        "label": "QC manager and qcteam station may void a lot another login counted",
+        "line": 2218,
+        "removedBytes": 119,
+        "addedBytes": 149
+      },
+      {
+        "index": 5,
+        "label": "entry keys: rework fields optional fault note bundles",
+        "line": 2230,
+        "removedBytes": 143,
+        "addedBytes": 184
+      },
+      {
+        "index": 6,
+        "label": "entry types and id tags W and U",
+        "line": 2233,
+        "removedBytes": 132,
+        "addedBytes": 423
+      },
+      {
+        "index": 7,
+        "label": "entry branches: rework and rework_undo",
+        "line": 2250,
+        "removedBytes": 197,
+        "addedBytes": 450
+      },
+      {
+        "index": 8,
+        "label": "entry void stays for receive and disp only: rework is append-only",
+        "line": 2258,
+        "removedBytes": 113,
+        "addedBytes": 500
+      },
+      {
+        "index": 13,
+        "label": "QC manager and qcteam station may void a sort entry",
+        "line": 2263,
+        "removedBytes": 88,
+        "addedBytes": 118
+      },
+      {
+        "index": 11,
+        "label": "pos history: qc_bundle_decision row QC manager only",
+        "line": 2272,
+        "removedBytes": 99,
+        "addedBytes": 180
+      },
+      {
+        "index": 45,
+        "label": "inline maTrEditOk",
+        "line": 2440,
+        "removedBytes": 259,
+        "addedBytes": 23
+      },
+      {
+        "index": 46,
+        "label": "inline maStatementShapeOk maCollectionShapeOk maCouriers",
+        "line": 2462,
+        "removedBytes": 917,
+        "addedBytes": 742
+      },
+      {
+        "index": 47,
+        "label": "inline maClEditOk",
+        "line": 2495,
+        "removedBytes": 242,
+        "addedBytes": 37
+      },
+      {
+        "index": 48,
+        "label": "inline maTrEditOk maClEditOk",
+        "line": 2617,
+        "removedBytes": 91,
+        "addedBytes": 414
+      },
+      {
+        "index": 49,
+        "label": "inline gpPassCreateOk gpPassUpdateKeys",
+        "line": 2924,
+        "removedBytes": 1713,
+        "addedBytes": 369
+      },
+      {
+        "index": 50,
+        "label": "inline gpPassUpdateKeys",
+        "line": 2975,
+        "removedBytes": 34,
+        "addedBytes": 303
+      },
+      {
+        "index": 51,
+        "label": "inline gpPassDeleteOk",
+        "line": 2998,
+        "removedBytes": 155,
+        "addedBytes": 31
+      },
+      {
+        "index": 52,
+        "label": "inline gpReqIsEdit",
+        "line": 3024,
+        "removedBytes": 156,
+        "addedBytes": 1
+      },
+      {
+        "index": 53,
+        "label": "inline anEditOk krMoveOk anCreateOk krCreateOk gpReqIsEdit anApproved joKeys ...",
+        "line": 3048,
+        "removedBytes": 4561,
+        "addedBytes": 4510
+      },
+      {
+        "index": 54,
+        "label": "inline joMoveOk",
+        "line": 3183,
+        "removedBytes": 1324,
+        "addedBytes": 1277
+      },
+      {
+        "index": 55,
+        "label": "inline jaUpdateOk jaCreateOk",
+        "line": 3225,
+        "removedBytes": 592,
+        "addedBytes": 552
+      },
+      {
+        "index": 56,
+        "label": "inline ivUpdateOk ivCreateOk",
+        "line": 3261,
+        "removedBytes": 477,
+        "addedBytes": 417
+      },
+      {
+        "index": 57,
+        "label": "inline srqMoveOk",
+        "line": 3321,
+        "removedBytes": 410,
+        "addedBytes": 28
+      },
+      {
+        "index": 58,
+        "label": "inline srqMoveOk",
+        "line": 3334,
+        "removedBytes": 59,
+        "addedBytes": 426
+      }
+    ],
+    "transforms": [
+      {
+        "name": "shortnames",
+        "bytesBefore": 152377,
+        "bytesAfter": 135288,
+        "functions": 311,
+        "sticky": true
+      }
+    ],
+    "equivalence": null
+  },
+  "candidate": {
+    "md5": "f369dca47a3bbdcd8994974630f70c33",
+    "bytes": 135288,
+    "source": "patch applied to live 6c7a330bc6d44c46761f5054f5f815b2",
+    "compiledBytes": 253765,
+    "nodes": 18971
+  },
+  "blocks": {
+    "liveCount": 177,
+    "candCount": 177,
+    "missing": [],
+    "waived": [],
+    "added": [],
+    "balanced": true,
+    "liveDepth": 0,
+    "candDepth": 0
+  },
+  "maxCompiled": 256000,
+  "diff": {
+    "added": 1072,
+    "removed": 1176
+  },
+  "preview": {
+    "resultMd5": "f369dca47a3bbdcd8994974630f70c33",
+    "liveMd5": "6c7a330bc6d44c46761f5054f5f815b2",
+    "computedAt": "2027-01-02T13:13:03.535Z",
+    "liveMoved": false,
+    "sameResult": true
+  },
+  "attempts": 1,
+  "compile": {
+    "issues": 1,
+    "errors": []
+  },
+  "createdRuleset": "projects/groovy-gatepass/rulesets/31003998-0cbf-4c39-9deb-c4e050eed4a9",
+  "released": {
+    "md5": "f369dca47a3bbdcd8994974630f70c33",
+    "bytes": 135288,
+    "rulesetName": "projects/groovy-gatepass/rulesets/31003998-0cbf-4c39-9deb-c4e050eed4a9",
+    "updateTime": "2027-01-02T14:12:50.133312Z"
+  },
+  "foreignRulesets": [],
+  "ledgerRow": "| 2027-01-02 14:12:50 | Ammar's Claude | f369dca47a3bbdcd8994974630f70c33 | 135,288 | QC v2 database rules: station void, counts read, no qcteam stock write, rules diet (patch on live 6c7a330b) | ROLLBACK-live-20270102-1412utc-6c7a330b.rules |",
+  "message": "Published f369dca47a3bbdcd8994974630f70c33 (135,288 B) at 2027-01-02T14:12:50.133312Z. Rollback file: ROLLBACK-live-20270102-1412utc-6c7a330b.rules.",
+  "endedAt": "2027-01-02T14:12:50.530Z"
+}

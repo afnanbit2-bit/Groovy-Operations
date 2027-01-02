@@ -1,0 +1,30 @@
+{
+  "tool": "rules-publish",
+  "requestDigest": "505f1477ec03b2f6f6c2d9559b9357a88e24400a74e9f1055242cb5925dc26e0",
+  "requestId": "20270102-1330utc-ammar-qc-db-rules",
+  "kind": "patch",
+  "liveMd5": "6c7a330bc6d44c46761f5054f5f815b2",
+  "liveSource": "log-branch",
+  "liveNote": "NOT fetched now: the copy on branch rules-live-log, last seen live at 2027-01-01T10:34:38.630Z",
+  "resultMd5": "f369dca47a3bbdcd8994974630f70c33",
+  "resultBytes": 135288,
+  "nodes": {
+    "live": 18888,
+    "result": 18971
+  },
+  "compiledBytes": {
+    "live": 252009,
+    "result": 253765
+  },
+  "diff": {
+    "added": 1072,
+    "removed": 1176
+  },
+  "blocks": {
+    "added": [],
+    "waived": []
+  },
+  "pin": "f369dca47a3bbdcd8994974630f70c33",
+  "computedAt": "2027-01-02T13:13:03.535Z",
+  "expiresAt": "2027-01-03T13:11:42Z"
+}
