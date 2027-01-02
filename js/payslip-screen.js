@@ -187,10 +187,11 @@ function _pslipFailedOf(s){
 }
 // The inputs the screen shows, from a stored payslip.
 function _pslipInputOf(s){
-  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:'',capOn:false,capWhy:'',pieceSimpleLines:[]};
+  const out={manualDays:'',manualNote:'',other:'',otherNote:'',loanDeduction:'',pieceAdj:'',pieceAdjReason:'',capOn:false,capWhy:'',pieceSimpleLines:[],zeroPayReason:''};
   if(!s)return out;
   if(Array.isArray(s.pieceSimpleLines))   // simple piece pay: the stored lines as the boxes show them (price in rupees, from integer paisa)
-    out.pieceSimpleLines=s.pieceSimpleLines.filter(l=>l&&typeof l==='object').map(l=>({variant:String(l.variant==null?'':l.variant),qty:String(_pslipNum(l.qty)),price:_pslipPaisa(l.pricePaisa)}));
+    out.pieceSimpleLines=s.pieceSimpleLines.filter(l=>l&&typeof l==='object').map(l=>({variant:String(l.variant==null?'':l.variant),qty:String(_pslipNum(l.qty)),price:pcoreSimplePriceText(l)}));
+  if(s.payType==='piecesimple'&&typeof s.zeroPayReason==='string')out.zeroPayReason=s.zeroPayReason;
   const pa=s.pieceAdjustment&&typeof s.pieceAdjustment==='object'?s.pieceAdjustment:null;      // Phase E: the owner's adjustment, as stored
   if(pa&&Number.isSafeInteger(pa.amount)){out.pieceAdj=String(pa.amount);out.pieceAdjReason=String(pa.reason||'');}
   const at=s.attendance&&typeof s.attendance==='object'?s.attendance:null;
@@ -348,6 +349,7 @@ function _pslipWriterInput(st){
   // Phase E: the adjustment goes to the writer only when an owner is editing a piece payslip (anyone else leaves the stored one alone)
   if(st.emp&&st.emp.payType==='piece'){const pa=_pslipPieceAdjInput(st);if(pa!==undefined)out.pieceAdjustment=pa;}
   if(st.emp&&st.emp.payType==='piecesimple')out.pieceSimpleLines=(Array.isArray(i.pieceSimpleLines)?i.pieceSimpleLines:[]).map(l=>({variant:l.variant,qty:l.qty,price:l.price}));
+  if(st.emp&&st.emp.payType==='piecesimple')out.zeroPayReason=String(i.zeroPayReason||'').trim();
   Object.assign(out,_pslipCapArg(st));
   return out;
 }
@@ -368,6 +370,13 @@ function _pslipView(st){
   };
 }
 // The employee's balances have moved since this payslip was made (judged only where the document recorded them).
+// A stored draft made for another pay type than the person has now (the type was switched after it was saved): the writer recalculates it on save and on approve, and
+// refuses to approve the stored figures as they are; the screen shows the recalculated ones and says so, so a stored figure of the old type is never read as the new one.
+function _pslipTypeChanged(st){
+  if(!st.slip||st.kind!=='draft'||!st.emp)return false;
+  const k=t=>t==='piece'||t==='piecesimple'?t:'fixed';
+  return k(st.slip.payType)!==k(st.emp.payType);
+}
 function _pslipStale(st){
   if(!st.emp||!st.doc||(st.kind!=='draft'&&st.kind!=='approved'))return false;
   const dd=st.doc.deductionDetail;
@@ -492,7 +501,7 @@ function _pslipSpPrevGross(st){
    pcoreSimplePieceLines' (this screen adds no money logic). While the payslip is editable the lines are boxes with "Add another variant" and a remove
    button on each; once it is approved or paid they are read-only rows. Every string from data goes in through textContent or an input's value. */
 const PSLIP_SP_MAX=30;    // PCORE_SIMPLE_MAX_LINES, repeated only to switch the Add button off
-function _pslipSpLinePrice(l){return _pslipPaisa(l&&l.pricePaisa);}
+function _pslipSpLinePrice(l){return pcoreSimplePriceText(l);}      // rupees with 2 to 4 decimals (a per-dozen rate typed as 8.3333 reads back as 8.3333)
 function _pslipPaintSimpleEarn(st,v){
   const s=st.refs.earn,d=v.d;
   const lines=Array.isArray(d.pieceSimpleLines)?d.pieceSimpleLines:[];
@@ -515,8 +524,18 @@ function _pslipPaintSimpleEarn(st,v){
   if(editing)(st.problems||[]).filter(q=>q&&/^piecesimple-/.test(q.code)).slice(0,5).forEach((q,i)=>{    // the reason sits beside the boxes, not only at the top of the screen
     const n=_pslipNote(q.message,'pslip-bad');n.id='ps-sp-err-'+i;n.setAttribute('role','alert');s.appendChild(n);
   });
+  // Soft warnings (never a block): the same variant name twice, an unusually large line. Approve asks once more, see _pslipSave.
+  if(editing)pcoreSimpleWarnings(lines).forEach((q,i)=>{const n=_pslipNote(q.message,'pslip-warn');n.id='ps-sp-warn-'+i;n.setAttribute('role','status');s.appendChild(n);});
+  if(!editing&&typeof d.zeroPayReason==='string'&&d.zeroPayReason.trim()){const n=_pslipNote('Reason for a payslip of PKR 0: '+d.zeroPayReason.trim());n.id='ps-sp-zero-shown';s.appendChild(n);}
+  if(editing&&st.refs.spZeroBox)st.refs.spZeroBox.style.display=_pslipZeroNeeded(st)?'':'none';
   s.appendChild(_pslipNote('Pieces cut and the price are typed here. Paid by piece: no attendance, late, unpaid-day or overtime figures. Advances, loans and the deduction cap work as on any payslip.','pslip-sp-note'));
 }
+// A payslip of PKR 0 made from valid lines (an empty or bad list is refused by its own problem): it needs a reason before it can be approved.
+function _pslipZeroNeeded(st){
+  const d=st&&st.doc;
+  return !!(d&&st.emp&&st.emp.payType==='piecesimple'&&!((st.problems||[]).length)&&Array.isArray(d.pieceSimpleLines)&&d.pieceSimpleLines.length&&Math.round(Number(d.grossSalary)||0)===0);
+}
+function _pslipZeroBlocked(st){return _pslipZeroNeeded(st)&&String(st.input.zeroPayReason||'').trim().length<PCORE_SIMPLE_MIN_REASON;}
 // One editable line: variant, pieces cut, price each, its amount, and a remove button. `l` = {variant,qty,price} (text).
 function _pslipSpRow(st,l,box){
   const w=_pslipEl('div','pslip-sp-row');
@@ -894,6 +913,7 @@ function _pslipPaintNotes(st,v){
     const t=st.kind==='approved'?'Balances changed since this payslip was made. Unapprove it, then Recalculate.':'Balances changed since this payslip was made. Recalculate.';
     const w=_pslipEl('div','pslip-warn',t);w.id='ps-stale';w.setAttribute('role','alert');n.appendChild(w);
   }
+  if(st.typeChanged){const w=_pslipEl('div','pslip-warn','This person\'s pay type changed after this draft was saved. The figures below are worked out again for the new pay type; nothing is saved until you press Save draft or Approve.');w.id='ps-type-changed';w.setAttribute('role','alert');n.appendChild(w);}
   const hold=_pslipHolidayHold(st);
   if(hold){const w=_pslipEl('div','pslip-warn',hold);w.id='ps-holiday-hold';w.setAttribute('role','alert');n.appendChild(w);}
   const due=_pslipDueNote(st);
@@ -919,13 +939,14 @@ function _pslipHolidayHold(st){
 // enable / disable the inputs and the buttons from the state (called after every change)
 function _pslipApplyEnabled(st){
   const r=st.refs,edit=_pslipEditable(st);
-  ['unpaid','unpaidNote','otherInput','otherNote','loanTyped','pieceAdj','pieceAdjReason','capOn','capWhy'].forEach(k=>{if(r[k])r[k].disabled=!edit;});
+  ['unpaid','unpaidNote','otherInput','otherNote','loanTyped','pieceAdj','pieceAdjReason','capOn','capWhy','spZero'].forEach(k=>{if(r[k])r[k].disabled=!edit;});
   const stale=_pslipStale(st),f=st.doc?_pslipAttFailed(st):{unread:false};
   const b=r.btn||{};
   const capBad=_pslipCapBlocked(st);       // a ticked override with no reason blocks Save draft, Approve and Recalculate
   if(b.save){b.save.disabled=st.busy||stale||!st.emp||capBad;b.save.title=capBad?'Type the reason for lifting the cap first.':'';}
   const hold=_pslipHolidayHold(st);         // a holiday of this period is still expected
-  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad||!!hold;b.approve.title=capBad?'Type the reason for lifting the cap first.':hold;}
+  const zeroBad=_pslipZeroBlocked(st);       // a payslip of PKR 0 without its reason can be saved as a draft but not approved
+  if(b.approve){b.approve.disabled=st.busy||stale||!st.emp||f.unread||capBad||zeroBad||!!hold;b.approve.title=capBad?'Type the reason for lifting the cap first.':zeroBad?'Type why nothing is paid first.':hold;}
   if(b.recalc){b.recalc.disabled=st.busy||!st.emp||capBad;b.recalc.title=capBad?'Type the reason for lifting the cap first.':'';}
   if(b.unapprove)b.unapprove.disabled=st.busy;
   if(b.check){const why=_pslipCheckWhy(st);b.check.disabled=st.busy||!!why;b.check.title=why;}
@@ -957,6 +978,8 @@ function _pslipOnEdit(st){
   if(r.pieceAdj)i.pieceAdj=String(r.pieceAdj.value==null?'':r.pieceAdj.value).trim();
   if(r.pieceAdjReason)i.pieceAdjReason=String(r.pieceAdjReason.value==null?'':r.pieceAdjReason.value);
   if(r.spRows)i.pieceSimpleLines=r.spRows.map(x=>({variant:String(x.v.value==null?'':x.v.value),qty:String(x.q.value==null?'':x.q.value).trim(),price:String(x.p.value==null?'':x.p.value).trim()}));
+  if(r.spZero)i.zeroPayReason=String(r.spZero.value==null?'':r.spZero.value);
+  st.spWarnAck=false;                                   // any edit asks again before an approval with warnings
   if(r.capOn)i.capOn=!!r.capOn.checked;
   if(r.capWhy){i.capWhy=String(r.capWhy.value==null?'':r.capWhy.value);if(i.capWhy.trim()||i.capOn===false)st.capTouched=true;}
   if(!st.emp)return;
@@ -989,7 +1012,16 @@ function _pslipRender(st){
     r.spBox=_pslipEl('div','pslip-sp-box');r.spBox.id='pslip-sp-box';earn.appendChild(r.spBox);
     _pslipSpBuild(st);
   }
-  earn.appendChild(r.earn);body.appendChild(earn);
+  earn.appendChild(r.earn);
+  if(edit&&st.emp&&st.emp.payType==='piecesimple'){      // the reason for a payslip of PKR 0 (shown only then; built once so typing keeps its place)
+    const zb=_pslipEl('div','pslip-note');zb.id='pslip-sp-zero-box';zb.style.display='none';
+    const zi=_pslipInput('pslip-sp-zero-reason','text',st.input.zeroPayReason,{maxlength:String(PCORE_SIMPLE_MAX_REASON),placeholder:'Why is nothing paid this period?'});
+    const zf=_pslipField('Reason for a payslip of PKR 0 (required to approve, saved with the payslip)',zi);
+    const ze=_pslipEl('div','pslip-hint','This payslip pays PKR 0. A reason is needed before it can be approved: a paid payslip locks the period.');ze.id='pslip-sp-zero-hint';ze.setAttribute('role','alert');zf.appendChild(ze);
+    zb.appendChild(zf);earn.appendChild(zb);
+    r.spZeroBox=zb;r.spZero=zi;_pslipWire(st,zi);
+  }
+  body.appendChild(earn);
   if(edit&&st.emp&&st.emp.payType==='piece'&&_pslipPieceOwner()){
     // Phase E (decision E10): the owner's adjustment — a signed whole-rupee amount and the reason (rejects, rework). Owners only; Mustafa sees it as a line.
     const adj=_pslipInput('pslip-piece-adj','number',st.input.pieceAdj,{step:'1',placeholder:'0'});
@@ -1169,6 +1201,11 @@ async function _pslipSave(st,approve){
   if(st.problems&&st.problems.length){_pslipSay(st,st.problems.map(p=>p.message).join(' '),true);return;}
   if(approve&&_pslipAttFailed(st).unread){_pslipSay(st,'Attendance could not be read for every counted day, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
   if(approve&&st.ot&&st.ot.unread){_pslipSay(st,'Overtime could not be read for this period, so this cannot be approved yet. Recalculate to try again, or save it as a draft.',true);return;}
+  if(approve&&_pslipZeroBlocked(st)){_pslipPaint(st);_pslipSay(st,'This payslip pays PKR 0. Type why nothing is paid first.',true);return;}
+  if(approve&&st.emp.payType==='piecesimple'&&!st.spWarnAck){      // the soft warnings are shown again on the approval: one more press approves anyway
+    const w=pcoreSimpleWarnings(st.doc&&st.doc.pieceSimpleLines);
+    if(w.length){st.spWarnAck=true;_pslipPaint(st);_pslipSay(st,'Check before approving: '+w.map(q=>q.message).join(' ')+' Press Approve again to approve anyway.',true);return;}
+  }
   const expected=st.slip?(Number(st.slip.rev)||0):0;
   // the payslip's OWN cycle goes with it (B4: never the employee's current cycle's period), and an approval carries the figures that
   // are on the screen, so the writer can refuse when they are not what it works out now (A2)
@@ -1347,6 +1384,7 @@ async function pslipOpen(opts){
     await _pslipLoadPiece(st);                                    // Phase E
     await _pslipLoadNoPunch(st);
     if(st.closed||_pslipSeq!==st.seq)return false;
+    if(_pslipTypeChanged(st)){st.typeChanged=true;st.input=_pslipInputOf(null);_pslipRecompute(st);}     // the stored figures are for another pay type: show what the new type gives, say so
   }
   _pslipRender(st);
   return true;

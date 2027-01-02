@@ -4,6 +4,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useStore } from '@/data/provider'
 import { useExitsStore, type ExitRow } from '@/stores/exits'
+import { useEmployeesStore } from '@/stores/employees'
 import { useActor } from '@/stores/p6'
 import { useToast } from '@/composables'
 import * as X from '@/logic/exits'
@@ -15,6 +16,7 @@ import { whyOff } from '@/data/offReasons'
 
 const props = defineProps<{ row: ExitRow }>()
 const xs = useExitsStore()
+const emps = useEmployeesStore()
 const store = useStore()
 const who = useActor()
 const toast = useToast()
@@ -30,6 +32,10 @@ const offTip = computed(() => (editable.value ? whyOff({ role: !xs.canManage || 
 const payFrom = ref('')
 const other = ref('')
 const otherNote = ref('')
+/** simple piece pay: this person has no basic, so the pay for the unpaid days is typed (whole rupees) with what it covers */
+const byPiece = computed(() => (emps.byId(props.row.employeeId) as Record<string, any> | null)?.payType === 'piecesimple')
+const piecePay = ref('')
+const pieceNote = ref('')
 const msg = ref('')
 const err = ref('')
 const pv = ref<{ ok: boolean; message: string; settlement?: Record<string, any> } | null>(null)
@@ -42,9 +48,11 @@ function fromSaved() {
   payFrom.value = i.payFrom || ''
   other.value = i.otherDeduction ? String(i.otherDeduction) : ''
   otherNote.value = i.otherNote || ''
+  piecePay.value = i.piecePay === undefined ? '' : String(i.piecePay)
+  pieceNote.value = i.pieceNote || ''
   return true
 }
-const input = () => ({ payFrom: payFrom.value, otherDeduction: other.value, otherNote: otherNote.value })
+const input = () => ({ payFrom: payFrom.value, otherDeduction: other.value, otherNote: otherNote.value, ...(byPiece.value ? { piecePay: piecePay.value, pieceNote: pieceNote.value } : {}) })
 async function refresh() {
   const n = ++seq
   const r = await xs.preview(props.row._id, input())
@@ -62,7 +70,7 @@ onMounted(async () => {
   await loadSlips()
   await refresh()
 })
-watch([payFrom, other, otherNote], () => void refresh())
+watch([payFrom, other, otherNote, piecePay, pieceNote], () => void refresh())
 
 const conflicts = computed(() => (payFrom.value ? X.hexitSlipConflicts(slips.value, payFrom.value, props.row.lastWorkingDay) : []))
 /** the figures on screen: the live preview while it is valid, else what was saved */
@@ -72,7 +80,7 @@ const needReason = computed(() => Number(other.value) > 0 && otherNote.value.tri
 const dirty = computed(() => {
   const i = saved.value?.input
   if (!i) return true
-  return i.payFrom !== payFrom.value || Number(i.otherDeduction || 0) !== Math.round(Number(other.value) || 0) || (i.otherNote || '') !== otherNote.value.trim()
+  return i.payFrom !== payFrom.value || Number(i.otherDeduction || 0) !== Math.round(Number(other.value) || 0) || (i.otherNote || '') !== otherNote.value.trim() || (byPiece.value && (String(i.piecePay ?? '') !== String(piecePay.value).trim() || (i.pieceNote || '') !== pieceNote.value.trim()))
 })
 const valid = computed(() => !!pv.value?.ok && !conflicts.value.length && !needReason.value)
 const net = computed(() => Number(f.value?.net || 0))
@@ -123,9 +131,13 @@ const d = (v?: string) => (v ? fmtDate(v) : '-')
     <div class="kform" style="grid-template-columns: 1fr 1fr">
       <div class="kf"><label :for="'sp-' + row._id">First day not yet paid</label><input :id="'sp-' + row._id" v-model="payFrom" class="inp" type="date" :disabled="!editable" data-testid="settle-payfrom" /></div>
     </div>
+    <div v-if="byPiece" class="kform" style="grid-template-columns: 1fr 1fr" data-testid="settle-piece">
+      <div class="kf"><label :for="'pp-' + row._id">Piece pay for the unpaid days (PKR, 0 if none)</label><input :id="'pp-' + row._id" v-model="piecePay" class="inp" type="number" min="0" step="1" :disabled="!editable" data-testid="settle-piecepay" /></div>
+      <div class="kf"><label :for="'pn-' + row._id">What the piece pay is for (pieces cut and the price)</label><input :id="'pn-' + row._id" v-model="pieceNote" class="inp" maxlength="300" :disabled="!editable" data-testid="settle-piecenote" /></div>
+    </div>
     <div v-if="bad" class="bn amber" role="status" data-testid="settle-error"><span>{{ bad }}</span></div>
     <template v-if="f">
-      <div class="r" data-testid="settle-pending"><span>Pending salary<small class="muted" style="display: block">Days counted {{ d(f.payFrom) }} to {{ d(f.payTo) }}: <b data-testid="settle-days">{{ f.payableDays }}</b> days at {{ pkr(f.dailyRate) }} a day</small></span><span>{{ pkr(f.pendingSalary) }}</span></div>
+      <div class="r" data-testid="settle-pending"><span v-if="f.pieceSimple">Piece pay<small class="muted" style="display: block">Pieces cut up to {{ d(f.payTo) }}, typed by the preparer<template v-if="f.pieceSimple.note">: {{ f.pieceSimple.note }}</template></small></span><span v-else>Pending salary<small class="muted" style="display: block">Days counted {{ d(f.payFrom) }} to {{ d(f.payTo) }}: <b data-testid="settle-days">{{ f.payableDays }}</b> days at {{ pkr(f.dailyRate) }} a day</small></span><span>{{ pkr(f.pendingSalary) }}</span></div>
       <div class="r" data-testid="settle-gratuity"><span>Gratuity<small class="muted" style="display: block"><template v-if="f.gratuity?.amount > 0">{{ f.gratuity.years }} completed years, row for {{ f.gratuity.minYears }} years in the gratuity table: {{ f.gratuity.daysPerYear }} days of pay per year</template><template v-else>{{ f.gratuity?.note }}</template></small></span><span>{{ pkr(f.gratuity?.amount || 0) }}</span></div>
       <div class="r"><b>Total due to employee</b><b data-testid="settle-gross">{{ pkr(f.gross) }}</b></div>
       <p style="margin: 10px 0 4px"><b>Deductions, taken in this order</b></p>
