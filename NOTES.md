@@ -2334,3 +2334,6 @@
 - T2 DONE: qc-v1-off-vs-main has mutation checks for the bell, phCanQc, qcdAccess, isQCWorker, isPacking, _qcStockWriter, _qcAgain (permission-denied retry) and _qcSwitchOn (mint retry): each fails when its guard is removed.
 - tests/shopify-article-rollup.test.js no longer reads the remote ref origin/claude/fix-article-rollup (deleted branch killed a CI shard): the frozen original is tests/fixtures/shopify-article-rollup-unpaged.js (verbatim, commit 50edce5d).
 - Merged origin/main (v629) into the branch. Cache: CACHE_VERSION v648 (open branches claim v646, v647, v649).
+- Browser test (switch OFF, headless Chrome, emulators, rig tests/e2e-qc/screens-rig.js with QC_RIG_BASE_REF=origin/main): flow, 4 configs (360 touch / 1280, light / dark), same 13 views as main (Users, Team, QC Department + 4 tabs, Production Ops, QC Disposition, POs) and same old-PO count + close writes; halt sweep of 42 pages with the test login, 2 clicks each, 4 configs: no new console errors, no blank page, no overflow (one pre-existing error on main's store-dashboard). Script kept outside the repo.
+- Walks under rules v2 (candidate-final-v2.stripped.rules), enforced: checker 202/202, lost 30/30, packing 63/63, life 58/58, manager 75/75, receive 251/251; tests/e2e-qc 141/141.
+- tests/kit-users.test.js compares with authLoginDefs() (with the switch off this is main's USER_DEFS).
