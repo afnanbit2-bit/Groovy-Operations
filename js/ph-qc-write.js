@@ -42,7 +42,8 @@ const PHQC_BELL_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
 // Who the QC question "please close this short/over PO" rings: the same three plus the QC manager, who is the one that closes it. Nothing is written for this bell (it is drawn from po.qcAsk), so no database rule is involved.
 function _phQcwAskBelled(){   // the three above plus the QC manager(s) of the QC flow roster (js/qc-flow.js QCF_PEOPLE, role qc_manager): nobody is named here
   const out=PHQC_BELL_MANAGERS.slice();
-  if(typeof QCF_PEOPLE!=='undefined'&&QCF_PEOPLE)Object.keys(QCF_PEOPLE).forEach(function(u){const r=QCF_PEOPLE[u]&&QCF_PEOPLE[u].roles;if(Array.isArray(r)&&r.indexOf('qc_manager')>=0&&out.indexOf(u)<0)out.push(u);});
+  // With the QC switch off for that login the list is exactly the three above (the QC manager's login cannot act on the bell then).
+  if(typeof QCF_PEOPLE!=='undefined'&&QCF_PEOPLE&&typeof qcv1On==='function')Object.keys(QCF_PEOPLE).forEach(function(u){const r=QCF_PEOPLE[u]&&QCF_PEOPLE[u].roles;if(Array.isArray(r)&&r.indexOf('qc_manager')>=0&&out.indexOf(u)<0&&qcv1On(u)===true)out.push(u);});
   return out;
 }
 
