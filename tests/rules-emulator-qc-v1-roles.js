@@ -197,6 +197,24 @@ const B = (id, size, qty) => ({ id, size, qty });
   { const asU = stnRec.groups.filter(w => w.path.startsWith('stock_transfers/')).map(w => ({ g: w.g, op: w.op, path: w.path, data: rp(w.data, 'packing', 'umair') }));
     report('N5', 'umair', 'NEGATIVE: Fulfilment writes ONLY the stock_transfers document', [R, R, A], await replay('umair', stnRec, asU), 'the transfer document alone'); }
 
+  // qcteam is in NO rule of the three stock collections (release-package v2, helper isQcStn): a transfer, a box and a carton out are refused, packing's stay allowed
+  { const asQ = stnRec.groups.map(w => ({ g: w.g, op: w.op, path: w.path, data: rp(w.data, 'packing', 'qcteam') }));
+    report('N6', 'qcteam', 'NEGATIVE: the QC Team login books a transfer (same commits as P1, qcteam login)', [R, A, A], await replay('qcteam', stnRec, asQ), 'stock_transfers: isQcOps() && !isQcStn()'); }
+  { const asQ = stnRec.groups.filter(w => w.path.startsWith('stock_transfers/')).map(w => ({ g: w.g, op: w.op, path: w.path, data: rp(w.data, 'packing', 'qcteam') }));
+    report('N7', 'qcteam', 'NEGATIVE: the QC Team login writes ONLY the stock_transfers document', [R, A, A], await replay('qcteam', stnRec, asQ), 'the transfer document alone'); }
+  { const c = newCase(), q = c.dev('qcteam'), p = c.dev('packing'); await q.refresh();
+    await must(await lot(q, [B('522', 'S', 20)], stamp('haris', 'qcteam')), 'setup lot'); tick(); await q.refresh();
+    await must(await sortS(q, { passed: 10, bstock: 10 }, 'stitching', stamp('haris', 'qcteam')), 'setup sort'); tick(); await p.refresh();
+    c.begin(); const r = await must(await p.box(PO, 'S', 4, '__new__', { pin: stamp('basit', 'packing') }), 'packing box'); const rec = c.end();
+    report('B1', 'packing', 'put 4 B-stock pieces into a new carton (bstock_items, bstock_cartons, pos)', [A, A, A], await replay('packing', rec), J(r).slice(0, 60));
+    const asQ = rec.groups.map(w => ({ g: w.g, op: w.op, path: w.path, data: rp(w.data, 'packing', 'qcteam') }));
+    report('B1q', 'qcteam', 'NEGATIVE: the QC Team login boxes B-stock (same commits as B1, qcteam login)', [R, A, A], await replay('qcteam', rec, asQ), 'bstock_items / bstock_cartons: isQcOps() && !isQcStn()');
+    tick(); await p.refresh();
+    c.begin(); const r2 = await must(await p.cartonOut(rec.groups.find(w => w.path.startsWith('bstock_cartons/')).path.split('/')[1], { pin: stamp('basit', 'packing') }), 'packing carton out'); const rec2 = c.end();
+    report('B2', 'packing', 'carton out (bstock_cartons update)', [A, A, A], await replay('packing', rec2), J(r2).slice(0, 60));
+    const asQ2 = rec2.groups.map(w => ({ g: w.g, op: w.op, path: w.path, data: rp(w.data, 'packing', 'qcteam') }));
+    report('B2q', 'qcteam', 'NEGATIVE: the QC Team login sends a carton out (same commits as B2, qcteam login)', [R, A, A], await replay('qcteam', rec2, asQ2), 'bstock_cartons update'); }
+
   // ═══ Fulfilment counts (existing rule) ═══
   console.log('\nFulfilment');
   { const c = newCase(), q = c.dev('qcteam'), p = c.dev('packing'), u = c.dev('umair'); await q.refresh();

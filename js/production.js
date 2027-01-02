@@ -261,7 +261,7 @@ window.packBack=function(){_packSel=null;const m=_qcdMain('packing');if(m)m.inne
 // overwrite a colleague's receipt). A new-style (flow:2) PO is refused here.
 window.packRecord=async function(fbKey){
   if(_qcQaRefused())return;
-  if(_qcRoleRefused())return;
+  if(_qcRoleRefused(true))return;
   const opts=arguments[1]||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} (qc-pin); the Older POs screen passes it once it asks for the PIN
   {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
@@ -588,15 +588,19 @@ function _qcQaRefused(){if(!_qcQaView())return false;showToast('View only — th
 // record (qcdCan 'disposition-record': afnan, ammar, mustafa, faizan, haris; Haris is the one of them who is neither manager nor packing).
 // The screens draw their buttons with (isPacking || owner/manager); this is that test plus Haris, so no screen a person can use today loses a writer.
 // Everyone else (Sami csr_lead, other workers, viewers, store, fulfilment, designers, partners, signed-out) is refused with nothing written.
-function _qcStockWriter(){
+function _qcStockWriter(posOnly){
   // a station login whose QC flow switch is off (js/auth.js authStationOff) has no role here: the same test as isPacking()
   const r=typeof session!=='undefined'&&session?(session.role==='packing'&&typeof isPacking==='function'&&isPacking()!==true?'':session.role):'';
+  // the shared QC Team station login (role qc_station) has NO access to stock_transfers / bstock_items / bstock_cartons in the database rules (2 Jan 2027): refused here, nothing is attempted
+  if(posOnly!==true&&_qcIsQcStn())return false;   // packRecord (posOnly) writes only the PO: the rules keep that for qcteam
   if(r==='owner'||r==='manager'||r==='packing')return true;
   return typeof qcdCan==='function'&&qcdCan('disposition-record')===true;
 }
-function _qcRoleRefused(){
-  if(_qcStockWriter())return false;
-  showToast('Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.',true);return true;
+function _qcIsQcStn(){return typeof session!=='undefined'&&!!session&&typeof qcfHasRole==='function'&&qcfHasRole(session.u,'qc_station');}   // the QC Team station by role (js/qc-flow.js), not by name
+function _qcRoleMsg(){return _qcIsQcStn()?'The QC Team login cannot record this. Packing and B-Stock are saved on the Packing login or by the QC manager. Nothing was saved.':'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.';}
+function _qcRoleRefused(posOnly){
+  if(_qcStockWriter(posOnly))return false;
+  showToast(_qcRoleMsg(),true);return true;
 }
 // Everyone who can reach the page may record, except the view-only CSR role and the QA harness.
 function _qcCanRecord(){
@@ -1124,7 +1128,7 @@ window.bstockAssign=async function(fbKey,size,opts){
   const byRes=typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
   const RES=function(r){return byRes?r:undefined;};
   if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});
-  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.'});
+  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:_qcRoleMsg()});
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
   const qty=parseInt(document.getElementById(`bs-qty-${fbKey}-${size}`)?.value)||0;
   const cartonSel=document.getElementById(`bs-carton-${fbKey}-${size}`)?.value||'';
@@ -1219,7 +1223,7 @@ window.bstockTransferCarton=async function(cartonId,opts){
   const byRes=typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
   const RES=function(r){return byRes?r:undefined;};
   if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});
-  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.'});
+  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:_qcRoleMsg()});
   const bkey='cartonout:'+cartonId;
   if(_qcBusy[bkey])return RES({ok:false,code:'busy',error:'This save is already running.'});
   if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
