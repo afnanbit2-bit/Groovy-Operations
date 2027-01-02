@@ -1,10 +1,42 @@
 /* QC flow v1, Reports (manager, Operations Manager, owner): the page. All sums are in js/qc-v1-reports-core.js (qcrp*).
-   It reads nothing of its own: the POs and receiving records the QC pages already hold, filtered in memory by the period.
-   No Firestore call is made here. A part with no data behind it says "Not ready yet" and shows no number. */
+   The POs and receiving records are the ones the QC pages already hold, filtered in memory by the period. The claims and the hygiene week come from the loaders of their
+   own modules (qclaimdLoad in js/qc-claims-data.js, qchygRead in js/qc-v1-hygiene.js), found with a typeof check at draw time: no Firestore call is made in this file.
+   A source that is not in the running build gets one line saying so; a source that is there and empty gets words, never a zero that looks measured. */
 
 let _qcrpvDays=QCRP_PERIOD_DEFAULT;
 const QCRPV_TONE=Object.freeze({main:'var(--q-chart-2,#c2410c)',ink:'var(--q-chart-1,#1a1a1a)',alt:'var(--q-chart-4,#b45309)',rest:'var(--q-chart-3,#8a8a8a)',none:'var(--q-chart-5,#6b6b6b)'});
 let _qcrpvTip=null;
+const QCRPV_CLAIMS_MS=60000;
+let _qcrpvC={user:'',state:'',rows:[],error:'',at:0,busy:false,turn:0},_qcrpvPollT=0,_qcrpvPolls=0;
+// claims: one read of the claims record per minute at most, kept in memory; a change of period only filters it. state: none (no loader in this build) | loading | ok | error
+function _qcrpvClaims(){
+  const u=typeof _qcsUser==='function'?_qcsUser():'';
+  if(_qcrpvC.user!==u)_qcrpvC={user:u,state:'',rows:[],error:'',at:0,busy:false,turn:0};
+  const C=_qcrpvC;
+  if(typeof qclaimdLoad!=='function')return{state:'none',rows:[],error:''};
+  if(!C.busy&&(!C.state||Date.now()-C.at>=QCRPV_CLAIMS_MS)){
+    const turn=++C.turn;C.busy=true;if(!C.state)C.state='loading';
+    Promise.resolve().then(function(){return qclaimdLoad();}).then(function(rows){if(turn!==C.turn)return;C.rows=Array.isArray(rows)?rows:[];C.state='ok';C.error='';},
+      function(e){if(turn!==C.turn)return;C.state='error';C.error='The claims could not be read'+(e&&e.message?' ('+e.message+')':'')+'.';}).then(function(){
+      if(turn!==C.turn)return;C.busy=false;C.at=Date.now();   // an error is kept a minute too, so a repaint does not read again at once
+      if(typeof qcsHere==='function'&&qcsHere('rep'))qcsRepaint();
+    });
+  }
+  return{state:C.state,rows:C.rows,error:C.error};
+}
+// hygiene: qchygRead keeps its own minute and reads the policy and 7 days one document at a time. It repaints only its own screens, so this page polls while it loads.
+function _qcrpvHygiene(now){
+  if(typeof qchygRead!=='function'||typeof qchygWeekRows!=='function')return{state:'none',rows:[],error:'',holRead:true};
+  const P=qchygRead();
+  if(P.state==='loading'||P.busy||!P.state){
+    if(!_qcrpvPollT&&_qcrpvPolls<25)_qcrpvPollT=setTimeout(function(){_qcrpvPollT=0;_qcrpvPolls++;if(typeof qcsHere==='function'&&qcsHere('rep'))qcsRepaint();},600);
+    return{state:'loading',rows:[],error:'',holRead:true};
+  }
+  _qcrpvPolls=0;
+  if(P.state!=='ok'||!P.policy)return{state:'error',rows:[],error:P.error||'The hygiene check could not be read.',holRead:true};
+  return{state:'ok',rows:qchygWeekRows(P.today,P.recs,P.policy,now,P.hol),error:'',holRead:P.holRead!==false};
+}
+function _qcrpvRs(n){return'Rs '+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
 
 function _qcrpvSvg(tag,at){
   const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -72,9 +104,10 @@ function _qcrpvWho(host,B){
   c.appendChild(qcsEl('div','qcs-lbl','By article'));
   c.appendChild(_qcrpvList('Article',B.article,f,B.days,'ink',null,'pieces','defects recorded'));
   c.appendChild(qcsEl('div','qcs-lbl','By vendor'));
-  c.appendChild(_qcrpvList('Vendor',B.vendor.groups,B.vendor.groups.length?f:0,B.days,'alt',null,'pieces','defects on a PO with a named vendor'));
-  const v=B.vendor;
-  c.appendChild(qcsEl('p','qcs-ro','The vendor is the PO\'s vendor, not the vendor of each fault. '+(v.multiPos?_qcrpvPl(v.multiPos,'PO has','POs have')+' more than one vendor and count under each, so the lines add up to more than the total. ':'')+
+  const vg=B.vendor.groups.map(function(g){return{label:g.label+(g.rowQty>0&&g.poQty>0?' (part PO vendor)':g.poQty>0?' (PO vendor)':''),qty:g.qty};});
+  c.appendChild(_qcrpvList('Vendor',vg,vg.length?f:0,B.days,'alt',null,'pieces','defects on a PO with a named vendor'));
+  const v=B.vendor,named=v.groups.some(function(g){return g.rowQty>0;});
+  c.appendChild(qcsEl('p','qcs-ro',(named?'A line with no mark is the vendor written when the fault was found. "PO vendor" is the PO\'s vendor, used where none was written. ':'The vendor is the PO\'s vendor, not the vendor of each fault. ')+(v.multiPos?_qcrpvPl(v.multiPos,'PO has','POs have')+' more than one vendor and count under each, so the lines add up to more than the total. ':'')+
     (v.noVendor?_qcrpvPl(v.noVendor,'piece is','pieces are')+' on POs with no outside vendor and not in this list.':'')));
   host.appendChild(c);
 }
@@ -97,15 +130,64 @@ function _qcrpvShorts(host,B){
   if(s.length>20)c.appendChild(qcsEl('p','qcs-ro','And '+(s.length-20)+' more, older ones.'));
   host.appendChild(c);
 }
-function _qcrpvScore(host,B){
+function _qcrpvScore(host,B,cs){
   const c=qcsCard({title:'Vendor scorecard',desc:'Checked is the pieces QC sorted in the last '+B.days+' days on POs naming the vendor. A rate needs at least '+QCRP_RATE_MIN+' checked pieces.'});
-  c.appendChild(qcsTable([{k:'v',label:'Vendor'},{k:'p',label:'POs',num:true},{k:'c',label:'Checked',num:true},{k:'d',label:'Defects',num:true},{k:'r',label:'Rate',num:true},{k:'s',label:'Short counts',num:true}],
-    B.scorecard.map(function(x){return{v:x.vendor,p:String(x.pos),c:String(x.checked),d:String(x.defects),r:x.rate===null?'too few checked':(Math.round(x.rate*1000)/10)+'%',s:String(x.shorts)};}),
-    {empty:'No PO with a named vendor was sorted or closed short in the last '+B.days+' days.'}));
-  c.appendChild(qcsEl('p','qcs-ro','Claims open: not ready yet, no claim is recorded anywhere. One PO with two vendors counts under each.'));
+  const withC=!!B.claims;
+  const cols=[{k:'v',label:'Vendor (PO)'},{k:'p',label:'POs',num:true},{k:'c',label:'Checked',num:true},{k:'d',label:'Defects',num:true},{k:'r',label:'Rate',num:true},{k:'s',label:'Short counts',num:true}];
+  if(withC)cols.push({k:'o',label:'Claims open',num:true});
+  c.appendChild(qcsTable(cols,B.scorecard.map(function(x){
+    const r={v:x.vendor,p:String(x.pos),c:String(x.checked),d:String(x.defects),r:x.rate===null?'too few checked':(Math.round(x.rate*1000)/10)+'%',s:String(x.shorts)};
+    if(withC)r.o=String(x.claimsOpen);
+    return r;}),{empty:'No PO with a named vendor was sorted or closed short in the last '+B.days+' days.'}));
+  if(!withC)c.appendChild(qcsEl('p','qcs-ro',cs.state==='none'?'Claims open is not shown: the claims record is not in this version of the app yet.':cs.state==='error'?'Claims open is not shown: the claims could not be read.':'Claims open is shown when the claims have been read.'));
+  c.appendChild(qcsEl('p','qcs-ro','One PO with two vendors counts under each. Claims open counts every claim still standing against the vendor, whatever its date.'));
   host.appendChild(c);
 }
-function _qcrpvNot(host,title,why){host.appendChild(qcsCard({title:title,body:qcsNotReady('No figure to show','Not ready yet: '+why)}));}
+function _qcrpvNote(host,title,text,retry){
+  const c=qcsCard({title:title});
+  c.appendChild(qcsEl('p','qcs-ro',text));
+  if(retry)c.appendChild(qcsBtn('Try again',{kind:'outline',on:retry}));
+  host.appendChild(c);
+}
+function _qcrpvClaimsCard(host,B,cs){
+  const title='Claims against vendors';
+  if(cs.state==='none')return _qcrpvNote(host,title,'The claims record is not in this version of the app yet, so no claim figure is shown.');
+  if(cs.state==='loading'||!cs.state)return _qcrpvNote(host,title,'Reading the claims.');
+  if(cs.state==='error')return _qcrpvNote(host,title,cs.error,function(){_qcrpvC.at=0;_qcrpvC.state='';qcsRepaint(true);});
+  const X=B.claims,c=qcsCard({title:title,desc:'Claims sent to an owner in the last '+B.days+' days. Asked is what QC claimed, deducted is what was taken off the bills, open is still waiting.'});
+  if(!X.records){
+    c.appendChild(qcsEmpty('No claims','No claim was sent to an owner in the last '+B.days+' days.'));
+  }else{
+    const m=X.money,cols=[{k:'v',label:'Vendor'},{k:'n',label:'Claims',num:true},{k:'a',label:'Pieces asked',num:true},{k:'d',label:'Deducted',num:true},{k:'o',label:'Open',num:true}];
+    if(m)cols.push({k:'ra',label:'Rs asked',num:true},{k:'rd',label:'Rs deducted',num:true},{k:'ro',label:'Rs open',num:true});
+    const line=function(e,name){
+      const r={v:name,n:String(e.claims),a:String(e.asked),d:String(e.deducted),o:String(e.open)};
+      if(m){r.ra=_qcrpvRs(e.askedMoney);r.rd=_qcrpvRs(e.deductedMoney);r.ro=_qcrpvRs(e.openMoney);}
+      return r;
+    };
+    c.appendChild(qcsTable(cols,X.vendors.map(function(e){return line(e,e.vendor);}).concat(X.vendors.length>1?[line(X.totals,'All vendors')]:[])));
+    c.appendChild(qcsEl('p','qcs-ro','Pieces are the pieces on the claims. '+(X.totals.rejected?_qcrpvPl(X.totals.rejected,'piece was','pieces were')+' asked and rejected, and counted in none of deducted or open. ':'')+
+      (m?(X.totals.unpriced?_qcrpvPl(X.totals.unpriced,'claim has','claims have')+' no rate yet and is not in the Rs figures. ':''):'Rupee amounts are shown to the owners only. ')));
+  }
+  if(X.drafts)c.appendChild(qcsEl('p','qcs-ro',_qcrpvPl(X.drafts,'draft claim is','draft claims are')+' not sent yet and not counted.'));
+  host.appendChild(c);
+}
+function _qcrpvHygCard(host,B,hs){
+  const title='Hygiene, this week';
+  if(hs.state==='none')return _qcrpvNote(host,title,'The hygiene check is not in this version of the app yet, so no hygiene figure is shown.');
+  if(hs.state==='loading')return _qcrpvNote(host,title,'Reading the hygiene check.');
+  if(hs.state==='error')return _qcrpvNote(host,title,hs.error);
+  const H=B.hygiene,c=qcsCard({title:title,desc:'The QC manager\'s daily room check, the last 7 days. Sundays and public holidays are not counted.'});
+  if(!H.counted){
+    c.appendChild(qcsEmpty(H.due?'Today\'s check is due':'No check was due','No working day in the last 7 days has a finished or missed check yet.'));
+  }else{
+    c.appendChild(qcsTiles([{label:'Days done',n:H.done+' of '+H.counted},{label:'Missed',n:String(H.missed),kind:H.missed?'warn':''},{label:'Late',n:String(H.late),kind:H.late?'warn':''},{label:'Items not ok',n:String(H.itemsNotOk),kind:H.itemsNotOk?'warn':''}]));
+    c.appendChild(qcsEl('p','qcs-sum',H.text));
+    if(H.due)c.appendChild(qcsEl('p','qcs-ro','Today\'s check is not due yet and is not counted.'));
+  }
+  if(!hs.holRead)c.appendChild(qcsEl('p','qcs-ro','Public holidays could not be read, so a holiday may show here as a missed day.'));
+  host.appendChild(c);
+}
 function _qcrpvSummary(host,B){
   const c=qcsCard({title:'Weekly defect summary, preview',desc:'What the weekly note would say, from the last 7 days and real numbers only.'});
   c.appendChild(qcsEl('p','qcs-sum',B.summary));
@@ -122,14 +204,12 @@ function _qcrpvReports(host){
   const d=typeof _qcsReadState==='function'?_qcsReadState():{state:'loading',error:''};
   if(!qcsDataGate(host,d))return;
   if(d.p.truncated||d.rc.truncated)host.appendChild(qcsAlert('warn','Not complete','The list of POs or receiving records was cut at its limit, so older figures may be missing.'));
-  const B=qcrpBuild(d.p.rows,d.rc.rows,_qcsNow(),_qcrpvDays,{labels:QCS_FAULT_LABELS,causes:typeof QCD_CLOSE_CAUSE_LABELS!=='undefined'?QCD_CLOSE_CAUSE_LABELS:{}});
+  const now=_qcsNow(),cs=_qcrpvClaims(),hs=_qcrpvHygiene(now);
+  const B=qcrpBuild(d.p.rows,d.rc.rows,now,_qcrpvDays,{labels:QCS_FAULT_LABELS,causes:typeof QCD_CLOSE_CAUSE_LABELS!=='undefined'?QCD_CLOSE_CAUSE_LABELS:{},
+    claims:cs.state==='ok'?cs.rows:undefined,showMoney:u==='owner',hygieneRows:hs.state==='ok'?hs.rows:undefined});
   if(B.skipped)host.appendChild(qcsAlert('warn',_qcrpvPl(B.skipped,'row','rows')+' not counted','A sort row had no readable time or number and was left out, not guessed.'));
   const stack=qcsEl('div','qcs-rbox');
-  _qcrpvFault(stack,B);_qcrpvWho(stack,B);_qcrpvRework(stack,B);_qcrpvShorts(stack,B);_qcrpvScore(stack,B);
-  _qcrpvNot(stack,'Complaints on QC-passed pieces','no complaint is recorded anywhere yet, and sales are not joined to QC, so no rate per 1,000 can be worked out.');
-  _qcrpvNot(stack,'Claims this month','no claim, amount asked or amount deducted is recorded yet.');
-  _qcrpvNot(stack,'Hygiene, this week','the daily hygiene check is not recorded anywhere yet.');
-  _qcrpvNot(stack,'PIN log','the PIN log is kept on the server and this page cannot read it.');
+  _qcrpvFault(stack,B);_qcrpvWho(stack,B);_qcrpvRework(stack,B);_qcrpvShorts(stack,B);_qcrpvScore(stack,B,cs);_qcrpvClaimsCard(stack,B,cs);_qcrpvHygCard(stack,B,hs);
   _qcrpvSummary(stack,B);
   host.appendChild(stack);
 }

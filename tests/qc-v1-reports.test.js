@@ -110,11 +110,61 @@ module.exports=async function(){
   eq('rows',b30.scorecard.map(x=>[x.vendor,x.pos,x.checked,x.defects,x.rate,x.shorts]),[['Print A',2,50,20,0.4,1],['Embroid B',1,16,6,null,0]]);
   eq('no claims column: only the columns with data',Object.keys(b30.scorecard[0]).sort(),['checked','defects','pos','rate','shorts','vendor']);
 
+  s.section('the vendor named when the fault was found (falls back to the PO vendor)');
+  // PO-11 (Print A). Three rows name "Stitch Co": 2+2+2 = 6 pieces (one spelled in lower case: the same vendor). Three rows name none: 1+1+1 = 3, counted under the PO vendor Print A. Total 9, 6 sort records.
+  const VR=[po('PO-11','G11','Vend',[PA],[row('N1','N1','rafu',2,ago(1),{fault:'stitching',vendorName:'Stitch Co'}),row('N2','N2','rafu',2,ago(1),{fault:'stitching',vendorName:'stitch co'}),row('N3','N3','bstock',2,ago(1),{fault:'stitching',vendorName:' Stitch Co '}),
+    row('B1','B1','rafu',1,ago(1),{fault:'stitching'}),row('B2','B2','rafu',1,ago(1),{fault:'stitching'}),row('B3','B3','rafu',1,ago(1),{fault:'stitching'})])];
+  app.ctx.__vr=VR;
+  const vr=R('(function(){const r=qcrpInPeriod(qcrpRows(__vr).rows,'+NOW+',7);return qcrpByVendor(r,__vr);})()');
+  eq('named rows count under their vendor alone (case and spaces ignored); bare rows under the PO vendor',vr.groups.map(g=>[g.label,g.qty,g.rowQty,g.poQty]),[['Stitch Co',6,6,0],['Print A',3,0,3]]);
+  eq('weekly summary names the row vendor without the PO-vendor tag, and the repeat',R('qcrpSummary(__vr,'+NOW+',__lab)'),'9 pieces found in 6 sort records in the last 7 days. Top fault: Stitching, 9 pieces. Top vendor: Stitch Co, 6 pieces. Repeat: Stitching 6 times on PO-11.');
+  eq('a named row that was undone nets to nothing: no vendor line for it',R('(function(){const p=[{id:"PO-12",flow:2,code:"G",name:"n",jobs:[],qcDispositions:[{id:"X",dispId:"X",kind:"rafu",size:"M",qty:5,ts:"'+ago(1)+'",fault:"shade",vendorName:"Gone Co"},{id:"QCV-X",dispId:"X",kind:"rafu",size:"M",qty:-5,ts:"'+ago(0.5)+'",voidOf:"X"}]}];return qcrpByVendor(qcrpInPeriod(qcrpRows(p).rows,'+NOW+',7),p);})()'),{groups:[],noVendor:0,multiPos:0});
+  eq('records with no vendor field anywhere (every row of the fixture): vendor lines are all PO vendor',b30.vendor.groups.every(g=>g.rowQty===0&&g.poQty===g.qty),true);
+
+  s.section('claims against vendors (shapes of js/qc-claims-core.js and qc_claim_money)');
+  // Copied from the claims branch: the QC-side claim has no money keys; an owner's read merges rate, adjAmount, deducted (qclaimdMerge). Period 30 days, so CL-6 (40 days old) is only in the 90 day view.
+  const cl=(id,vn,pieces,status,ago_,o)=>Object.assign({id:id,poId:'PO-1',vendorId:vn?'v-'+vn.toLowerCase().replace(/\W/g,''):null,vendorName:vn,job:'printing',items:[{size:'M',pieces:pieces,fault:'stitching',srcEntryId:'E-'+id}],pieces:pieces,status:status,proofRef:'',openedBy:'shahmeer',openedAt:NOW-ago_*DAY,rev:1},o||{});
+  const CLAIMS=[cl('CL-1','Print A',10,'deducted',5,{rate:20,amount:200,deducted:200}),cl('CL-2','Print A',6,'waiting',3,{rate:20,amount:120,adjAmount:100,adjReason:'agreed'}),cl('CL-3','Print A',4,'rejected',2,{rate:20,amount:80}),
+    cl('CL-4','Embroid B',8,'unlinked',1),cl('CL-5','Embroid B',5,'draft',1),cl('CL-6','Print A',7,'next_bill',40,{rate:10,amount:70}),cl('CL-7','',3,'waiting',2,{rate:30,amount:90}),
+    cl('CL-8','Embroid B',2,'closed',2),cl('CL-9','Embroid B',9,'waiting',20,{rate:15,amount:135})];
+  app.ctx.__cl=CLAIMS;
+  const CQ=(d,m)=>R('qcrpClaims(__cl,'+NOW+','+d+','+m+')');
+  const c30=CQ(30,true);
+  // Print A: CL-1 10 deducted, CL-2 6 open, CL-3 4 rejected -> asked 20. Rs asked 200+100+80=380, deducted 200, open 100 (CL-2 own figure 100, not 6 x 20).
+  // Embroid B: CL-4 8 unlinked (no rate) + CL-9 9 waiting -> asked 17, open 17, Rs asked 135, open 135, one unpriced. Vendor not linked: CL-7 3 waiting, Rs 90.
+  eq('vendors, largest first (CL-5 draft and CL-8 voided are out; CL-6 is 40 days old)',c30.vendors.map(v=>[v.vendor,v.claims,v.asked,v.deducted,v.open,v.rejected]),[['Print A',3,20,10,6,4],['Embroid B',2,17,0,17,0],['Vendor not linked',1,3,0,3,0]]);
+  eq('rupees for an owner: asked, deducted, open, and the unpriced claim named',c30.vendors.map(v=>[v.askedMoney,v.deductedMoney,v.openMoney,v.unpriced]),[[380,200,100,0],[135,0,135,1],[90,0,90,0]]);
+  eq('totals: 6 claims, 40 pieces asked = 10 deducted + 26 open + 4 rejected; Rs 605, 200, 325',[c30.totals.claims,c30.totals.asked,c30.totals.deducted,c30.totals.open,c30.totals.rejected,c30.totals.askedMoney,c30.totals.deductedMoney,c30.totals.openMoney,c30.totals.unpriced,c30.drafts,c30.voided],[6,40,10,26,4,605,200,325,1,1,1]);
+  s.ok('asked = deducted + open + rejected, for every vendor',c30.vendors.every(v=>v.asked===v.deducted+v.open+v.rejected));
+  const cn=CQ(30,false);
+  eq('not an owner: the same pieces, and no rupee figure at all (even though the rows carry a rate)',[cn.money,cn.totals.asked,cn.totals.deducted,cn.totals.open,cn.totals.askedMoney,cn.totals.deductedMoney,cn.totals.openMoney,cn.totals.unpriced],[false,40,10,26,0,0,0,0]);
+  const c90=CQ(90,true);
+  eq('90 days adds CL-6 to Print A (7 pieces open, Rs 70): 4 claims, 27 asked, 13 open, Rs 450 asked, 170 open',c90.vendors.filter(v=>v.vendor==='Print A').map(v=>[v.claims,v.asked,v.open,v.askedMoney,v.openMoney])[0],[4,27,13,450,170]);
+  eq('7 days: CL-9 (20 days) drops out; CL-1 (5 days), CL-2, CL-3, CL-4, CL-7 stay',CQ(7,true).totals.claims,5);
+  eq('no claims read: empty, zero records (words on the page, not zeros)',R('qcrpClaims([],'+NOW+',30,true).records'),0);
+  eq('a claim with no time or no id is not counted, never guessed',R('qcrpClaims([{id:"CL-1",status:"waiting",pieces:3},{status:"waiting",openedAt:'+NOW+',pieces:3}],'+NOW+',30,true).records'),0);
+  eq('claims still standing per vendor, all time (CL-2 and CL-6 Print A; CL-4 and CL-9 Embroid B; the unnamed one and the draft are not listed)',R('qcrpClaimsOpenMap(__cl)'),{'print a':2,'embroid b':2});
+  eq('the scorecard gets a Claims open figure only when claims were read',[R('qcrpScorecard([{poId:"PO-1",kind:"passed",qty:40,ms:1},{poId:"PO-1",kind:"rafu",qty:2,ms:1}],__pos,[],{"print a":2})[0].claimsOpen'),R('"claimsOpen" in qcrpScorecard([{poId:"PO-1",kind:"passed",qty:40,ms:1}],__pos,[])[0]')],[2,false]);
+  eq('qcrpBuild without claims: none; with claims: the same as qcrpClaims',[R('qcrpBuild(__pos,__rc,'+NOW+',30,{}).claims'),R('qcrpBuild(__pos,__rc,'+NOW+',30,{claims:__cl,showMoney:true}).claims.totals.asked')],[null,40]);
+
+  s.section('hygiene, this week (rows of qchygWeekRows in js/qc-v1-hygiene.js)');
+  // Mon 28 done, Tue 29 late, Wed 30 missed, Thu 31 done with one item not ok, Fri 1 Jan done, Sat 2 Jan due (today, not late yet): 4 of 5 done, 1 missed, 1 late, 1 item not ok. The due day is in no total.
+  const HY=[{day:'2026-12-28',text:'Mon 28 Dec',st:'done',time:'09:10',notOk:[]},{day:'2026-12-29',text:'Tue 29 Dec',st:'late',time:'10:40',notOk:[]},{day:'2026-12-30',text:'Wed 30 Dec',st:'missed',time:'',notOk:[]},
+    {day:'2026-12-31',text:'Thu 31 Dec',st:'done',time:'09:00',notOk:['Dust covers on stored stock']},{day:'2027-01-01',text:'Fri 1 Jan',st:'done',time:'09:30',notOk:[]},{day:'2027-01-02',text:'Sat 2 Jan',st:'due',time:'',notOk:[]}];
+  app.ctx.__hy=HY;
+  const H=R('qcrpHygiene(__hy)');
+  eq('counts',[H.counted,H.done,H.missed,H.late,H.due,H.itemsNotOk],[5,4,1,1,1,1]);
+  eq('the line, in words',H.text,'4 of 5 days done, 1 missed (Wed 30 Dec), 1 late. Items not ok: Dust covers on stored stock (Thu 31 Dec).');
+  eq('no row yet (before the launch day, a holiday week): nothing counted, no text, so the page says words',R('(function(){const h=qcrpHygiene([]);return[h.counted,h.text,h.done];})()'),[0,'',0]);
+  eq('only a due day: nothing counted yet',R('qcrpHygiene([{day:"d",text:"Mon",st:"due",notOk:[]}]).counted'),0);
+  eq('a week with nothing not ok says so',R('qcrpHygiene([{day:"d",text:"Mon 4 Jan",st:"done",notOk:[]}]).text'),'1 of 1 day done, 0 missed, 0 late. No item was marked not ok.');
+  eq('rows that are not working days (rest, before, off) are ignored, never counted as missed',R('qcrpHygiene([{day:"d",st:"rest"},{day:"e",st:"before"},{day:"f",st:"off"},null]).counted'),0);
+
   s.section('repeats and the weekly summary');
   const rep=[po('PO-7','G7','Rep',[],[row('A-rafu','A','rafu',1,ago(1),{fault:'print'}),row('B-rafu','B','rafu',1,ago(1),{fault:'print'}),row('C-rafu','C','rafu',1,ago(1),{fault:'print'}),row('D-rafu','D','rafu',4,ago(1),{fault:'shade'})])];
   app.ctx.__rep=rep;
   eq('the same fault three times on one PO is a repeat (entries, not pieces)',R('qcrpRepeats(qcrpInPeriod(qcrpRows(__rep).rows,'+NOW+',7))'),[{poId:'PO-7',fault:'print',times:3}]);
-  eq('7 day summary is real numbers only',b30.summary,'21 pieces found in 6 sort records in the last 7 days. Top fault: Stitching, 10 pieces. Most pieces on a PO of: Print A, 20 pieces (the vendor of the PO, not of the fault).');
+  eq('7 day summary is real numbers only',b30.summary,'21 pieces found in 6 sort records in the last 7 days. Top fault: Stitching, 10 pieces. Top vendor: Print A, 20 pieces (PO vendor).');
   eq('"Not recorded" is never the top fault',R('qcrpSummary([{id:"PO-4",flow:2,code:"G4",name:"x",qcDispositions:[1,2,3,4,5,6].map(function(n){return{id:"k"+n,dispId:"k"+n,kind:"rafu",size:"M",qty:2,ts:"'+ago(1)+'"};})}],'+NOW+',{})'),'12 pieces found in 6 sort records in the last 7 days.');
   eq('nothing in 7 days: words',R('qcrpSummary([],'+NOW+',{})'),'No defects were recorded in the last 7 days.');
   eq('a few records: counts, no ranking',R('qcrpSummary([{id:"PO-4",flow:2,code:"G4",name:"x",qcDispositions:[{id:"k",dispId:"k",kind:"rafu",size:"M",qty:2,ts:"'+ago(1)+'",fault:"shade"}]}],'+NOW+',{})'),'2 pieces found in 1 sort record in the last 7 days. Too few records to rank faults or vendors.');
@@ -165,15 +215,64 @@ module.exports=async function(){
     s.ok('a table with the same numbers is there for a screen reader',manager.cls('qcs-sr').length===manager.cls('qcs-chart').length&&manager.cls('qcs-chart').length===3);
     s.ok('the vendor note is said plainly',/vendor is the PO's vendor, not the vendor of each fault/.test(t.replace(/\u2019/g,"'")));
     s.ok('short counts closed table',/Cutting miscount/.test(t)&&/Cut sheet said 120, 117 bundled/.test(t));
-    s.ok('scorecard without a claims column; says claims are not ready',/Vendor scorecard/.test(t)&&/Claims open: not ready yet/.test(t)&&!/Claims open</.test(t));
-    ['Complaints on QC-passed pieces','Claims this month','Hygiene, this week','PIN log'].forEach(x=>s.ok('not ready, no number: '+x,t.indexOf(x)>-1));
-    s.ok('four cards say Not ready yet with a reason',(t.match(/Not ready yet: /g)||[]).length===4);
+    s.ok('scorecard without a claims column while there is no claims record, and it says so in one line',/Vendor scorecard/.test(t)&&/Claims open is not shown: the claims record is not in this version of the app yet/.test(t)&&!/Claims open</.test(t.replace(/Claims open is not shown/,'')));
+    s.ok('no Not ready box is left, and complaints and the PIN log are not on the page',!/Not ready yet/.test(t)&&!/Complaints on QC-passed/.test(t)&&!/PIN log/.test(t));
+    s.ok('claims and hygiene: one honest line each while their record is not in the build, no number',/Claims against vendors/.test(t)&&/claims record is not in this version of the app yet, so no claim figure is shown/.test(t)&&/Hygiene, this week/.test(t)&&/hygiene check is not in this version of the app yet, so no hygiene figure is shown/.test(t));
     s.ok('weekly summary is text with no send button',/Weekly defect summary, preview/.test(t)&&/Preview only. Nothing is sent/.test(t)&&manager.btns('Send to production').length===0);
     s.ok('no number for a never-recorded thing: no per 1,000 figure',!/per 1,000\s*\d/i.test(t));
     manager.press('Last 7 days');
     s.ok('a period press redraws in memory: 7 days, total 21',manager.R('_qcrpvDays')===7&&/in the last 7 days/.test(manager.text()));
     manager.press('Last 90 days');
     s.ok('90 days: stitching bar 24',manager.dom.all(manager.dom.body,n=>/^text$/i.test(n.tagName)).map(n=>n.textContent)[0]==='24');
+  }
+
+  s.section('the page with the claims and the hygiene records (their loaders stand in, with the shapes above)');
+  {
+    const tick=async()=>{for(let i=0;i<6;i++)await Promise.resolve();};
+    const withSrc=(user,loaders)=>{
+      const a=load(user,{});
+      vm.runInContext(core,a.ctx,{filename:'core'});
+      a.ctx.__CL=CLAIMS;a.ctx.__HY=HY;a.ctx.__reads=0;
+      if(loaders.claims)a.ctx.qclaimdLoad=function(){a.ctx.__reads++;return loaders.claims==='fail'?Promise.reject(new Error('offline')):Promise.resolve(a.ctx.__CL);};
+      if(loaders.hyg){
+        a.ctx.qchygWeekRows=function(){return a.ctx.__HY;};
+        a.ctx.qchygRead=function(){return loaders.hyg==='ok'?{state:'ok',busy:false,policy:{on:true},today:'2027-01-02',recs:{},hol:[],holRead:loaders.hol!==false}:loaders.hyg==='loading'?{state:'loading',busy:true}:{state:'error',busy:false,error:'The hygiene check could not be read (x).'};};
+      }
+      vm.runInContext(viewSrc,a.ctx,{filename:'view'});
+      a.ctx.__st=okState(fixture(),RECON());
+      a.R("_qcsReadState=function(){return __st;}");
+      a.open();a.R("qcsGo('rep')");
+      return a;
+    };
+    const o=withSrc('ammar',{claims:true,hyg:'ok'});
+    let t=o.text();
+    s.ok('owner, before the claims arrive: one line "Reading the claims", no figure',/Reading the claims/.test(t)&&!/All vendors/.test(t));
+    await tick();t=o.text();
+    s.ok('owner, claims read once for the page (one read, not one per draw)',o.R('__reads')===1);
+    s.ok('owner sees the claims card with the Rs columns',/Claims against vendors/.test(t)&&/Rs asked/.test(t)&&/Rs deducted/.test(t)&&/Rs open/.test(t));
+    const rowTxt=(a,name)=>a.dom.all(a.dom.body,n=>/^tr$/i.test(n.tagName)).map(n=>n.textContent.replace(/\s+/g,' ').trim()).find(x=>x.indexOf(name)===0);
+    const cr=(a,v)=>a.dom.all(a.dom.body,n=>/^tr$/i.test(n.tagName)).map(n=>[].slice.call(n.childNodes||[]).map(c=>c.textContent.trim()).join('|')).find(x=>x.indexOf(v+'|')===0&&/\|Rs |\|\d+\|\d+\|\d+\|\d+$/.test(x)&&x.split('|').length>=5&&!/PO vendor/.test(x));
+    eq('owner: Print A row = claims 3, asked 20, deducted 10, open 6, Rs 380, 200, 100',cr(o,'Print A'),'Print A|3|20|10|6|Rs 380|Rs 200|Rs 100');
+    eq('owner: Embroid B row = 2, 17, 0, 17, Rs 135, 0, 135',cr(o,'Embroid B'),'Embroid B|2|17|0|17|Rs 135|Rs 0|Rs 135');
+    eq('owner: All vendors row = 6, 40, 10, 26, Rs 605, 200, 325',cr(o,'All vendors'),'All vendors|6|40|10|26|Rs 605|Rs 200|Rs 325');
+    s.ok('owner: the All vendors line has 40 asked, 10 deducted, 26 open, Rs 605, Rs 200, Rs 325',/All vendors/.test(t)&&/Rs 605/.test(t)&&/Rs 325/.test(t));
+    s.ok('owner: the unpriced claim and the draft are named in words',/1 claim has no rate yet and is not in the Rs figures/.test(t)&&/1 draft claim is not sent yet/.test(t)&&/4 pieces were asked and rejected/.test(t));
+    s.ok('owner: the scorecard gets its Claims open column',/Claims open/.test(t)&&!/Claims open is not shown/.test(t));
+    o.press('Last 90 days');eq('a period press filters in memory, no second read; 90 days: Print A has 4 claims, 27 asked, Rs 450 asked',[o.R('__reads'),cr(o,'Print A')],[1,'Print A|4|27|10|13|Rs 450|Rs 200|Rs 170']);
+    const m=withSrc('mustafa',{claims:true,hyg:'ok'});await tick();const mt=m.text();
+    s.ok('operations manager: pieces yes, no rupee figure anywhere on the page, and the reason is said',/Claims against vendors/.test(mt)&&/All vendors/.test(mt)&&!/Rs \d/.test(mt)&&/Rupee amounts are shown to the owners only/.test(mt));
+    const f=withSrc('ammar',{claims:'fail',hyg:'ok'});await tick();
+    s.ok('a failed claims read is said in one line with Try again, and no number',/The claims could not be read \(offline\)/.test(f.text())&&f.btns('Try again').length===1&&!/All vendors/.test(f.text())&&/Claims open is not shown: the claims could not be read/.test(f.text()));
+    const e=withSrc('ammar',{claims:true,hyg:'ok'});e.ctx.__CL=[];await tick();
+    s.ok('claims read and none in the period: words, not zeros',/No claim was sent to an owner in the last 30 days/.test(e.text())&&!/All vendors/.test(e.text()));
+    const h=o.text();
+    s.ok('hygiene: 4 of 5 days, missed, late, items not ok and the line in words',/Hygiene, this week/.test(h)&&/4 of 5 days done, 1 missed \(Wed 30 Dec\), 1 late\. Items not ok: Dust covers on stored stock \(Thu 31 Dec\)\./.test(h)&&/Days done/.test(h)&&/Today's check is not due yet/.test(h));
+    const hl=withSrc('ammar',{claims:true,hyg:'loading'});s.ok('hygiene still reading: one line, no figure',/Reading the hygiene check/.test(hl.text())&&!/Days done/.test(hl.text()));
+    const he=withSrc('ammar',{claims:true,hyg:'error'});s.ok('hygiene error: said in one line',/The hygiene check could not be read \(x\)/.test(he.text()));
+    const hn=withSrc('ammar',{claims:true,hyg:'ok',hol:false});s.ok('holidays not read: said',/Public holidays could not be read/.test(hn.text()));
+    const n=withSrc('ammar',{claims:true,hyg:'ok'});n.ctx.__HY=[];n.R("qcsRepaint(true)");
+    s.ok('no working day yet: words, not 0 of 0',/No check was due/.test(n.text())&&!/0 of 0/.test(n.text()));
+    s.ok('the page shows no Not ready box with the records in',!/Not ready yet/.test(t));
   }
   s.section('tooltip');
   {

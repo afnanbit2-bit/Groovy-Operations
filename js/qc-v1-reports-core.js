@@ -14,6 +14,12 @@ const QCRP_DEFECT_KINDS=Object.freeze(['rafu','washing','alteration','bstock']);
 const QCRP_CHECKED_KINDS=Object.freeze(['passed','rafu','washing','alteration','bstock']);
 const QCRP_REWORK_OUT=Object.freeze(['rafu','washing','alteration']);
 const QCRP_REWORK_IN=Object.freeze(['rework_to_barcode','rework_to_bstock']);
+/* The vendor named on a sort row when the fault was found. The claims thread (js/qc-claims-core.js) reads `vendorName` (and vendorId, job) off a failed row; no sort row
+   carries it yet. When one does, it is used; a row without it falls back to the vendors of the PO. ONE line to change if the agreed field has another name. */
+const QCRP_ROW_VENDOR='vendorName';
+// claim statuses (js/qc-claims-core.js qclaimStatuses): a draft is not asked yet, 'closed' is voided, 'rejected' is asked and refused, the rest still stand
+const QCRP_CLAIM_OPEN=Object.freeze(['waiting','unlinked','approved','next_bill','dispute']);
+const QCRP_CLAIM_SENT=Object.freeze(['waiting','unlinked','approved','next_bill','dispute','deducted','rejected']);
 
 function qcrpPeriod(d){const n=Number(d);return QCRP_PERIODS.indexOf(n)>-1?n:QCRP_PERIOD_DEFAULT;}
 function qcrpMs(t){
@@ -39,7 +45,7 @@ function qcrpRows(pos){
       if(r.voidOf&&typeof r.id==='string'&&r.id.indexOf('QCV-')===0&&byId[r.id.slice(4)])src=byId[r.id.slice(4)];
       const ms=qcrpMs(src.ts);
       if(!isFinite(q)||!isFinite(ms)){skipped++;return;}
-      out.push({poId:p.id,code:p.code||'',name:p.name||'',kind:String(r.kind||''),size:r.size||'',qty:q,ms:ms,dispId:String(r.dispId||r.id||''),id:String(r.id||''),
+      out.push({poId:p.id,code:p.code||'',name:p.name||'',kind:String(r.kind||''),size:r.size||'',qty:q,ms:ms,dispId:String(r.dispId||r.id||''),id:String(r.id||''),vendorName:typeof src[QCRP_ROW_VENDOR]==='string'?src[QCRP_ROW_VENDOR].trim():'',
         voidOf:!!r.voidOf,fault:src.fault===undefined||src.fault===null?'':String(src.fault),faultText:typeof src.faultText==='string'?src.faultText.trim():'',src:r.src===undefined?'':String(r.src)});
     });
   });
@@ -104,17 +110,23 @@ function qcrpByArticle(rows){
   });
   return _qcrpSortDesc(Object.keys(g).map(function(k){return g[k];}).filter(function(x){return x.qty>0;}));
 }
+/* A row that names its vendor counts under that vendor alone (rowQty). A row without one counts under the vendors of its PO (poQty), as before. Each group says which
+   it is made of, so the page can label a PO-based line "PO vendor". A PO with two vendors still counts under each for its un-named rows. */
 function qcrpByVendor(rows,pos){
   const po={};qcrpNew(pos).forEach(function(p){po[p.id]=p;});
-  const g={};let none=0,multi=0;
-  const perPo={};
-  _qcrpDefectRows(rows).forEach(function(r){perPo[r.poId]=(perPo[r.poId]||0)+r.qty;});
-  Object.keys(perPo).forEach(function(id){
-    const q=perPo[id];if(q<=0)return;
+  const g={},named={},bare={};let none=0,multi=0;
+  _qcrpDefectRows(rows).forEach(function(r){
+    if(r.vendorName){const k=r.poId+'|'+r.vendorName.toLowerCase();named[k]=named[k]||{poId:r.poId,label:r.vendorName,qty:0};named[k].qty+=r.qty;}
+    else bare[r.poId]=(bare[r.poId]||0)+r.qty;
+  });
+  const put=function(label,f){const k=label.toLowerCase(),e=g[k]||(g[k]={label:label,qty:0,rowQty:0,poQty:0});f(e);};
+  Object.keys(named).forEach(function(k){const n=named[k];if(n.qty>0)put(n.label,function(e){e.qty+=n.qty;e.rowQty+=n.qty;});});
+  Object.keys(bare).forEach(function(id){
+    const q=bare[id];if(q<=0)return;
     const v=qcrpVendorsOf(po[id]);
     if(!v.length){none+=q;return;}
     if(v.length>1)multi++;
-    v.forEach(function(x){const e=g[x]||(g[x]={label:x,qty:0});e.qty+=q;});
+    v.forEach(function(x){put(x,function(e){e.qty+=q;e.poQty+=q;});});
   });
   return{groups:_qcrpSortDesc(Object.keys(g).map(function(k){return g[k];})),noVendor:none,multiPos:multi};
 }
@@ -169,7 +181,7 @@ function qcrpShorts(recons,now,days,causeLabels){
 
 /* Card 5. Vendor scorecard: only what the data holds. checked = pieces QC sorted (passed and not) in the period; defects = pieces found; rate only when
    checked >= QCRP_RATE_MIN; shorts = short counts closed in the period on POs that name the vendor. One PO with two vendors counts under each. */
-function qcrpScorecard(rows,pos,shorts){
+function qcrpScorecard(rows,pos,shorts,claimsOpen){
   const po={};qcrpNew(pos).forEach(function(p){po[p.id]=p;});
   const g={},chk={},def={};
   rows.forEach(function(r){
@@ -182,7 +194,9 @@ function qcrpScorecard(rows,pos,shorts){
   (shorts||[]).forEach(function(s){put(s.poId,function(e){e.shorts++;});});
   return Object.keys(g).map(function(k){
     const e=g[k];
-    return{vendor:e.vendor,pos:Object.keys(e.pos).length,checked:e.checked,defects:e.defects,shorts:e.shorts,rate:e.checked>=QCRP_RATE_MIN?e.defects/e.checked:null};
+    const o={vendor:e.vendor,pos:Object.keys(e.pos).length,checked:e.checked,defects:e.defects,shorts:e.shorts,rate:e.checked>=QCRP_RATE_MIN?e.defects/e.checked:null};
+    if(claimsOpen)o.claimsOpen=claimsOpen[e.vendor.toLowerCase()]||0;   // only when the claims record was read: no column of guesses
+    return o;
   }).sort(function(a,b){return b.defects-a.defects||(a.vendor<b.vendor?-1:1);});
 }
 
@@ -195,6 +209,75 @@ function qcrpRepeats(rows){
   return Object.keys(cnt).filter(function(k){return cnt[k]>=QCRP_REPEAT;}).map(function(k){const a=k.split('|');return{poId:a[0],fault:a[1],times:cnt[k]};}).sort(function(a,b){return b.times-a.times||(a.poId<b.poId?-1:1);});
 }
 
+/* Card 6. Claims against vendors (js/qc-claims-core.js shapes; read by qclaimdLoad). claims: [{id, vendorId, vendorName, pieces, status, openedAt, items, rate?, adjAmount?, deducted?}].
+   Pieces come from the QC-readable claim. Money (rate, adjAmount, deducted) exists only on the owner-side document and is used ONLY when showMoney is true; otherwise no money figure is made.
+   Asked = claims sent to the owner (not drafts, not voided) opened in the period. Deducted = taken off a bill. Open = still standing (waiting, unlinked, approved, next bill, dispute).
+   Rejected = asked and refused. A claim with no rate is unpriced: counted, given no money, and named in `unpriced`. */
+function _qcrpWhole(n){return typeof n==='number'&&isFinite(n)&&Math.floor(n)===n&&n>0;}
+function _qcrpClaimPieces(c){
+  if(_qcrpWhole(c.pieces))return c.pieces;
+  return(Array.isArray(c.items)?c.items:[]).reduce(function(a,i){return a+(i&&_qcrpWhole(i.pieces)?i.pieces:0);},0);
+}
+function qcrpClaimAsk(c){
+  if(!_qcrpWhole(c.rate))return null;
+  return _qcrpWhole(c.adjAmount)?c.adjAmount:_qcrpClaimPieces(c)*c.rate;
+}
+function qcrpClaims(claims,now,days,showMoney){
+  const from=qcrpFrom(now,days),g={},t={claims:0,asked:0,deducted:0,open:0,rejected:0,askedMoney:0,deductedMoney:0,openMoney:0,unpriced:0};
+  let drafts=0,voided=0;
+  (Array.isArray(claims)?claims:[]).forEach(function(c){
+    if(!c||typeof c.id!=='string'||typeof c.openedAt!=='number'||c.openedAt<from||c.openedAt>now+QCRP_DAY)return;
+    if(c.status==='draft'){drafts++;return;}
+    if(c.status==='closed'){voided++;return;}
+    if(QCRP_CLAIM_SENT.indexOf(c.status)<0)return;
+    const name=typeof c.vendorName==='string'&&c.vendorName.trim()?c.vendorName.trim():'Vendor not linked',k=name.toLowerCase();
+    const e=g[k]||(g[k]={vendor:name,claims:0,asked:0,deducted:0,open:0,rejected:0,askedMoney:0,deductedMoney:0,openMoney:0,unpriced:0});
+    const n=_qcrpClaimPieces(c),ask=showMoney?qcrpClaimAsk(c):null;
+    [e,t].forEach(function(x){
+      x.claims++;x.asked+=n;
+      if(c.status==='deducted')x.deducted+=n;
+      else if(c.status==='rejected')x.rejected+=n;
+      else x.open+=n;
+      if(showMoney){
+        if(ask===null)x.unpriced++;
+        else{
+          x.askedMoney+=ask;
+          if(c.status==='deducted')x.deductedMoney+=_qcrpWhole(c.deducted)?c.deducted:0;
+          else if(c.status!=='rejected')x.openMoney+=ask;
+        }
+      }
+    });
+  });
+  const vendors=Object.keys(g).map(function(k){return g[k];}).sort(function(a,b){return b.asked-a.asked||(a.vendor<b.vendor?-1:a.vendor>b.vendor?1:0);});
+  return{vendors:vendors,totals:t,records:t.claims,drafts:drafts,voided:voided,money:!!showMoney};
+}
+// claims still standing per vendor name (lower case), all time: the scorecard's "Claims open"
+function qcrpClaimsOpenMap(claims){
+  const m={};
+  (Array.isArray(claims)?claims:[]).forEach(function(c){
+    if(!c||QCRP_CLAIM_OPEN.indexOf(c.status)<0||typeof c.vendorName!=='string'||!c.vendorName.trim())return;
+    const k=c.vendorName.trim().toLowerCase();m[k]=(m[k]||0)+1;
+  });
+  return m;
+}
+
+/* Card 7. Hygiene, the last 7 days. weekRows are the rows of qchygWeekRows (js/qc-v1-hygiene.js): [{day:'2026-12-30', text:'Wed 30 Dec', st:'done'|'late'|'missed'|'due', time, notOk:[label]}],
+   working days only. The day rules (Sundays, holidays, the launch day, the due time) stay in that module. 'due' = today, not yet late, counted in none of the totals. */
+function qcrpHygiene(weekRows){
+  const rows=(Array.isArray(weekRows)?weekRows:[]).filter(function(r){return r&&['done','late','missed','due'].indexOf(r.st)>-1;});
+  const ok=rows.filter(function(r){return r.st==='done'||r.st==='late';}),missed=rows.filter(function(r){return r.st==='missed';}),
+    late=rows.filter(function(r){return r.st==='late';}),due=rows.filter(function(r){return r.st==='due';});
+  const notOk=ok.filter(function(r){return Array.isArray(r.notOk)&&r.notOk.length;}).map(function(r){return{day:r.day,text:r.text||r.day,items:r.notOk.slice()};});
+  const counted=ok.length+missed.length;
+  let text='';
+  if(counted){
+    text=ok.length+' of '+counted+' day'+(counted===1?'':'s')+' done, '+missed.length+' missed'+(missed.length?' ('+missed.map(function(r){return r.text||r.day;}).join(', ')+')':'')+', '+late.length+' late.'+
+      (notOk.length?' Items not ok: '+notOk.map(function(x){return x.items.join(', ')+' ('+x.text+')';}).join('; ')+'.':' No item was marked not ok.');
+  }
+  return{counted:counted,done:ok.length,missed:missed.length,late:late.length,due:due.length,
+    itemsNotOk:notOk.reduce(function(a,x){return a+x.items.length;},0),notOk:notOk,missedDays:missed.map(function(r){return r.text||r.day;}),text:text};
+}
+
 /* The weekly summary as text, from the last 7 days and real numbers only. No send. */
 function qcrpSummary(pos,now,labels){
   const all=qcrpRows(pos).rows,w=qcrpInPeriod(all,now,7),f=qcrpByFault(w,labels),sh=qcrpShape(f.records);
@@ -204,7 +287,7 @@ function qcrpSummary(pos,now,labels){
   const top=f.groups.filter(function(g){return g.key!=='none';})[0];   // "Not recorded" is never named the top fault
   if(top)lines.push('Top fault: '+top.label+', '+top.qty+' pieces.');
   const v=qcrpByVendor(w,pos).groups[0];
-  if(v)lines.push('Most pieces on a PO of: '+v.label+', '+v.qty+' pieces (the vendor of the PO, not of the fault).');
+  if(v)lines.push('Top vendor: '+v.label+', '+v.qty+' pieces'+(v.rowQty>0&&v.poQty===0?'':' (PO vendor)')+'.');
   const rp=qcrpRepeats(w).filter(function(x){return x.fault!=='none';})[0];
   if(rp)lines.push('Repeat: '+((labels&&labels[rp.fault])||rp.fault)+' '+rp.times+' times on '+rp.poId+'.');
   return lines.join(' ');
@@ -213,12 +296,13 @@ function qcrpSummary(pos,now,labels){
 // One call for the page: everything above for one period.
 function qcrpBuild(pos,recons,now,days,o){
   const x=o||{},d=qcrpPeriod(days),all=qcrpRows(pos),rows=qcrpInPeriod(all.rows,now,d);
-  const shorts=qcrpShorts(recons,now,d,x.causes);
+  const shorts=qcrpShorts(recons,now,d,x.causes),hasC=Array.isArray(x.claims);
   const fault=qcrpByFault(rows,x.labels);
   return{days:d,skipped:all.skipped,records:qcrpRecords(_qcrpDefectRows(rows)),shape:qcrpShape(qcrpRecords(_qcrpDefectRows(rows))),
     sorted:rows.filter(function(r){return QCRP_CHECKED_KINDS.indexOf(r.kind)>-1;}).reduce(function(a,r){return a+r.qty;},0),
     fault:fault,article:qcrpByArticle(rows),vendor:qcrpByVendor(rows,pos),rework:qcrpRework(pos,now,d),shorts:shorts,
-    scorecard:qcrpScorecard(rows,pos,shorts),repeats:qcrpRepeats(rows),summary:qcrpSummary(pos,now,x.labels)};
+    scorecard:qcrpScorecard(rows,pos,shorts,hasC?qcrpClaimsOpenMap(x.claims):null),
+    claims:hasC?qcrpClaims(x.claims,now,d,x.showMoney===true):null,hygiene:Array.isArray(x.hygieneRows)?qcrpHygiene(x.hygieneRows):null,repeats:qcrpRepeats(rows),summary:qcrpSummary(pos,now,x.labels)};
 }
 
 // who may open the page: by role word (qcsRole), never by name

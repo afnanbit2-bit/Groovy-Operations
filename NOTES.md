@@ -97,25 +97,29 @@
 
 ## QC Reports screen (2 Jan 2027, branch claude/project-thread-6u9anp; built now as part of launch, Afnan)
 ### Goal
-- Reports page in the new QC (`#qc/rep`) for QC manager, Ops Manager, owners: charts + tables from data already loaded. Zero new reads, zero rules changes.
+- Reports page in the new QC (`#qc/rep`) for QC manager, Ops Manager, owners: charts + tables. NO "Not ready yet" boxes at launch (Ammar's launch plan, 2 Jan). Zero rules changes, no writes.
 ### Decisions
 - Plain JS + plain SVG/CSS vars (no library, no React). Core `js/qc-v1-reports-core.js` (qcrp*, pure), view `js/qc-v1-reports.js` (qcrpv*).
-- Reads only `_qcsReadState()` (POs + recon the QC page already holds). Period 7/30/90 in memory, default 30.
+- POs + recon come from `_qcsReadState()` (already held by the QC page). Period 7/30/90 in memory, default 30.
 - Shapes: 0 records = words; 1 to 5 = table + "too few to rank"; 6+ = ranked bars (top 8 + Other). Rate only when checked >= 30.
-- Vendor = the PO's `jobs[].vendor` (no fault-to-vendor link exists); two-vendor PO counts under each, said on the page.
-- "In rework now" = sent to rework and not yet given a result, all time (same rule as qcInReworkBySize).
-- Not-ready cards (no data): complaints, claims, hygiene, PIN log (server only). Weekly summary is text only, no send.
+- Complaints and PIN log cards REMOVED (left out for launch). Weekly summary = real text (top fault, top vendor, repeat 3+ on one PO), no send button (no writer here; `phQcBellRows` in js/ph-qc-write.js exists as a bell writer but is NOT wired).
+- Claims card (asked / deducted / open per vendor, this period) reads `qclaimdLoad()` of branch pj3rew (js/qc-claims-data.js:54): `qc_claims` for everyone + `qc_claim_money` for owners only (2 unbounded getDocs, owners; 1 for others). Found with `typeof`, read once per minute into memory, period change only filters. Rs figures ONLY for role owner (`qcsRole()==='owner'`); ops manager sees pieces. Unpriced claim (no rate) = counted, no money, named.
+- Hygiene card reads `qchygRead()` + `qchygWeekRows()` of branch qc-hygiene-check (js/qc-v1-hygiene.js): 1 policy doc + 7 day docs + hrm_public/holidays = 9 small reads, its own 60 s cache. Day rules (Sunday, holiday, launch day, due time) stay in that module; the core only counts its rows.
+- Vendor charts: row-level vendor field = `vendorName` (`QCRP_ROW_VENDOR`, js/qc-v1-reports-core.js top). NO sort row carries it on any branch yet (claims NOTES: "fail-time fields with core QC thread" still Next). Rows without it fall back to the PO's vendors, shown as "(PO vendor)".
+- A source not in the running build = ONE line ("... not in this version of the app yet"); source there but empty = words.
 ### Files touched
-- new: js/qc-v1-reports-core.js, js/qc-v1-reports.js, tests/qc-v1-reports.test.js
-- shared one-liners: js/qc-v1-ui.js (QCS_SCREENS row `rep`, menu 10), index.html (2 script tags + ui/css ?v= bump), sw.js (2 PRECACHE lines, CACHE_VERSION v645 -> v646), css/qc-v1.css (chart rules appended at the end)
-- tests adjusted for the new menu entry: see commit
+- js/qc-v1-reports-core.js (qcrpByVendor rewritten; new qcrpClaims, qcrpClaimAsk, qcrpClaimsOpenMap, qcrpHygiene; qcrpScorecard 4th arg; qcrpBuild takes claims/showMoney/hygieneRows), js/qc-v1-reports.js (loaders _qcrpvClaims/_qcrpvHygiene, cards _qcrpvClaimsCard/_qcrpvHygCard/_qcrpvNote, _qcrpvNot deleted), tests/qc-v1-reports.test.js (+38 assertions), index.html (2 ?v= bumps), sw.js (CACHE_VERSION v646 -> v649: ivken1 v645, pj3rew v648, hygiene v647, max+1).
 ### Gotchas
-- A new menu entry changes qc-v1-ui.test.js menu counts (manager menu, test login 15 -> 16).
-- Browser harness: /mnt/project-files/qc-reports/browser-test.js (serves repo with QCV1_ALL=true only in the served copy). 'shahmeer' has no USER_DEFS login in the harness, so the QC manager role is node-tested only.
+- Browser harness: /mnt/project-files/qc-reports/browser-test.js serves the REAL pj3rew claims files and the hygiene file from /tmp/qcrp-branches (git show), with QCHYG_START moved to 2026-12-01 and the two hygiene screen rows added to the served qc-v1-ui.js only. Repo files untouched.
+- The hygiene loader repaints only its own mg-* screens; the Reports view polls (600 ms, max 25) while it loads.
+### After both branches merge (final touch list)
+- js/qc-v1-reports.js: the `state:'none'` branches in _qcrpvClaims (typeof qclaimdLoad) and _qcrpvHygiene (typeof qchygRead / qchygWeekRows) and the two "not in this version" lines in _qcrpvClaimsCard/_qcrpvHygCard/_qcrpvScore become dead: delete them and the matching test lines.
+- If fail-time vendor lands on `po_qc_entries` (claims doc) and not on `qcDispositions` rows: Reports does not read po_qc_entries; then either one bounded read is added or the field must also be written on the sort row. Set QCRP_ROW_VENDOR if the name differs.
+- sw.js CACHE_VERSION: bump past both sides again on merge (read both).
 ### Done
-- core + view + 87 node assertions; Chromium run on 3 data sets x 360/1280 x light/dark, totals hand-checked (test-report.md).
+- 125 node assertions in tests/qc-v1-reports.test.js; Chromium 360/1280 x light/dark with the real loaders on fixture data (test-report.md).
 ### Next
-- Owner: real phone, Safari, real data. Later: claims, complaints, hygiene writers; a server reader for the PIN log.
+- Owner: real phone, Safari, real data. Later: complaints writer, PIN log server reader, weekly note send.
 
 # HRM portal, Phase 1 (separate programme; same branch claude/project-thread-jz73bd, PR #118)
 
