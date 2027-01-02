@@ -2307,7 +2307,7 @@
 
 ## QC supplier claims (2 Jan 2027, thread "Build QC supplier claims and deductions")
 - Goal: QC logs claims vs vendor from failed/reworked pieces; owner approval -> vendor_book `adjust` (minus); behind QC switch.
-- Decisions: own collection `qc_claims` (no vendor_book rule change); deduction row id `VA-<claimId>` (idempotent); paid bill -> 'next_bill' owed; no bill/vendor -> 'unlinked'; undo rework reverses claim (`VA-<claimId>-R<n>`).
-- Files: js/qc-claims-core.js (pure, prefix qclaim), tests/qc-claims-core.test.js, index.html script tag, sw.js precache + v646.
-- Gotchas: fail-time rows need vendorId, vendorName, job, rate (whole rupees) or cannot be claimed; vendor_book row needs `claimId` field allowed by rule check; QC manager cannot read vendor_book.
+- Decisions: RATE NEVER ON QC ENTRIES or QC-side claims (checkers/packers read them): QC raises by pieces + fault only (no rate/amount/adjAmount keys); owner side prices with qclaimPrice({rate,user,isOwner}) (rate from PO/bill, taken by the caller, whole rupees >=1, kept on the claim); unpriced claim: no money in totals/pdf, adjust+approve refused; pdf money only if priced and ctx.showMoney===true; own collection `qc_claims` (no vendor_book rule change); deduction row id `VA-<claimId>` (idempotent); paid bill -> 'next_bill' owed; no bill/vendor -> 'unlinked'; undo rework reverses claim (`VA-<claimId>-R<n>`).
+- Files: js/qc-claims-core.js (pure, prefix qclaim; qclaimBuild/Price/Adjust/Totals/StatusFor/Submit/CanApprove/Approve/Reject/Reverse/PdfData), tests/qc-claims-core.test.js, index.html script tag, sw.js precache + v647.
+- Gotchas: fail-time rows need vendorId (null ok), vendorName, job, fault, size, total (NO rate) or cannot be claimed; a priced claim holds the rate, so the caller must keep the priced claim out of QC-readable reads (price lives owner-side, e.g. owner-only doc or field rules); vendor_book row needs `claimId` field allowed by rule check; QC manager cannot read vendor_book.
 - Next: fail-time fields with core QC thread; data layer; claim list; vendor page hook (typeof-guarded); print-engine 'vendor-claim'; rules block < 1,000 B.

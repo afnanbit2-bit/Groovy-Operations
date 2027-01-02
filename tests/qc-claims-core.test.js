@@ -1,5 +1,5 @@
 /* QC supplier claims, the pure rules (js/qc-claims-core.js): building a claim from failed rows, its status, the owner's approval into a Accounts adjust row (or the next bill),
-   the reversal of an undone rework, the printable sheet. No prices or names are real: Vendor A, rate 10. */
+   the reversal of an undone rework, the printable sheet. QC raises by pieces and fault only; the owner side prices. No prices or names are real: Vendor A, rate 10. */
 'use strict';
 const harness=require('./harness');
 const C=require('../js/qc-claims-core.js');
@@ -7,10 +7,12 @@ const C=require('../js/qc-claims-core.js');
 module.exports=async function(){
   const s=harness.suite('qc-claims-core');
   const AT=Date.UTC(2027,0,3,8),owner=u=>u==='owner1',DAY='2027-01-03';
-  const row=(n,x)=>Object.assign({id:'PO-017-W-'+n,poId:'PO-017',size:'M',total:4,outcome:'failed',fault:'stitching',vendorId:'v-a',vendorName:'Vendor A',job:'stitching',rate:10},x||{});
+  const row=(n,x)=>Object.assign({id:'PO-017-W-'+n,poId:'PO-017',size:'M',total:4,outcome:'failed',fault:'stitching',vendorId:'v-a',vendorName:'Vendor A',job:'stitching'},x||{});
   const build=(rows,o)=>C.qclaimBuild(rows,Object.assign({id:'CL-1',by:'qc1',at:AT,proofRef:'ph/1'},o||{}));
   const make=(rows,o)=>{const r=build(rows,o||{});if(!r.ok)throw new Error(r.error);return r.claim;};
+  const price=(c,rate)=>{const r=C.qclaimPrice(c,{rate:rate||10,user:'owner1',isOwner:owner,at:AT});if(!r.ok)throw new Error(r.error);return r.claim;};
   const wait=c=>C.qclaimSubmit(c,{hasBill:true}).claim;
+  const pw=(c,rate)=>wait(price(c,rate));   // priced and waiting
   const ctx=x=>Object.assign({user:'owner1',isOwner:owner,at:AT,date:DAY,bill:{id:'PO-017-stitching',total:500},billPaid:false},x||{});
 
   s.section('building a claim');
@@ -18,38 +20,55 @@ module.exports=async function(){
     const r=build([row(1),row(2,{size:'L',total:6,fault:'hole'})]);
     s.ok('built',r.ok&&r.claim.id==='CL-1'&&r.claim.status==='draft');
     s.eq('pieces add up',r.claim.pieces,10);
-    s.eq('amount is pieces x rate',r.claim.amount,100);
-    s.eq('rate is kept as saved',r.claim.rate,10);
-    s.eq('no request yet',r.claim.adjAmount,null);
+    s.ok('built with no rate at all',!('rate' in r.claim)&&!('amount' in r.claim)&&!('adjAmount' in r.claim)&&!('adjReason' in r.claim)&&!('deducted' in r.claim));
     s.eq('two items with their source rows',r.claim.items.map(i=>i.srcEntryId).join(),'PO-017-W-1,PO-017-W-2');
     const t=C.qclaimTotals(r.claim);
     s.eq('totals by fault',JSON.stringify(t.byFault),JSON.stringify({stitching:4,hole:6}));
     s.eq('totals by size',JSON.stringify(t.bySize),JSON.stringify({M:4,L:6}));
   }
   {
-    const r=build([row(1,{claimId:'CL-9'}),row(2),row(3,{outcome:'fixed'}),row(4,{rate:0}),row(5,{fault:''}),row(6,{total:0})]);
+    const r=build([row(1,{claimId:'CL-9'}),row(2),row(3,{outcome:'fixed'}),row(4,{size:''}),row(5,{fault:''}),row(6,{total:0})]);
     s.ok('only the free failed row goes in',r.ok&&r.claim.items.length===1&&r.claim.items[0].srcEntryId==='PO-017-W-2');
     s.eq('five are named as skipped',r.skipped.length,5);
     s.ok('an entry already in a claim says which',r.skipped.some(k=>k.reason==='already in claim CL-9'));
   }
   s.ok('nothing to claim is an error',!build([row(1,{claimId:'CL-9'})]).ok);
   s.ok('two vendors are refused',!build([row(1),row(2,{vendorId:'v-b'})]).ok);
-  s.ok('two rates are refused',!build([row(1),row(2,{rate:12})]).ok);
+  s.ok('a row that carries a rate is not read: still unpriced',(()=>{const c=make([row(1,{rate:99})]);return!('rate' in c)&&!('amount' in c);})());
   s.ok('two jobs are refused',!build([row(1),row(2,{job:'washing'})]).ok);
   s.ok('a bad id is refused',!C.qclaimBuild([row(1)],{id:'X'}).ok);
   s.ok('20 rows are fine',build(Array.from({length:20},(_,i)=>row(i+10))).ok);
   s.ok('21 rows are refused, not cut',!build(Array.from({length:21},(_,i)=>row(i+10))).ok);
-  s.eq('rate is never looked up again: a row rate of 10 stays 10 in the claim',make([row(1)]).rate,10);
+  s.ok('a claim with no rate in its rows builds',build([row(1)]).ok&&!JSON.stringify(make([row(1),row(2)])).match(/rate|amount|rupee/i));
+  s.eq('totals show no money while unpriced',JSON.stringify([C.qclaimTotals(make([row(1)])).amount,C.qclaimTotals(make([row(1)])).ask]),'[null,null]');
+  s.eq('pieces still show',C.qclaimTotals(make([row(1),row(2)])).pieces,8);
+
+  s.section('pricing: the owner side only');
+  {
+    const c=make([row(1),row(2)]),pr=C.qclaimPrice(c,{rate:10,user:'owner1',isOwner:owner,at:AT});
+    s.ok('an owner prices it',pr.ok&&pr.claim.rate===10&&pr.claim.amount===80&&pr.claim.pricedBy==='owner1'&&pr.claim.pricedAt===AT&&pr.claim.rev===c.rev+1);
+    s.ok('the input claim is untouched',!('rate' in c));
+    s.ok('a QC manager cannot price',!C.qclaimPrice(c,{rate:10,user:'qc1',isOwner:owner}).ok);
+    s.ok('no predicate, nobody prices',!C.qclaimPrice(c,{rate:10,user:'owner1'}).ok);
+    s.ok('a truthy non-true answer is not enough',!C.qclaimPrice(c,{rate:10,user:'x',isOwner:()=>1}).ok);
+    s.ok('the rate is whole rupees, 1 or more',[0,-3,2.5,'10',null,undefined,1e12].every(r=>!C.qclaimPrice(c,{rate:r,user:'owner1',isOwner:owner}).ok));
+    s.ok('a rate of 1 is fine',C.qclaimPrice(c,{rate:1,user:'owner1',isOwner:owner}).claim.amount===8);
+    s.ok('a decided claim cannot be priced',!C.qclaimPrice(Object.assign({},pr.claim,{status:'rejected'}),{rate:12,user:'owner1',isOwner:owner}).ok);
+    const re=C.qclaimPrice(C.qclaimAdjust(pr.claim,60,'x').claim,{rate:12,user:'owner1',isOwner:owner});
+    s.ok('pricing again replaces the rate and clears an own figure',re.claim.amount===96&&re.claim.adjAmount===null&&re.claim.adjReason==='');
+    s.ok('the totals show money once priced',C.qclaimTotals(pr.claim).amount===80&&C.qclaimTotals(pr.claim).ask===80);
+    s.ok('an unpriced claim cannot be adjusted',!C.qclaimAdjust(c,60,'x').ok&&/price/i.test(C.qclaimAdjust(c,60,'x').error));
+  }
 
   s.section('the billing adjustment request');
   {
-    const c=make([row(1),row(2)]);
+    const c=price(make([row(1),row(2)]));
     s.ok('another figure needs a reason',!C.qclaimAdjust(c,60,'').ok);
     const a=C.qclaimAdjust(c,60,'half the fault is ours');
     s.ok('with a reason it is kept',a.ok&&a.claim.adjAmount===60&&a.claim.adjReason==='half the fault is ours'&&c.adjAmount===null);
     s.ok('0 and fractions are refused',!C.qclaimAdjust(c,0,'x').ok&&!C.qclaimAdjust(c,5.5,'x').ok);
     s.eq('null clears it',C.qclaimAdjust(a.claim,null).claim.adjAmount,null);
-    s.ok('typed in the build',build([row(1)],{adjAmount:30,adjReason:'agreed'}).claim.adjAmount===30);
+    s.ok('the build takes no figure',!('adjAmount' in build([row(1)],{adjAmount:30,adjReason:'agreed'}).claim));
     s.ok('a decided claim cannot be changed',!C.qclaimAdjust(Object.assign({},c,{status:'deducted'}),30,'x').ok);
     s.eq('the totals show the ask',C.qclaimTotals(a.claim).ask,60);
   }
@@ -61,10 +80,11 @@ module.exports=async function(){
     s.eq('no bill: unlinked',C.qclaimStatusFor(c,{hasBill:false}),'unlinked');
     const n=make([row(1,{vendorId:null})]);
     s.eq('no vendor: unlinked even with a bill',C.qclaimStatusFor(n,{hasBill:true}),'unlinked');
-    const sub=C.qclaimSubmit(n,{hasBill:true}).claim;
+    const sub=price(C.qclaimSubmit(n,{hasBill:true}).claim);
     s.eq('a submitted unlinked claim is pending, not linked',sub.status,'unlinked');
     s.eq('linked later it is waiting',C.qclaimStatusFor(Object.assign({},sub,{vendorId:'v-a'}),{hasBill:true}),'waiting');
     const r=C.qclaimApprove(sub,ctx());
+    s.ok('an unpriced unlinked claim says price first',/price/i.test(C.qclaimApprove(C.qclaimSubmit(n,{hasBill:true}).claim,ctx()).error));
     s.ok('an unlinked claim cannot be approved',!r.ok&&r.row===undefined);
     s.ok('nor with a bill given, while the vendor is missing',!C.qclaimApprove(sub,ctx()).ok);
     s.eq('a decided claim keeps its status',C.qclaimStatusFor(Object.assign({},c,{status:'deducted'}),{hasBill:false}),'deducted');
@@ -75,7 +95,7 @@ module.exports=async function(){
 
   s.section('owner only');
   {
-    const c=wait(make([row(1)]));
+    const c=pw(make([row(1)]));
     s.ok('no one named as owner',!C.qclaimCanApprove(c,'qc1',owner).ok);
     s.ok('an owner',C.qclaimCanApprove(c,'owner1',owner).ok);
     s.ok('without a predicate nobody',!C.qclaimCanApprove(c,'owner1').ok);
@@ -87,7 +107,7 @@ module.exports=async function(){
 
   s.section('approving: the adjust row');
   {
-    const c=wait(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx());
+    const c=pw(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx());
     s.ok('approved into a deduction',r.ok&&r.claim.status==='deducted'&&r.claim.decidedBy==='owner1'&&r.claim.decidedAt===AT);
     s.eq('its row id comes from the claim',r.row.id,'VA-CL-1');
     s.eq('same number on the claim',r.claim.adjustNo,'VA-CL-1');
@@ -107,7 +127,7 @@ module.exports=async function(){
     s.ok('the reason is in the row',/extra/.test(k.row.data.note));
   }
   {
-    const c=wait(make([row(1)]));
+    const c=pw(make([row(1)]));
     s.ok('the amount cannot exceed the bill',!C.qclaimApprove(c,ctx({bill:{id:'B',total:39}})).ok);
     s.ok('exactly the bill is allowed',C.qclaimApprove(c,ctx({bill:{id:'B',total:40}})).ok);
     s.ok('no bill given: refused, no row',!C.qclaimApprove(c,ctx({bill:null})).ok);
@@ -117,7 +137,7 @@ module.exports=async function(){
 
   s.section('bill already paid: the next bill');
   {
-    const c=wait(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx({billPaid:true}));
+    const c=pw(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx({billPaid:true}));
     s.ok('waiting for the next bill',r.ok&&r.claim.status==='next_bill'&&r.row===null&&r.adjustNo==='');
     s.eq('what is owed',JSON.stringify(r.owed),JSON.stringify({vendorId:'v-a',amount:80}));
     const again=C.qclaimApprove(r.claim,ctx({billPaid:true}));
@@ -128,9 +148,20 @@ module.exports=async function(){
     s.ok('once deducted it is not booked a second time',C.qclaimApprove(next.claim,ctx({bill:{id:'PO-019-stitching',total:300}})).noop===true);
   }
 
+  s.section('approve is refused until priced');
+  {
+    const c=wait(make([row(1),row(2)])),r=C.qclaimApprove(c,ctx());
+    s.ok('refused with a clear reason, no row, status unchanged',!r.ok&&/price/i.test(r.error)&&!r.row&&c.status==='waiting');
+    s.ok('also when the bill is paid',!C.qclaimApprove(c,ctx({billPaid:true})).ok);
+    const p=price(c);
+    s.ok('priced, it goes through',C.qclaimApprove(p,ctx()).ok&&C.qclaimApprove(p,ctx()).row.data.amount===-80);
+    s.ok('an unpriced claim can still be rejected by the owner',C.qclaimReject(c,ctx(),'not ours').ok);
+    s.ok('and reversed without money',(()=>{const r=C.qclaimReverse(c,['PO-017-W-1'],{});return r.ok&&r.row===null&&r.claim.pieces===4&&!('amount' in r.claim);})());
+  }
+
   s.section('rejecting');
   {
-    const c=wait(make([row(1)]));
+    const c=pw(make([row(1)]));
     s.ok('needs a reason',!C.qclaimReject(c,ctx(),'').ok&&!C.qclaimReject(c,ctx(),'   ').ok);
     const r=C.qclaimReject(c,ctx(),'Not the vendor’s fault');
     s.ok('rejected with a reason',r.ok&&r.claim.status==='rejected'&&r.claim.rejectReason==='Not the vendor’s fault');
@@ -140,7 +171,7 @@ module.exports=async function(){
 
   s.section('undoing the rework reverses the claim');
   {
-    const c=wait(make([row(1),row(2,{size:'L',total:6})]));
+    const c=pw(make([row(1),row(2,{size:'L',total:6})]));
     const n=C.qclaimReverse(c,['PO-017-W-9'],{by:'qc1',at:AT,date:DAY});
     s.ok('an unrelated undo changes nothing',n.noop&&n.row===null&&n.claim===c);
     const part=C.qclaimReverse(c,['PO-017-W-1'],{by:'qc1',at:AT,date:DAY});
@@ -153,7 +184,7 @@ module.exports=async function(){
     s.ok('a closed claim is not reversed again',C.qclaimReverse(all.claim,['PO-017-W-1'],{}).noop===true);
   }
   {
-    const ded=C.qclaimApprove(wait(make([row(1),row(2,{size:'L',total:6})])),ctx()).claim;
+    const ded=C.qclaimApprove(pw(make([row(1),row(2,{size:'L',total:6})])),ctx()).claim;
     s.eq('deducted 100',ded.deducted,100);
     const all=C.qclaimReverse(ded,['PO-017-W-1','PO-017-W-2'],{by:'owner1',at:AT+9,date:DAY});
     s.ok('undo after deduct: a reversing row of the full amount',all.ok&&all.claim.status==='closed'&&all.row.data.amount===100&&all.row.data.kind==='adjust'&&all.row.data.pieces===0);
@@ -165,13 +196,13 @@ module.exports=async function(){
     s.ok('one row undone: the difference goes back',part.row.data.amount===60&&part.claim.deducted===40&&part.claim.amount===40&&part.claim.status==='deducted');
     const rest=C.qclaimReverse(part.claim,['PO-017-W-1'],{date:DAY});
     s.ok('the second partial undo has its own row and the total returned is the whole',rest.row.id==='VA-CL-1-R2'&&rest.row.data.amount===40&&rest.claim.deducted===0);
-    const nb=C.qclaimApprove(wait(make([row(1)])),ctx({billPaid:true})).claim,nr=C.qclaimReverse(nb,['PO-017-W-1'],{});
+    const nb=C.qclaimApprove(pw(make([row(1)])),ctx({billPaid:true})).claim,nr=C.qclaimReverse(nb,['PO-017-W-1'],{});
     s.ok('waiting for the next bill: closed, nothing to reverse',nr.claim.status==='closed'&&nr.row===null);
   }
 
   s.section('the printable sheet');
   {
-    const c=C.qclaimAdjust(make([row(1),row(2,{size:'L',total:6,fault:'hole'})]),70,'partly ours').claim,p=C.qclaimPdfData(c,{proofs:['ph/1','ph/2']});
+    const c=C.qclaimAdjust(price(make([row(1),row(2,{size:'L',total:6,fault:'hole'})])),70,'partly ours').claim,p=C.qclaimPdfData(c,{proofs:['ph/1','ph/2'],showMoney:true});
     s.eq('title',p.title,'Claim CL-1');
     s.eq('figures are the claim’s own',[p.pieces,p.rate,p.amount,p.adjAmount,p.ask].join(),'10,10,100,70,70');
     s.eq('proofs',p.proofRefs.join(),'ph/1,ph/2');
@@ -180,6 +211,11 @@ module.exports=async function(){
     s.eq('the proof of the claim when none is given',C.qclaimPdfData(c).proofRefs.join(),'ph/1');
     s.eq('an unlinked vendor is said so',C.qclaimPdfData(make([row(1,{vendorId:null,vendorName:''})])).vendorName,'Vendor not linked');
     s.ok('no number beyond the claim’s',!/\b(?:Rs|PKR)\b/.test(p.adjustRequest));
+    const hide=x=>{const q=C.qclaimPdfData(c,x),t=JSON.stringify(q);return q.rate===null&&q.amount===null&&q.adjAmount===null&&q.ask===null&&q.adjReason===''&&q.pieces===10&&q.items.length===2&&q.proofRefs.length===1&&!/rupee|partly ours|\b(?:100|70)\b/.test(t);};
+    s.ok('no showMoney: no money anywhere, pieces and proofs stay',hide({}));
+    s.ok('showMoney not exactly true: no money',hide({showMoney:1})&&hide({showMoney:'yes'}));
+    s.ok('an unpriced claim shows no money even with showMoney',(()=>{const q=C.qclaimPdfData(make([row(1),row(2)]),{showMoney:true});return q.priced===false&&q.rate===null&&q.amount===null&&q.ask===null&&!/rupee/.test(q.adjustRequest)&&/stitching/.test(q.adjustRequest)&&q.pieces===8;})());
+    s.ok('the QC-side sheet (no showMoney) names the faults in the request',/4 stitching/.test(C.qclaimPdfData(make([row(1)])).adjustRequest));
   }
 
   s.section('source rules');

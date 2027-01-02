@@ -1,12 +1,13 @@
-/* QC supplier claims: the pure rules (no DOM, no Firestore). A failed piece costs the supplier money: QC opens a claim, an owner approves it, Accounts takes
-   the amount off the bill (vendor_book 'adjust' row, the shape vacAdjust writes) or off the next bill when this one is already paid.
-   Collection qc_claims, id CL-<n>. Claim: {id, poId, vendorId|null, vendorName, job, items:[{size,pieces,fault,srcEntryId}] (20 at most), pieces, rate, amount,
-   adjAmount|null, adjReason, status, proofRef, openedBy, openedAt, decidedBy, decidedAt, rejectReason, adjustNo, billId, deducted, reversals, rev}.
-   pieces x rate = amount, whole rupees; the rate is the one saved when the piece failed and is never looked up again.
+/* QC supplier claims: the pure rules (no DOM, no Firestore). A failed piece costs the supplier money: QC opens a claim by pieces and fault only, the owner side
+   prices it and approves it, Accounts takes the amount off the bill (vendor_book 'adjust' row, the shape vacAdjust writes) or off the next bill when this one is paid.
+   Collection qc_claims, id CL-<n>. QC-side claim (no money keys at all): {id, poId, vendorId|null, vendorName, job, items:[{size,pieces,fault,srcEntryId}] (20 at most),
+   pieces, status, proofRef, openedBy, openedAt, decidedBy, decidedAt, rejectReason, adjustNo, billId, reversals, rev}.
+   qclaimPrice adds the owner-side money: rate (whole rupees, >= 1, taken by the caller from the PO or bill, never read here), amount = pieces x rate, pricedBy, pricedAt;
+   qclaimAdjust may then set adjAmount + adjReason; approving adds deducted. A claim with no rate is unpriced: it cannot be adjusted or approved and shows no money.
    status: draft | waiting | rejected | approved | deducted | next_bill | dispute | unlinked | closed. This module moves a claim to: draft, waiting, unlinked,
    rejected, deducted, next_bill, closed ('approved' and 'dispute' are set by the screens: an owner's decision not yet booked, and a vendor's objection).
-   Every function returns a new claim; none writes. Failed rows it reads (po_qc_entries): {id, poId, size, total (or qty), outcome:'failed', fault, vendorId|null,
-   vendorName, job, rate, claimId?}. The Accounts side: ctx.bill = {id, total (what is left of the bill after its adjustments)}, ctx.billPaid. */
+   Every function returns a new claim; none writes. Failed rows it reads (po_qc_entries, no rate on them): {id, poId, size, total (or qty), outcome:'failed', fault,
+   vendorId|null, vendorName, job, claimId?}. The Accounts side: ctx.bill = {id, total (what is left of the bill after its adjustments)}, ctx.billPaid. */
 'use strict';
 const qclaimJobs=['stitching','washing','printing','embroidery','sublimation','dye'];
 const qclaimStatuses=['draft','waiting','rejected','approved','deducted','next_bill','dispute','unlinked','closed'];
@@ -15,37 +16,49 @@ const qclaimMoneyMax=1000000000;
 const qclaimWhole=n=>Number.isInteger(n)&&n>0&&n<=qclaimMoneyMax;
 const qclaimText=(s,n)=>String(s===undefined||s===null?'':s).trim().slice(0,n);
 const qclaimBad=error=>({ok:false,error});
+const qclaimPriced=c=>qclaimWhole(c.rate);
 const qclaimCopy=c=>Object.assign({},c,{items:(c.items||[]).map(i=>Object.assign({},i))});
 
-/* What a claim asks to take off: the manager's own figure when there is one, else pieces x rate. */
-const qclaimAsk=c=>c.adjAmount===null||c.adjAmount===undefined?c.amount:c.adjAmount;
+/* What a claim asks to take off: the owner side's own figure when there is one, else pieces x rate. null while unpriced. */
+const qclaimAsk=c=>!qclaimPriced(c)?null:c.adjAmount===null||c.adjAmount===undefined?c.pieces*c.rate:c.adjAmount;
 
-/* A draft from failed rows. entries: the rows above (all of one PO, one vendor and one job). opts: {id:'CL-12', by, at, proofRef, adjAmount, adjReason}.
-   Rows already in a claim (claimId), rows that did not fail and rows with no whole pieces, fault or rate are left out and named in skipped.
-   -> {ok, claim, skipped:[{id,reason}]} | {ok:false,error}. Nothing is cut off silently: more than 20 rows, or rows of two vendors, two jobs, two POs or two rates, is an error. */
+/* A draft from failed rows. entries: the rows above (all of one PO, one vendor and one job). opts: {id:'CL-12', by, at, proofRef}. No rate, no amount: the claim is unpriced.
+   Rows already in a claim (claimId), rows that did not fail and rows with no whole pieces or fault are left out and named in skipped.
+   -> {ok, claim, skipped:[{id,reason}]} | {ok:false,error}. Nothing is cut off silently: more than 20 rows, or rows of two vendors, two jobs or two POs, is an error. */
 function qclaimBuild(entries,opts){
   const o=opts||{},skipped=[],ok=[];
   if(!/^CL-\d+$/.test(String(o.id||'')))return qclaimBad('The claim needs an id like CL-12.');
   (Array.isArray(entries)?entries:[]).forEach(e=>{
     const n=e&&e.total!==undefined?e.total:e&&e.qty,why=!e||!e.id?'no id':e.claimId?'already in claim '+e.claimId:e.outcome!=='failed'?'not failed':!Number.isInteger(n)||n<1?'no whole pieces':
-      !qclaimText(e.fault,60)?'no fault':!qclaimWhole(e.rate)?'no rate':qclaimJobs.indexOf(e.job)<0?'no job':!e.poId?'no PO':!qclaimText(e.size,10)?'no size':'';
+      !qclaimText(e.fault,60)?'no fault':qclaimJobs.indexOf(e.job)<0?'no job':!e.poId?'no PO':!qclaimText(e.size,10)?'no size':'';
     if(why)skipped.push({id:e&&e.id||'',reason:why});else ok.push(e);
   });
   if(!ok.length)return Object.assign(qclaimBad('No failed piece here can go into a claim.'),{skipped});
   if(ok.length>qclaimMaxItems)return Object.assign(qclaimBad('A claim holds 20 rows at most; split it.'),{skipped});
   const f=ok[0],v=f.vendorId===undefined?null:f.vendorId;
-  if(ok.some(e=>e.poId!==f.poId||(e.vendorId===undefined?null:e.vendorId)!==v||e.job!==f.job||e.rate!==f.rate))return Object.assign(qclaimBad('One claim is for one PO, one vendor, one job and one rate.'),{skipped});
-  const items=ok.map(e=>({size:qclaimText(e.size,10),pieces:e.total!==undefined?e.total:e.qty,fault:qclaimText(e.fault,60),srcEntryId:e.id})),pieces=items.reduce((a,i)=>a+i.pieces,0),amount=pieces*f.rate;
-  if(!qclaimWhole(amount))return Object.assign(qclaimBad('The claim is too large.'),{skipped});
-  const claim={id:o.id,poId:f.poId,vendorId:v,vendorName:qclaimText(f.vendorName,80),job:f.job,items,pieces,rate:f.rate,amount,adjAmount:null,adjReason:'',status:'draft',proofRef:qclaimText(o.proofRef,200),
-    openedBy:qclaimText(o.by,60),openedAt:o.at||0,decidedBy:'',decidedAt:0,rejectReason:'',adjustNo:'',billId:'',deducted:0,reversals:0,rev:1};
-  if(o.adjAmount!==undefined&&o.adjAmount!==null){const r=qclaimAdjust(claim,o.adjAmount,o.adjReason);if(!r.ok)return Object.assign(r,{skipped});return{ok:true,claim:r.claim,skipped};}
+  if(ok.some(e=>e.poId!==f.poId||(e.vendorId===undefined?null:e.vendorId)!==v||e.job!==f.job))return Object.assign(qclaimBad('One claim is for one PO, one vendor and one job.'),{skipped});
+  const items=ok.map(e=>({size:qclaimText(e.size,10),pieces:e.total!==undefined?e.total:e.qty,fault:qclaimText(e.fault,60),srcEntryId:e.id})),pieces=items.reduce((a,i)=>a+i.pieces,0);
+  const claim={id:o.id,poId:f.poId,vendorId:v,vendorName:qclaimText(f.vendorName,80),job:f.job,items,pieces,status:'draft',proofRef:qclaimText(o.proofRef,200),
+    openedBy:qclaimText(o.by,60),openedAt:o.at||0,decidedBy:'',decidedAt:0,rejectReason:'',adjustNo:'',billId:'',reversals:0,rev:1};
   return{ok:true,claim,skipped};
 }
 
-/* The billing adjustment request: the manager asks for another figure than pieces x rate, with a reason. Only before the owner decides. null clears it. -> {ok,claim}|{ok:false,error} */
+/* The owner side prices a claim: ctx {rate, user, isOwner, at}. The rate (whole rupees, >= 1) is the one the owner confirmed, taken by the caller from the PO or bill;
+   it is kept on the claim and amount = pieces x rate. Only before the decision; pricing again replaces the rate and clears any own figure. -> {ok,claim}|{ok:false,error} */
+function qclaimPrice(claim,ctx){
+  const x=ctx||{},who=qclaimCanApprove(claim,x.user,x.isOwner);
+  if(!who.ok)return qclaimBad('Only an owner can price a claim.');
+  if(['draft','waiting','unlinked'].indexOf(claim.status)<0)return qclaimBad('A claim that is '+claim.status+' cannot be priced.');
+  if(!qclaimWhole(x.rate))return qclaimBad('Write the rate in whole rupees, 1 or more.');
+  if(!qclaimWhole((claim.pieces||0)*x.rate))return qclaimBad('The claim is too large.');
+  const c=qclaimCopy(claim);c.rate=x.rate;c.amount=claim.pieces*x.rate;c.adjAmount=null;c.adjReason='';c.pricedBy=qclaimText(x.user,60);c.pricedAt=x.at||0;c.rev=claim.rev+1;
+  return{ok:true,claim:c};
+}
+
+/* The billing adjustment: the owner side asks for another figure than pieces x rate, with a reason. Only on a priced claim, only before the decision. null clears it. -> {ok,claim}|{ok:false,error} */
 function qclaimAdjust(claim,adjAmount,reason){
   if(['draft','waiting','unlinked'].indexOf(claim.status)<0)return qclaimBad('A claim that is decided cannot be changed.');
+  if(!qclaimPriced(claim))return qclaimBad('Price this claim first.');
   const c=qclaimCopy(claim);
   if(adjAmount===null||adjAmount===undefined){c.adjAmount=null;c.adjReason='';return{ok:true,claim:c};}
   if(!qclaimWhole(adjAmount))return qclaimBad('Write the amount in whole rupees, more than 0.');
@@ -54,10 +67,10 @@ function qclaimAdjust(claim,adjAmount,reason){
   return{ok:true,claim:c};
 }
 
-/* {pieces, amount (pieces x rate), ask (what is asked to take off), bySize:{size:pieces}, byFault:{fault:pieces}}. */
+/* {pieces, bySize, byFault} always; amount (pieces x rate) and ask (what is asked to take off) are null while the claim is unpriced. */
 function qclaimTotals(claim){
-  const by=(k)=>(claim.items||[]).reduce((m,i)=>{m[i[k]]=(m[i[k]]||0)+i.pieces;return m;},{}),pieces=(claim.items||[]).reduce((a,i)=>a+i.pieces,0);
-  return{pieces,amount:pieces*claim.rate,ask:claim.adjAmount===null||claim.adjAmount===undefined?pieces*claim.rate:claim.adjAmount,bySize:by('size'),byFault:by('fault')};
+  const by=(k)=>(claim.items||[]).reduce((m,i)=>{m[i[k]]=(m[i[k]]||0)+i.pieces;return m;},{}),pieces=(claim.items||[]).reduce((a,i)=>a+i.pieces,0),p=qclaimPriced(claim);
+  return{pieces,amount:p?pieces*claim.rate:null,ask:p?(claim.adjAmount===null||claim.adjAmount===undefined?pieces*claim.rate:claim.adjAmount):null,bySize:by('size'),byFault:by('fault')};
 }
 
 /* Where a claim stands. ctx: {hasBill: a bill record exists for this PO and job}. No vendor, or no bill: 'unlinked', pending, cannot be approved.
@@ -98,10 +111,10 @@ function qclaimApprove(claim,ctx){
   if(!who.ok)return who;
   if(claim.status==='deducted'||claim.status==='approved'&&claim.adjustNo)return{ok:true,noop:true,claim,row:null,adjustNo:claim.adjustNo};
   if(claim.status==='next_bill'&&x.billPaid)return{ok:true,noop:true,claim,row:null,adjustNo:'',owed:{vendorId:claim.vendorId,amount:qclaimAsk(claim)}};
-  if(['waiting','approved','next_bill'].indexOf(claim.status)<0)return qclaimBad(claim.status==='unlinked'?'Link this claim to the vendor and its bill first.':'A claim that is '+claim.status+' cannot be approved.');
+  if(['waiting','approved','next_bill'].indexOf(claim.status)<0)return qclaimBad(claim.status==='unlinked'&&qclaimPriced(claim)?'Link this claim to the vendor and its bill first.':claim.status==='unlinked'?'Price this claim first.':'A claim that is '+claim.status+' cannot be approved.');
+  if(!qclaimPriced(claim))return qclaimBad('Price this claim first.');
   if(qclaimStatusFor(claim,{hasBill:!!x.bill})==='unlinked')return qclaimBad('Link this claim to the vendor and its bill first.');
   const ask=qclaimAsk(claim),c=qclaimCopy(claim);
-  if(!qclaimWhole(ask))return qclaimBad('The claim has no amount.');
   c.decidedBy=qclaimText(x.user,60);c.decidedAt=x.at||0;c.rev=claim.rev+1;
   if(x.billPaid){c.status='next_bill';return{ok:true,claim:c,row:null,adjustNo:'',owed:{vendorId:claim.vendorId,amount:ask}};}
   if(!x.bill||!x.bill.id)return qclaimBad('Link this claim to the vendor and its bill first.');
@@ -124,12 +137,12 @@ function qclaimReject(claim,ctx,reason){
 /* A rework result was undone: its rows leave the claim. undoneEntryIds: the undone srcEntryIds. ctx: {by, at, date}.
    -> {ok, claim, row|null, noop?} . No row of the claim undone: a no-op (so the same undo twice changes nothing).
    All rows gone: the claim is 'closed' (voided), and a claim already deducted gets a reversing row (+ what was deducted). Some rows gone: the claim shrinks
-   (pieces x rate again; a manager's own figure is cleared, so the owner sees the new amount), and a deducted claim gets a reversing row for the difference. */
+   (pieces x rate again; the owner side's own figure is cleared, so the owner sees the new amount), and a deducted claim gets a reversing row for the difference. */
 function qclaimReverse(claim,undoneEntryIds,ctx){
   const x=ctx||{},gone=new Set(Array.isArray(undoneEntryIds)?undoneEntryIds:[]),hit=(claim.items||[]).filter(i=>gone.has(i.srcEntryId));
   if(!hit.length||claim.status==='closed'||claim.status==='rejected')return{ok:true,noop:true,claim,row:null};
   const c=qclaimCopy(claim),keep=c.items.filter(i=>!gone.has(i.srcEntryId)),t=qclaimTotals({items:keep,rate:claim.rate,adjAmount:null});
-  c.items=keep;c.pieces=t.pieces;c.amount=t.amount;c.rev=claim.rev+1;c.reversals=(claim.reversals||0)+1;
+  c.items=keep;c.pieces=t.pieces;if(t.amount!==null)c.amount=t.amount;c.rev=claim.rev+1;c.reversals=(claim.reversals||0)+1;
   const had=claim.deducted||0;let back=0;
   if(had){back=keep.length?had-Math.min(had,t.amount):had;c.deducted=had-back;}
   if(!keep.length){c.status='closed';c.rejectReason='';}
@@ -139,16 +152,20 @@ function qclaimReverse(claim,undoneEntryIds,ctx){
   return{ok:true,claim:c,row};
 }
 
-/* Data for the printable claim sheet: only the claim's own figures. proofRefs: the photo references held for it (ctx.proofs), else the claim's proofRef. */
+/* Data for the printable claim sheet. Pieces, faults and proofs always; money (rate, amount, adjAmount, adjReason, ask and the money in the request) only when the claim
+   is priced AND ctx.showMoney is true, else those fields are null. proofRefs: the photo references held for it (ctx.proofs), else the claim's proofRef. */
 function qclaimPdfData(claim,ctx){
-  const x=ctx||{},t=qclaimTotals(claim),ask=qclaimAsk(claim),proofs=(Array.isArray(x.proofs)&&x.proofs.length?x.proofs:claim.proofRef?[claim.proofRef]:[]).map(p=>String(p)),faults=Object.keys(t.byFault).map(k=>t.byFault[k]+' '+k).join(', ');
+  const x=ctx||{},t=qclaimTotals(claim),money=qclaimPriced(claim)&&x.showMoney===true,adj=claim.adjAmount!==null&&claim.adjAmount!==undefined,
+    proofs=(Array.isArray(x.proofs)&&x.proofs.length?x.proofs:claim.proofRef?[claim.proofRef]:[]).map(p=>String(p)),faults=Object.keys(t.byFault).map(k=>t.byFault[k]+' '+k).join(', '),
+    who=(claim.vendorName||'the vendor')+' for '+claim.poId+': '+t.pieces+' pieces failed QC ('+faults+')';
   return{title:'Claim '+claim.id,claimId:claim.id,poId:claim.poId,vendorName:claim.vendorName||'Vendor not linked',linked:!!claim.vendorId,job:claim.job,status:claim.status,
-    items:(claim.items||[]).map(i=>({size:i.size,pieces:i.pieces,fault:i.fault})),pieces:t.pieces,rate:claim.rate,amount:t.amount,adjAmount:claim.adjAmount===undefined?null:claim.adjAmount,adjReason:claim.adjReason||'',ask,
+    items:(claim.items||[]).map(i=>({size:i.size,pieces:i.pieces,fault:i.fault})),pieces:t.pieces,priced:qclaimPriced(claim),showMoney:money,
+    rate:money?claim.rate:null,amount:money?t.amount:null,adjAmount:money&&adj?claim.adjAmount:null,adjReason:money?claim.adjReason||'':'',ask:money?t.ask:null,
     proofRefs:proofs,openedBy:claim.openedBy,openedAt:claim.openedAt,
-    adjustRequest:'Please take '+ask+' rupees off the '+claim.job+' bill of '+(claim.vendorName||'the vendor')+' for '+claim.poId+': '+t.pieces+' pieces failed QC ('+faults+'), '+t.pieces+' x '+claim.rate+' = '+t.amount+' rupees.'+
-      (claim.adjAmount!==null&&claim.adjAmount!==undefined&&claim.adjAmount!==t.amount?' Asked: '+ask+' rupees. Reason: '+claim.adjReason+'.':'')};
+    adjustRequest:money?'Please take '+t.ask+' rupees off the '+claim.job+' bill of '+who+', '+t.pieces+' x '+claim.rate+' = '+t.amount+' rupees.'+(adj&&claim.adjAmount!==t.amount?' Asked: '+t.ask+' rupees. Reason: '+claim.adjReason+'.':''):
+      'Please review the '+claim.job+' bill of '+who+'.'};
 }
 
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={qclaimJobs,qclaimStatuses,qclaimMaxItems,qclaimBuild,qclaimAdjust,qclaimTotals,qclaimStatusFor,qclaimSubmit,qclaimCanApprove,qclaimApprove,qclaimReject,qclaimReverse,qclaimPdfData};
+  module.exports={qclaimJobs,qclaimStatuses,qclaimMaxItems,qclaimBuild,qclaimPrice,qclaimAdjust,qclaimTotals,qclaimStatusFor,qclaimSubmit,qclaimCanApprove,qclaimApprove,qclaimReject,qclaimReverse,qclaimPdfData};
 }
