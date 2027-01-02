@@ -1,6 +1,6 @@
 ---
 owner: Afnan (and his Claude sessions)
-updated: 2026-12-31
+updated: 2027-01-02
 now: New PO, PO Registry, Cutting with vendor gate passes and Make next are all live; checking them on the real floor
 next: Studio colours on those screens; Vendors and Stitching, then QC, garment dye and the warehouse
 blocked: a few answers from Afnan, listed under Open
@@ -20,6 +20,7 @@ Kept up to date by Afnan's Claude. Marks: **Decided** (by whom, when), **Positio
 - **New stock sync (Built, runs beside the old one).** No team screen uses it yet. It is being compared with the shop until 2 January.
 - **Vendor accounts (Built on a branch, not live, 30 Dec).** Accounts, Vendors, for Afnan, Ammar and Mustafa: POs come in by themselves, prices are remembered per product, payments with proof (cash needs none), adjustments on a bill, Excel, a ledger and a set-up step for the owners. Store > Accounts leaves out the vendors that are set up. It stands alone: it posts nothing to Master Accounts. The database rule for it is a draft and goes out first. After a test of 20 scenarios (31 Dec, Built on the branch): one list of what to check, gate pass counts on the line, what is left to pay for work that is back and not back, and a second payment is asked before it is saved. A bill carries the PO's date (Decided, Afnan, 31 Dec). Also Built on the branch: an invoice per vendor for a range of dates with print, a PO on a paid invoice is locked for everyone but Afnan and Ammar (Decided, Afnan, 31 Dec), one line of decisions instead of a list, one-tap dates, full screen.
 - **One Accounts entry in the menu (Built on a branch, not live, 31 Dec).** The layout and the name are Decided (Afnan, 31 Dec); going live is not decided yet and Ammar sees it first. Master Accounts, Vendors and Store > Accounts open under one entry with a bar of parts: Overview, Money, Vendors, Store, Ledger and closing. Nobody's access changes, page ids stay the same, records are not touched. Overview shows each part's own figures without one total.
+- **Courier performance and the corrected return rate (Built on a branch, switched off, not live, 2 Jan).** A new section Couriers in Courier Performance: PostEx beside Bridge, parcels with no update for 14 days or more, cities. One count a night, no reading of all parcels on the screen. The stock sum in Inventory Intel now also takes off pieces that were refused or exchanged. Going live is not decided.
 
 ## Next
 - Change New PO, PO Registry and Cutting from slate to Studio colours (see Proposed for when).
@@ -74,12 +75,13 @@ None at the moment.
 - Whether HR changes wait for Afnan's yes before they go live. Asked, no answer yet.
 - Ammar's 11 proposed additions to the PO and product screens. Asked, no answer yet.
 
-## Claims (31 Dec 2026)
+## Claims (2 Jan 2027)
 - New PO, PO Registry, Make next and Cutting are released; their claims are finished.
 - Vendor accounts: `js/vendor-accounts-core.js`, `js/vendor-accounts-data.js`, `js/vendor-accounts.js`, `js/vendor-accounts-views.js`, `js/vendor-invoices.js`, one print variant in `js/print-engine.js`, `css/vendor-accounts.css`, `js/store-accounts.js`, `netlify/functions/vendor-proof.js`.
 - One Accounts entry: `js/accounts.js`, `css/accounts.css`, the menu part of `js/shared.js`, the lock in `js/master-accounts.js`, the Accounts line in `ui-kit/src/logic/shell.js`.
-- No other open claim. `index.html` and `sw.js` are claimed only at the moment of a merge.
-- No claim on `netlify.toml`, `CLAUDE.md`, `.github/workflows/*`, `firestore.rules` or `package.json`.
+- Courier performance (branch, small additions): `index.html`, `sw.js`, `netlify.toml` (one nightly function), `CLAUDE.md` (one index line). Its own files: `js/courier-view.js`, `css/courier-view.css`, `netlify/lib/courier-core.js`, `netlify/functions/courier-count-background.js`. Small hooks in `js/fulfillment.js`, `js/order-lookup.js` and `js/print-engine.js`; the return sum in `js/shopify.js` and `js/stock-*.js`.
+- No other open claim. For the other work, `index.html` and `sw.js` are claimed only at the moment of a merge.
+- No claim on `.github/workflows/*`, `firestore.rules` or `package.json`.
 
 ## Asks and answers
 Answers to Ammar's asks:
@@ -92,6 +94,7 @@ Answers to Ammar's asks:
 - **Clean up old .md files on Afnan's side:** waiting for Afnan's yes, not started.
 
 For Ammar:
+- Courier performance: Couriers is a separate section beside your PostEx and Bridge sections. Nothing in your sections, in the Bridge booking or in your new-look drawings of them is changed. With the switch off the page is as today. Please look at it before it goes live.
 - Your new menu (`ui-kit/src/logic/shell.js`): the entries of Master Accounts and Store > Accounts become one page id, `accounts`. The branch already changes that file, please look at it before it goes live.
 - `main` is at cache version v585. Every open branch needs a number above that when it merges, and should take in `main` before editing `index.html`, `sw.js`, `css/main.css`, `css/workbench.css` or the files named above.
 - The new-look Overview and Calendar in `js/ph-mod-classic.js` went away together with the tabs Afnan removed (Decided, 28 Dec). `ui-kit/src/screens/ProdOps.tsx` still holds the old views, and `dev/emulator/prodops-screen.js` still tests them, so both need trimming on your side.
