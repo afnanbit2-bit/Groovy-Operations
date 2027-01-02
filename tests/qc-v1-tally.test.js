@@ -360,7 +360,7 @@ module.exports=async function(){
 
   s.section('the hooks');
   const eng=read('js/print-engine.js'),idx=read('index.html'),sw=read('sw.js'),ck=read('js/qc-v1-checker.js'),pk2=read('js/qc-v1-packing.js');
-  s.ok('both types are known to the engine, and the old ones are gone',/'qc-clear', 'qc-day', 'consumable-log', 'generic'\]/.test(eng)&&/'qc-clear': function/.test(eng)&&/'qc-day': function/.test(eng)&&/'qc-clear': 'QC PO Clearance'/.test(eng)&&!/qc-tally|qc-daily/.test(eng));
+  s.ok('both types are known to the engine, and the old ones are gone',/'qc-clear', 'qc-day', 'bstock-carton', 'consumable-log', 'generic'\]/.test(eng)&&/'qc-clear': function/.test(eng)&&/'qc-day': function/.test(eng)&&/'qc-clear': 'QC PO Clearance'/.test(eng)&&!/qc-tally|qc-daily/.test(eng));
   s.ok('the clearance sheet is landscape by default and the engine lets it be',/_PRINT_ORIENTATION_DEFAULTS = \{[^}]*'qc-clear': 'landscape'/.test(eng)&&/_PRINT_LANDSCAPE_READY = \{[^}]*'qc-clear': 1/.test(eng));
   s.ok('the engine fetches no Urdu font for them',/'qc-clear': 'minimal'/.test(eng)&&/'qc-day': 'minimal'/.test(eng));
   s.ok('both files are loaded by index.html, after the shared base and before the screens',idx.indexOf('qc-v1-ui.js')<idx.indexOf('qc-v1-tally.js')&&idx.indexOf('qc-v1-tally.js')<idx.indexOf('qc-v1-sheets.js')&&idx.indexOf('qc-v1-sheets.js')<idx.indexOf('qc-v1-checker.js'));

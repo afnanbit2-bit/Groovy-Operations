@@ -5044,7 +5044,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'vendor-invoice', 'po-draft', 'bstock-carton', 'qc-clear', 'qc-day', 'consumable-log', 'generic'];
+    'vendor-invoice', 'po-draft', 'qc-clear', 'qc-day', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
