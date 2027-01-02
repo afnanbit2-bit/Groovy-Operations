@@ -80,13 +80,33 @@ const REGISTRY = { lists, diet };
 /* 'shortnames' is not in the registry: it is the LAST step (see apply) and is applied to every release while live is shortened. */
 const LAST = 'shortnames';
 
+/* sp() calls whose argument is not a plain string literal. unsp.js expands only literal calls, so a computed call stays as written
+   on both sides of the proof and is compared as opaque text. That is sound only for a call that is the same text, the same number
+   of times, before and after, so the only computed calls tolerated are these two, written by hand in the vendor book rules
+   (vbNew: the field list chosen by d.kind, and vbKept: the field list passed in by its callers as string literals). Any other
+   computed call, or one of these changed by a single character, or an extra copy, is refused. */
+const COMPUTED_SP_ALLOWED = new Set([
+  "sp({'bill': 'po,job,article,articleName,pieces,rate,auto,hand,once', 'payment': 'method,bill,proof', 'adjust': 'bill,po,job,pieces', 'vendor': 'name,names,stores', 'invoice': 'lines,old,range'}[d.kind])",
+  'sp(f)'
+]);
+function computedSp(text) {
+  const out = new Map();
+  for (const m of text.split('\n').filter(l => l !== SP_DEF).join('\n').matchAll(/\bsp\(([^)\n]*)\)/g)) {
+    if (/^'[A-Za-z0-9_@.\- ,]*'$/.test(m[1])) continue;
+    out.set(m[0], (out.get(m[0]) || 0) + 1);
+  }
+  return out;
+}
+
 /* Proof that `after` behaves as `before`. sp('a,b') is expanded back to a list on both sides first (unsp.js): the
    checker compares lists, and tierA only writes items without a comma, which is re-checked here. */
 function proveEquivalent(before, after, toolsDir, tmp) {
   const f = n => path.join(tmp, n);
   const bad = m => { throw new L.PatchError('NOT_EQUIVALENT', m); };
   if (after.split('\n').filter(l => /^function sp\(/.test(l)).some(l => l !== SP_DEF)) bad('the sp helper is not the canonical one');
-  for (const m of after.split('\n').filter(l => l !== SP_DEF).join('\n').matchAll(/\bsp\(([^)\n]*)\)/g)) if (!/^'[A-Za-z0-9_@.\- ,]*'$/.test(m[1])) bad('an sp() call has an argument the proof does not cover: sp(' + L.brief(m[1]) + ')');
+  const afterComputed = computedSp(after), beforeComputed = computedSp(before);
+  for (const c of afterComputed.keys()) if (!COMPUTED_SP_ALLOWED.has(c)) bad('an sp() call has an argument the proof does not cover: ' + L.brief(c));
+  for (const c of new Set([...afterComputed.keys(), ...beforeComputed.keys()])) if ((afterComputed.get(c) || 0) !== (beforeComputed.get(c) || 0)) bad('a computed sp() call is not the same before and after the transform (' + (beforeComputed.get(c) || 0) + ' before, ' + (afterComputed.get(c) || 0) + ' after): ' + L.brief(c));
   fs.writeFileSync(f('eq-before.rules'), before); fs.writeFileSync(f('eq-after.rules'), after);
   must(tool(toolsDir, 'unsp.js', [f('eq-before.rules'), f('eq-before.x.rules')]), 'unsp');
   must(tool(toolsDir, 'unsp.js', [f('eq-after.rules'), f('eq-after.x.rules')]), 'unsp');
@@ -168,4 +188,4 @@ function compiledSize(text, toolsDir) {
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { apply, diet, lists, compiledSize, proveEquivalent, nodeCount, SP_DEF, DIET_OFF };
+module.exports = { apply, diet, lists, compiledSize, proveEquivalent, nodeCount, SP_DEF, DIET_OFF, COMPUTED_SP_ALLOWED };
