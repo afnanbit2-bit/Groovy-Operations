@@ -598,7 +598,7 @@ function _qcsckSortSize(id,z,pend){
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
     const op=qcsOp(D,{b:r.buckets,f:r.fault}),press={now:op.now,rnd:op.rand};   // the id of this press, new when the numbers change; it goes into the marker BEFORE the write (check.op)
     qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
-      check:{kind:'sort',po:id,size:z,buckets:r.buckets,op:press},
+      check:{kind:'sort',po:id,size:z,buckets:r.buckets,op:press,sig:op.sig},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin,press:press});});},
       fail:function(x){if(x.gone)delete D.op;},done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
@@ -621,7 +621,7 @@ function _qcsckSortAll(id,sizes,pend){
     if(!zs.length){_qcsckSay(b,key,'Choose Passed, Rework or B-stock for at least one size first. Nothing was saved.');return;}
     const op=qcsOp(DA,pick),press={now:op.now,rnd:op.rand};   // one id for the whole press, kept in the tab's storage before the write
     qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(total)+' of '+zs.length+' size'+(zs.length>1?'s':'')+' on '+id,
-      check:{kind:'sort',po:id,sizes:pick,op:press},
+      check:{kind:'sort',po:id,sizes:pick,op:press,sig:op.sig},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{sizes:pick,pin:pin,press:press});});},
       fail:function(x){if(x.gone)delete DA.op;},done:function(){zs.forEach(function(z){_qcsckDone('sort:'+id+':'+z);});_qcsckDone(key);},
       toast:function(x){const l=zs.slice().sort().join(', ');return x.already?'Sizes '+l+' were sorted already: '+_qcsckPcs(total)+'. Nothing was added twice.':(zs.length>1?'Sizes ':'Size ')+l+' sorted: '+_qcsckPcs(total)+'.';}});

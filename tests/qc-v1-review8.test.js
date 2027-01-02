@@ -255,6 +255,43 @@ module.exports=async function(){
     s.ok('B9 before the day: older; on or after it: not; no usable time: not older',bf('2027-01-05T18:59:59.000Z')===true&&bf('2027-01-05T19:00:00.000Z')===false&&bf('')===false&&bf(undefined)===false);
   },'B9');
 
+  s.section('B7: the press id of a sort is kept for a while after the server said it is not there');
+  await R(async()=>{
+    const RS=POS.readyToSort,S=fresh(),P=await page(S,'qcteam'),say=()=>P.alerts().join(' | ');
+    const presses=()=>P.calls.filter(c=>c.f==='qcRecord').map(c=>JSON.stringify(c.a[1].press));
+    const rows=()=>(S.get('pos/'+RS).qcDispositions||[]).filter(r=>r.size==='M'&&r.kind==='passed'&&!r.voidOf);
+    const choose=()=>{P.press('Some pieces of size M go another way');P.type('qcsck-g-M-1',10);P.dom.click(segBtn(P,'Where this group of size M goes','Passed')[1]);};
+    await P.go('ck-sort',RS);choose();
+    P.R("qcsRepaint=(function(o){return function(f){return f?o(f):true;};})(qcsRepaint)");
+    // the save is sent, and neither its answer nor the check gets through; the write reaches the server only later
+    P.R("__rt=runTransaction;__held=null;runTransaction=async function(d,f){runTransaction=__rt;throw Object.assign(new Error('deadline'),{code:'unavailable'});};__gd=getDoc;getDoc=async function(){throw new Error('offline');}");
+    P.press('Save sort · size M');await P.pin('Haris');
+    s.ok('B7 (setup) not known, nothing on the server yet',/It is not known if this was saved/.test(P.text())&&rows().length===0,say());
+    P.R('getDoc=__gd');P.press('Check again');await P.done();
+    s.ok('B7 the server was asked: it is not there',/not there/.test(say()),say());
+    // the page is loaded again: what was typed is gone
+    P.R("qcsDraftClear('sort:"+RS+":M')");P.R('qcsRepaint(true)');await tick(10);choose();
+    // the first write arrives now, late
+    const first=JSON.parse(presses()[0]);
+    const po=S.get('pos/'+RS);po.qcDispositions=(po.qcDispositions||[]).concat([{id:'QCD-'+first.now+'-'+first.rnd+'-passed',dispId:'QCD-'+first.now+'-'+first.rnd,size:'M',kind:'passed',qty:10,ts:new Date().toISOString(),by:'Haris (QC Team)',u:'qcteam',at:Date.now(),emp:PEOPLE.haris.employeeId}]);S.put('pos/'+RS,po);
+    P.R("qcsRepaint(true)");await tick(10);
+    s.ok('B7 (setup) the late write is on the server: 10 passed',rows().length===1);
+    await tick(10);P.R("qcsRepaint(true)");await tick(10);
+    // the numbers changed by the late arrival (55 wait now): the person chooses again and saves the same 10
+    P.R("qcsDraftClear('sort:"+RS+":M')");P.R('qcsRepaint(true)');await tick(10);choose();
+    P.press('Save sort · size M');await P.pin('Haris');
+    const ps=presses();
+    s.ok('B7 the second save used the press id of the first (so the late write is found, not doubled)',ps.length===2&&ps[0]===ps[1],ps.join(' | '));
+    s.ok('B7 the same 10 pieces are on the server once',rows().reduce((a,r)=>a+r.qty,0)===10,JSON.stringify(rows().map(r=>[r.dispId,r.qty])));
+  },'B7');
+
+  s.section('B8: the old Receive stock screen names nobody while Receive from QC exists');
+  {
+    const src=read('js/receive-stock.js');
+    s.ok('B8 WHR_PILOT_USERS is empty (a name added here lets one arrival be received twice)',/^const WHR_PILOT_USERS=\[\];/m.test(src),(/const WHR_PILOT_USERS=[^;]*;/.exec(src)||[''])[0]);
+    s.ok('B8 and the guard comment stands beside it',/DO NOT ADD A NAME HERE/.test(src));
+  }
+
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };
