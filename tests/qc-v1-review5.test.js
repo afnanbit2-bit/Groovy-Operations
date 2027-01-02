@@ -33,5 +33,31 @@ module.exports=async function(){
     const po2=Object.assign({},po,{qcAsk:Object.assign({},po.qcAsk,{readBy:['shahmeer']})});
     s.eq('once he put it away it does not ring him again',await d.app.run('phQcAskBells('+J([po2])+',"shahmeer").length'),0);
   }
-  return s.done?s.done():s;
+
+  s.section('2 Fulfilment arrival counts: the QC manager and the Operations Manager read, close and take back (REAL writer; rules are the only limit)');
+  {
+    const STN={id:'STN-001',poId:'PO-404',productCode:'GLS404',items:[{size:'S',qty:10},{size:'M',qty:20}],total:30,by:'Haris',ts:'2026-12-17T04:00:00.000Z',status:'booked'};
+    const EX2=EXTRA.concat(['js/qc-flow-recv.js','js/receive-core.js','js/qc-recv-write.js']);
+    const dev=(S,u)=>{const d=makeDevice(S,u,u,{extraFiles:EX2,mut:ON});d.app.run('globalThis.serverTimestamp=function(){return {__ts:true,ms:Date.now()};};');return d;};
+    for(const who of ['shahmeer','mustafa','afnan']){
+      const S=fresh();S.put('stock_transfers/STN-001',JSON.parse(J(STN)));
+      const c=await dev(S,'umair').app.run('qcrwCount("STN-001",{S:8,M:20},"two short in the box")');
+      const d=dev(S,who),rd=await d.app.run('qcrwRead("STN-001")');
+      s.ok(who+' reads the count',rd.ok&&rd.state==='received_short'&&rd.records.length===1,J(rd).slice(0,200));
+      const v=await d.app.run('qcrwVoid("STN-001",'+J(c.id)+',"counted the wrong carton",{})');
+      s.ok(who+' takes the count back',v.ok===true,J(v));
+      const c2=await dev(S,'umair').app.run('qcrwCount("STN-001",{S:8,M:20},"two short in the box")');
+      const cl=await d.app.run('qcrwClose("STN-001",'+J(c2.id)+',"accepted short","lost_in_line",{})');
+      s.ok(who+' closes it',cl.ok===true&&cl.state==='closed',J(cl));
+    }
+    const S=fresh();S.put('stock_transfers/STN-001',JSON.parse(J(STN)));
+    const c=await dev(S,'umair').app.run('qcrwCount("STN-001",{S:8,M:20},"two short in the box")');
+    const h=await dev(S,'haris').app.run('qcrwClose("STN-001",'+J(c.id)+',"accepted short","lost_in_line",{})');
+    s.ok('a checker still may not',h.ok===false&&h.code!=='permission',J(h));
+    // the rules limit: a login the database refuses to read answers a plain sentence (the fake does not enforce rules)
+    const m=dev(S,'mustafa');m.app.ctx.getDocs=async()=>{throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});};
+    const r=await m.app.run('qcrwClose("STN-001",'+J(c.id)+',"accepted short","lost_in_line",{})');
+    s.ok('refused by the database: code permission, plain sentence, nothing written',r.ok===false&&r.code==='permission'&&/owner/.test(r.error)&&!S.get('stock_transfers/STN-001').recvClose,J(r));
+  }
+  return s;
 };

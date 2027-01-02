@@ -15,8 +15,9 @@
      - stock_transfers write (`isQcOps()`-like: the five QC logins, Shahmeer, owners, Mustafa and Arfat): ANY field of ANY transfer, no field list. Any QC-floor login, a checker or the packing login, can write or overwrite
        recvClose / recvVoid, or the booked items themselves. "Only the QC manager / Operations Manager / owner closes" is checked here by the login's role or the PIN stamp's role; the rules only see the login,
        and a stamp's signature is not checked in the browser (see the KNOWN GAP in js/qc-v1-write.js).
-     - Umair's login cannot write stock_transfers, so it cannot close or void; the QC manager's login cannot READ warehouse_receipts (read = QA, owners, fulfilment): qcrwClose / qcrwVoid / qcrwRead answer
-       code 'permission' for it, in plain words, until the candidate rule is widened by `|| isQcManager()` on the read (measured +20 B compiled). Owners can always close.
+     - Umair's login cannot write stock_transfers, so it cannot close or void; the counts are READ by QA, owners, fulfilment (live rules); the combined-final candidate adds `|| isQcManager()` (+20 B) and the Operations Manager needs `|| isProdOpsManager()` (+19 B,
+       /mnt/project-files/qc-rules/combined-final/edits-ops-manager-counts-read.json). A login the rules do not let read answers code 'permission' in plain words (qcrwRead / qcrwClose / qcrwVoid). The CODE lets the QC manager, the
+       Operations Manager and owners read, close and void (qcrwRead has no role gate; qcrwClose / qcrwVoid use qcfrCanClose / the stamp role); nothing in the code is owner-only.
      - recvClose / recvVoid are plain fields: nothing stops a later overwrite of the same key; this code refuses to overwrite one and answers "already", the rules do not.
      - warehouse_receipts are immutable for everyone but an owner's edit (whrEditOk); a count can therefore only be made void, never removed.
    Every writer: one id per press (opts.opId, else made once per call), an existing document with that id answers {ok:true, already:true} and writes nothing; time = the server-synced clock (qcv1Now); a PIN stamp
@@ -82,7 +83,7 @@ async function _qcrwReadAll(stnId,withCounts){
     const receipts=((snap&&snap.docs)||[]).map(function(d){return Object.assign({},d.data(),{id:d.id});}).filter(function(r){return r&&r.poRef===stnId;});
     return{ok:true,stn:stn,receipts:receipts};
   }catch(e){
-    if(_qcrwPerm(e))return _qcrwFail('permission','This login cannot read the receiving counts (the database rules let only Fulfilment and the owners read them), so it cannot check the count. Ask an owner.');
+    if(_qcrwPerm(e))return _qcrwFail('permission','This login cannot read the receiving counts (the database rules do not let it yet), so it cannot check the count. Ask an owner.');
     return _qcrwFromError(e);
   }
 }
