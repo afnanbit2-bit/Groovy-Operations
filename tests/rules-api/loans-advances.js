@@ -1,0 +1,78 @@
+const fs=require('fs'),os=require('os');
+const tok=JSON.parse(fs.readFileSync(os.homedir()+'/.config/configstore/firebase-tools.json')).tokens.access_token;
+const RULES=fs.readFileSync(process.argv[2]||'live.rules','utf8');
+const DB='/databases/(default)/documents/';
+const U=n=>({uid:'u_'+n,token:{email:n+'@groovy.op',email_verified:true}});
+const cases=[],names=[];
+function c(name,exp,who,method,path,old,next){names.push(name);const o={functionMocks:[{function:'get',args:[{exactValue:DB+'employees/e1'}],result:{value:{data:{username:'danish'}}}},{function:'get',args:[{exactValue:DB+'employees/em'}],result:{value:{data:{username:'mustafa'}}}}],expectation:exp,request:{method,path:DB+path,auth:U(who),time:new Date().toISOString()}};if(next)o.request.resource={data:next};if(old)o.resource={data:old};cases.push(o);}
+const adv={employeeId:'e1',employeeName:'Danish',amount:5000,reason:'x',requestedBy:'Mustafa',requestedAt:1,status:'pending',approvedBy:'',approvedAt:0,rejectionReason:'',paidVia:'',paidOn:'',paidBy:'',notes:'',monthDeductionPlan:1,remainingBalance:5000};
+const emp={name:'Danish',username:'danish',advanceBalance:0,loanBalance:0,loanMonthlyDeduction:0,status:'active',basicSalary:40000};
+const me=n=>({...emp,name:n,username:n});
+for(const w of ['mustafa','arfat','ammar']){
+ c(w+' approves advance',w==='arfat'?'DENY':'ALLOW',w,'update','advance_requests/a1',adv,{...adv,status:'approved',approvedBy:'M',approvedAt:5,paidVia:'cash',monthDeductionPlan:2});
+ c(w+' adds advanceBalance on another employee','ALLOW',w,'update','employees/e1',emp,{...emp,advanceBalance:5000,updatedAt:6});
+ c(w+' creates pending advance',w==='arfat'?'DENY':'ALLOW',w,'create','advance_requests/a2',null,adv);
+ c(w+' edits a pending advance (amount, reason, plan, notes)',w==='arfat'?'DENY':'ALLOW',w,'update','advance_requests/a1',adv,{...adv,amount:7000,reason:'y',monthDeductionPlan:3,notes:'n',remainingBalance:7000});
+}
+c('mustafa adds advanceBalance on OWN employee record','DENY','mustafa','update','employees/m',me('mustafa'),{...me('mustafa'),advanceBalance:5000,updatedAt:6});
+const loan={id:'l1',employeeId:'e1',employeeName:'Danish',startMonth:'',endMonth:'',reason:'r',approvedBy:'',approvedAt:null,status:'pending',paidVia:'',paidOn:'',remainingBalance:60000,paymentHistory:[],notes:'',eligibility:{ok:true,reasons:[]},override:null,requestedBy:'mustafa',requestedByName:'Mustafa',requestedAt:1,createdVia:'policy',calcInstallment:10000,calcMonths:6,gradeAtApproval:'P2',principal:60000,interestAmount:0,totalAmount:60000,monthlyDeduction:10000,totalMonths:6,basisAmount:40000,basisKind:'basic'};
+const appr=w=>({...loan,status:'active',approvedBy:w,approvedByU:w,approvedAt:9,startMonth:'2026-12',endMonth:'2027-05',policySnapshot:{maxMultiple:2},override:null});
+c('mustafa creates pending loan','ALLOW','mustafa','create','loans/l1',null,loan);
+c('ammar approves pending loan','ALLOW','ammar','update','loans/l1',loan,appr('ammar'));
+c('mustafa approves pending loan',process.argv[3]==='cand'?'ALLOW':'DENY','mustafa','update','loans/l1',loan,appr('mustafa'));
+c('ammar loanBalance on employee','ALLOW','ammar','update','employees/e1',emp,{...emp,loanBalance:60000,loanMonthlyDeduction:10000,updatedAt:9});
+c('mustafa loanBalance on another employee','ALLOW','mustafa','update','employees/e1',emp,{...emp,loanBalance:60000,loanMonthlyDeduction:10000,updatedAt:9});
+c('mustafa edits pending loan reason','DENY','mustafa','update','loans/l1',loan,{...loan,reason:'new'});
+c('mustafa edits active loan monthlyDeduction','DENY','mustafa','update','loans/l1',appr('ammar'),{...appr('ammar'),monthlyDeduction:8000});
+c('ammar edits active loan monthlyDeduction','ALLOW','ammar','update','loans/l1',appr('ammar'),{...appr('ammar'),monthlyDeduction:8000});
+if(process.argv[3]==='cand'){
+ const act={...appr('ammar'),remainingBalance:40000,paymentHistory:[{month:'2026-12',amountDeducted:20000}]};
+ const ed={editedAt:5,editedBy:'mustafa',editedByName:'Mustafa'};
+ const fig={...loan,principal:30000,totalAmount:30000,remainingBalance:30000,calcMonths:5,totalMonths:5,calcInstallment:6000,monthlyDeduction:6000,reason:'new',requestNote:'n',eligibility:{ok:true,reasons:[]},...ed};
+ c('CAND mustafa edits pending figures','ALLOW','mustafa','update','loans/l1',loan,fig);
+ c('CAND mustafa edits pending reason','ALLOW','mustafa','update','loans/l1',loan,{...loan,reason:'new',...ed});
+ c('CAND mustafa edits active reason+notes','ALLOW','mustafa','update','loans/l1',act,{...act,reason:'new',notes:'x',...ed});
+ c('CAND mustafa edits paused reason','ALLOW','mustafa','update','loans/l1',{...act,status:'paused'},{...act,status:'paused',reason:'new',...ed});
+ c('CAND mustafa pending figures with bad total','DENY','mustafa','update','loans/l1',loan,{...fig,totalAmount:99999});
+ c('CAND mustafa pending edit that also approves','DENY','mustafa','update','loans/l1',loan,{...fig,status:'active',approvedAt:9,approvedByU:'mustafa'});
+ c('CAND mustafa edits active monthlyDeduction','DENY','mustafa','update','loans/l1',act,{...act,monthlyDeduction:1,...ed});
+ c('CAND mustafa edits active remainingBalance with edit stamp + reason','DENY','mustafa','update','loans/l1',act,{...act,remainingBalance:1,reason:'z',...ed});
+ c('CAND mustafa rewrites paymentHistory with reason','DENY','mustafa','update','loans/l1',act,{...act,paymentHistory:[],reason:'z',...ed});
+ c('CAND mustafa edits completed loan','DENY','mustafa','update','loans/l1',{...act,status:'completed'},{...act,status:'completed',reason:'z',...ed});
+ c('CAND mustafa edit stamped as someone else','DENY','mustafa','update','loans/l1',act,{...act,reason:'new',...ed,editedBy:'ammar'});
+ c('CAND mustafa changes employeeId on pending','DENY','mustafa','update','loans/l1',loan,{...fig,employeeId:'e2'});
+ c('CAND arfat edits active reason','DENY','arfat','update','loans/l1',act,{...act,reason:'new',...ed,editedBy:'arfat'});
+ c('CAND mustafa pause still works','ALLOW','mustafa','update','loans/l1',act,{...act,status:'paused'});
+ c('CAND mustafa payroll payment still works','ALLOW','mustafa','update','loans/l1',act,{...act,remainingBalance:20000,paymentHistory:[1,2]});
+ c('CAND ammar approves an edited pending loan','ALLOW','ammar','update','loans/l1',fig,{...fig,status:'active',approvedBy:'Ammar',approvedByU:'ammar',approvedAt:9,startMonth:'2026-12',endMonth:'2027-04'});
+ c('CAND arfat approves pending loan','DENY','arfat','update','loans/l1',loan,appr('arfat'));
+ c('CAND mustafa approves with an override','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),override:{by:'mustafa',reason:'x'}});
+ c('CAND mustafa approves with bad figures','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),totalAmount:1});
+ c('CAND mustafa approves stamped as ammar','DENY','mustafa','update','loans/l1',loan,appr('ammar'));
+ c('CAND mustafa rejects pending loan','DENY','mustafa','update','loans/l1',loan,{...loan,status:'rejected',rejectedAt:5,rejectedBy:'mustafa'});
+ c('CAND mustafa removes active loan','DENY','mustafa','update','loans/l1',act,{...act,status:'removed'});
+ c('CAND mustafa loanBalance on OWN employee record (self-approve)','DENY','mustafa','update','employees/m',me('mustafa'),{...me('mustafa'),loanBalance:60000,loanMonthlyDeduction:10000,updatedAt:9});
+ c('CAND mustafa creates an ACTIVE loan directly','DENY','mustafa','create','loans/l9',null,appr('mustafa'));
+ c('NEW mustafa approves a loan HE last edited (edit then approve)','DENY','mustafa','update','loans/l1',{...fig,editedBy:'mustafa'},{...appr('mustafa'),...fig,editedBy:'mustafa'});
+ c('NEW mustafa approves a loan an OWNER last edited','ALLOW','mustafa','update','loans/l1',{...fig,editedBy:'ammar'},{...fig,editedBy:'ammar',status:'active',approvedBy:'M',approvedByU:'mustafa',approvedAt:9,startMonth:'2026-12',endMonth:'2027-04'});
+ c('NEW mustafa approves and changes the amount in the same write','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),principal:90000,totalAmount:90000,remainingBalance:90000});
+ c('NEW mustafa approves and changes months/installment consistently','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),calcMonths:3,totalMonths:3,calcInstallment:20000,monthlyDeduction:20000});
+ c('NEW mustafa approves and edits the reason','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),reason:'new'});
+ c('NEW mustafa approves and stamps editedBy himself','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),editedBy:'mustafa',editedAt:1,editedByName:'M'});
+ c('NEW mustafa approve with re-judged basis fields (allowed keys)','ALLOW','mustafa','update','loans/l1',loan,{...appr('mustafa'),basisAmount:41000,eligibility:{ok:true,reasons:[]},gradeAtApproval:'P3'});
+ c('NEW mustafa approves a loan with employeeId changed','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),employeeId:'e2'});
+ c('NEW mustafa approves a loan with requestedBy changed','DENY','mustafa','update','loans/l1',loan,{...appr('mustafa'),requestedBy:'ammar'});
+ c('NEW mustafa edits legacy pending loan text (no calc fields)','ALLOW','mustafa','update','loans/l2',{id:'l2',employeeId:'e1',status:'pending',reason:'r',notes:''},{id:'l2',employeeId:'e1',status:'pending',reason:'r2',notes:'',...ed});
+ c('NEW mustafa edits rejected loan','DENY','mustafa','update','loans/l1',{...loan,status:'rejected'},{...loan,status:'rejected',reason:'z',...ed});
+ c('NEW mustafa active text edit stamped by other','DENY','mustafa','update','loans/l1',act,{...act,reason:'z',editedAt:5,editedBy:'ammar',editedByName:'A'});
+ c('OWN loan: mustafa approves a pending loan of his OWN employee record','DENY','mustafa','update','loans/l1',{...loan,employeeId:'em'},{...appr('mustafa'),employeeId:'em'});
+ c('OWN loan: mustafa edits reason of his own pending loan','DENY','mustafa','update','loans/l1',{...loan,employeeId:'em'},{...loan,employeeId:'em',reason:'x',...ed});
+ c('OWN loan: mustafa edits figures of his own pending loan','DENY','mustafa','update','loans/l1',{...loan,employeeId:'em'},{...fig,employeeId:'em'});
+ c('OWN loan: ammar approves mustafas own pending loan','ALLOW','ammar','update','loans/l1',{...loan,employeeId:'em'},{...appr('ammar'),employeeId:'em'});
+ c('OWN loan: mustafa still pauses his own active loan (unchanged behaviour)','ALLOW','mustafa','update','loans/l1',{...act,employeeId:'em'},{...act,employeeId:'em',status:'paused'});
+ c('CAND ammar edits pending figures','ALLOW','ammar','update','loans/l1',loan,{...fig,editedBy:'ammar'});
+}
+(async()=>{const r=await(await fetch('https://firebaserules.googleapis.com/v1/projects/groovy-gatepass:test',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({source:{files:[{name:'firestore.rules',content:RULES}]},testSuite:{testCases:cases}})})).json();
+ if(r.error){console.log(r.error);return;}
+ (r.issues||[]).filter(i=>i.severity==='ERROR').slice(0,5).forEach(i=>console.log('ISSUE',JSON.stringify(i)));
+ r.testResults.forEach((x,i)=>console.log(x.state==='SUCCESS'?'as expected':'UNEXPECTED',cases[i].expectation,'|',names[i],x.state==='SUCCESS'?'':JSON.stringify((x.debugMessages||[]).slice(0,2))));})();
