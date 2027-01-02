@@ -8837,7 +8837,7 @@ window.boardsTodoSetWho=function(id,i,who){
 // failed to parse must offer an empty list rather than take the menu down.
 function _boardsAssignees(){
   if(typeof USER_DEFS==='undefined'||!Array.isArray(USER_DEFS))return[];
-  return USER_DEFS.map(u=>u&&u.name).filter(Boolean);
+  return(typeof authLoginDefs==='function'?authLoginDefs():USER_DEFS).map(u=>u&&u.name).filter(Boolean);
 }
 window.boardsTodoText=function(id,i,el){
   const c=_boardsTodoCard(id);if(!c||!c.items[i])return;
@@ -13682,7 +13682,7 @@ window.boardsOpenShare=function(){
   const host=document.getElementById('board-share-modal');
   if(!host)return;
   const mine=_boardsMyEmail();
-  const list=(typeof USER_DEFS!=='undefined'?USER_DEFS:[]).filter(u=>String(u.email||'').toLowerCase()!==mine);
+  const list=(typeof authLoginDefs==='function'?authLoginDefs():typeof USER_DEFS!=='undefined'?USER_DEFS:[]).filter(u=>String(u.email||'').toLowerCase()!==mine);
   const team=_editBoard.visibility==='shared';
   host.style.display='flex';
   host.innerHTML=`<div class="board-share-box">

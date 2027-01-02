@@ -388,7 +388,8 @@ module.exports=async function(){
   {
     const cp=require('child_process'),os=require('os');
     const fnDir=path.join(ROOT,'netlify','functions');
-    const oldSrc=cp.execFileSync('git',['show','origin/claude/fix-article-rollup:netlify/functions/shopify-article-rollup-background.js'],{cwd:ROOT,maxBuffer:1<<26}).toString();
+    // The unpaged original is frozen verbatim in tests/fixtures/shopify-article-rollup-unpaged.js (it was read from the remote branch origin/claude/fix-article-rollup, commit 50edce5d; that ref is gone once the branch is deleted, which killed a CI shard).
+    const oldSrc=fs.readFileSync(path.join(ROOT,'tests','fixtures','shopify-article-rollup-unpaged.js'),'utf8');
     const oldPath=path.join(fnDir,'.rollup-frozen-'+process.pid+'.js');
     fs.writeFileSync(oldPath,oldSrc);
     let OLD;

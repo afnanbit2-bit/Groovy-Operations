@@ -4,6 +4,8 @@
    Scanning comes first: the scan box keeps the focus, and a scan that lands in another box or on a button is taken out of it again (scbCatch, js/scan-box.js).
    What is counted is kept on this device after every change, so a reload or a lost signal loses nothing.
    Off until WHR_PILOT_USERS has names in it. The rules decide who may write: the login umair and the owners. */
+// DO NOT ADD A NAME HERE while the QC flow's "Receive from QC" (js/qc-v1-receive.js) exists: this screen and the new count both accept the SAME arrival, so one arrival could be received twice
+// (review 8, B8). Nobody is named now, so it cannot happen; tests/qc-v1-review8.test.js fails when a name is added. A login that should see this screen again needs the two fixed together first.
 const WHR_PILOT_USERS=[];   // sign-in names that get the screen. Empty = nobody
 const WHR_KEY='groovy-whr-draft-';
 const _whr={d:null,last:null,prev:null,open:'',sure:null,need:false,fail:'',said:'',busy:false,bars:'',M:null,find:null,edit:null,recs:null,recErr:'',openRec:'',audio:null,box:null};

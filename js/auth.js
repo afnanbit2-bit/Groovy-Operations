@@ -215,6 +215,8 @@ function isPacking(){ return !!(session && session.role==='packing' && !authStat
 // their USER_DEFS rows and creating their Firebase accounts before the switch gives them nothing. Everyone else is never a station: false.
 const AUTH_QC_STATIONS=Object.freeze(['qcteam','packing']);
 function authStationOff(u){return AUTH_QC_STATIONS.indexOf(String(u||''))>-1&&!(typeof qcv1On==='function'&&qcv1On(String(u))===true);}
+// USER_DEFS as every LIST of logins shows it (Users page, Team directory, Boards assign/share, profile sync): a station row is left out while its switch is off, so with the switch off the lists equal main's. Lookups by name stay on USER_DEFS (the names stay reserved, sign-in stays refused).
+function authLoginDefs(){return USER_DEFS.filter(function(x){return!authStationOff(x.u);});}
 window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
@@ -588,7 +590,7 @@ function renderUsers(){
 }
 function _usersKitModel(){
   return{
-    rows:USER_DEFS.map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
+    rows:authLoginDefs().map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
     stages:STAGES.map(s=>({label:s.label,owner:s.owner})),
     backup:typeof pbUsersEntry==='function'&&pbUsersEntry()!=='',
   };
@@ -604,9 +606,9 @@ function _usersKitMount(){
   kitMount(host,'Users',{vm:_usersKitModel(),actions:_usersKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_usersOldHtml();});
 }
 function _usersOldHtml(){
-  return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${USER_DEFS.length} accounts · Role-based access</div></div>
+  return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${authLoginDefs().length} accounts · Role-based access</div></div>
   <div class="card"><div class="card-title">User accounts</div>
-    ${USER_DEFS.map(u=>`<div class="user-row">
+    ${authLoginDefs().map(u=>`<div class="user-row">
       <div style="width:36px;height:36px;border-radius:50%;background:${u.role==='owner'?'var(--dark)':u.role==='manager'?'var(--red)':'var(--green)'};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--on-dark);flex-shrink:0">${u.name[0]}</div>
       <div class="user-row-id"><div style="font-weight:600;font-size:14px">${u.name} <span style="font-size:12px;font-weight:400;color:var(--muted)">@${u.u}</span></div><div style="font-size:12px;color:var(--muted)">${u.title}</div></div>
       <div class="user-row-role"><div style="font-size:12px;font-weight:600;color:${u.role==='owner'?'var(--dark)':u.role==='manager'?'var(--red)':'var(--green)'}">${_roleLabel(u.role)}</div><div style="font-size:11px;color:var(--muted);margin-top:1px">${u.canPO?'Can create PO':'View only'}</div></div>
@@ -1760,7 +1762,7 @@ window.loginForgetAccount=function(u){
 };
 function _loginAccountRows(){
   const all=_loginAccounts(),first=_authRead('groovy_remembered_user');
-  return Object.keys(all).filter(u=>USER_DEFS.some(x=>x.u===u))
+  return Object.keys(all).filter(u=>USER_DEFS.some(x=>x.u===u)&&!authStationOff(u))
     .map(u=>Object.assign({u},all[u]))
     .sort((a,b)=>(b.u===first)-(a.u===first)||(b.at||0)-(a.at||0));
 }

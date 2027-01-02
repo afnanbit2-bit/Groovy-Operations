@@ -56,6 +56,14 @@ function qcfrBuildCount(stn,counts,reason,by,at){
   return{ok:true,record:{stn:stn.id,lines:r.lines.map(function(l){return{a:String(stn.productCode||''),z:l.size,booked:l.booked,counted:l.counted};}),reason:r.exact?'':why,by:by,at:at},result:r};
 }
 function _qcfrDiffers(rec){return!!rec&&Array.isArray(rec.lines)&&rec.lines.some(function(l){return l.counted!==l.booked;});}
+const QCFR_NONE='none';   // the key of the close of a note nothing arrived for
+function qcfrBuildCloseNone(stnId,by,role,reason,at){
+  if(typeof stnId!=='string'||!stnId)return{ok:false,error:'No transfer to close.'};
+  if(!qcfrReasonOk(reason))return{ok:false,error:'A reason of at least '+QCFR_REASON_MIN+' characters is needed to close a transfer nothing arrived for.'};
+  if(typeof role!=='string'||qcfNextCloser([role])!==role)return{ok:false,error:'Only the QC manager, Operations Manager or an owner may close a transfer nothing arrived for.'};
+  if(!by||typeof by!=='string'||typeof at!=='number')return{ok:false,error:'Who closed and when are needed.'};
+  return{ok:true,close:{stn:stnId,of:QCFR_NONE,by:by,role:role,reason:reason.trim(),at:at}};
+}
 function qcfrBuildClose(record,by,role,reason,at){
   if(!record||typeof record!=='object'||typeof record.stn!=='string')return{ok:false,error:'No count to close.'};
   if(!_qcfrDiffers(record))return{ok:false,error:'This count is exact: it is received already, nothing to close.'};
@@ -71,19 +79,27 @@ function qcfrVoid(record,by,reason,at){
   return{ok:true,void:{stn:record.stn,of:qcfrKey(record),by:by,reason:reason.trim(),at:at}};
 }
 function _qcfrList(x){return Array.isArray(x)?x:(x&&typeof x==='object'?[x]:[]);}
-// Full answer: {state, count (latest non-void count or null), conflict, counts (how many non-void)}.
+// Full answer: {state, count (latest non-void count or null), conflict, counts (how many non-void), hides (see below)}.
 function qcfrStateInfo(stn,counts,close,voidDoc){
   const id=stn&&stn.id,voids=_qcfrList(voidDoc).filter(function(v){return v.stn===id;}),voided={};
   voids.forEach(function(v){voided[v.of]=true;});
   const live=_qcfrList(counts).filter(function(c){return c&&c.stn===id&&!voided[qcfrKey(c)];}).sort(function(x,y){return x.at-y.at;});
-  if(!live.length)return{state:voids.length?'void':'awaiting',count:null,conflict:false,counts:0};
+  if(!live.length){
+    // nothing arrived: the QC manager closed the note with no count (a close whose `of` is 'none')
+    if(_qcfrList(close).some(function(k){return k.stn===id&&k.of===QCFR_NONE;}))return{state:'closed',count:null,conflict:false,counts:0,hides:false,none:true};
+    return{state:voids.length?'void':'awaiting',count:null,conflict:false,counts:0,hides:false};
+  }
   const last=live[live.length-1];
   const conflict=live.length>1&&live.some(function(c){return JSON.stringify(c.lines)!==JSON.stringify(last.lines);});
   let state;
   if(!_qcfrDiffers(last))state='received';
   else if(_qcfrList(close).some(function(k){return k.stn===id&&k.of===qcfrKey(last);}))state='closed';
   else{const o=last.lines.some(function(l){return l.counted>l.booked;});state=o&&!last.lines.some(function(l){return l.counted<l.booked;})?'received_over':'received_short';}
-  return{state:state,count:last,conflict:conflict,counts:live.length};
+  // hides: the newest count matches the booking, but an earlier count that still stands was short or over, nobody closed it, and the newest count was not made looking at it (its `after` is the id of the newest count
+  // its page had seen: a count made on a page that was opened before the other one names none, and a deliberate count again names the count it replaces).
+  const ai=last.after?live.map(function(c){return c.id;}).indexOf(last.after):-1;
+  const hides=state==='received'&&live.slice(0,-1).some(function(c,n){return _qcfrDiffers(c)&&n>ai&&!_qcfrList(close).some(function(k){return k.stn===id&&k.of===qcfrKey(c);});});
+  return{state:state,count:last,conflict:conflict,counts:live.length,hides:hides};
 }
 function qcfrState(stn,counts,close,voidDoc){return qcfrStateInfo(stn,counts,close,voidDoc).state;}
 // STNs still waiting: booked and not yet received or closed (awaiting, void, received_short, received_over).

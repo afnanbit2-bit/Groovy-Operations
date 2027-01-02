@@ -7957,6 +7957,9 @@ html[data-theme=dark] .whr{--w-card:oklch(0.205 0 0);--w-foreground:oklch(0.95 0
 .pslip-tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--text);border:1px solid var(--border)}
 .pslip-tag-amber{background:transparent;border-color:var(--accent-warning);color:var(--accent-warning);font-weight:600}
 .pslip-warn{background:var(--accent-warning-soft);color:var(--accent-warning);border:1px solid var(--accent-warning);border-radius:var(--radius-card);padding:8px 12px;font-size:13px;margin:8px 20px}
+.pslip-sec .pslip-warn{margin:8px 0}
+.pslip-warn{color:color-mix(in srgb,var(--accent-warning) 35%,var(--text))}
+html[data-theme="dark"] .pslip-warn{color:var(--accent-warning)}
 .pslip-bad{color:var(--accent-urgent);font-weight:600}
 .pslip-notes{padding:0}
 .pslip-problems{margin:8px 20px;display:flex;flex-direction:column;gap:4px}

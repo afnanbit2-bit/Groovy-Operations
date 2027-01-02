@@ -772,13 +772,26 @@ async function qcsFresh(){
   return s.exists()?s.data()||{}:null;
 }
 // two checks more than one screen uses
-qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'};});
+qcsCheck('voidlot',async function(d){const l=await qcsFresh('po_qc_lots',d.id);return{saved:!!l&&l.status==='void'&&(!d.u||!l.voidedBy||l.voidedBy===d.u)};});   // voided by THIS login
 qcsCheck('undo',async function(d){return{saved:!!await qcsFresh('po_qc_entries',qcfReworkUndoId(d.id))};});
 // The id of one save, fixed while its contents (sig) stay the same: a retry finds the first save, a changed form is a new save.
 function qcsOp(d,sig){
   const t=JSON.stringify(sig);
-  if(!d.op||d.op.sig!==t){let r='';while(r.length<4)r+='0123456789abcdefghijklmnopqrstuvwxyz'.charAt(Math.floor(Math.random()*36));d.op={sig:t,now:_qcsNow(),rand:r};}
+  if(!d.op||d.op.sig!==t){
+    const k=_qcsKept(t);   // the server said "not there" for this very save a short while ago: a write that is still on its way is then found, not doubled (review 8, B7)
+    if(k)d.op={sig:t,now:k.now,rand:k.rnd};
+    else{let r='';while(r.length<4)r+='0123456789abcdefghijklmnopqrstuvwxyz'.charAt(Math.floor(Math.random()*36));d.op={sig:t,now:_qcsNow(),rand:r};}
+  }
   return d.op;
+}
+// the press id of a save that was asked about and was "not there", per contents (sig), for QCS_KEEP_MS; kept in this tab's storage with the markers (no PIN, no stamp)
+const QCS_KEEP_KEY='grvy_qcs_keep',QCS_KEEP_MS=10*60*1000;
+function _qcsKeepAll(){try{const j=JSON.parse(_qcsStore().getItem(QCS_KEEP_KEY)||'{}'),o={},n=Date.now();if(!j||j.u!==_qcsUser()||!j.m)return{};Object.keys(j.m).forEach(function(k){if(j.m[k]&&n-j.m[k].at<QCS_KEEP_MS)o[k]=j.m[k];});return o;}catch(e){return{};}}
+function _qcsKept(sig){const k=_qcsKeepAll()[sig];return k&&/^\d{13}$/.test(String(k.now))&&/^[A-Za-z0-9]{4}$/.test(String(k.rnd))?k:null;}
+function _qcsKeepSet(sig,op){
+  if(typeof sig!=='string'||!op)return;
+  const all=_qcsKeepAll();all[sig]={now:op.now,rnd:op.rnd,at:Date.now()};
+  try{_qcsStore().setItem(QCS_KEEP_KEY,JSON.stringify({u:_qcsUser(),m:all}));}catch(e){}
 }
 function _qcsUnsureAll(){try{const j=JSON.parse(_qcsStore().getItem(QCS_UNSURE_KEY)||'{}');return j&&j.u===_qcsUser()&&j.m?j.m:{};}catch(e){return{};}}
 function _qcsUnsure(lock){const m=_qcs.unsure[lock]||_qcsUnsureAll()[lock];return m&&_qcsChecks[m.kind]?m:null;}
@@ -813,6 +826,7 @@ async function _qcsAsk(lock,why){
   const late=!!L&&!!L.job&&!L.job.over&&Date.now()-m.local<QCS_GONE_MS;   // the first try is still running: it may arrive yet
   if(!r||late)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};
   _qcsUnsureSet(lock,null);
+  if(m&&m.op&&typeof m.sig==='string'&&!(r&&r.text))_qcsKeepSet(m.sig,m.op);
   if(r.text)return{ok:false,code:'refused',gone:true,error:'Nothing was saved now. '+r.text};
   return{ok:false,code:'failed',error:'Not saved. The server was asked and it is not there. What you typed is kept: save again.'+(why?' ('+why+')':'')};
 }
@@ -924,6 +938,12 @@ async function qcsSave(o){
     }else if(res.ok&&res.already&&o.check){   // "already saved" counts only when that save still stands and is what was typed
       const r=await _qcsAsk(lock,'');
       res=r.ok?Object.assign(r,res):r.code==='unknown'?r:Object.assign(r,{code:'refused',gone:true});
+    }else if(!res.ok&&res.code==='refused'&&o.check&&/\balready (void|closed)\b/i.test(String(res.error||''))){
+      // A save whose answer was lost and that the SDK ran again finds its own result ("already void", "already closed"): the server is asked before "Not saved" is said (review 8, B5).
+      // Found = it stands; not there = the writer's own refusal stays; not known = locked as for any lost answer.
+      const r=await _qcsAsk(lock,'');
+      if(r.ok)res=Object.assign(r,{already:true});
+      else if(r.code==='unknown')res=r;
     }else if(o.check)_qcsUnsureSet(lock,null);
     if(_qcsUser()!==u)return res;
     if(res.ok)await _qcsGood(o,res,slot,key);

@@ -137,6 +137,49 @@ module.exports=async function(){
     s.ok('a refusing move table stops the close: forbidden, nothing closed',!r.ok&&r.code==='forbidden'&&/MOVE REFUSED/.test(r.msg)&&S.get('po_qc_recon/PO-401').status!=='closed',J(r));
   }
 
+  /* review 9, T2: the switch-off guards are pinned by MUTATION. Each entry takes one guard out of the source text; the named check must then FAIL
+     (and pass on the real source). Before review 9 none of these was caught by this suite. */
+  s.section('T2 switch OFF: the station role gates, the bell and the retry, each pinned by a mutation');
+  {
+    const GFILES=['js/auth.js','js/ph-core.js','js/ph-data.js','js/qc-dept.js','js/qc-flow.js','js/qc-v1-write.js','js/embellishments.js','js/production.js','js/ph-write.js','js/ph-qc-write.js'];
+    const harness=require('./harness'),vm=require('vm');
+    const loadG=(sess,mut,srcOf)=>{
+      const a=harness.loadApp({files:[],session:sess,globals:{currentPage:'qc-dept',STAGES:[],localStorage:{getItem:()=>null,setItem(){},removeItem(){}}}});
+      for(const f of GFILES){let src=(srcOf&&srcOf(f))||fs.readFileSync(path.join(REPO,f),'utf8');
+        ((mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
+        vm.runInContext(src,a.ctx,{filename:f});}
+      return a;};
+    const QS={u:'qcteam',name:'QC Team',role:'worker',uid:'u1'},PS={u:'packing',name:'Packing Team',role:'packing',uid:'u2'},SM={u:'shahmeer',name:'Shahmeer',role:'worker',uid:'u3'};
+    const ASK=[{id:'PO-1',flow:2,packingReceipts:[{qty:1}],qcAsk:{at:1,recv:1,want:2,readBy:[],byName:'x'}}];
+    const CHECKS={
+      bell:m=>{const a=loadG(SM,m),n=(u)=>a.run('phQcAskBells('+J(ASK)+','+J(u)+').length');return['shahmeer','haris','faizan','qcteam','packing'].every(u=>n(u)===0)&&['afnan','ammar','mustafa'].every(u=>n(u)===1);},
+      phCanQc:m=>{const a=loadG(QS,m);return a.run('phCanQc("qcteam")')===false&&a.run('phCanQc("packing")')===false&&a.run('phCanQc("haris")')===true;},
+      qcdAccess:m=>{const a=loadG(QS,m);return a.run('qcdCanSee("qcteam")')===false&&a.run('qcdCanSee("packing")')===false&&a.run('qcdCanSee("haris")')===true;},
+      isQCWorker:m=>loadG(QS,m).run('isQCWorker()')===false,
+      isPacking:m=>loadG(PS,m).run('isPacking()')===false,
+      stockWriter:m=>{const a=loadG(PS,m);return a.run('_qcStockWriter()')===false&&a.run('_qcStockWriter(true)')===false;},
+      retry:m=>{const a=loadG(SM,m);return a.run('_qcAgain({code:"permission-denied"},0)')===false&&a.run('_qcAgain({code:"aborted"},0)')===true;},
+      mintRetry:m=>loadG(SM,m).run('_qcSwitchOn()')===false
+    };
+    const MUTS=[
+      ['bell',{'js/ph-qc-write.js':[["&&qcv1On(u)===true)out.push(u)",")out.push(u)"]]}],
+      ['phCanQc',{'js/ph-data.js':[["||(_PH_QC_STATION_USERS.indexOf(w)>-1&&typeof qcv1On==='function'&&qcv1On(w)===true)","||_PH_QC_STATION_USERS.indexOf(w)>-1"]]}],
+      ['qcdAccess',{'js/qc-dept.js':[["&&typeof qcv1On==='function'&&qcv1On(w)===true?QCD_STATION_USERS[w]:null","?QCD_STATION_USERS[w]:null"]]}],
+      ['isQCWorker',{'js/embellishments.js':[["||(session.u==='qcteam'&&typeof qcv1On==='function'&&qcv1On('qcteam')===true)","||session.u==='qcteam'"]]}],
+      ['isPacking',{'js/auth.js':[["&& !authStationOff(session.u)","&&true"]]}],
+      ['stockWriter',{'js/production.js':[["(session.role==='packing'&&typeof isPacking==='function'&&isPacking()!==true?'':session.role)","session.role"]]}],
+      ['retry',{'js/production.js':[["e.code==='permission-denied'&&n<5&&_qcSwitchOn()","e.code==='permission-denied'&&n<5"]]}],
+      ['mintRetry',{'js/production.js':[["function _qcSwitchOn(){return typeof qcv1On==='function'&&","function _qcSwitchOn(){return true||typeof qcv1On==='function'&&"]]}]
+    ];
+    for(const [name,mut] of MUTS){
+      let real,caught;
+      try{real=CHECKS[name]();}catch(e){real='threw '+String(e&&e.message).slice(0,160);}
+      s.ok('T2 '+name+': the real source passes the switch-off check',real===true,String(real));
+      try{caught=CHECKS[name](mut);}catch(e){caught=false;}
+      s.ok('T2 '+name+': with that guard taken out the check FAILS (the mutation is caught)',caught===false,'the mutated source still passed');
+    }
+  }
+
   s.section('switch OFF: every answer and every document equals the code before the v1 commits');
   const files=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
   const base={};let have=true;files.forEach(f=>{const t=baseSrc(f,BASE);if(t===null)have=false;base[f]=t;});
