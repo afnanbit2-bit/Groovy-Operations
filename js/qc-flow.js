@@ -636,10 +636,18 @@ async function qcfPinSet(employeeId,pin,salt,kdf){
   if(!qcfEmployeeOk(employeeId))throw new Error('This person is not on the QC list, so cannot hold a QC PIN.');
   return{employeeId:employeeId,salt:salt,hash:await qcfPinHash(pin,salt,kdf),iter:QCF_PIN_ITER,fails:0,lockedAt:null,lockUntil:null,tries:[]};
 }
+// PIN lock clamp (review 7, C2): the request time is raised to the newest try on record, so a try stamped later than this request (parallel or out-of-order requests) is never dropped.
+// Same function as clampAt in netlify/lib/qc-pin-core.js.
+function _qcfPinClamp(record,at){
+  let m=at;const r=record!==null&&typeof record==='object'?record:{};
+  (Array.isArray(r.tries)?r.tries:[]).concat([r.failAt,r.lockedAt]).forEach(function(x){if(_qcfWhole(x)&&x>m)m=x;});
+  return m;
+}
 // The rule, pure. `right`: did the typed PIN match. -> {ok, result:'ok'|'wrong'|'locked', record}. A locked record refuses even the right PIN and counts nothing; a timed
 // lock that has run out is cleared first (the tries stay). A record from the first rule (fails + failAt, no tries) is read as `fails` tries at failAt; an old lockedAt
 // with no lockUntil stays a lock a manager must reset.
-function qcfPinJudge(record,right,at,pinLockAfter){
+function qcfPinJudge(record,right,at0,pinLockAfter){
+  const at=_qcfPinClamp(record,at0);
   const lim=pinLockAfter===undefined?QCF_POLICY_DEFAULTS.pinLockAfter:pinLockAfter;
   let r=record;
   if(r.lockedAt!==null&&r.lockedAt!==undefined){
@@ -656,8 +664,9 @@ function qcfPinJudge(record,right,at,pinLockAfter){
   return{ok:false,result:'wrong',record:next};
 }
 // -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record:<new record>, log:{employeeId,at,result,fails}}. The record is never changed in place.
-async function qcfPinCheck(record,pin,kdf,at,pinLockAfter){
+async function qcfPinCheck(record,pin,kdf,at0,pinLockAfter){
   const r=record!==null&&typeof record==='object'?record:null;
+  const at=_qcfPinClamp(r,at0);
   const out=function(result,rec,ok){return{ok:ok===true,result:result,record:rec,log:{employeeId:rec?rec.employeeId:'',at:at,result:result,fails:rec?rec.fails:0}};};
   if(!r||typeof r.hash!=='string'||!r.hash)return out('no_pin',r);
   if(r.lockedAt!==null&&r.lockedAt!==undefined&&!(_qcfWhole(r.lockUntil)&&at>=r.lockUntil))return out('locked',r);

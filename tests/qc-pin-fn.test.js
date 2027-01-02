@@ -286,7 +286,8 @@ async function body(env, errs) {
   const base = JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinSet("EgngetnoSn4o5lX0o6sa","4821","' + SALT + '",kdf)))()'));
   const seq2 = seq.concat(['0004', '0005', '0006', '0007', '0008', '0009', '4821', '0010', '0011', '4821', '0012', '0013', '0014', '0015', '0016', '0017', '4821']);
   // three clocks: all within a few ms (short lock), 100 s apart (short lock, then it runs out), 10 minutes apart (only the day count can matter)
-  const clocks = [i => i + 1, i => 1000 + i * 100000, i => 1000 + i * 600000];
+  // the fourth clock goes BACKWARDS often (parallel or out-of-order requests: a try stamped later is already on the record): the lock clamp, review 7 C2
+  const clocks = [i => i + 1, i => 1000 + i * 100000, i => 1000 + i * 600000, i => 50000 + ((i * 7) % 11) * 1000];
   let agree = true, first = '';
   for (const clock of clocks) {
     let rb = Object.assign({}, base), rs = Object.assign({}, base);
@@ -300,9 +301,28 @@ async function body(env, errs) {
     }
     if (J(outB) !== J(outS)) { agree = false; first = outS.join(' | ').slice(0, 300); }
   }
-  s.ok('browser and server agree on every step of the lock sequences (result, record, log entry), on three clocks', agree, first);
+  s.ok('browser and server agree on every step of the lock sequences (result, record, log entry), on four clocks (one goes backwards)', agree, first);
   const nr = await core.newRecord(E.faizan, '4821'); a.ctx.__rec = nr;
   s.ok('a record created by the server verifies in the browser code', JSON.parse(await a.run('(async()=>JSON.stringify(await qcfPinCheck(__rec,"4821",kdf,1)))()')).ok === true);
+
+  s.section('parallel guesses through the real function (review 7, C2) and the station throttle');
+  {
+    await P('shahmeer', { action: 'set', employeeId: E.rida, pin: PIN });
+    await P('shahmeer', { action: 'reset', employeeId: E.rida });
+    await P('shahmeer', { action: 'set', employeeId: E.rida, pin: PIN });
+    const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => post('qcteam', { action: 'verify', employeeId: E.rida, pin: String(100000 + i * 7) })));
+    const answeredWrong = burst.filter(x => x.code === 401).length;
+    s.ok('8 parallel wrong PINs at one person: at most 6 are weighed as wrong (' + answeredWrong + '), none is answered a success', answeredWrong <= 6 && burst.every(x => [401, 423, 429, 500].indexOf(x.code) > -1), J(burst.map(x => x.code)));
+    const rr = rec(E.rida);
+    s.ok('and the record holds no more than 6 tries', rr && Array.isArray(rr.tries) && rr.tries.length <= 6, J(rr && rr.tries));
+    s.ok('the right PIN is still refused while the short lock runs', (await P('qcteam', { action: 'verify', employeeId: E.rida, pin: PIN })).code === 423);
+    // the station throttle (netlify/lib/signup-server.js throttleHit, 60 a minute per login, one key for all its people), with request times that are not in order
+    const db = srvLib.getAdmin().firestore();
+    const T1 = 1900000000000, res = [];
+    for (let i = 0; i < 70; i++) res.push(await srvLib.throttleHit(db, 'review7-station', 60, 60000, i % 2 ? T1 + i : T1 - 3000 + i));   // every other request has an earlier time
+    s.ok('60 of 70 requests in one minute pass, the other 10 are refused, even when their times are out of order', res.filter(Boolean).length === 60 && res.slice(60).every(x => x === false), J(res.map(Number).join('')));
+    s.ok('a request one minute later starts a new window', (await srvLib.throttleHit(db, 'review7-station', 60, 60000, T1 + 61000)) === true);
+  }
 
   s.section('coverage');
   s.ok('qc_pins / qc_pin_log have no client rule (default deny): no match in firestore.rules', !/qc_pin/.test(fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8')));

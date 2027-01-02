@@ -7,6 +7,8 @@ const {load,until}=require('./qc-v1-ui.test.js');
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
+const harness=require('./harness.js');
+const core=require('../netlify/lib/qc-pin-core.js');
 const J=JSON.stringify,tick=n=>new Promise(r=>setTimeout(r,n||0));
 
 // a manual scheduler for the page's own setTimeout / clearTimeout
@@ -57,6 +59,40 @@ module.exports=async function(){
       a.dom.click(d.btn);await tick(5);a.dom.click(a.R('__b2'));await tick(5);
       s.ok('C1 a second Save while one runs says so, in plain English',/Another save is still running\. Wait a moment or press Cancel\./.test(a.text()),a.text().slice(0,300));
       go();await until(()=>d.done,'d');
+    }
+  }
+
+  s.section('C2: parallel or out-of-order wrong tries cannot beat the lock (server judge and its browser mirror)');
+  {
+    const a=harness.loadApp({files:[]});
+    for(const f of['js/ph-core.js','js/qc-flow.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),a.ctx,{filename:f});
+    const browser=(rec,right,at)=>JSON.parse(a.run('JSON.stringify(qcfPinJudge('+J(rec)+','+(right?'true':'false')+','+at+'))'));
+    const server=(rec,right,at)=>core.judge(rec,right,at);
+    const rnd=(()=>{let x=12345;return()=>{x=(x*1103515245+12345)&0x7fffffff;return x/0x7fffffff;};})();
+    const shuffle=arr=>{for(let i=arr.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}return arr;};
+    const blank=()=>({employeeId:'x',salt:'s'.repeat(16),hash:'h',iter:1,fails:0,lockedAt:null,lockUntil:null,tries:[]});
+    // a request is judged at ITS OWN start time `at`, but the database commits in another order: a try stamped later may already be on the record.
+    // answered = the guesses that were really weighed (a wrong answer, or the one that locked); a locked answer with no record change is a refusal.
+    const storm=(judge,ats)=>{let rec=blank(),answered=0;for(const at of ats){const j=judge(rec,false,at);const moved=J(j.record)!==J(rec);if(j.result==='wrong'||(j.result==='locked'&&moved))answered++;rec=j.record;}return answered;};
+    const T0=1800000000000,MIN=60000,HOUR=60*MIN;
+    for(const [name,judge] of [['server judge',server],['browser mirror',browser]]){
+      for(const n of [25,300]){
+        const ats=shuffle(Array.from({length:n},(_,i)=>T0+i*3));   // parallel: all within a few milliseconds, answered in any order
+        const got=storm(judge,ats);
+        s.ok('C2 ('+name+') '+n+' parallel guesses: at most 6 are answered (got '+got+')',got<=6,String(got));
+      }
+      const spread=shuffle(Array.from({length:400},(_,i)=>T0+Math.floor(i*(20*HOUR)/400)));   // out of order over 20 hours
+      const g2=storm(judge,spread);
+      s.ok('C2 ('+name+') 400 out-of-order guesses spread over 20 hours: at most 25 are answered (got '+g2+')',g2<=25,String(g2));
+      // the honest order still behaves as before: 5 wrong, a right one, the 6th wrong locks
+      let r=blank();const seq=[];for(let i=0;i<6;i++){const j=judge(r,false,T0+i*1000);seq.push(j.result);r=j.record;}
+      s.ok('C2 ('+name+') in order: 5 wrong answers then the lock on the 6th',J(seq)===J(['wrong','wrong','wrong','wrong','wrong','locked']),J(seq));
+    }
+    // the two copies agree on the same storm, step by step
+    {
+      const ats=shuffle(Array.from({length:60},(_,i)=>T0+i*2));let rs=blank(),rb=blank(),same=true;
+      for(const at of ats){const x=server(rs,false,at),y=browser(rb,false,at);if(J(x)!==J(y))same=false;rs=x.record;rb=y.record;}
+      s.ok('C2 the server judge and the browser mirror give the same answer and record for every step of a shuffled storm',same);
     }
   }
 

@@ -111,11 +111,21 @@ async function newRecord(employeeId, pin) {
 }
 const whole = v => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
 
+// PIN lock clamp (review 7, C2): a request is judged at ITS OWN start time, but the database commits requests in another order, so a try stamped LATER than this request may
+// already be on the record. Dropping such a try as "from the future" let parallel guesses beat the lock. The request time is raised to the newest try on record, so no recorded
+// try is ever dropped. Same function in js/qc-flow.js (_qcfPinClamp).
+function clampAt(record, at) {
+  let m = at;
+  const r = record !== null && typeof record === 'object' ? record : {};
+  (Array.isArray(r.tries) ? r.tries : []).concat([r.failAt, r.lockedAt]).forEach(x => { if (whole(x) && x > m) m = x; });
+  return m;
+}
 // The rule, pure and synchronous. `right`: did the typed PIN match. -> {ok, result:'ok'|'wrong'|'locked', record}. Same rule as qcfPinJudge in js/qc-flow.js.
 // A locked record refuses even the right PIN and counts nothing. A timed lock that has run out is cleared first (the tries stay). A record from the first rule
 // (fails + failAt, no tries list) is read as `fails` tries at failAt; an old lockedAt with no lockUntil stays a lock a manager must reset.
-function judge(record, right, at, lim) {
+function judge(record, right, at0, lim) {
   const limit = lim === undefined ? LOCK_AFTER : lim;
+  const at = clampAt(record, at0);
   let r = record;
   if (r.lockedAt !== null && r.lockedAt !== undefined) {
     if (whole(r.lockUntil) && at >= r.lockUntil) r = Object.assign({}, r, { lockedAt: null, lockUntil: null });
@@ -131,14 +141,16 @@ function judge(record, right, at, lim) {
   return { ok: false, result: 'wrong', record: next };
 }
 // How many more wrong tries the person has before a lock: the fewer of "6 inside 15 minutes" and "25 inside 24 hours". Counts only the tries on the record; it says nothing about the PIN itself.
-function triesLeft(record, at) {
+function triesLeft(record, at0) {
+  const at = clampAt(record, at0);
   const t = record && Array.isArray(record.tries) ? record.tries.filter(x => whole(x) && x <= at) : [];
   const short = t.filter(x => at - x < SHORT_WINDOW_MS).length, day = t.filter(x => at - x < DAY_WINDOW_MS).length;
   return Math.max(0, Math.min(LOCK_AFTER - short, DAY_CAP - day));
 }
 // -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record, log:{employeeId,at,result,fails}}. Same rules as qcfPinCheck.
-async function checkPin(record, pin, at, lim) {
+async function checkPin(record, pin, at0, lim) {
   const r = record !== null && typeof record === 'object' ? record : null;
+  const at = clampAt(r, at0);
   const out = (result, rec, ok) => ({ ok: ok === true, result, record: rec, log: { employeeId: rec ? rec.employeeId : '', at, result, fails: rec ? rec.fails : 0 } });
   if (!r || typeof r.hash !== 'string' || !r.hash) return out('no_pin', r);
   const locked = r.lockedAt !== null && r.lockedAt !== undefined && !(whole(r.lockUntil) && at >= r.lockUntil);
@@ -186,5 +198,5 @@ function verifyStamp(stamp, secret, nowMs) {
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, triesLeft, SHORT_WINDOW_MS, SHORT_LOCK_MS, DAY_WINDOW_MS, DAY_CAP, judge, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
+module.exports = { clampAt, ITER, LOCK_AFTER, triesLeft, SHORT_WINDOW_MS, SHORT_LOCK_MS, DAY_WINDOW_MS, DAY_CAP, judge, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };
