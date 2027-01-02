@@ -66,6 +66,20 @@ function qclaimvOwnerGroups(claims,o){
   const mk=function(id,title,st){return{id:id,title:title,rows:(claims||[]).filter(function(c){return st.indexOf(c.status)>-1;}).map(function(c){return qclaimvOwnerRow(c,{isOwner:o&&o.isOwner,suggest:o&&o.suggest&&o.suggest[c.id]});})};};
   return[mk('decide','To decide',['waiting','unlinked']),mk('next','Owed on next bill',['next_bill']),mk('decided','Decided',['approved','deducted','rejected','dispute','closed'])].filter(function(g){return g.rows.length;});
 }
+/* The vendor names a PO holds for one kind of work, as the person wrote them on the PO (po.jobs). Not vgpJobs: that fills in a default vendor where the PO names none, and a default is no suggestion. Only a flow 2 PO. */
+function qclaimvPoNames(po,job){
+  if(!po||po.flow!==2||!Array.isArray(po.jobs))return[];
+  return po.jobs.filter(function(j){return j&&j.kind===job&&typeof j.vendor==='string';}).map(function(j){return j.vendor.trim().slice(0,120);});
+}
+/* The vendor a PO names for one kind of work, found in the vendors of Accounts by name (or a name it is known by). names: what the PO holds for that job. A suggestion only: exactly one name on the PO and exactly one vendor that matches it, else null
+   and the owner picks. -> {no,name}|null. Owner side only (the QC side reads no vendor data). */
+function qclaimvVendorFor(names,vendors){
+  const nm=function(x){return typeof maNorm==='function'?maNorm(x):String(x||'').toLowerCase().replace(/\s+/g,' ').trim();};
+  const seen=[];(names||[]).forEach(function(n){const k=nm(n);if(k&&!/^(unknown|not known|none)/.test(k)&&seen.indexOf(k)<0)seen.push(k);});
+  if(seen.length!==1)return null;
+  const hit=(vendors||[]).filter(function(v){return[v.name].concat(v.names||[]).some(function(n){return nm(n)===seen[0];});});
+  return hit.length===1?{no:hit[0].no,name:hit[0].name}:null;
+}
 /* Failed rework rows of one PO that no claim holds yet. log: the entries of the PO (each with its id). claims: every claim read. -> {rows:[{id,size,total,fault,at,byName}], claimed:n} */
 function qclaimvFaultOf(e){
   const f=typeof e.fault==='string'?e.fault:'',n=typeof e.note==='string'?e.note:'';
@@ -117,7 +131,7 @@ function _qclaimvWhy(e){
 }
 
 /* ── reading: one list for every screen ────────────────────────────────── */
-let _qclaimv={state:'idle',rows:[],error:'',seq:0,at:0,paint:null,ex:{state:'idle',seq:0,vendors:[],vendorState:'idle',undone:[],undoneState:'idle',suggest:{}}};
+let _qclaimv={state:'idle',rows:[],error:'',seq:0,at:0,paint:null,ex:{state:'idle',seq:0,vendors:[],vendorState:'idle',undone:[],undoneState:'idle',suggest:{},vsuggest:{}}};
 function _qclaimvRepaint(){
   if(typeof qcsRepaint==='function')try{qcsRepaint();}catch(e){}
   if(typeof _qclaimv.paint==='function')try{_qclaimv.paint();}catch(e){}
@@ -139,7 +153,7 @@ function qclaimvList(force){
   });
   return L;
 }
-function qclaimvForget(){_qclaimv.state='idle';_qclaimv.rows=[];_qclaimv.error='';_qclaimv.seq++;_qclaimv.at=0;_qclaimv.ex={state:'idle',seq:0,vendors:[],vendorState:'idle',undone:[],undoneState:'idle',suggest:{}};}
+function qclaimvForget(){_qclaimv.state='idle';_qclaimv.rows=[];_qclaimv.error='';_qclaimv.seq++;_qclaimv.at=0;_qclaimv.ex={state:'idle',seq:0,vendors:[],vendorState:'idle',undone:[],undoneState:'idle',suggest:{},vsuggest:{}};}
 /* What only the owner side needs: the vendors of Accounts, the rework rows that were undone, a rate from the bill. Each part fails alone. */
 function qclaimvExtras(force){
   const E=_qclaimv.ex,L=_qclaimv;
@@ -148,11 +162,20 @@ function qclaimvExtras(force){
   const n=++E.seq;E.state='loading';
   const open=L.rows.filter(function(c){return['waiting','unlinked','next_bill'].indexOf(c.status)>-1;}),live=L.rows.filter(function(c){return c.status!=='closed'&&c.status!=='rejected'&&c.status!=='draft';});
   (async function(){
-    let vendors=[],vs='ok',suggest={},undone=[],us='ok';
+    let vendors=[],vs='ok',suggest={},vsuggest={},undone=[],us='ok';
     if(open.length&&typeof vadLoad==='function'){
       try{
         await vadLoad();
-        vendors=vacVendors(vadData.book).map(function(v){return{no:v.no,name:v.name};});
+        vendors=vacVendors(vadData.book).map(function(v){return{no:v.no,name:v.name,names:v.names||[]};});
+        for(const c of open.filter(function(x){return!x.vendorId;})){   // a suggestion from the PO; a PO that cannot be read is no suggestion
+          try{
+            if(typeof getDoc!=='function')break;
+            const ps=await getDoc(doc(db,'pos',c.poId));
+            if(!ps.exists())continue;
+            const v=qclaimvVendorFor(qclaimvPoNames(ps.data(),c.job),vendors);
+            if(v)vsuggest[c.id]=v;
+          }catch(e){}
+        }
         open.forEach(function(c){
           if(!c.vendorId)return;
           try{const l=qclaimdBill(vadLines(),c).line;if(l&&Number.isInteger(l.rate)&&l.rate>0)suggest[c.id]=l.rate;}catch(e){}
@@ -170,10 +193,10 @@ function qclaimvExtras(force){
         if(pos.length>QCLAIMV_SCAN_MAX)us='part';
       }catch(e){us='error';}
     }
-    return{vendors:vendors,vs:vs,suggest:suggest,undone:undone,us:us};
+    return{vendors:vendors,vs:vs,suggest:suggest,vsuggest:vsuggest,undone:undone,us:us};
   })().then(function(r){
     if(n!==E.seq)return;
-    E.vendors=r.vendors;E.vendorState=r.vs;E.suggest=r.suggest;E.undone=r.undone;E.undoneState=r.us;E.state='ok';_qclaimvRepaint();
+    E.vendors=r.vendors;E.vendorState=r.vs;E.suggest=r.suggest;E.vsuggest=r.vsuggest;E.undone=r.undone;E.undoneState=r.us;E.state='ok';_qclaimvRepaint();
   },function(){if(n===E.seq){E.state='ok';E.vendorState='error';E.undoneState='error';_qclaimvRepaint();}});
   return E;
 }
@@ -340,6 +363,12 @@ function _qclaimvOwnerCard(r,E){
   if(saving&&r.may.link){
     if(E.vendorState==='error'||!E.vendors.length)body.push(qcsEl('p','qcs-ro',E.state==='loading'?'Reading the vendors of Accounts.':'The vendors of Accounts could not be read. Open Accounts, Vendors, then come back.'));
     else{
+      const sg=E.vsuggest&&E.vsuggest[r.id];
+      if(sg){
+        const ok=qcsBtn('Confirm vendor',{kind:'primary'}),orow=qcsSaveRow(ok,'qclaimv-confirm:'+r.id);
+        ok.addEventListener('click',function(){return _qclaimvSave(ok,'qclaimv-confirm:'+r.id,'To link '+r.id,r.id+' linked.',function(){return qclaimdLink(r.id,sg.no);},function(){qclaimvExtras(true);});});
+        body.push(qcsEl('p','qcs-ro','The PO names '+sg.name+' for this work.'),orow);
+      }
       const sel=qcsSelect({value:D.vendor,label:'Vendor',options:[{v:'',label:'Choose the vendor'}].concat(E.vendors.map(function(v){return{v:v.no,label:v.name};})),on:function(v){D.vendor=v;}}),go=qcsBtn('Link vendor',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-link:'+r.id);
       go.addEventListener('click',function(){if(!D.vendor){_qclaimvSay(go,'qclaimv-link:'+r.id,'Choose the vendor first.');return;}return _qclaimvSave(go,'qclaimv-link:'+r.id,'To link '+r.id,r.id+' linked.',function(){return qclaimdLink(r.id,D.vendor);},function(){qclaimvExtras(true);});});
       body.push(qcsField('Vendor in Accounts',sel),row);
@@ -430,5 +459,5 @@ if(typeof qcsRegister==='function'){
   qcsRegister({id:'ow-claims',draft:true,render:_qclaimvOwnerHome});
 }
 if(typeof module!=='undefined'&&module.exports){
-  module.exports={qclaimvPublic,qclaimvQcRow,qclaimvOwnerRow,qclaimvGroups,qclaimvOwnerGroups,qclaimvFailed,qclaimvBuildRows,qclaimvReconcile,qclaimvReason,qclaimvFaultText};
+  module.exports={qclaimvPoNames,qclaimvVendorFor,qclaimvPublic,qclaimvQcRow,qclaimvOwnerRow,qclaimvGroups,qclaimvOwnerGroups,qclaimvFailed,qclaimvBuildRows,qclaimvReconcile,qclaimvReason,qclaimvFaultText};
 }

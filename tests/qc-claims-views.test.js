@@ -17,6 +17,23 @@ module.exports=async function(){
   const R=c=>app.run(c);
   const call=(f,...a)=>JSON.parse(J(R(f+'('+a.map(x=>x===undefined?'undefined':J(x)).join(',')+')')));
 
+  s.section('vendor prefill from the PO (owner side, a suggestion)');
+  {
+    const V=[{no:'V-a',name:'Vendor A',names:['Vend A']},{no:'V-b',name:'Vendor B',names:[]},{no:'V-c',name:'Vendor B',names:[]}];
+    s.eq('one name on the PO, one vendor: suggested',call('qclaimvVendorFor',['vendor a'],V),{no:'V-a',name:'Vendor A'});
+    s.eq('matched by a name the vendor is known by',call('qclaimvVendorFor',['  VEND  a '],V),{no:'V-a',name:'Vendor A'});
+    s.eq('the same name twice on the PO is still one',call('qclaimvVendorFor',['Vendor A','vendor a'],V),{no:'V-a',name:'Vendor A'});
+    s.eq('two different names on the PO: no suggestion',call('qclaimvVendorFor',['Vendor A','Vendor B'],V),null);
+    s.eq('two vendors of the same name in Accounts: no suggestion',call('qclaimvVendorFor',['Vendor B'],V),null);
+    s.eq('a name Accounts does not know: no suggestion',call('qclaimvVendorFor',['Vendor Z'],V),null);
+    s.eq('no vendor on the PO job or a placeholder: none',[call('qclaimvVendorFor',[],V),call('qclaimvVendorFor',['',null,'Unknown'],V),call('qclaimvVendorFor',['Not known'],V)],[null,null,null]);
+    s.eq('no vendors read: none',call('qclaimvVendorFor',['Vendor A'],[]),null);
+    const po=j=>({id:'PO-1',flow:2,jobs:j});
+    s.eq('the names of one job are read from the PO as written',call('qclaimvPoNames',po([{kind:'printing',vendor:' Vendor A '},{kind:'embroidery',vendor:'Vendor B'}]),'printing'),['Vendor A']);
+    s.eq('an old PO (no flow 2), no jobs list, or no vendor on the job: nothing, the default vendor is no suggestion',[call('qclaimvPoNames',{id:'PO-1',jobs:[{kind:'printing',vendor:'Vendor A'}]},'printing'),call('qclaimvPoNames',po(undefined),'printing'),call('qclaimvPoNames',po([{kind:'printing'}]),'printing'),call('qclaimvPoNames',null,'printing')],[[],[],[],[]]);
+    s.ok('the QC row carries no suggestion and the source has the suggestion only on the owner path',!('vsuggest' in call('qclaimvQcRow',base({status:'unlinked',vendorId:null})))&&/if\(!_qclaimvOwner\(\)\|\|L\.state!=='ok'\)return E;/.test(read('js/qc-claims-views.js')));
+  }
+
   s.section('QC side: pieces and faults, no money');
   {
     const row=call('qclaimvQcRow',priced({status:'waiting'})),txt=J(row);

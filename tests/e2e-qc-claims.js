@@ -25,6 +25,8 @@ window.db={};window.collection=function(d,n){return{col:n};};window.where=functi
 window.__undone=['CL-3-2'];window.__toasts=[];window.showToast=function(m){window.__toasts.push(String(m));};
 window.getDocs=async function(q){if(q&&q.col==='vendor_book')return{metadata:{},docs:window.__book.map(function(b){return{id:b.no,data:function(){return b;}};})};return{metadata:{},docs:window.__undone.map(function(u){return{data:function(){return{type:'rework_undo',undoes:u};}};})};};window.__book=[{kind:'vendor',no:'V-a',name:'Vendor A',names:[],date:'2026-01-01',amount:0,note:'',status:'posted',by:'afnan',ts:1,rev:1,edits:[],stores:[]},{kind:'vendor',no:'V-b',name:'Vendor B',names:[],date:'2026-01-01',amount:0,note:'',status:'posted',by:'afnan',ts:1,rev:1,edits:[],stores:[]}];
 window.qclWant=function(){};window.qclStart=function(){};window.qcv1ClockReady=function(){return null;};window.qclStopEntries=function(){};
+window.doc=function(d,c,id){return{col:c,id:id};};window.getDoc=async function(r){var p=r.col==='pos'&&window.__poDocs[r.id];return{exists:function(){return!!p;},data:function(){return p;},metadata:{}};};
+window.__poDocs={'PO-1405':{id:'PO-1405',flow:2,work:{printing:true},jobs:[{kind:'printing',vendor:'Vendor A'}]},'PO-1406':{id:'PO-1406',flow:2,work:{},jobs:[]}};
 window.__pos=[{id:'PO-1404',code:'GP061',name:'Crew tee black'},{id:'PO-1406',code:'GP059',name:'Crew tee white'}];
 var _mk=function(id,o){return Object.assign({id:id,poId:'PO-1404',vendorId:'V-a',vendorName:'Vendor A',job:'printing',items:[{size:'M',pieces:4,fault:'smudge',srcEntryId:id+'-1'},{size:'L',pieces:6,fault:'holes',srcEntryId:id+'-2'}],pieces:10,status:'waiting',proofRef:'ph/'+id,
   openedBy:'shahmeer',openedAt:1767000000000,decidedBy:'',decidedAt:0,rejectReason:'',adjustNo:'',billId:'',reversals:0,rev:2},o||{});};
@@ -33,7 +35,7 @@ window.__reset=function(){
   window.__claims=[_mk('CL-1',{status:'draft',vendorId:null,vendorName:'Vendor A'}),_mk('CL-2',{poId:'PO-1406',job:'stitching',vendorId:null,vendorName:'Vendor C',status:'unlinked',pieces:3,items:[{size:'S',pieces:3,fault:'stain',srcEntryId:'CL-2-1'}]}),
     _price(_mk('CL-3'),10),_mk('CL-4',{status:'rejected',rejectReason:'The print is inside the agreed shade',decidedBy:'afnan'}),
     _price(_mk('CL-5',{status:'deducted',decidedBy:'afnan',adjustNo:'VA-CL-0000005-A0',billId:'PO-1404-printing'}),10,{deducted:100}),
-    _price(_mk('CL-6',{status:'next_bill',decidedBy:'afnan'}),10,{adjAmount:80,adjReason:'Two pieces can still be sold'}),_mk('CL-7',{status:'waiting',poId:'PO-1406',pieces:2,items:[{size:'M',pieces:2,fault:'holes',srcEntryId:'CL-7-1'}]})];
+    _price(_mk('CL-6',{status:'next_bill',decidedBy:'afnan'}),10,{adjAmount:80,adjReason:'Two pieces can still be sold'}),_mk('CL-7',{status:'waiting',poId:'PO-1406',pieces:2,items:[{size:'M',pieces:2,fault:'holes',srcEntryId:'CL-7-1'}]}),_mk('CL-8',{poId:'PO-1405',vendorId:null,vendorName:'Vendor A',status:'unlinked',pieces:2,items:[{size:'M',pieces:2,fault:'holes',srcEntryId:'CL-8-1'}]})];
   window.__claims.forEach(function(c){if(c.status==='draft')return;});
 };
 window.__reset();
@@ -124,7 +126,7 @@ const server=http.createServer((req,res)=>{
     let t=await text();note(/Supplier claims/.test(t)&&/Claims to send/.test(t),'needs-you has the claims tiles '+tag);await shot('qc-needs-you');
     await page.evaluate(()=>qcsGo('mg-claims'));await wait(250);t=await text();
     await shot('qc-claims-list');
-    note(!/Rs\s?\d|rupee|\brate\b/i.test(t),'QC list shows no money '+tag);
+    note(!/Rs\s?\d|rupee|\brate\b/i.test(t)&&!/Confirm vendor|The PO names/.test(t),'QC list shows no money and no vendor suggestion '+tag);
     note(/Pending, not linked/.test(t)&&/No vendor is linked yet|no open bill/.test(t)&&/Drafts to send/.test(t)&&/Rejected by the owner/.test(t)&&/Owed on next bill/.test(t)&&/Deducted on the bill/.test(t),'QC list has every group and the reason '+tag);
     await page.evaluate(()=>{window.__mode='empty';qclaimvForget();qcsRepaint(true);});await wait(250);await shot('qc-claims-empty');note(/No claims yet/.test(await text()),'empty state says so '+tag);
     await page.evaluate(()=>{window.__mode='error';qclaimvForget();qcsRepaint(true);});await wait(250);await shot('qc-claims-error');t=await text();note(/Claims not read/.test(t)&&/Try again/.test(t)&&!/No claims yet/.test(t),'error state, never a zero '+tag);
@@ -140,8 +142,8 @@ const server=http.createServer((req,res)=>{
     await page.fill('#main-content input[aria-label="Proof"]','ph/77');await wait(100);
     await shot('qc-new-claim-filled');
     await page.click('button:has-text("Save and send to the owner")');await wait(600);t=await text();
-    note(/Supplier claims/.test(t)&&await page.evaluate(()=>window.__claims.length)===8,'new claim saved and the list is back '+tag);
-    note(await page.evaluate(()=>{var c=window.__claims[7];return c&&c.status==='unlinked'&&c.pieces===4&&!('rate' in c);}),'the saved claim is unlinked, 4 pieces, no rate '+tag);
+    note(/Supplier claims/.test(t)&&await page.evaluate(()=>window.__claims.length)===9,'new claim saved and the list is back '+tag);
+    note(await page.evaluate(()=>{var c=window.__claims[8];return c&&c.status==='unlinked'&&c.pieces===4&&!('rate' in c);}),'the saved claim is unlinked, 4 pieces, no rate '+tag);
     // test login
     await go('claude','','mg-claims');t=await text();note(/Look only/.test(t)&&!/Rs\s?\d/.test(t),'test login: look only, no money '+tag);await shot('test-login-claims');
     await page.evaluate(()=>qcsGo('ow-claims'));await wait(300);t=await text();note(/Money is for the owners/.test(t)&&!/Rs\s?\d/.test(t)&&!/Approve/.test(t),'test login on the owner screen: no money, no approve '+tag);await shot('test-login-owner');
@@ -164,6 +166,12 @@ const server=http.createServer((req,res)=>{
     note(await page.evaluate(()=>window.__claims.find(c=>c.id==='CL-7').rate)===15,'an owner prices a claim from the screen '+tag);
     await card7.locator('button:has-text("Approve")').click();await wait(600);
     note(await page.evaluate(()=>window.__claims.find(c=>c.id==='CL-7').status)==='deducted','an owner approves a priced claim: deducted '+tag);
+    // the PO names exactly one vendor for CL-8: one tap confirms it; CL-2 (no match) keeps the picker only
+    const card8=page.locator('.qcs-card',{hasText:'CL-8 ·'});
+    note(/The PO names Vendor A/.test(await card8.innerText())&&await card8.locator('button:has-text("Confirm vendor")').count()===1,'CL-8 offers the vendor the PO names '+tag);
+    note(await page.locator('.qcs-card',{hasText:'CL-2 ·'}).locator('button:has-text("Confirm vendor")').count()===0,'CL-2 (no single match) has no Confirm vendor, only the picker '+tag);
+    await card8.locator('button:has-text("Confirm vendor")').click();await wait(500);
+    note(await page.evaluate(()=>window.__claims.find(c=>c.id==='CL-8').vendorId)==='V-a','Confirm vendor links it in one tap '+tag);
     // an unlinked claim must be linked before approval
     const card2=page.locator('.qcs-card',{hasText:'CL-2 ·'});
     await shot('owner-claims-priced');

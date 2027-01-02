@@ -6,6 +6,6 @@ function qclOk(id) { return kEq(rqd(), qclKeys()) && rqd().id == id && revInc(rq
 match /qc_claims/{id} {
 allow read: if isQaRead() || isQcOps();
 allow create: if isQcManager() && kEq(rqd(), qclKeys()) && rqd().id == id && rqd().status in sp('draft,waiting') && rqd().rev == 1;
-allow update: if qclOk(id) && (isQcManager() ? rsd().status == 'draft' && rqd().status in sp('draft,waiting,closed') : isMasterAccounts());
+allow update: if qclOk(id) && (isQcManager() ? rsd().status == 'draft' && rqd().status in sp('draft,waiting,unlinked,closed') : isMasterAccounts());
 }
 match /qc_claim_money/{id} { allow read, create, update: if isMasterAccounts(); }

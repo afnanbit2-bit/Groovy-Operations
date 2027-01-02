@@ -62,6 +62,8 @@ const V=(fn,...a)=>JSON.parse(core.run(`JSON.stringify(${fn}(${a.map(x=>J(x)).jo
   await t('Faizan opens a claim',false,()=>setDoc(cref(F.faizan,'CL-11'),cl('CL-11')));
   await t('Afnan opens a claim',false,()=>setDoc(cref(F.afnan,'CL-11'),cl('CL-11')));
   await t('QC manager cuts a draft and sends it (rev + 1)',true,()=>updateDoc(cref(F.shahmeer,'CL-7'),{status:'waiting',rev:2}));
+  await t('QC manager sends a draft as unlinked (no vendor id yet)',true,()=>setDoc(cref(F.shahmeer,'CL-13'),cl('CL-13',{status:'draft'})).then(()=>updateDoc(cref(F.shahmeer,'CL-13'),{status:'unlinked',rev:2})));
+  await t('QC manager sets a draft to approved',false,()=>setDoc(cref(F.shahmeer,'CL-14'),cl('CL-14',{status:'draft'})).then(()=>updateDoc(cref(F.shahmeer,'CL-14'),{status:'approved',rev:2})));
   await t('QC manager changes a sent claim',false,()=>updateDoc(cref(F.shahmeer,'CL-7'),{proofRef:'x',rev:3}));
   await t('QC manager puts money on a draft (new key)',false,()=>updateDoc(cref(F.shahmeer,'CL-10'),{rate:10,rev:2}));
   await t('QC manager updates a draft without rev + 1',false,()=>updateDoc(cref(F.shahmeer,'CL-10'),{proofRef:'x'}));
