@@ -66,7 +66,8 @@ const QCS_SCREENS=Object.freeze([
   {id:'pk-stn',   title:'STN draft',ur:'اسٹاک ٹرانسفر نوٹ',roles:['packer'],parent:'pk-home'},
   {id:'pk-bstock',title:'B-stock cartons',ur:'بی اسٹاک کارٹن',roles:['packer'],parent:'pk-home'},
   {id:'older',    title:'Older POs',ur:'پرانے پی او',roles:['checker'].concat(QCS_MANAGERS),menu:8},
-  {id:'po',       title:'PO in QC',ur:'کیو سی میں پی او',roles:['checker'].concat(QCS_MANAGERS),menu:9,need:'qc'}
+  {id:'po',       title:'PO in QC',ur:'کیو سی میں پی او',roles:['checker'].concat(QCS_MANAGERS),menu:9,need:'qc'},
+  {id:'rep',      title:'Reports',ur:'رپورٹس',roles:QCS_MANAGERS,menu:10,need:'qc'}
 ].map(Object.freeze));
 const QCS_HOME=Object.freeze({checker:'ck-home',packer:'pk-home',manager:'mg-home',opsmgr:'mg-home',owner:'mg-home',viewer:'ck-home'});
 // the old tabs and page names (saved links, bells) -> the new screens, first one this role may open

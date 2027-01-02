@@ -94,6 +94,29 @@
 
 ---
 
+
+## QC Reports screen (2 Jan 2027, branch claude/project-thread-6u9anp; built now as part of launch, Afnan)
+### Goal
+- Reports page in the new QC (`#qc/rep`) for QC manager, Ops Manager, owners: charts + tables from data already loaded. Zero new reads, zero rules changes.
+### Decisions
+- Plain JS + plain SVG/CSS vars (no library, no React). Core `js/qc-v1-reports-core.js` (qcrp*, pure), view `js/qc-v1-reports.js` (qcrpv*).
+- Reads only `_qcsReadState()` (POs + recon the QC page already holds). Period 7/30/90 in memory, default 30.
+- Shapes: 0 records = words; 1 to 5 = table + "too few to rank"; 6+ = ranked bars (top 8 + Other). Rate only when checked >= 30.
+- Vendor = the PO's `jobs[].vendor` (no fault-to-vendor link exists); two-vendor PO counts under each, said on the page.
+- "In rework now" = sent to rework and not yet given a result, all time (same rule as qcInReworkBySize).
+- Not-ready cards (no data): complaints, claims, hygiene, PIN log (server only). Weekly summary is text only, no send.
+### Files touched
+- new: js/qc-v1-reports-core.js, js/qc-v1-reports.js, tests/qc-v1-reports.test.js
+- shared one-liners: js/qc-v1-ui.js (QCS_SCREENS row `rep`, menu 10), index.html (2 script tags + ui/css ?v= bump), sw.js (2 PRECACHE lines, CACHE_VERSION v645 -> v646), css/qc-v1.css (chart rules appended at the end)
+- tests adjusted for the new menu entry: see commit
+### Gotchas
+- A new menu entry changes qc-v1-ui.test.js menu counts (manager menu, test login 15 -> 16).
+- Browser harness: /mnt/project-files/qc-reports/browser-test.js (serves repo with QCV1_ALL=true only in the served copy). 'shahmeer' has no USER_DEFS login in the harness, so the QC manager role is node-tested only.
+### Done
+- core + view + 87 node assertions; Chromium run on 3 data sets x 360/1280 x light/dark, totals hand-checked (test-report.md).
+### Next
+- Owner: real phone, Safari, real data. Later: claims, complaints, hygiene writers; a server reader for the PIN log.
+
 # HRM portal, Phase 1 (separate programme; same branch claude/project-thread-jz73bd, PR #118)
 
 ## Goal
