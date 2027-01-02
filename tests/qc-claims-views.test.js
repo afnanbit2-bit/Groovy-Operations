@@ -189,6 +189,15 @@ module.exports=async function(){
     s.ok('the page numbers',long.has('Page '+long.pages+' of '+long.pages).length===1);
   }
 
+  s.section('a long fault is shown whole, or cut at a word');
+  {
+    const F=(note)=>call('qclaimvFailed',[{id:'E-1',type:'rework',outcome:'failed',total:2,size:'M',fault:'other',note:note,poId:'PO-1404'}],[]).rows[0].fault;
+    const fitting='a long written fault that goes on to test the wrapping of it';
+    s.eq('a fault of 60 characters or less is kept whole',F('other: '+fitting),fitting);
+    const cut=F('other: a very long written fault that goes on and on to test the wrapping of the text');
+    s.ok('a longer one stops at a word with three dots, within the 60 of the claim',cut.length<=60&&/\.\.\.$/.test(cut)&&/ [a-z]+\.\.\.$/.test(cut)&&cut.replace('...','').length>40);
+  }
+
   s.section('the switch, the roles and the look-only login');
   {
     const ui=read('js/qc-v1-ui.js'),v=read('js/qc-claims-views.js'),va=read('js/vendor-accounts.js');
@@ -202,6 +211,12 @@ module.exports=async function(){
     s.ok('the needs-you line is guarded',/if\(typeof qclaimvNeeds==='function'\)qclaimvNeeds\(host,group\);/.test(read('js/qc-v1-manager.js')));
     s.ok('the QC screen builds its cards from the whitelisted rows, never from the claim itself',/function _qclaimvQcCard\(r\)/.test(v)&&/qclaimvGroups\(L\.rows\)/.test(v)&&!/function _qclaimvQcHome[^]*?\.money/.test(v.split('/* a new claim */')[0]));
     s.ok('the script is in the page and in the precache',/qc-claims-views\.js/.test(read('sw.js'))&&/qc-claims-views\.js/.test(read('index.html')));
+    const css=read('css/qc-claims.css');
+    s.ok('the claims style sheet is in the page and in the precache, and only styles claims classes',/qc-claims\.css/.test(read('sw.js'))&&/qc-claims\.css/.test(read('index.html'))&&css.replace(/\/\*[^]*?\*\//g,'').split('{').slice(0,-1).every(x=>/qclaimv-|vna-claims|^\s*@media|^\s*$/.test(x.split('}').pop())));
+    s.ok('one size of button: no big button on the claim screens',!/big:true/.test(v));
+    s.ok('Reject is the destructive style, the save of a field is secondary, and there is one "Save the rate"',/qcsBtn\('Reject',\{kind:'destructive'/.test(v)&&/qcsBtn\('Save the rate',\{kind:'secondary'\}\)/.test(v)&&/qcsBtn\('Save the billing adjustment',\{kind:'secondary'\}\)/.test(v)&&!/Change the rate/.test(v));
+    s.ok('every retry after a failed read says Try again; nothing says overdue; no "were taken back"',/qcsBtn\('Try again'/.test(v)&&/>Try again</.test(v.replace(/'\+btn\('again','','Try again'/,'>Try again<'))&&!/overdue/i.test(v)&&!/were taken back/.test(v));
+    s.ok('the Rework undone tile is only made with a real count',/if\(hits\.length\)tiles\.push\(\{label:'Rework undone',n:hits\.length/.test(v)&&!/n:own\?\(E\.undoneState/.test(v));
   }
   return s;
 };

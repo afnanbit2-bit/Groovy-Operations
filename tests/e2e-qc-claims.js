@@ -8,6 +8,7 @@
 const fs=require('fs'),path=require('path'),http=require('http');
 const ROOT=path.join(__dirname,'..'),OUT=process.argv[2]||'/mnt/project-files/qc-claims/shots';
 fs.mkdirSync(OUT,{recursive:true});
+fs.readdirSync(OUT).filter(f=>/\.png$/.test(f)).forEach(f=>fs.unlinkSync(path.join(OUT,f)));   // the folder matches this run, no stale picture
 const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const idx=fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
 const srcs=[...idx.matchAll(/<script src="(\/(?:assets\/vendor|js)\/[^"]+)"/g)].map(m=>m[1]);
@@ -15,7 +16,7 @@ const css=[...idx.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1
 
 const PAGE=`<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${css.map(h=>`<link rel="stylesheet" href="${h}">`).join('\n')}
-<style>html,body{height:auto!important;overflow:visible!important}body{margin:0;background:var(--bg,#f4f4f4)}#main-content{padding:12px;max-width:1100px;margin:0 auto}html[data-theme=dark] body{background:#141414}</style></head>
+<style>html,body{height:auto!important;overflow:visible!important}body{margin:0;background:var(--bg,#f4f4f4)}#vna{min-height:100vh;background:var(--background)}#main-content{padding:12px;max-width:1100px;margin:0 auto}html[data-theme=dark] body{background:#141414}</style></head>
 <body><div id="main-content"></div><div id="vwrap" hidden><div id="vna" class="grvy-studio vna"><div id="vna-page" class="vna-page"></div></div></div>
 <script>window.__errs=[];window.addEventListener('error',function(e){window.__errs.push(String(e.message));});</script>
 ${srcs.map(s=>`<script src="${s}"></script>`).join('\n')}
@@ -58,7 +59,7 @@ window.qcsmaBundles=function(){return{state:'ok',rows:[]};};window.qcsmaArrivals
 window.qcsData=function(){var rows=window.__pos.map(function(p){return{id:p.id,code:p.code,name:p.name,cut:100,recv:100,left:0,group:'receiving',closed:false,readable:true};});return{state:'ok',error:'',rows:rows,get:function(id){return rows.filter(function(r){return r.id===id;})[0]||null;}};};
 window.qcsPo=function(id){return{state:'ok',po:{id:id,flow:2,code:'GP061',name:'Crew tee black',jobs:[{kind:'printing',vendor:'Vendor A'}]}};};
 window.qcsEntries=function(id){var log=[{id:id+'-W-1',type:'rework',status:'live',outcome:'failed',size:'M',total:3,fault:'stitching',poId:id},{id:id+'-W-2',type:'rework',status:'live',outcome:'failed',size:'L',total:2,fault:'fabric',poId:id},
-  {id:id+'-W-3',type:'rework',status:'live',outcome:'failed',size:'S',total:1,fault:'other',note:'other: a very long written fault that goes on and on to test the wrapping of the text',poId:id},{id:id+'-W-4',type:'rework',status:'live',outcome:'fixed',size:'M',total:5,poId:id}];
+  {id:id+'-W-3',type:'rework',status:'live',outcome:'failed',size:'S',total:1,fault:'other',note:'other: a long written fault that goes on to test the wrapping of it',poId:id},{id:id+'-W-4',type:'rework',status:'live',outcome:'fixed',size:'M',total:5,poId:id}];
   return{state:'ok',error:'',rows:log};};
 window.__setup=function(user,mode){session={u:user,name:user==='afnan'?'Owner':user==='claude'?'Test login':'QC manager',role:'worker',uid:'u-'+user};window.__mode=mode||'';window.__reset();window.__pos=window.__pos;
   qclaimvForget();_qcs.login='';_qcs.drafts={};_qcs.stack=[];_qcs.id='';var m=document.getElementById('main-content');m.innerHTML='';currentPage='qc-dept';window.showPage=function(){};};
@@ -99,6 +100,12 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(t=>{document.documentElement.setAttribute('data-theme',t);},theme);
     const tag=sz.name+'-'+theme;
     const wait=ms=>page.waitForTimeout(ms);
+    const shotFixed=async(name)=>{
+      await wait(200);
+      await page.screenshot({path:path.join(OUT,name+'-'+tag+'.png')});
+      const r=await page.evaluate(()=>{const d=document.querySelector('.qcs-dlg');if(!d)return null;const b=d.getBoundingClientRect();return{t:b.top,l:b.left,r:b.right,b:b.bottom,vw:document.documentElement.clientWidth,vh:window.innerHeight};});
+      note(!!r&&r.t>=-1&&r.l>=-1&&r.r<=r.vw+1&&r.b<=r.vh+1,name+' dialog is inside the viewport '+tag+(r?' '+JSON.stringify(r):''));
+    };
     const shot=async(name,note_)=>{
       await wait(120);
       const f=path.join(OUT,name+'-'+tag+'.png');const H=await page.evaluate(()=>document.documentElement.scrollHeight),n=Math.min(8,Math.ceil(H/sz.h));   // tall pages are saved in slices of one screen: a tall single shot is not painted below the first screen in headless Chromium
@@ -146,15 +153,24 @@ const server=http.createServer((req,res)=>{
     note(await page.evaluate(()=>{var c=window.__claims[8];return c&&c.status==='unlinked'&&c.pieces===4&&!('rate' in c);}),'the saved claim is unlinked, 4 pieces, no rate '+tag);
     // test login
     await go('claude','','mg-claims');t=await text();note(/Look only/.test(t)&&!/Rs\s?\d/.test(t),'test login: look only, no money '+tag);await shot('test-login-claims');
-    await page.evaluate(()=>qcsGo('ow-claims'));await wait(300);t=await text();note(/Money is for the owners/.test(t)&&!/Rs\s?\d/.test(t)&&!/Approve/.test(t),'test login on the owner screen: no money, no approve '+tag);await shot('test-login-owner');
+    await page.evaluate(()=>qcsGo('ow-claims'));await wait(300);t=await text();note(/Money is for the owners/.test(t)&&!/Rs\s?\d/.test(t)&&!/Approve/.test(t),'test login on the owner screen: no money, no approve '+tag);
+    note(!/Not read|…|Rework undone/.test(t),'test login: no tile that reads "Not read" or stays "…" '+tag);await shot('test-login-owner');
 
     // owner
     await go('afnan','','ow-claims');await wait(400);t=await text();
     await shot('owner-claims');
     note(/Rs 100/.test(t)&&/Rs 80/.test(t)&&/Approve/.test(t)&&/Reject/.test(t)&&/Reverse claim/.test(t)&&/Rework undone/.test(t),'owner sees money, Approve, Reject and the undone rework '+tag);
     if(process.env.DBG)console.log('DBG2',JSON.stringify((await text()).slice(0,900)),JSON.stringify(await page.evaluate(()=>({st:_qclaimv.state,ex:_qclaimv.ex.state,us:_qclaimv.ex.undoneState,vs:_qclaimv.ex.vendorState,un:_qclaimv.ex.undone}))),JSON.stringify(errs));
-    await page.click('button:has-text("Reverse claim")');await wait(500);
+    const tiles=()=>page.evaluate(()=>[].map.call(document.querySelectorAll('#main-content .qclaimv-tiles .qcs-tile'),t=>({t:t.innerText.replace(/\s+/g,' ').trim(),y:Math.round(t.getBoundingClientRect().top),w:Math.round(t.getBoundingClientRect().width)})));
+    let tl=await tiles();
+    note(tl.length===3&&tl.some(x=>/^Rework undone 1$/.test(x.t))&&!tl.some(x=>/…|Not read/.test(x.t)),'owner: the Rework undone tile is a real count (1) '+tag+' '+JSON.stringify(tl.map(x=>x.t)));
+    note(sz.w<600||new Set(tl.map(x=>x.y)).size===1,'owner tiles stand in one row at '+sz.name+' '+tag);
+    const hs=await page.evaluate(()=>[...new Set([].map.call(document.querySelectorAll('#main-content .qcs-card .qcs-btn'),b=>Math.round(b.getBoundingClientRect().height)))]);
+    note(hs.length===1,'every button of the claim cards has one height '+tag+' '+JSON.stringify(hs));
+    note(!/were taken back|Ask for another|Change the rate|Why it is not/.test(t)&&/Billing adjustment/.test(t),'wording: no old phrase '+tag);
+    await page.click('button:has-text("Reverse claim")');await wait(700);
     note(await page.evaluate(()=>window.__claims.find(c=>c.id==='CL-3').pieces)===4,'Reverse claim cut the claim back to 4 pieces '+tag);
+    tl=await tiles();note(tl.length===2&&!tl.some(x=>/Rework undone|…|Not read/.test(x.t)),'after the reverse nothing is undone: two tiles, no stuck "…" '+tag+' '+JSON.stringify(tl.map(x=>x.t)));
     await shot('owner-claims-after-reverse');
     await page.fill('#main-content input[aria-label="Rate per piece"] >> nth=0','12');
     // the first open claim that is waiting and unpriced gets a rate, then approve
@@ -181,7 +197,7 @@ const server=http.createServer((req,res)=>{
     // reject with a reason
     const card4=page.locator('.qcs-card',{hasText:'CL-3 ·'});
     await card4.locator('button:has-text("Reject")').first().click();await wait(300);
-    await shot('owner-reject-dialog');
+    await shotFixed('owner-reject-dialog');
     await page.fill('.qcs-dlg textarea','The fault is inside the agreed allowance');await page.click('.qcs-dlg button:has-text("Reject claim")');await wait(600);
     note(await page.evaluate(()=>window.__claims.find(c=>c.id==='CL-3').status)==='rejected','Reject with a reason works '+tag);
     await page.evaluate(()=>{window.__mode='empty';qclaimvForget();qcsRepaint(true);});await wait(300);await shot('owner-claims-empty');note(/Nothing to decide/.test(await text()),'owner empty state '+tag);
@@ -190,10 +206,11 @@ const server=http.createServer((req,res)=>{
     // the vendor page section
     await page.evaluate(()=>window.__vendor('afnan',''));await wait(300);await shot('vendor-section-owner');
     let v=await page.evaluate(()=>document.getElementById('vna-page').innerText);note(/CL-3/.test(v)&&/Rs/.test(v)&&/Print/.test(v),'vendor page (owner): claims with amounts and Print '+tag);
+    note(await page.evaluate(()=>{var b=document.querySelectorAll('.vna-claims button[data-a=claimprint]');return b.length===5&&[].every.call(b,x=>x.className==='vna-btn'&&x.getBoundingClientRect().left>=document.querySelector('.vna-claims').getBoundingClientRect().left);}),'vendor page: Print is a normal secondary button, 5 rows '+tag);
     await page.evaluate(()=>window.__vendor('mustafa',''));await wait(300);await shot('vendor-section-accounts');
     v=await page.evaluate(()=>document.getElementById('vna-page').innerText);note(/CL-3/.test(v)&&!/Rs\s?\d/.test(v)&&/Amounts are for the owners/.test(v),'vendor page (Accounts): claims, no amounts '+tag);
     await page.evaluate(()=>window.__vendor('afnan','empty'));await wait(300);await shot('vendor-section-empty');note(/No claims for this vendor/.test(await page.evaluate(()=>document.getElementById('vna-page').innerText)),'vendor page empty state '+tag);
-    await page.evaluate(()=>window.__vendor('afnan','error'));await wait(300);await shot('vendor-section-error');note(/No connection/.test(await page.evaluate(()=>document.getElementById('vna-page').innerText)),'vendor page error state '+tag);
+    await page.evaluate(()=>window.__vendor('afnan','error'));await wait(300);await shot('vendor-section-error');note(/No connection/.test(await page.evaluate(()=>document.getElementById('vna-page').innerText))&&await page.evaluate(()=>!!document.querySelector('.vna-claims .vna-claims-err[role=alert] button[data-a=again]')),'vendor page error state '+tag);
     note(errs.length===0,'no console error '+tag+(errs.length?': '+errs.slice(0,3).join(' | '):''));
     await ctx.close();
   }

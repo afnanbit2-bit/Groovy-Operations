@@ -19,6 +19,7 @@ const QCLAIMV_GROUPS=Object.freeze([{id:'draft',title:'Drafts to send',st:['draf
   {id:'rejected',title:'Rejected',st:['rejected']},{id:'done',title:'Approved and deducted',st:['approved','deducted']},{id:'next',title:'Owed on next bill',st:['next_bill']},{id:'other',title:'Disputed or closed',st:['dispute','closed']}]);
 const QCLAIMV_OPEN=Object.freeze(['draft','waiting','unlinked']);
 const QCLAIMV_STALE_MS=60000;
+const QCLAIMV_RETRY_MS=3000;   // a read that failed is tried again when the screen is drawn again after this long (the vendor page has no button of ours)
 const QCLAIMV_SCAN_MAX=25;
 
 /* ── pure: what a screen shows ─────────────────────────────────────────── */
@@ -83,8 +84,15 @@ function qclaimvVendorFor(names,vendors){
 /* Failed rework rows of one PO that no claim holds yet. log: the entries of the PO (each with its id). claims: every claim read. -> {rows:[{id,size,total,fault,at,byName}], claimed:n} */
 function qclaimvFaultOf(e){
   const f=typeof e.fault==='string'?e.fault:'',n=typeof e.note==='string'?e.note:'';
-  if(f==='other'&&/^other: /.test(n))return n.slice(7).split(' \u00b7 ')[0].slice(0,60);
-  return f.slice(0,60);
+  if(f==='other'&&/^other: /.test(n))return _qclaimvCut(n.slice(7).split(' \u00b7 ')[0]);
+  return _qclaimvCut(f);
+}
+/* A claim holds at most 60 characters of a fault (the data contract, as on the rework entry). A longer text is shortened at a word with "...", never in the middle of one. */
+function _qclaimvCut(t){
+  const x=String(t||'').trim();
+  if(x.length<=60)return x;
+  const w=x.slice(0,57).replace(/\s+\S*$/,'');
+  return(w||x.slice(0,57))+'...';
 }
 function qclaimvFailed(log,claims){
   const entries=Array.isArray(log)?log:[],undone={},taken={};
@@ -137,19 +145,19 @@ function _qclaimvRepaint(){
   if(typeof _qclaimv.paint==='function')try{_qclaimv.paint();}catch(e){}
 }
 function qclaimvList(force){
-  const L=_qclaimv,stale=L.state==='ok'&&Date.now()-L.at>QCLAIMV_STALE_MS;
-  if(!force&&!stale&&L.state!=='idle')return L;
+  const L=_qclaimv,stale=L.state==='ok'&&Date.now()-L.at>QCLAIMV_STALE_MS,retry=L.state==='error'&&Date.now()-L.at>QCLAIMV_RETRY_MS;
+  if(!force&&!stale&&!retry&&L.state!=='idle')return L;
   if(L.state==='loading'&&!force)return L;
   if(typeof qclaimdLoad!=='function'){L.state='error';L.error='The claims are not available in this version.';return L;}
   const n=++L.seq;
   if(L.state!=='ok')L.state='loading';
-  L.ex.state='idle';
+  L.ex.state='idle';L.ex.seq++;   // what the owner side found belongs to the rows it was found for
   qclaimdLoad().then(function(rows){
     if(n!==L.seq)return;
-    L.rows=rows;L.state='ok';L.error='';L.at=Date.now();_qclaimvRepaint();
+    L.rows=rows;L.state='ok';L.error='';L.at=Date.now();L.ex.state='idle';L.ex.seq++;_qclaimvRepaint();
   },function(e){
     if(n!==L.seq)return;
-    L.state='error';L.error=_qclaimvWhy(e);L.rows=[];_qclaimvRepaint();
+    L.state='error';L.error=_qclaimvWhy(e);L.rows=[];L.at=Date.now();_qclaimvRepaint();
   });
   return L;
 }
@@ -229,29 +237,31 @@ async function qclaimvPrint(id){
 const _qclaimvEsc=function(s){return String(s===undefined||s===null?'':s).replace(/[&<>"']/g,function(c){return'&#'+c.charCodeAt(0)+';';});};
 function qclaimvVendorHTML(vendor,h){
   if(!qclaimvOn())return'';
-  const x=h||{},esc=x.esc||_qclaimvEsc,btn=x.btn||function(a,id,t){return'<button type="button" data-a="'+a+'" data-id="'+esc(id)+'">'+t+'</button>';};
+  const x=h||{},esc=x.esc||_qclaimvEsc,btn=x.btn||function(a,id,t,c){return'<button type="button" class="'+(c||'vna-btn')+'" data-a="'+a+'" data-id="'+esc(id)+'">'+t+'</button>';};
   _qclaimv.paint=typeof x.paint==='function'?x.paint:null;
   const L=qclaimvList(),own=_qclaimvOwner(),wrap=function(inner){return'<div class="vna-card vna-claims" data-k="claims"><div class="vna-top"><h2>Claims</h2></div>'+inner+'</div>';};
-  if(L.state==='idle'||L.state==='loading')return wrap('<p class="vna-small vna-mute vna-pad" role="status">Reading the claims.</p>');
-  if(L.state==='error')return wrap('<p class="vna-small vna-pad" role="alert">'+esc(L.error)+' Nothing is shown as zero.</p>');
+  if(L.state==='idle'||L.state==='loading')return wrap('<p class="vna-claims-note vna-claims-mute" role="status">Reading the claims.</p>');
+  if(L.state==='error')return wrap('<div class="vna-claims-err" role="alert"><b>Claims not read</b><span>'+esc(L.error)+' Nothing is shown as zero.</span>'+btn('again','','Try again','vna-btn')+'</div>');
   const mine=L.rows.filter(function(c){return c.vendorId===vendor&&c.status!=='draft';});
-  if(!mine.length)return wrap('<p class="vna-small vna-mute vna-pad">No claims for this vendor.</p>');
+  if(!mine.length)return wrap('<p class="vna-claims-note vna-claims-mute">No claims for this vendor.</p>');
   const rows=mine.map(function(c){
-    const r=qclaimvOwnerRow(c,{isOwner:own}),m=r.money;
+    const r=qclaimvOwnerRow(c,{isOwner:own}),m=r.money,none=c.status==='rejected'||c.status==='closed';
     return'<tr data-k="'+esc(c.id)+'"><td class="s4" data-l="Claim"><b>'+esc(c.id)+'</b></td><td class="s3" data-l="PO">'+esc(c.poId)+'</td><td class="s3" data-l="Work">'+esc(r.job)+'</td><td class="n s3" data-l="Pieces">'+c.pieces+'</td>'
       +'<td class="s2" data-l="Fault">'+esc(r.faults)+'</td><td class="s3" data-l="Status">'+esc(r.word)+'</td>'
-      +(own?'<td class="n s3 left" data-l="To take off">'+(m&&m.priced?esc(qclaimvRs(c.status==='deducted'&&m.deducted?m.deducted:m.ask)):'Not priced')+'</td>':'')
-      +'<td class="n s3">'+btn('claimprint',c.id,'Print','vna-link')+'</td></tr>';
+      +(own?'<td class="n s3 left" data-l="To take off">'+(none?'Nothing':m&&m.priced?esc(qclaimvRs(c.status==='deducted'&&m.deducted?m.deducted:m.ask)):'Not priced')+'</td>':'')
+      +'<td class="s3 vna-claims-print">'+btn('claimprint',c.id,'Print','vna-btn')+'</td></tr>';
   }).join('');
-  return wrap('<table class="vna-t"><thead><tr><th>Claim</th><th>PO</th><th>Work</th><th class="n">Pieces</th><th>Fault</th><th>Status</th>'+(own?'<th class="n">To take off</th>':'')+'<th></th></tr></thead><tbody>'+rows+'</tbody></table>'
-    +(own?'':'<p class="vna-small vna-mute vna-pad">Amounts are for the owners.</p>'));
+  return wrap('<table class="vna-t"><thead><tr><th>Claim</th><th>PO</th><th>Work</th><th class="n">Pieces</th><th>Fault</th><th>Status</th>'+(own?'<th class="n">To take off</th>':'')+'<th class="vna-claims-print" aria-label="Print"></th></tr></thead><tbody>'+rows+'</tbody></table>'
+    +(own?'':'<p class="vna-claims-note vna-claims-mute">Amounts are for the owners.</p>'));
 }
 
 /* ── screens (DOM through the builders of js/qc-v1-ui.js) ──────────────── */
+/* Buttons in one system: primary (no kind) = Approve, Send, New claim; secondary = every save of a field; destructive = Reject; outline = Back, Claim sheet, Read again. One size (no big). */
 function _qclaimvBack(){return qcsAct(qcsBtn('Back',{kind:'outline',on:function(){qcsBack();}}));}
+function _qclaimvTiles(list){const t=qcsTiles(list);t.classList.add('qclaimv-tiles');return t;}
 function _qclaimvGate(host,L){
   if(L.state==='ok')return true;
-  if(L.state==='error'){host.appendChild(qcsAlert('bad','Claims not read',L.error+' Nothing here is shown as zero.'));host.appendChild(qcsAct(qcsBtn('Try again',{big:true,on:function(){qclaimvList(true);qcsRepaint(true);}})));return false;}
+  if(L.state==='error'){host.appendChild(qcsAlert('bad','Claims not read',L.error+' Nothing here is shown as zero.'));host.appendChild(qcsAct(qcsBtn('Try again',{kind:'secondary',on:function(){qclaimvList(true);qcsRepaint(true);}})));return false;}
   qcsDataGate(host,{state:'loading'});
   return false;
 }
@@ -264,30 +274,32 @@ function _qclaimvSave(btn,key,label,toast,run,after){
   return qcsSave({btn:btn,key:key,label:label,toast:toast,run:function(){return _qclaimvRun(run);},done:function(r){qclaimvList(true);if(after)after(r);},fail:function(r){if(r&&r.code==='stale')qclaimvList(true);}});
 }
 function _qclaimvSay(btn,key,text){const slot=typeof _qcsSlot==='function'?_qcsSlot(btn,key):null;if(slot)_qcsSay(slot,key,text,'alert');}
-function _qclaimvLine(k,v){return qcsEl('div','',[qcsEl('div','qcs-k',k),qcsEl('div','qcs-v',v)]);}
+function _qclaimvLine(k,v,full){return qcsEl('div',full?'qclaimv-full':'',[qcsEl('div','qcs-k',k),qcsEl('div','qcs-v',v)]);}
+function _qclaimvSec(title,nodes){return qcsEl('div','qclaimv-sec',[title?qcsEl('div','qcs-lbl',title):null].concat(nodes));}
 function _qclaimvBadge(r){return qcsBadge(r.kind,r.word);}
 
 /* the QC manager */
 function _qclaimvQcCard(r){
-  const body=[qcsEl('div','qcs-kv',[_qclaimvLine('Pieces',r.text),_qclaimvLine('Proof',r.proof||'None')])];
+  const body=[qcsEl('div','qclaimv-kv',[_qclaimvLine('Pieces',r.text,true),_qclaimvLine('Proof',r.proof||'None',true)])];
   if(r.reason)body.push(qcsEl('p','qcs-ro',r.reason));
   if(r.rejectReason)body.push(qcsEl('p','qcs-ro','Owner said: '+r.rejectReason));
   const acts=[];
   if(r.canSend&&qcsCanSave()){
-    const go=qcsBtn('Send to the owner',{big:true}),row=qcsSaveRow(go,'qclaimv-send:'+r.id);
+    const go=qcsBtn('Send to the owner'),row=qcsSaveRow(go,'qclaimv-send:'+r.id);
     go.addEventListener('click',function(){_qclaimvSave(go,'qclaimv-send:'+r.id,'To send '+r.id+' to the owner',r.id+' sent to the owner.',function(){return qclaimdSubmit(r.id);});});
     acts.push(row);
   }
   acts.push(qcsAct(qcsBtn('Claim sheet',{kind:'outline',icon:'printer',on:function(){qclaimvPrint(r.id);}})));
-  return qcsCard({title:r.title,desc:_qclaimvBadge(r),body:body.concat(acts)});
+  body.push(qcsEl('div','qclaimv-acts',acts));
+  return qcsCard({title:r.title,desc:_qclaimvBadge(r),body:body});
 }
 function _qclaimvQcHome(host){
   host.appendChild(qcsHead('Supplier claims','سپلائر دعوے','Failed pieces that the supplier should pay for. The owner sets the price; you see pieces and faults only.'));
   const L=qclaimvList();
   if(!_qclaimvGate(host,L))return;
   const by={};L.rows.forEach(function(c){by[c.status]=(by[c.status]||0)+1;});
-  host.appendChild(qcsTiles([{label:'Drafts to send',n:by.draft||0,kind:by.draft?'warn':''},{label:'Waiting for the owner',n:by.waiting||0},{label:'Pending, not linked',n:by.unlinked||0,kind:by.unlinked?'warn':''},{label:'Rejected',n:by.rejected||0,kind:by.rejected?'bad':''}]));
-  if(_qclaimvQc())host.appendChild(qcsAct(qcsBtn('New claim',{big:true,icon:'plus',ur:'نیا دعویٰ',on:function(){qcsGo('mg-claim-new');}})));
+  host.appendChild(_qclaimvTiles([{label:'Drafts to send',n:by.draft||0,kind:by.draft?'warn':''},{label:'Waiting for the owner',n:by.waiting||0},{label:'Pending, not linked',n:by.unlinked||0,kind:by.unlinked?'warn':''},{label:'Rejected',n:by.rejected||0,kind:by.rejected?'bad':''}]));
+  if(_qclaimvQc())host.appendChild(qcsAct(qcsBtn('New claim',{icon:'plus',ur:'نیا دعویٰ',on:function(){qcsGo('mg-claim-new');}})));
   const G=qclaimvGroups(L.rows);
   if(!G.length)host.appendChild(qcsEmpty('No claims yet','A failed piece from rework can become a claim here.'));
   G.forEach(function(g){host.appendChild(qcsEl('div','qcs-lbl',g.title));g.rows.forEach(function(r){host.appendChild(_qclaimvQcCard(r));});});
@@ -315,12 +327,13 @@ function _qclaimvNew(host){
   host.appendChild(qcsEl('div','qcs-lbl','Failed pieces of '+D.po));
   const total=qcsEl('p','qcs-ro',''),sum=function(){const n=F.rows.filter(function(r){return D.pick[r.id]===true;}).reduce(function(a,r){return a+r.total;},0);total.textContent=n?qclaimvPcs(n)+' picked.':'Nothing picked yet.';};
   if(!F.rows.length)host.appendChild(qcsEmpty('No failed piece is free','Every failed piece of this PO is in a claim already, or none failed in rework.'+(F.claimed?' In a claim: '+F.claimed+'.':'')));
+  const picks=qcsEl('div','qclaimv-picks');
   F.rows.forEach(function(r){
     const cb=qcsEl('input');cb.type='checkbox';cb.checked=D.pick[r.id]===true;
     cb.addEventListener('change',function(){if(cb.checked)D.pick[r.id]=true;else delete D.pick[r.id];say('');sum();});
-    const lab=qcsEl('label','qcs-chk',[cb,qcsEl('span','','Size '+r.size+' · '+qclaimvPcs(r.total)+' · '+(r.fault||'no fault written'))]);
-    host.appendChild(lab);
+    picks.appendChild(qcsEl('label','qcs-chk',[cb,qcsEl('span','','Size '+r.size+' · '+qclaimvPcs(r.total)+' · '+(r.fault||'no fault written'))]));
   });
+  if(F.rows.length)host.appendChild(picks);
   if(F.claimed)host.appendChild(qcsEl('p','qcs-ro',F.claimed+' failed '+(F.claimed===1?'row is':'rows are')+' in a claim already.'));
   host.appendChild(total);sum();
   host.appendChild(qcsField('Work that failed',qcsSelect({value:D.job,label:'Work that failed',options:[{v:'',label:'Choose the work'}].concat(qclaimJobs.map(function(j){return{v:j,label:QCLAIMV_JOB_LABEL[j]||j};})),
@@ -331,7 +344,7 @@ function _qclaimvNew(host){
   host.appendChild(qcsField('Proof',qcsInput({value:D.proof,max:200,label:'Proof',on:function(v){D.proof=v;say('');}}),{hint:'The reference of the photo, or where the pieces are kept.',req:'(required)'}));
   host.appendChild(err);
   const make=function(send){
-    const go=qcsBtn(send?'Save and send to the owner':'Save as a draft',{big:true,kind:send?'':'outline'}),key='qclaimv-new:'+(send?'send':'draft'),row=qcsSaveRow(go,key);
+    const go=qcsBtn(send?'Save and send to the owner':'Save as a draft',{kind:send?'':'secondary'}),key='qclaimv-new:'+(send?'send':'draft'),row=qcsSaveRow(go,key);
     go.addEventListener('click',function(){
       const b=qclaimvBuildRows(F.rows,D.pick,{poId:D.po,job:D.job,vendorName:D.vendor,proof:D.proof});
       if(!b.ok){say(b.error);return;}
@@ -345,17 +358,17 @@ function _qclaimvNew(host){
     });
     return row;
   };
-  host.appendChild(make(true));host.appendChild(make(false));host.appendChild(_qclaimvBack());
+  host.appendChild(qcsEl('div','qclaimv-btns',[make(true),make(false)]));host.appendChild(_qclaimvBack());
 }
 
 /* the owner */
 function _qclaimvOwnerCard(r,E){
   const D=qcsDraft('qclaimv-own:'+r.id,{rate:r.money&&r.money.rate?String(r.money.rate):r.money&&r.money.suggest?String(r.money.suggest):'',adj:r.money&&r.money.adjAmount?String(r.money.adjAmount):'',reason:r.money?r.money.adjReason:'',vendor:''});
-  const kv=[_qclaimvLine('Pieces',r.text),_qclaimvLine('Proof',r.proof||'None')],body=[];
-  if(r.money&&r.money.priced)kv.push(_qclaimvLine('Amount',qclaimvPcs(r.pieces)+' x '+qclaimvRs(r.money.rate)+' = '+qclaimvRs(r.money.amount)));
-  if(r.money&&r.money.adjAmount!==null)kv.push(_qclaimvLine('Billing adjustment',qclaimvRs(r.money.adjAmount)+(r.money.adjReason?'. '+r.money.adjReason:'')));
+  const kv=[_qclaimvLine('Pieces',r.text,true),_qclaimvLine('Proof',r.proof||'None')],body=[];
   if(r.money&&r.money.priced)kv.push(_qclaimvLine('To take off',qclaimvRs(r.money.ask)));
-  body.push(qcsEl('div','qcs-kv',kv));
+  if(r.money&&r.money.priced)kv.push(_qclaimvLine('Amount',qclaimvPcs(r.pieces)+' x '+qclaimvRs(r.money.rate)+' = '+qclaimvRs(r.money.amount),true));
+  if(r.money&&r.money.adjAmount!==null)kv.push(_qclaimvLine('Billing adjustment',qclaimvRs(r.money.adjAmount)+' off the bill'+(r.money.adjReason?'. '+r.money.adjReason:''),true));
+  body.push(qcsEl('div','qclaimv-kv',kv));
   if(r.reason)body.push(qcsEl('p','qcs-ro',r.reason));
   if(r.result)body.push(qcsEl('p','qcs-ro',r.result));
   if(r.rejectReason)body.push(qcsEl('p','qcs-ro','Rejected: '+r.rejectReason));
@@ -363,62 +376,71 @@ function _qclaimvOwnerCard(r,E){
   if(saving&&r.may.link){
     if(E.vendorState==='error'||!E.vendors.length)body.push(qcsEl('p','qcs-ro',E.state==='loading'?'Reading the vendors of Accounts.':'The vendors of Accounts could not be read. Open Accounts, Vendors, then come back.'));
     else{
-      const sg=E.vsuggest&&E.vsuggest[r.id];
+      const nodes=[],sg=E.vsuggest&&E.vsuggest[r.id];
       if(sg){
-        const ok=qcsBtn('Confirm vendor',{kind:'primary'}),orow=qcsSaveRow(ok,'qclaimv-confirm:'+r.id);
+        const ok=qcsBtn('Confirm vendor',{kind:'secondary'}),orow=qcsSaveRow(ok,'qclaimv-confirm:'+r.id);
         ok.addEventListener('click',function(){return _qclaimvSave(ok,'qclaimv-confirm:'+r.id,'To link '+r.id,r.id+' linked.',function(){return qclaimdLink(r.id,sg.no);},function(){qclaimvExtras(true);});});
-        body.push(qcsEl('p','qcs-ro','The PO names '+sg.name+' for this work.'),orow);
+        nodes.push(qcsEl('div','qclaimv-inl',[qcsEl('p','qcs-ro','The PO names '+sg.name+' for this work.'),orow]));
       }
       const sel=qcsSelect({value:D.vendor,label:'Vendor',options:[{v:'',label:'Choose the vendor'}].concat(E.vendors.map(function(v){return{v:v.no,label:v.name};})),on:function(v){D.vendor=v;}}),go=qcsBtn('Link vendor',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-link:'+r.id);
       go.addEventListener('click',function(){if(!D.vendor){_qclaimvSay(go,'qclaimv-link:'+r.id,'Choose the vendor first.');return;}return _qclaimvSave(go,'qclaimv-link:'+r.id,'To link '+r.id,r.id+' linked.',function(){return qclaimdLink(r.id,D.vendor);},function(){qclaimvExtras(true);});});
-      body.push(qcsField('Vendor in Accounts',sel),row);
+      nodes.push(qcsEl('div','qclaimv-inl',[qcsField('Vendor in Accounts',sel),row]));
+      body.push(_qclaimvSec('',nodes));
     }
   }
   if(saving&&r.may.recheck){
     const go=qcsBtn('Check the bill again',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-recheck:'+r.id);
     go.addEventListener('click',function(){return _qclaimvSave(go,'qclaimv-recheck:'+r.id,'To check '+r.id,'Checked.',function(){return qclaimdRelink(r.id);});});
-    body.push(row);
+    body.push(_qclaimvSec('',[row]));
   }
   if(saving&&r.may.price){
-    const go=qcsBtn(r.money.priced?'Change the rate':'Save the rate',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-price:'+r.id);
+    const go=qcsBtn('Save the rate',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-price:'+r.id);
     go.addEventListener('click',function(){
       if(!/^\d{1,9}$/.test(D.rate.trim())||+D.rate<1){_qclaimvSay(go,'qclaimv-price:'+r.id,'Write the rate in whole rupees, 1 or more.');return;}
       return _qclaimvSave(go,'qclaimv-price:'+r.id,'To price '+r.id,'Rate saved.',function(){return qclaimdPrice(r.id,+D.rate.trim());});
     });
-    body.push(qcsField('Rate per piece (Rs)',qcsInput({value:D.rate,mode:'numeric',max:9,label:'Rate per piece',on:function(v){D.rate=v;}}),{hint:r.money.suggest?'The bill says '+qclaimvRs(r.money.suggest)+'.':'From the PO or the bill.'}),row);
+    body.push(_qclaimvSec('',[qcsEl('div','qclaimv-inl',[qcsField('Rate per piece (Rs)',qcsInput({value:D.rate,mode:'numeric',max:9,label:'Rate per piece',on:function(v){D.rate=v;}})),row]),
+      qcsEl('div','qcs-hint',r.money.suggest?'The bill says '+qclaimvRs(r.money.suggest)+'.':'From the PO or the bill.')]));
   }
   if(saving&&r.may.adjust){
-    const go=qcsBtn('Save the billing adjustment',{kind:'outline'}),row=qcsSaveRow(go,'qclaimv-adj:'+r.id);
+    const go=qcsBtn('Save the billing adjustment',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-adj:'+r.id);
     go.addEventListener('click',function(){
       const t=D.adj.trim();
       if(t&&!/^\d{1,9}$/.test(t)){_qclaimvSay(go,'qclaimv-adj:'+r.id,'Write the amount in whole rupees.');return;}
       return _qclaimvSave(go,'qclaimv-adj:'+r.id,'To adjust '+r.id,t?'Adjustment saved.':'Back to pieces x rate.',function(){return qclaimdAdjust(r.id,t?+t:null,D.reason);});
     });
-    body.push(qcsField('Ask for another amount (Rs)',qcsInput({value:D.adj,mode:'numeric',max:9,label:'Billing adjustment amount',on:function(v){D.adj=v;}}),{hint:'Leave empty for pieces x rate.'}),
-      qcsField('Why it is not pieces x rate',qcsInput({value:D.reason,max:200,label:'Reason for the billing adjustment',on:function(v){D.reason=v;}})),row);
+    body.push(_qclaimvSec('Billing adjustment',[qcsField('Rs to take off',qcsInput({value:D.adj,mode:'numeric',max:9,label:'Billing adjustment amount',on:function(v){D.adj=v;}}),{hint:'Leave empty to take off pieces x rate.'}),
+      qcsField('Reason',qcsInput({value:D.reason,max:200,label:'Reason for the billing adjustment',on:function(v){D.reason=v;}})),row]));
   }
-  if(saving&&(r.may.approve||r.may.reject)){
-    const acts=[];
-    if(r.may.approve){
-      const go=qcsBtn(r.status==='next_bill'?'Next bill is here: deduct':'Approve',{big:true}),row=qcsSaveRow(go,'qclaimv-ok:'+r.id);
-      go.addEventListener('click',function(){
-        return _qclaimvSave(go,'qclaimv-ok:'+r.id,'To approve '+r.id,function(x){return x.owed?r.id+' is owed on the next bill.':r.id+' is taken off the bill.';},function(){return qclaimdApprove(r.id);},function(){qclaimvExtras(true);});
-      });
-      acts.push(row);
-    }
-    if(r.may.reject)acts.push(qcsAct(qcsBtn('Reject',{kind:'destructive',big:true,on:function(){
-      qcsmaAsk({key:'qclaimv-no:'+r.id,title:'Reject '+r.id,text:'Nothing is taken off. The QC manager sees your reason.',min:5,button:'Reject claim',label:'To reject '+r.id,toast:r.id+' rejected.',
-        run:function(x){return _qclaimvRun(function(){return qclaimdReject(r.id,x.reason);});},done:function(){qclaimvList(true);}});
-    }})));
-    body.push.apply(body,acts);
+  const acts=[];
+  if(saving&&r.may.approve){
+    const go=qcsBtn(r.status==='next_bill'?'Next bill is here: deduct':'Approve'),row=qcsSaveRow(go,'qclaimv-ok:'+r.id);
+    go.addEventListener('click',function(){
+      return _qclaimvSave(go,'qclaimv-ok:'+r.id,'To approve '+r.id,function(x){return x.owed?r.id+' is owed on the next bill.':r.id+' is taken off the bill.';},function(){return qclaimdApprove(r.id);},function(){qclaimvExtras(true);});
+    });
+    acts.push(row);
   }
-  body.push(qcsAct(qcsBtn('Claim sheet',{kind:'outline',icon:'printer',on:function(){qclaimvPrint(r.id);}})));
+  if(saving&&r.may.reject)acts.push(qcsBtn('Reject',{kind:'destructive',on:function(){
+    const dlg=qcsmaAsk({key:'qclaimv-no:'+r.id,title:'Reject '+r.id,text:'Nothing is taken off. The QC manager sees your reason.',min:5,button:'Reject claim',label:'To reject '+r.id,toast:r.id+' rejected.',
+      run:function(x){return _qclaimvRun(function(){return qclaimdReject(r.id,x.reason);});},done:function(){qclaimvList(true);}});
+    _qclaimvDlg(dlg);
+  }}));
+  acts.push(qcsBtn('Claim sheet',{kind:'outline',icon:'printer',on:function(){qclaimvPrint(r.id);}}));
+  body.push(qcsEl('div','qclaimv-acts',acts));
   return qcsCard({title:r.title,desc:_qclaimvBadge(r),body:body});
 }
+/* The reject dialog comes from the shared ask box (big buttons, the save in the primary style). Here the same size as the other buttons, and the save is the destructive one. */
+function _qclaimvDlg(dlg){
+  if(!dlg||!dlg.el)return;
+  Array.prototype.forEach.call(dlg.el.querySelectorAll('.qcs-df .qcs-btn,.qcs-act .qcs-btn'),function(b){
+    b.classList.remove('qcs-big');b.classList.add('qclaimv-dlgbtn');
+    if(/^Reject claim/.test(b.textContent))b.classList.add('qcs-destructive');
+  });
+}
 function _qclaimvReconCard(hit,saving){
-  const go=qcsBtn('Reverse claim',{big:true,kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-rev:'+hit.claimId);
+  const go=qcsBtn('Reverse claim',{kind:'secondary'}),row=qcsSaveRow(go,'qclaimv-rev:'+hit.claimId);
   go.addEventListener('click',function(){return _qclaimvSave(go,'qclaimv-rev:'+hit.claimId,'To reverse '+hit.claimId,hit.claimId+(hit.all?' reversed and closed.':' cut back.'),function(){return qclaimdReverse(hit.claimId,hit.ids);},function(){qclaimvExtras(true);});});
-  return qcsCard({title:hit.claimId+' · '+hit.poId,desc:qcsBadge('warn','Rework undone'),body:[qcsEl('p','qcs-ro',qclaimvPcs(hit.pieces)+' of this claim '+(hit.all?'were':'was')+' taken back in rework. '+(hit.all?'The claim has nothing left.':'The claim is cut back to the rest.')),saving?row:null]});
+  return qcsCard({title:hit.claimId+' · '+hit.poId,desc:qcsBadge('warn','Rework undone'),body:[qcsEl('p','qcs-ro',qclaimvPcs(hit.pieces)+' of this claim '+(hit.pieces===1?'is':'are')+' no longer failed, because the rework was undone. '+(hit.all?'Reversing closes the claim.':'Reversing cuts the claim back to the rest.')),saving?row:null]});
 }
 function _qclaimvOwnerHome(host){
   host.appendChild(qcsHead('Claims to decide','فیصلے کے دعوے','Price a claim, ask for another amount if you want, then approve or reject. Approving takes the amount off the vendor bill.'));
@@ -427,10 +449,12 @@ function _qclaimvOwnerHome(host){
   const own=_qclaimvOwner(),E=qclaimvExtras();
   if(!own)host.appendChild(qcsAlert('','Money is for the owners','This login sees the claims and no amounts.','lock'));
   const open=L.rows.filter(function(c){return c.status==='waiting'||c.status==='unlinked';}).length,next=L.rows.filter(function(c){return c.status==='next_bill';}).length,
-    hits=own&&E.undoneState==='ok'||own&&E.undoneState==='part'?qclaimvReconcile(E.undone,L.rows):[];
-  host.appendChild(qcsTiles([{label:'To decide',n:open,kind:open?'warn':''},{label:'Owed on next bill',n:next,kind:next?'warn':''},{label:'Rework undone',n:own?(E.undoneState==='error'?null:E.state==='loading'?'…':hits.length):null,kind:hits.length?'bad':''}]));
+    checked=own&&(E.undoneState==='ok'||E.undoneState==='part'),hits=checked?qclaimvReconcile(E.undone,L.rows):[];
+  const tiles=[{label:'To decide',n:open,kind:open?'warn':''},{label:'Owed on next bill',n:next,kind:next?'warn':''}];
+  if(hits.length)tiles.push({label:'Rework undone',n:hits.length,kind:'bad'});   // only when something is undone: a tile that says 0, or "not read", adds nothing
+  host.appendChild(_qclaimvTiles(tiles));
   if(own&&E.undoneState==='error')host.appendChild(qcsAlert('warn','Undone rework not checked','The rework rows could not be read, so it is not known whether a claim holds an undone piece.'));
-  if(E.undoneState==='part')host.appendChild(qcsAlert('warn','Only the first '+QCLAIMV_SCAN_MAX+' POs were checked for undone rework',''));
+  if(own&&E.undoneState==='part')host.appendChild(qcsAlert('warn','Only the first '+QCLAIMV_SCAN_MAX+' POs were checked for undone rework',''));
   if(hits.length){host.appendChild(qcsEl('div','qcs-lbl','Rework was undone'));hits.forEach(function(h){host.appendChild(_qclaimvReconCard(h,own&&qcsCanSave()));});}
   const G=qclaimvOwnerGroups(L.rows,{isOwner:own,suggest:E.suggest});
   if(!G.length)host.appendChild(qcsEmpty('Nothing to decide','A claim the QC manager sends shows here.'));
@@ -449,7 +473,7 @@ function qclaimvNeeds(host,group){
     const d=n('draft'),u=n('unlinked');
     tiles.push({label:'Claims to send',n:d,kind:d&&d!=='…'?'warn':'',go:'mg-claims'},{label:'Pending, not linked',n:u,kind:u&&u!=='…'?'warn':'',go:'mg-claims'});
   }
-  host.appendChild(qcsTiles(tiles));
+  host.appendChild(_qclaimvTiles(tiles));
   if(L.state==='error')host.appendChild(qcsEl('p','qcs-ro',L.error));
 }
 

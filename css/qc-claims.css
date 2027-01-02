@@ -1,0 +1,51 @@
+/* QC supplier claims: the screens of js/qc-claims-views.js only (Jan 2027). Every rule starts with qclaimv- or .vna-claims, so no other QC or vendor screen is touched.
+   Loaded after css/qc-v1.css and css/vendor-accounts.css (same specificity wins by order). */
+
+/* stat tiles: the row fills evenly, never one lone tile under the others */
+.qcs .qclaimv-tiles{grid-template-columns:1fr 1fr}
+.qcs .qclaimv-tiles>:last-child:nth-child(odd){grid-column:1/-1}
+@media(min-width:600px){
+ .qcs .qclaimv-tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+ .qcs .qclaimv-tiles>:last-child:nth-child(odd){grid-column:auto}
+}
+
+/* the failed pieces to pick: rows close together, the whole fault written out and wrapped */
+.qcs .qclaimv-picks{display:grid;gap:0;border:1px solid var(--q-border);border-radius:var(--q-radius);background:var(--q-card);overflow:hidden}
+.qcs .qclaimv-picks .qcs-chk{align-items:flex-start;min-height:44px;padding:8px 12px;border-top:1px solid var(--q-border)}
+.qcs .qclaimv-picks .qcs-chk:first-child{border-top:0}
+.qcs .qclaimv-picks .qcs-chk input{margin-top:1px}
+.qcs .qclaimv-picks .qcs-chk span{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+
+/* one card: two columns of facts, fields grouped in sections, one row of actions */
+.qcs .qclaimv-kv{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.qcs .qclaimv-kv .qclaimv-full{grid-column:1/-1}
+.qcs .qclaimv-kv .qcs-k{font-size:12px;color:var(--q-muted-foreground)}
+.qcs .qclaimv-kv .qcs-v{font-weight:500;overflow-wrap:anywhere}
+@media(min-width:640px){.qcs .qclaimv-kv{grid-template-columns:repeat(3,1fr)}}
+.qcs .qclaimv-sec{display:grid;gap:8px;border-top:1px solid var(--q-border);padding-top:12px}
+.qcs .qclaimv-sec>.qcs-lbl{font-weight:600}
+.qcs .qclaimv-inl{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.qcs .qclaimv-inl>.qcs-field{flex:1 1 170px}
+.qcs .qclaimv-inl>.qcs-act{margin:0}
+.qcs .qclaimv-sec .qcs-act{margin-top:0}
+.qcs .qclaimv-acts{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--q-border);padding-top:12px}
+.qcs .qclaimv-acts>*{flex:1 1 130px;margin:0}
+.qcs .qclaimv-acts .qcs-btn{width:100%}
+.qcs .qclaimv-acts .qcs-saverow .qcs-btn{flex:1 1 100%}
+.qcs .qclaimv-acts .qcs-saverow{gap:6px}
+.qcs .qclaimv-btns{display:flex;flex-wrap:wrap;gap:8px}
+.qcs .qclaimv-btns>.qcs-act{margin:0}
+@media(min-width:640px){
+ .qcs .qclaimv-inl>.qcs-field,.qcs .qclaimv-sec>.qcs-field{max-width:420px}
+ .qcs .qclaimv-acts>*{max-width:220px}
+}
+.qcs .qcs-dlg .qclaimv-dlgbtn{flex:1 1 140px}
+
+/* the claims section on the vendor page: the look of the cards around it */
+.vna-claims .vna-claims-note{margin:0;padding:0 16px 16px;font-size:14px;line-height:1.5;color:var(--foreground)}
+.vna-claims .vna-claims-note.vna-claims-mute{color:var(--muted-foreground)}
+.vna-claims .vna-claims-err{display:grid;gap:6px;justify-items:start;margin:0 16px 16px;padding:10px 12px;border:1px solid color-mix(in oklab,var(--destructive) 30%,transparent);border-radius:var(--radius);background:var(--destructive-soft);color:var(--destructive-soft-foreground);font-size:14px;line-height:1.45}
+.vna-claims .vna-claims-err b{font-weight:600}
+.vna-claims .vna-claims-err .vna-btn{background:var(--card);color:var(--foreground)}
+.vna-claims .vna-t td.vna-claims-print{text-align:start;white-space:nowrap}
+.vna-claims .vna-t th.vna-claims-print{width:1%}
