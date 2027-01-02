@@ -2097,6 +2097,14 @@
 - Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts (both fail on v625, pass here).
 - Open (not fixed): blank-row amount misalignment (payslip-screen.js ~508), no zero-price warning, portal period sheet shows basic 0 for piecesimple (payroll.ts 128).
 
+## Simple piece pay: three gaps (2 Jan 2027, branch claude/piece-simple-gaps-11651, sw v628 after merging main (#359 took v627), draft PR)
+- G1 reproduced on v626 (failing test first): the editor paired box i with computed line i, but `pcoreSimplePieceLines` drops a fully blank row, so [A, blank, C] showed C's amount on the blank row. Fix: the pure function now also returns `rows` (typed row index per line; a bad row makes no line, the good rows keep their own index); the screen maps box -> line by that index (`_pslipSpLinesByRow`). Stored lines, gross, print data and the read-only rows were already right (each line carries its own variant/qty/amount; no index pairing), so nothing else changed. The stored slip does NOT get a `rows` key.
+- G2 reproduced: `pcoreSimpleWarnings` now also gives `zero-price` (pieces > 0 and price 0; a 0.0001 price is a price). Soft, repeat on the first Approve (existing `spWarnAck`). Warnings name the typed row number (`l.row`), so a blank row above does not shift "Variant N". Decision: NO warning for 0 pieces with a price: the first try (`zero-pieces`) broke two existing tests (a 0-piece line is how a zero payslip is made, A6, and B1 counts blank-named 0 lines), so it was dropped rather than change their expectations. The portal has no port of `pcoreSimpleWarnings` (it never edits), so no TS change.
+- G3 reproduced: hrm-portal/src/logic/payroll.ts `registerRows` set `piece` only for `piece`; now also `piecesimple` (register cell and CSV 'Piece'). Checked the other portal payroll places (PayslipDialog, payslip.ts, payslipDoc.ts, attendanceWarning, shifts): already handle piecesimple.
+- Tests: tests/piece-simple-gaps.test.js (PSG_BASE=<old checkout> makes it fail), hrm-portal/tests/pieceSimpleGaps.test.ts. Tokens: payroll-core.js ?v=20270102sg1core, payslip-screen.js ?v=20270102sg1slip (pinned in tests/payroll-check.test.js).
+- Overlap: branch claude/project-thread-1su708 (jump-over-5x warning) adds lines in js/payroll-core.js (after `pcoreSimpleWarnings`) and js/payslip-screen.js (`_pslipSpPrevGross`, one line after the gross row); expect conflicts only in sw.js / index.html tokens / NOTES.md, and resolve by keeping both. Its jump warning is not annotated with `row` (it has no per-line text).
+- Browser harness: /mnt/project-files/piece-rate/browser-test-gaps/, shots in /mnt/project-files/piece-rate/shots-gaps/ (dummy numbers).
+
 ## Roles, not names: step 2, the table and the log (branch claude/roles-2-table-and-log, 31 Dec 2026, sw v613)
 - js/roles-core.js is the one role table; copies for the portal and the ES modules are generated (`npm run gen:roles` in hrm-portal/). Doc: docs/claude/roles.md.
 - role-grant.js (list, grant, remove, resync) and role-expiry.js (every 15 minutes) are OFF until `ROLES_ENABLED=1`. Nothing reads the codes yet. No screen, no rules change.
@@ -2167,9 +2175,9 @@
 - Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
 - Not changed: env switch (off), rules, live data, sw.js (no served file changed).
 
-## Roles stack on main (2 Jan 2027, branch claude/roles-on-main, sw v628)
-- PR 340 (holds 335 to 340) and PR 345 merged onto main 01664b31. Everything off: `ROLES_ENABLED` unset, every `Roles:` flag empty.
+## Roles stack on main (2 Jan 2027, branch claude/roles-on-main, sw v629)
+- PR 340 (holds 335 to 340) and PR 345 merged onto main 01664b31, then main ef69cf0c (#360, #361) merged in. Everything off: `ROLES_ENABLED` unset, every `Roles:` flag empty.
 - Decision: `firestore.rules`, `firestore.hrm.rules`, `js/qc-dept.js`, `js/qc-datacheck.js` are main's, byte for byte. Details and what must follow: docs/claude/roles.md, "Not done yet".
 - Changed files carry `?v=20270102r<file name>`, one tag per file (several suites require distinct tags); three are pinned in tests/payroll-check.test.js.
-- `tools/roles/compare.js`: BASE is now main 01664b31; it also runs on node 26 and on a Mac (temp folder is a link there).
+- `tools/roles/compare.js`: BASE is now main ef69cf0c; it also runs on node 26 and on a Mac (temp folder is a link there).
 - Next: Afnan's review of the HRM, payroll, loan and exit files; the rules request before any role is given.
