@@ -2304,3 +2304,18 @@
 - Tests changed on purpose: tests/qc-v1-ui, qc-v1-checker, qc-v1-real-saves (names first); tests/e2e-qc/screens-walk-all.js and screens-walk-packing.js pick the name before the digits. Walks under rules v2 (md5 f369dca4), enforced: checker 202/202, lost 30/30, packing 63/63, life 58/58, manager 75/75, receive 251/251, refuse 10 refusals (same text as before).
 - Gotcha: a hook line in js/qc-dept.js must start with `if(typeof qcsOn==='function'&&qcsOn())` (tests/qc-v1-ui counts 12).
 - Cache: CACHE_VERSION v645 (origin/main v627).
+
+## QC outside review 8, batch 1 (2 Jan 2027, branch claude/project-thread-ivken1; tests/qc-v1-review8.test.js; a failing test first for each)
+- B1 DONE: one lock `sortpo:<PO>` for every sort button of a PO (js/qc-v1-checker.js), so a lost answer on one locks the other.
+- B2 DONE: `qcrwCount` takes `opts.seen` (the count ids the page showed) and refuses a count when another is on file; the note carries `[after <id>]`; pure state has `hides` (newest matches, an earlier short stands unseen). Manager "Arrivals to close" lists such a note ("Counts disagree", Count again) and has a find box that lets a matching count be taken back. Fulfilment says "An earlier count was different".
+- B3 DONE: `qcrwCloseNone` (manager closes an uncounted note as nothing arrived, `recvClose.none`, no rules change). "Undo the transfer first" now tells the real way out with the switch ON (main's text with it off). NO transfer cancel built; proposed in the batch report.
+- B4 DONE: a sort voided after it landed answers "saved before and then voided" and the press id is dropped, so the same numbers can be saved again.
+- B5 DONE: a refusal "already void/closed" on a save with a check asks the server before "Not saved" (js/qc-v1-ui.js qcsSave); `qcRecordBundleDecision` reads its history row first. The ask case did not reproduce in the fake store.
+- B6 DONE: `qcrwCount` reads the STN inside its transaction; a close that landed wins.
+- B7 DONE: the press id of a sort is kept 10 minutes after "not there" (`qcsOp`, tab storage `grvy_qcs_keep`).
+- B8 DONE: `WHR_PILOT_USERS` stays empty; guard comment in js/receive-stock.js and a test.
+- B9 DONE: `QCV1_GOLIVE_DAY='2027-01-06'` (js/qc-v1-write.js, beside `QCV1_ALL`; SET IT WITH THE SWITCH); older uncounted notes sit under "Older transfers" and are found by search or by number; `qcsrRead` also reads the newest 1000 counts and fetches their notes beyond the newest 200. The walk rig sets the day to '' (its made-up floor is dated December).
+- B10: Umair's login has no PIN stamp in the flow (roster has checkers, packing, QC manager only): a count records the login and the typed counter name, not a person. Noted, not built.
+- Gotcha: the fake store ignores `orderBy`, and `limit(200)` returns the first 200 keys; tests use a last-sorting id (STN-9999) for "beyond 200".
+- Rules: none of batch 1 needs a rules edit (stock_transfers update and pos update are already open to the QC manager in v2; the manager's read of warehouse_receipts is the +20 B already listed).
+- Cache: CACHE_VERSION v646 (origin/main v627).
