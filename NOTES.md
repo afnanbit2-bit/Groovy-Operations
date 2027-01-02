@@ -2281,3 +2281,6 @@
 - Gotcha: rules need only `|| U()` on warehouse_receipts read (+19 B); edits file in /mnt/project-files/qc-rules/combined-final/. Not applied to repo firestore.rules.
 - Gotcha: fuzzy matching remains in js/qc-v1-packing.js (_qcsPkMine, no press id) for STN/box checks.
 - sw v642.
+
+## Review 6 (branch claude/project-thread-ivken1, 2 Jan 2027)
+- Item 1 DONE: js/qc-v1-packing.js `_qcsPkMine` no longer DECIDES. STN, box and older receipt are found by the persisted press id only (`qcsOp` id in the marker BEFORE the write, `check.op`); the writers (bookTransfer, bstockAssign, packRecord in js/production.js) take `opts.press` through `_qcIdemSeed` and use it as their idem id (no press = unchanged, old screens / switch off). A marker with no press id is not guessed: "Did this save go through?" lists the person's own saves. Other matchers by content: `ask` (qcAsk flag, one object, no pieces), `close`/`reopen`/`start` (state), all others are by id. Test: tests/qc-v1-review6-packing.test.js (STN/box/receipt x other tab, no-person row, old marker, same press; fails on the old code), tests/qc-v1-packing.test.js follows.

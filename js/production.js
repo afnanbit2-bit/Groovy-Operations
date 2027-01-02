@@ -49,6 +49,9 @@ function _qcNewId(prefix){return prefix+'-'+Date.now()+'-'+_qcRand4();}
 const _qcIdem={};
 function _qcIdemTake(key){if(!_qcIdem[key])_qcIdem[key]={now:_qcNowMs(),rnd:_qcRand4()};return _qcIdem[key];}
 function _qcIdemDone(key){delete _qcIdem[key];}
+// A screen (QC flow v1) that made and KEPT the id of its press before the write passes it as opts.press ({now:13 digits, rnd:4 letters or digits}): the writer then uses THAT id, so a lost answer is
+// found by it after a reload or in another tab, and never by person + pieces + time. Without a valid press nothing changes (the old screens, the switch off).
+function _qcIdemSeed(key,press){if(key&&press&&/^\d{13}$/.test(String(press.now))&&/^[A-Za-z0-9]{4}$/.test(String(press.rnd)))_qcIdem[key]={now:Number(press.now),rnd:String(press.rnd)};}
 function _qcOfflineRefused(){
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false){showToast('No connection. Nothing was saved; your numbers are kept. Try again when you are back online.',true);return true;}
   return false;
@@ -284,7 +287,7 @@ window.packRecord=async function(fbKey){
     const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
     // QC flow v1 (switch on, older PO: pw is set): this press has ONE id, kept while it ends in an error that may have saved, so Save again (or the SDK re-running the save after a lost answer)
     // finds the first save instead of recording the receipt twice. Switch off: no idem, the id is new every time, exactly as before.
-    idemKey=pw?'older:'+fbKey+':'+JSON.stringify(entries):null;const idem=idemKey?_qcIdemTake(idemKey):null;
+    idemKey=pw?'older:'+fbKey+':'+JSON.stringify(entries):null;_qcIdemSeed(idemKey,opts.press);const idem=idemKey?_qcIdemTake(idemKey):null;
     const receiptId='RCV-'+(idem?idem.now:now)+'-'+(idem?idem.rnd:_qcRand4());
     let merged=null,already=false;
     await _qcTx(async tx=>{
@@ -426,7 +429,7 @@ window.bookTransfer=async function(fbKey){
   if(_qcOfflineRefused())return;
   const bkey='transfer:'+fbKey;if(!_qcBusyStart(bkey))return;
   const btn=document.getElementById('bc-book-btn');if(btn){btn.disabled=true;btn.textContent='Booking…';}
-  const idemKey='transfer:'+fbKey+':'+JSON.stringify(entries);   // this booking's own id: the same on every retry and on a second press after an error (unconditional: switch off and old POs too)
+  const idemKey='transfer:'+fbKey+':'+JSON.stringify(entries);_qcIdemSeed(idemKey,opts.press);   // this booking's own id: the same on every retry and on a second press after an error (unconditional: switch off and old POs too)
   try{
     // The STN number is minted INSIDE the transaction that writes the transfer
     // document AND appends it to the PO (createWithNextId, js/shared.js). QC M0:
@@ -1140,7 +1143,7 @@ window.bstockAssign=async function(fbKey,size,opts){
     const now=_qcNowMs(),stampIso=new Date(now).toISOString();
     // QC flow v1 (switch on): this press has ONE item id, kept while it ends in an error that may have saved, so Save again (or the SDK re-running the save after a lost answer) finds the
     // first item instead of boxing the pieces twice. Switch off: idem = null, the id is new every time, exactly as before.
-    idemKey=byRes?'box:'+fbKey+':'+size+':'+cartonSel+':'+qty:null;const idem=idemKey?_qcIdemTake(idemKey):null;
+    idemKey=byRes?'box:'+fbKey+':'+size+':'+cartonSel+':'+qty:null;_qcIdemSeed(idemKey,opts.press);const idem=idemKey?_qcIdemTake(idemKey):null;
     const itemId='BSI-'+(idem?idem.now:now)+'-'+(idem?idem.rnd:_qcRand4());
     let dup=null;   // the item this very press already saved: nothing more is boxed
     const dupCheck=async tx=>{if(!idem)return;const ex=await tx.get(doc(db,'bstock_items',itemId));if(ex&&typeof ex.exists==='function'&&ex.exists()){const x=_qcRefusal('Already boxed.');x.qcDup={cartonId:(ex.data()||{}).cartonId||''};throw x;}};
