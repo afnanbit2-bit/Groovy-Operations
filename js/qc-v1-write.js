@@ -42,6 +42,11 @@
 
 const QCV1_ALL=false;
 const QCV1_USERS=Object.freeze([]);
+// The day the new flow goes live (a PKT day, YYYY-MM-DD; '' = no cut). Set it with the switch. A booked stock transfer made BEFORE this day is not listed as "Waiting" for Fulfilment on day one (up to 200 old notes would be):
+// it is one tap away under "Older transfers" and is found by its number. A short or over count, and a note taken back for a new count, show at once whatever their date.
+const QCV1_GOLIVE_DAY='2027-01-06';
+function qcv1GoLiveMs(){return/^\d{4}-\d{2}-\d{2}$/.test(QCV1_GOLIVE_DAY)?Date.parse(QCV1_GOLIVE_DAY+'T00:00:00+05:00'):0;}
+function qcv1BookedBeforeGoLive(ts){const g=qcv1GoLiveMs(),x=typeof ts==='number'?ts:Date.parse(ts);return g>0&&isFinite(x)&&x<g;}
 const QCV1_DEVICE_KEY='grvy_qcv1_on';
 // the bell goes to the QC manager, the Operations Manager and the owners, by ROLE (qcfBellRecipients); the v2 rules' forUser list (qcBellOk) is exactly those four logins
 const _qcv1BellUsers=function(){return qcfBellRecipients('');};
@@ -214,7 +219,7 @@ function qcv1StampFor(po,u,pin,now){
 function qcv1LotProblem(po,u,bundles,sizes,lots,tickets,who,anyTicket){
   if(!_qcv1Flow2(po)||!qcv1On(u))return null;
   const old=qcfOldStyleLots(lots);
-  if(old.length)return Array.isArray(bundles)&&bundles.length?'This PO was already counted by size, without bundle numbers (lot '+old[0]+'), the old way. Finish this PO the old way: count the rest by size, with no bundle numbers. To count by bundle instead, a manager must first void the by-size lots.':null;
+  if(old.length)return Array.isArray(bundles)&&bundles.length?'This PO was already counted by size, without bundle numbers (lot '+old[0]+'), the old way. Finish this PO the old way: count the rest by size, with no bundle numbers. To count by bundle instead, the QC manager must first void the by-size lot from the PO page.':null;
   const r=qcfLotBundlesOk(po.flow,bundles,sizes);
   if(!r.ok)return r.error;
   const role=who&&typeof who.role==='string'?who.role:'';
@@ -272,7 +277,7 @@ function qcv1VoidBundleGuard(po,L,bundleNo){
   (Array.isArray(po.qcDispositions)?po.qcDispositions:[]).forEach(function(e){if(mine(e)&&INIT.indexOf(e.kind)>-1&&late(e))sorted+=Number(e.qty)||0;});
   (Array.isArray(po.stockTransfers)?po.stockTransfers:[]).forEach(function(e){if(mine(e)&&late(e))moved+=Number(e.qty)||0;});
   if(sorted>0)return'Bundle '+String(b.id)+' (size '+b.size+') was counted, and '+sorted+' pcs of size '+b.size+' have been sorted since. Those pieces may be this bundle\'s. Undo those sorts first (open the sort and void it, or undo the rework), then void the bundle.';
-  if(moved>0)return'Bundle '+String(b.id)+' (size '+b.size+') was counted, and '+moved+' pcs of size '+b.size+' have been booked on a stock transfer since. Undo the transfer first, then void the bundle.';
+  if(moved>0)return'Bundle '+String(b.id)+' (size '+b.size+') was counted, and '+moved+' pcs of size '+b.size+' have been booked on a stock transfer since. A transfer cannot be cancelled in the app yet. The QC manager can void the whole lot from the PO page (that is allowed while enough pieces stay counted to cover the transfer), then the bundles are counted again.';
   return null;
 }
 // qcv1VoidBundle(poId, bundleNo, reason, opts{pin, expectedRev, now, actor, rand}) -> {ok:true, lotId, bundle:{id,size,qty,...}, others:[bundle items of the same lot to count again], rev, lot, recon, historyId}
@@ -344,16 +349,20 @@ window.qcRecordBundleDecision=async function(po,missing,decision,note,stamp,opts
   const h=phBuildHistoryRow({type:'qc_bundle_decision',from:'',to:decision,reason:why,data:data},ctx);
   if(h.error)return fail('invalid',h.error);
   try{
-    const pref=doc(db,'pos',poId);
+    const pref=doc(db,'pos',poId);let already=false;
     await _qcTx(async tx=>{
+      already=false;
       const ps=await tx.get(pref);
       if(!ps||!ps.exists())throw _qcRefusal('PO '+poId+' does not exist.');
       if(!_qcv1Flow2(ps.data()))throw _qcRefusal(poId+' is not a new-style PO any more. Reload the page.');
-      tx.set(doc(db,'pos',poId,'history',h.id),h.data);
+      // a history row can only be created, never written over (the database rule): a second run of the same press finds its own row and writes nothing (review 8, B5)
+      const hr=doc(db,'pos',poId,'history',h.id),hs=await tx.get(hr);
+      if(hs&&typeof hs.exists==='function'&&hs.exists()){already=true;return;}
+      tx.set(hr,h.data);
     });
     if(typeof phHistoryForget==='function')phHistoryForget(poId);
     if(typeof logActivity==='function'){try{Promise.resolve(logActivity('QC bundle decision',poId+' '+decision+' ('+list.length+' bundles) by '+ctx.name+' - '+why)).catch(function(){});}catch(e){}}
-    return{ok:true,id:h.id,decision:decision,bundles:data.bundles};
+    return already?{ok:true,already:true,id:h.id,decision:decision,bundles:data.bundles}:{ok:true,id:h.id,decision:decision,bundles:data.bundles};
   }catch(e){
     if(e&&e.qcRefuse)return fail('refused',e.message);
     if(e&&e.code==='permission-denied')return fail('permission','Refused by the database rules. Nothing was saved.');

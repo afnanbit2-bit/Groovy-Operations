@@ -4,15 +4,15 @@
    waits for the QC manager, the Operations Manager or an owner ("Arrivals to close" in js/qc-v1-manager.js, which reads through qcsrRead too). Until it is closed it may be counted again; the
    newest count is the one that stands. Own login, no PIN (qcsSave asks for one only when qcv1PinNeeded says so). One id per contents, so a retry after a lost answer finds the first save.
    Urdu is copied from the approved design and has NOT been checked by a reader of Urdu yet. */
-const QCSR_MAX=200,QCSR_PAGE=15,QCSR_KEY='grvy_qcsr_draft_';
+const QCSR_MAX=200,QCSR_RECV_MAX=1000,QCSR_PAGE=15,QCSR_KEY='grvy_qcsr_draft_';
 const QCSR_SIZES=Object.freeze(['XS','S','M','L','XL','2XL','3XL']);
-let _qcsr={u:'',view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:0};
+let _qcsr={u:'',view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:0,note:null,older:false,miss:''};
 
 function qcsrOn(){
   const u=_qcsUser();
   return!!u&&typeof _qcrwOn==='function'&&_qcrwOn(u)===true&&(qcfrCanCount(u)||qcfRoleOf(u)==='viewer');   // the writer's own switch: it knows the fulfilment login, which is not on the QC list
 }
-function _qcsrFresh(){const u=_qcsUser();if(_qcsr.u!==u)_qcsr={u:u,view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:_qcsr.seq+1};}
+function _qcsrFresh(){const u=_qcsUser();if(_qcsr.u!==u)_qcsr={u:u,view:'',stn:'',again:'',rows:null,full:false,err:'',busy:false,q:'',show:QCSR_PAGE,clear:false,seq:_qcsr.seq+1,note:null,older:false,miss:''};}
 
 /* ── inside the Receive stock section ── */
 // Today's Receive stock stays one tap away for everybody who has it, and stays the first view for the people it is switched on for.
@@ -49,20 +49,41 @@ async function qcsrRead(){
   try{
     const all=await get(query(collection(db,'stock_transfers'),orderBy('ts','desc'),limit(QCSR_MAX)));
     notes=all.filter(function(x){return x.status==='booked'&&Array.isArray(x.items);});
+    // A count older than the newest 200 notes is not left out (review 8, B9): the newest counts are read too, and the notes they name that are not among the 200 are read by number.
+    const recent=await get(query(collection(db,'warehouse_receipts'),orderBy('at','desc'),limit(QCSR_RECV_MAX))),have={};
+    notes.forEach(function(x){have[x.id]=true;});
+    const more=[];recent.forEach(function(r){if(typeof r.poRef==='string'&&/^STN-[0-9]{1,9}$/.test(r.poRef)&&!have[r.poRef]){have[r.poRef]=true;more.push(r.poRef);}});
+    const olds=await Promise.all(more.slice(0,80).map(async function(id){const s=await _whrWait(getDoc(doc(db,'stock_transfers',id)),20000);if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');return s.exists()?Object.assign({},s.data(),{id:id}):null;}));
+    notes=notes.concat(olds.filter(function(x){return x&&x.status==='booked'&&Array.isArray(x.items);}));
     const parts=[];for(let i=0;i<notes.length;i+=30)parts.push(notes.slice(i,i+30).map(function(x){return x.id;}));
     const recs=[].concat.apply([],await Promise.all(parts.map(function(ids){return get(query(collection(db,'warehouse_receipts'),where('poRef','in',ids)));})));
-    return{ok:true,full:all.length>=QCSR_MAX,rows:notes.map(function(x){return Object.assign({},x,{i:qcrwStateOf(x,recs)});})};
+    return{ok:true,full:all.length>=QCSR_MAX,fullCounts:recent.length>=QCSR_RECV_MAX,rows:notes.map(function(x){return Object.assign({},x,{i:qcrwStateOf(x,recs)});})};
   }catch(e){
     console.warn('[receive from QC] read:',e&&(e.code||e.message));
     return{ok:false,denied:!!notes&&!!e&&e.code==='permission-denied',error:(notes?'The counts of the arrivals':'The stock transfers')+' could not be read.'+(_qcsOffline()?' There is no connection.':'')};
   }
+}
+// One note by its number, with its counts: for a note older than the newest ones read, or one the list leaves out. -> {ok:true, row} | {ok:true, row:null} (no such booked note) | {ok:false, error}
+async function qcsrReadOne(id){
+  if(!/^STN-[0-9]{1,9}$/.test(String(id)))return{ok:true,row:null};
+  try{
+    const s=await _whrWait(getDoc(doc(db,'stock_transfers',id)),20000);
+    if(s.metadata&&s.metadata.fromCache)throw new Error('no connection');
+    if(!s.exists())return{ok:true,row:null};
+    const x=Object.assign({},s.data(),{id:id});
+    if(x.status!=='booked'||!Array.isArray(x.items))return{ok:true,row:null};
+    const q=await _whrWait(getDocs(query(collection(db,'warehouse_receipts'),where('poRef','==',id),limit(60))),20000);
+    if(q.metadata&&q.metadata.fromCache)throw new Error('no connection');
+    const recs=q.docs.map(function(d){return Object.assign({},d.data(),{id:d.id});});
+    return{ok:true,row:Object.assign({},x,{i:qcrwStateOf(x,recs)})};
+  }catch(e){return{ok:false,error:'The note '+id+' could not be read.'+(_qcsOffline()?' There is no connection.':'')};}
 }
 async function _qcsrLoad(){
   const S=_qcsr,n=++S.seq;S.busy=true;S.err='';_qcsrDraw();
   const r=await qcsrRead(),err=r.ok?'':r.error;
   if(_qcsr!==S||S.seq!==n)return;   // another login, or a newer read
   S.busy=false;S.err=err;
-  if(r.ok){S.rows=r.rows;S.full=r.full;r.rows.forEach(_qcsrSettle);}
+  if(r.ok){S.rows=r.rows;S.full=r.full;S.miss='';r.rows.forEach(_qcsrSettle);}
   const a=document.activeElement,h=document.getElementById('qcsr');
   if(h&&a&&h.contains(a)&&/^(INPUT|SELECT)$/.test(a.tagName)){if(!_qcsrStn(S.stn)||err)_qcsrDraw();}   // a count being typed is not redrawn under the fingers
   else _qcsrDraw();
@@ -87,7 +108,7 @@ function _qcsrDiffText(c){   // "2 short" | "1 over" | "2 short and 1 over"
   let sh=0,ov=0;c.lines.forEach(function(l){const d=l.counted-l.booked;if(d<0)sh-=d;else ov+=d;});
   return[sh?sh+' short':'',ov?ov+' over':''].filter(Boolean).join(' and ');
 }
-function qcsrReason(c){return String(c.reason||'').replace(/\s*\[emp [^\]]*\]$/,'');}   // without the person's tag
+function qcsrReason(c){return String(c.reason||'').replace(/\s*\[emp [^\]]*\]$/,'').replace(/\s*\[after [^\]]*\]$/,'');}   // without the person's tag
 function qcsrWho(c){return c.countedBy+(c.byName&&c.byName!==c.countedBy?', saved by '+c.byName:'');}
 
 /* ── drawing ── */
@@ -100,7 +121,7 @@ function _qcsrDraw(){
   if(id){const f=document.getElementById(id);if(f)f.focus({preventScroll:true});}
 }
 function _qcsrGo(id){
-  _qcsr.stn=id;_qcsr.again='';_qcsr.clear=false;_qcsrDraw();
+  _qcsr.stn=id;_qcsr.again='';_qcsr.clear=false;if(!_qcsr.note||_qcsr.note.id!==id)_qcsr.note=null;_qcsrDraw();
   const m=document.getElementById('main-content');if(m)m.scrollTop=0;
   const t=document.getElementById('qcsr');if(t&&t.scrollIntoView)t.scrollIntoView({block:'start'});
 }
@@ -125,7 +146,7 @@ function _qcsrList(host){
   host.appendChild(row);host.appendChild(list);
   host.appendChild(qcsAct(qcsBtn(S.busy?'Reading…':'Read again',{kind:'outline',big:true,disabled:S.busy,on:function(){_qcsrLoad();}})));
   if(S.rows.some(function(x){return _qcsrOff(x.i);}))host.appendChild(qcsAct(_qcsrCloseBtn()));
-  if(S.full)host.appendChild(qcsEl('p','qcs-ro','Only the newest '+QCSR_MAX+' notes are read.'));
+  if(S.full)host.appendChild(qcsEl('p','qcs-ro','Only the newest '+QCSR_MAX+' notes are read. An older note: type its number in the box above and look for it.'));
   host.appendChild(qcsEl('div','qcs-divider'));
   const stray=qcsWorkRow({title:'Stock arrived with no STN',text:whrCanSave()?'Receive stock records it without a booking.':'Ask Packing for the STN number first. Recording it without one is not switched on for this login.',
     btn:whrCanSave()?qcsBtn('Open Receive stock',{kind:'outline',big:true,on:function(){_qcsrView('old');}}):null});
@@ -136,10 +157,21 @@ function _qcsrList(host){
     _qcsClear(list);
     const q=S.q.trim().toLowerCase();
     const hit=S.rows.filter(function(x){return!q||[x.id,x.poId,x.poName,x.productCode].join(' ').toLowerCase().indexOf(q)>-1;});
-    const fin=function(x){return x.i.state==='received'||x.i.state==='closed';},open=hit.filter(function(x){return!fin(x);}),done=hit.filter(fin);
+    // a note booked before the go-live day that nobody has counted is not "Waiting" on day one; a search finds it, and so does "Older transfers"
+    const fin=function(x){return x.i.state==='received'||x.i.state==='closed';},old=function(x){return x.i.state==='awaiting'&&qcv1BookedBeforeGoLive(x.ts);};
+    const open=hit.filter(function(x){return!fin(x)&&(q||!old(x));}),done=hit.filter(fin),older=S.rows.filter(old);
     if(!open.length)list.appendChild(q&&!done.length?qcsEmpty('No note matches','Check the number, or clear the box to see every note.'):q?qcsEl('p','qcs-ro','No open note matches. See the finished ones below.')
-      :qcsEmpty('Nothing waiting',S.rows.length?'Every booked STN is received or closed.':'Packing has not booked a stock transfer yet.'));
+      :qcsEmpty('Nothing waiting',S.rows.length?(older.length?'Every booked STN of the new flow is received or closed. Older transfers are below.':'Every booked STN is received or closed.'):'Packing has not booked a stock transfer yet.'));
     list.appendChild(qcsEl('div','qcs-wl',open.slice(0,S.show).map(_qcsrRow)));
+    if(q&&/^STN-[0-9]{1,9}$/i.test(q.toUpperCase())&&!hit.some(function(x){return x.id.toUpperCase()===q.toUpperCase();})){   // a note older than the newest ones read
+      list.appendChild(qcsEl('p','qcs-ro',S.miss===q.toUpperCase()?q.toUpperCase()+' is not a booked note.':'Not among the notes read.'));
+      if(S.miss!==q.toUpperCase())list.appendChild(qcsAct(qcsBtn('Look for '+q.toUpperCase(),{kind:'outline',big:true,on:function(){
+        const id=q.toUpperCase();qcsrReadOne(id).then(function(r){if(_qcsr!==S)return;if(r.ok&&r.row){S.rows.push(r.row);_qcsrDraw();}else{S.miss=id;if(!r.ok)S.err=r.error;_qcsrDraw();}});}})));
+    }
+    if(!q&&older.length){
+      list.appendChild(qcsAct(qcsBtn(S.older?'Hide older transfers':'Older transfers ('+older.length+')',{kind:'outline',big:true,on:function(){S.older=!S.older;rows();}})));
+      if(S.older)list.appendChild(qcsEl('div','qcs-wl',older.slice(0,S.show).map(_qcsrRow)));
+    }
     if(open.length>S.show)list.appendChild(qcsAct(qcsBtn('Show more ('+(open.length-S.show)+' left)',{kind:'outline',big:true,on:function(){S.show+=QCSR_PAGE;rows();}})));
     if(done.length){list.appendChild(qcsEl('h2','qcs-h2','Finished'));list.appendChild(qcsEl('div','qcs-wl',done.slice(0,QCSR_PAGE).map(_qcsrRow)));}
   }
@@ -149,8 +181,8 @@ function _qcsrWaits(i){return i.state==='awaiting'||i.state==='void';}
 function _qcsrOff(i){return i.state==='received_short'||i.state==='received_over';}   // counted, different, not closed
 function _qcsrRow(x){
   const i=x.i,st=QCSR_STATE[i.state],wait=_qcsrWaits(i);
-  const pcs=qcfrCount(x,{}).booked,when=_qcsrWhen(x.ts);
-  const more=wait?'':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
+  const pcs=qcfrCount(x,{}).booked,when=_qcsrWhen(x.ts),none=(x.recvClose||{}).none;
+  const more=none?'Closed: nothing arrived. '+(none.reason?'Reason: '+none.reason+'. ':''):wait?'':i.hides?'Newest count matched, an earlier one did not: the QC manager looks at it. ':i.state==='received'?'Counts matched. ':i.state==='closed'?_qcsrDiffText(i.count)+'. ':_qcsrDiffText(i.count)+', waits for the QC manager. ';
   return qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),
     text:[(x.productCode||x.poName||'')+(x.productCode||x.poName?'. ':'')+_qcsrPcs(pcs)+' booked'+(x.by?' by '+x.by:'')+(when?', '+when:'')+'. '+more,qcsBadge(st[0],st[1])],
     btn:wait?qcsBtn('Receive',{ur:'وصول کریں',big:true,label:'Receive '+x.id,on:function(){_qcsrGo(x.id);}}):qcsBtn('Look',{kind:'outline',big:true,label:'Look at '+x.id,on:function(){_qcsrGo(x.id);}})});
@@ -190,6 +222,7 @@ function _qcsrCount(host,id){
   const back=function(){return qcsBtn('Back to the list',{kind:'outline',big:true,on:function(){_qcsrGo('');}});};
   host.appendChild(qcsHead('Count the arrival','آمد کی گنتی'));
   if(!_qcsrGate(host)){host.appendChild(qcsAct(back()));return;}
+  if(_qcsr.note&&_qcsr.note.id===id)host.appendChild(qcsAlert('warn','Not saved',_qcsr.note.text));   // the refusal of the last save: the page was read again and shows what is on file now
   const stn=_qcsrStn(id);
   if(!stn){host.appendChild(qcsAlert('warn',id+' is not among the booked notes','It may have been changed by Packing. Go back and read the list again.'));host.appendChild(qcsAct(back()));return;}
   const again=_qcsrOff(stn.i)&&qcsCanSave();
@@ -265,11 +298,11 @@ function _qcsrCount(host,id){
     keep();
     await qcsSave({btn:btn,key:'recv:'+id,label:'To save the count of '+id,
       check:{kind:'arrival',stn:id,id:cid},
-      run:function(pin){const o={opId:cid,pin:pin};if(d.w)o.counter=d.w;return qcsrSure(qcrwCount(id,c.counts,d.r.trim(),o));},
+      run:function(pin){const o={opId:cid,pin:pin,seen:stn.i.records.map(function(r){return r.id;})};if(d.w)o.counter=d.w;return qcsrSure(qcrwCount(id,c.counts,d.r.trim(),o));},
       toast:id+(chk.result.exact?' received.':' counted. It waits for the QC manager.'),
       done:function(){_qcsrKeep(id,null);_qcsr.again='';_qcsr.rows=null;_qcsrLoad();},   // the old state is not shown again
 
-      fail:function(r){if(r.gone){delete d.op;keep();}if(r.code==='refused')_qcsrLoad();}});
+      fail:function(r){if(r.gone){delete d.op;keep();}if(r.code==='refused'){_qcsr.note={id:id,text:String(r.error||'')};_qcsrLoad();}}});
   }
   paint();
 }
@@ -284,12 +317,19 @@ function _qcsrTaken(stn){
 }
 // A counted note, read only.
 function _qcsrDone(host,stn,i){
+  if(i.none){   // the QC manager closed it: nothing arrived, no count
+    const z=(stn.recvClose||{}).none||{};
+    host.appendChild(qcsCard({title:[stn.id+' · '+(stn.poId||'')+' ',qcsBadge('mute','Closed')],desc:'Nothing arrived.',body:[qcsEl('p','qcs-rgap','Closed by '+(z.byName||z.by||'the QC manager')+(z.at?', '+_qcsrWhen(z.at):'')+'. Reason: '+(z.reason||'none given')+'.')]}));
+    host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('ok','Closed: nothing arrived','It is not counted any more. If the pieces turn up, tell the QC manager.')));
+    return;
+  }
   const st=QCSR_STATE[i.state],c=i.count,z=(stn.recvClose||{})[c.id],why=qcsrReason(c);
   host.appendChild(qcsCard({title:[stn.id+' · '+(stn.poId||'')+' ',qcsBadge(st[0],st[1])],desc:'Counted by '+qcsrWho(c)+', '+_qcsrWhen(c.at)+'.',
     body:[qcsTable([{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'b',label:'Booked',num:true},{k:'n',label:'Counted',num:true}],c.lines.map(function(l){return{a:l.a||stn.poName||'',z:l.z,b:String(l.booked),n:String(l.counted),_bad:l.booked!==l.counted};})),
       why?qcsEl('p','qcs-rgap','Reason: '+why):null]}));
   const waits=_qcsrOff(i);
-  host.appendChild(qcsEl('div','qcs-rgap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it. Until then you can count it again.')
+  if(i.hides)host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('warn','An earlier count was different','The newest count matches, but an earlier count of this note was short or over and nobody closed it. The QC manager looks at it and may take the newest count back.')));
+  else host.appendChild(qcsEl('div','qcs-rgap',waits?qcsAlert('warn',_qcsrDiffText(c)+': waiting for the QC manager','Your part is done. The QC manager, the Operations Manager or an owner closes it. Until then you can count it again.')
     :qcsAlert('ok',i.state==='closed'?'Closed, '+_qcsrDiffText(c):'Received: the counts matched',i.state==='closed'&&z?'By '+(z.byName||z.by)+', '+_qcsrWhen(z.at)+'. Reason: '+z.reason:'Nothing more to do here.')));
   if(i.conflict)host.appendChild(qcsEl('div','qcs-rgap',qcsAlert('warn','Counted '+i.counts+' times, with different numbers','The newest count is shown, and it is the one that stands.')));
 }

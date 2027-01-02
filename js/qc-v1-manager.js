@@ -58,7 +58,7 @@ function qcsmaAsk(o){
 }
 
 /* ── is it on the server? (the kinds of qcsCheck; 'reopen' and 'voidentry' are used by js/qc-v1-po.js) ── */
-qcsCheck('close',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status==='closed'};});
+qcsCheck('close',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status==='closed'&&(!d.u||r.closedBy===d.u)};});   // closed by THIS login: two managers closing at once are not one save
 qcsCheck('reopen',async function(d){const r=await qcsFresh('po_qc_recon',d.po);return{saved:!!r&&r.status!=='closed'};});
 qcsCheck('voidentry',async function(d){const e=await qcsFresh('po_qc_entries',d.id);return{saved:!!e&&e.status==='void'};});
 qcsCheck('decision',async function(d){return{saved:!!await qcsFresh('pos',d.po,'history',d.id)};});
@@ -140,11 +140,11 @@ function _qcsmaPoLink(id){const b=qcsBtn(id,{kind:'link',label:'Open '+id,on:fun
 /* ── arrivals to close: what Fulfilment counted short or over ────────── */
 qcsCheck('recvclose',async function(d){const t=await qcsFresh('stock_transfers',d.stn);return{saved:!!(t&&t.recvClose&&t.recvClose[d.id])};});
 qcsCheck('recvvoid',async function(d){const t=await qcsFresh('stock_transfers',d.stn);return{saved:!!(t&&t.recvVoid&&t.recvVoid[d.id])};});
-let _qcsmaArr={login:'',state:'',at:0,rows:[],full:false,error:'',busy:false};
+let _qcsmaArr={login:'',state:'',at:0,rows:[],all:[],full:false,error:'',busy:false},_qcsmaFind={q:'',hit:null};
 // -> {state:'loading'|'ok'|'denied'|'error', rows:[the note with its state i], full, error}. force: after a save, or asked for.
 function qcsmaArrivals(force){
   const u=_qcsUser();
-  if(_qcsmaArr.login!==u)_qcsmaArr={login:u,state:'',at:0,rows:[],full:false,error:'',busy:false};
+  if(_qcsmaArr.login!==u){_qcsmaArr={login:u,state:'',at:0,rows:[],all:[],full:false,error:'',busy:false};_qcsmaFind={q:'',hit:null};}
   const A=_qcsmaArr;
   if(!force&&(A.busy||(A.state&&Date.now()-A.at<QCSMA_ARR_MS)))return A;
   const turn=A.turn=(A.turn||0)+1;
@@ -153,12 +153,14 @@ function qcsmaArrivals(force){
     if(turn!==A.turn)return;
     A.busy=false;A.at=Date.now();
     A.state=r.ok?'ok':r.denied?'denied':'error';A.error=r.ok?'':r.error;
-    if(r.ok){A.rows=r.rows.filter(function(x){return _qcsrOff(x.i);});A.full=r.full;}
+    if(r.ok){A.rows=r.rows.filter(_qcsmaArrOpen);A.all=r.rows;A.full=r.full;}
     if(A===_qcsmaArr&&(qcsHere('mg-home')||qcsHere('mg-short')))qcsRepaint();
   });
   return A;
 }
 const QCSMA_ARR_DENIED='This login may not read what Fulfilment counted, so nothing is listed here. It does not mean that nothing waits: ask an owner, who can see and close these.';
+// counted short or over and not closed, or a matching count that sits over an earlier short or over one
+function _qcsmaArrOpen(x){return _qcsrOff(x.i)||x.i.hides===true;}
 function _qcsmaArrDlg(x,o){
   const c=x.i.count,c0=qcfrCount(x,Object.fromEntries(c.lines.map(function(l){return[l.z,l.counted];}))),again=function(r){if(r.code==='refused')qcsmaArrivals(true);},key='mga:'+o.kind+':'+c.id;
   const kv=function(k,v){return qcsEl('div','',[qcsEl('div','qcs-k',k),qcsEl('div','qcs-v',v)]);},why=qcsrReason(c);
@@ -173,9 +175,45 @@ function _qcsmaArrClose(x){
   return _qcsmaArrDlg(x,{kind:'close',title:'Close '+w+': '+x.id,text:'Every short or over arrival needs a reason and a cause. After this it cannot be counted again.',causes:true,button:'Confirm close',label:'To close the count of '+x.id,
     toast:function(r){return r.already&&!r.checked?x.id+' was closed already.':x.id+' closed '+w+'.';},run:function(id,d,o){return qcrwClose(x.id,id,d.reason,d.cause,o);}});
 }
+// a note nothing arrived for: closed with a reason, no count (qcrwCloseNone)
+function _qcsmaArrNone(x){
+  return qcsmaAsk({key:'mga:none:'+x.id,title:'Close '+x.id+': nothing arrived',text:'Use this when the carton never came. After this it cannot be counted.',min:QCF_REASON_MIN,max:300,button:'Confirm close',label:'To close '+x.id+' as nothing arrived',
+    toast:function(r){return r.already&&!r.checked?x.id+' was closed already.':x.id+' closed: nothing arrived.';},lines:[x.id+' · '+(x.poId||'no PO')+'. Booked '+qcfrCount(x,{}).booked+' pieces.'],
+    check:{kind:'recvclose',stn:x.id,id:'none'},run:function(d,pin){return qcsrSure(qcrwCloseNone(x.id,d.reason,{pin:pin}));},done:function(){_qcsmaFind.hit=null;qcsmaArrivals(true);},fail:function(r){if(r.code==='refused')qcsmaArrivals(true);}});
+}
 function _qcsmaArrVoid(x){
   return _qcsmaArrDlg(x,{kind:'void',title:'Count '+x.id+' again',text:'The count stays on file as taken back, with the reason. Fulfilment counts the arrival again from zero.',button:'Take the count back',label:'To take back the count of '+x.id,
     toast:x.id+': the count is taken back. Tell Fulfilment to count again.',run:function(id,d,o){return qcrwVoid(x.id,id,d.reason,o);}});
+}
+// A count that matched, saved by mistake: find the note by its number and take the count back (the same dialog as Count again above). A note older than the newest ones read is asked for by its number.
+function _qcsmaArrFind(A){
+  const out=qcsEl('div','');
+  const paint=function(){
+    _qcsClear(out);
+    const q=_qcsmaFind.q.trim().toUpperCase();
+    if(q.length<3)return;
+    const seen={};A.rows.forEach(function(x){seen[x.id]=true;});
+    const hit=A.all.concat(_qcsmaFind.hit?[_qcsmaFind.hit]:[]).filter(function(x){return!seen[x.id]&&x.id.toUpperCase().indexOf(q)>-1;}).slice(0,5);
+    hit.forEach(function(x){
+      const c=x.i.count,closed=x.i.state==='closed';
+      if(!c){   // no count: waiting (or every count taken back), or closed as nothing arrived
+        out.appendChild(qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),text:closed?'Closed: nothing arrived. Reason: '+(((x.recvClose||{}).none||{}).reason||'none given')+'.':'Not counted. If nothing arrived, close it here with a reason.',
+          btn:closed?null:qcsBtn('Close nothing arrived',{kind:'outline',big:true,label:'Close '+x.id+', nothing arrived',disabled:!qcsCanSave(),on:function(){_qcsmaArrNone(x);}})}));
+        return;
+      }
+      out.appendChild(qcsWorkRow({title:x.id+' · '+(x.poId||'no PO'),text:(closed?'Closed, cannot be counted again. ':'Counted '+c.lines.reduce(function(a,l){return a+l.counted;},0)+' of '+c.lines.reduce(function(a,l){return a+l.booked;},0)+' by '+qcsrWho(c)+', '+_qcsrWhen(c.at)+'. ')+(x.i.state==='received'?'The counts matched.':''),
+        btn:closed?null:qcsBtn('Count again',{kind:'outline',big:true,label:'Count '+x.id+' again',disabled:!qcsCanSave(),on:function(){_qcsmaArrVoid(x);}})}));
+    });
+    if(!hit.length){
+      const one=/^STN-[0-9]{1,9}$/.test(q);
+      out.appendChild(qcsEl('p','qcs-ro',one?'Not among the notes read.':'No received note matches.'));
+      if(one)out.appendChild(qcsAct(qcsBtn('Look for '+q,{kind:'outline',on:function(){
+        qcsrReadOne(q).then(function(r){_qcsmaFind.hit=r.ok?r.row:null;if(!r.ok||!r.row)out.appendChild(qcsEl('p','qcs-ro',r.ok?q+' is not a booked note.':r.error));else paint();});}})));
+    }
+  };
+  const inp=qcsInput({value:_qcsmaFind.q,placeholder:'STN number, for example STN-141',on:function(v){_qcsmaFind.q=v;_qcsmaFind.hit=null;paint();}});inp.id='qcsma-find';
+  paint();
+  return qcsEl('div','qcs-rgap',[qcsField('Counted by mistake? Find the note',inp,{hint:'A count that matched can be taken back here.'}),out]);
 }
 function _qcsmaArrCard(host){
   const A=qcsmaArrivals(),card=qcsCard({title:'Arrivals to close',desc:'Fulfilment counted a booked stock transfer and it was not what Packing booked. Fulfilment never closes: you do.'});
@@ -185,10 +223,11 @@ function _qcsmaArrCard(host){
   if(A.state==='error'){card.appendChild(qcsAlert('bad','Not read',A.error));card.appendChild(qcsAct(read('Try again')));return;}
   if(A.state!=='ok'){card.appendChild(qcsEl('p','qcs-ro','Reading the arrivals…'));return;}
   card.appendChild(A.rows.length?qcsTable([{k:'s',label:'Transfer'},{k:'b',label:'Booked',num:1},{k:'n',label:'Counted',num:1},{k:'d',label:'Difference'},{k:'w',label:'Counted by'},{k:'r',label:'Reason'},{k:'act',label:''}],A.rows.map(function(x){
-    const c=x.i.count,sum=function(k){return c.lines.reduce(function(a,l){return a+l[k];},0);},w=x.i.state==='received_over'?'Close over':'Close short';
-    return{s:x.id+' · '+(x.poId||'no PO'),b:sum('booked'),n:sum('counted'),d:qcsBadge('bad',_qcsrDiffText(c)),w:qcsrWho(c)+', '+_qcsrWhen(c.at),r:qcsrReason(c)||'None',
-      act:qcsEl('div','qcs-act',[qcsBtn(w,{big:true,label:w+' '+x.id,disabled:!qcsCanSave(),on:function(){_qcsmaArrClose(x);}}),qcsBtn('Count again',{big:true,kind:'outline',label:'Count '+x.id+' again',disabled:!qcsCanSave(),on:function(){_qcsmaArrVoid(x);}})])};
+    const c=x.i.count,sum=function(k){return c.lines.reduce(function(a,l){return a+l[k];},0);},w=x.i.state==='received_over'?'Close over':'Close short',hid=x.i.hides;
+    return{s:x.id+' · '+(x.poId||'no PO'),b:sum('booked'),n:sum('counted'),d:hid?qcsBadge('bad','Counts disagree'):qcsBadge('bad',_qcsrDiffText(c)),w:qcsrWho(c)+', '+_qcsrWhen(c.at),r:hid?'The newest count matched; an earlier one was short or over. Take the newest back to see it.':qcsrReason(c)||'None',
+      act:qcsEl('div','qcs-act',[hid?null:qcsBtn(w,{big:true,label:w+' '+x.id,disabled:!qcsCanSave(),on:function(){_qcsmaArrClose(x);}}),qcsBtn('Count again',{big:true,kind:'outline',label:'Count '+x.id+' again',disabled:!qcsCanSave(),on:function(){_qcsmaArrVoid(x);}})])};
   })):qcsEmpty('No arrival to close','Every arrival that was counted matched its note or is closed.'));
+  card.appendChild(_qcsmaArrFind(A));
   card.appendChild(qcsAct(read('Read again'),qcsEl('span','qcs-ro','Read at '+new Date(A.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'})+'.'+(A.full?' Only the newest '+QCSR_MAX+' notes are read.':''))));
 }
 

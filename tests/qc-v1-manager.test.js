@@ -190,7 +190,7 @@ module.exports=async function(){
   s.section('a lost answer');
   {
     const lost={ok:false,code:'failed',error:'Could not save (net).'},srv=(a,f)=>{a.asked=[];a.ctx.getDoc=async r=>{a.asked.push(r.path);const x=f(r.path);if(x==='down')throw new Error('net');return{exists:()=>!!x,data:()=>x,metadata:{fromCache:false}};};};
-    let a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>({status:'closed'}));a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>a.toasts.length,'the close');await until(()=>!a.dlg(),'the box');
+    let a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>({status:'closed',closedBy:'shahmeer'}));a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>a.toasts.length,'the close');await until(()=>!a.dlg(),'the box');
     s.eq('close: found on the server: told once, box closed',[a.toasts,a.asked,a.calls.length],[['PO-502 closed as Ready.'],['po_qc_recon/PO-502'],1]);
     a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>({status:'open'}));a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>/it is not there/.test(a.text()),'the answer');s.ok('close: not there: Not saved, box open',!!a.dlg()&&!a.toasts.length);
     a=load('shahmeer',{res:{close:lost}});await a.go('mg-short');srv(a,()=>'down');a.press('Close as Ready PO-502');a.press('Confirm close');await until(()=>/It is not known/.test(a.text()),'not known');s.ok('close: not known',!/Not saved/.test(a.text()));await until(()=>!a.R('_qcs.saving'),'the end');a.press('Confirm close');await tick(5);s.eq('and locked',a.calls.length,1);

@@ -23,7 +23,7 @@ const ROOT = path.join(__dirname, '..', '..'), PROJECT = 'demo-groovy-ops';
 const TOOLS = process.env.QC_RIG_TOOLS || path.join(os.tmpdir(), 'qc-rig-tools');
 const MOCK = process.env.QC_RIG_MOCK || '';
 const SHOTS = process.env.QC_RIG_SHOTS || path.join(os.tmpdir(), 'qc-rig-shots');
-const BASE_REF = 'origin/claude/project-thread-ivken1';   // source 'base' = the newest version of it that this checkout has merged
+const BASE_REF = process.env.QC_RIG_BASE_REF || 'origin/claude/project-thread-ivken1';   // source 'base' = the newest version of it that this checkout has merged
 const LOGINS = ['qcteam', 'packing', 'haris', 'faizan', 'shahmeer', 'mustafa', 'afnan', 'ammar', 'claude', 'umair'];
 const MOCK_ROLE = { ck: 'checker', station: 'checker', mg: 'manager', pk: 'packing', rc: 'receiver', po: 'checker', older: 'checker' };
 const OPEN_RULES = "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} { allow read, write: if request.auth != null; }\n  }\n}\n";
@@ -148,7 +148,7 @@ async function startOnce(opts) {
     async function served(src, on, whr) {
       const key = [src, on, whr].join('|'); if (servers[key]) return servers[key].url;
       const dir = sourceDir(src), rw = { '/js/env.js': [["port:8080}", 'port:' + port.fs + '}'], ['127.0.0.1:9099', '127.0.0.1:' + port.auth], ['port:9000}', 'port:' + port.none + '}']] };
-      if (on) rw['/js/qc-v1-write.js'] = [['const QCV1_ALL=false;', 'const QCV1_ALL=true;']];
+      if (on) rw['/js/qc-v1-write.js'] = [['const QCV1_ALL=false;', 'const QCV1_ALL=true;'], ["const QCV1_GOLIVE_DAY='2027-01-06';", "const QCV1_GOLIVE_DAY='';"]];   // the made-up floor is dated before the go-live day
       if (whr) rw['/js/receive-stock.js'] = [['const WHR_PILOT_USERS=[];', "const WHR_PILOT_USERS=['umair','afnan','ammar'];"]];
       const server = http.createServer((req, res) => {
         try {

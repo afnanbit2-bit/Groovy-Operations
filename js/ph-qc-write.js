@@ -42,7 +42,8 @@ const PHQC_BELL_MANAGERS=Object.freeze(['afnan','ammar','mustafa']);
 // Who the QC question "please close this short/over PO" rings: the same three plus the QC manager, who is the one that closes it. Nothing is written for this bell (it is drawn from po.qcAsk), so no database rule is involved.
 function _phQcwAskBelled(){   // the three above plus the QC manager(s) of the QC flow roster (js/qc-flow.js QCF_PEOPLE, role qc_manager): nobody is named here
   const out=PHQC_BELL_MANAGERS.slice();
-  if(typeof QCF_PEOPLE!=='undefined'&&QCF_PEOPLE)Object.keys(QCF_PEOPLE).forEach(function(u){const r=QCF_PEOPLE[u]&&QCF_PEOPLE[u].roles;if(Array.isArray(r)&&r.indexOf('qc_manager')>=0&&out.indexOf(u)<0)out.push(u);});
+  // With the QC switch off for that login the list is exactly the three above (the QC manager's login cannot act on the bell then).
+  if(typeof QCF_PEOPLE!=='undefined'&&QCF_PEOPLE&&typeof qcv1On==='function')Object.keys(QCF_PEOPLE).forEach(function(u){const r=QCF_PEOPLE[u]&&QCF_PEOPLE[u].roles;if(Array.isArray(r)&&r.indexOf('qc_manager')>=0&&out.indexOf(u)<0&&qcv1On(u)===true)out.push(u);});
   return out;
 }
 
@@ -346,7 +347,7 @@ async function _phQcwAddLotOnce(poId,input,opts){
 // QC M0: what a lot void would leave behind. The void appends negative receipts, so per size the received total drops by the lot's
 // pieces; if QC has already sorted (dispositioned) or transferred more than that, the books would hold a negative stock the screens
 // hide. -> '' or a sentence naming the size, the live figures and what to undo first.
-function _phQcwVoidDownstream(po,lotSizes){
+function _phQcwVoidDownstream(po,lotSizes,sw){
   const recv={},sorted={},moved={},INIT=['passed','rafu','washing','alteration','bstock'];
   (Array.isArray(po.packingReceipts)?po.packingReceipts:[]).forEach(function(e){if(e&&e.size)recv[e.size]=(recv[e.size]||0)+(Number(e.qty)||0);});
   (Array.isArray(po.qcDispositions)?po.qcDispositions:[]).forEach(function(e){if(e&&e.size&&INIT.indexOf(e.kind)>-1)sorted[e.size]=(sorted[e.size]||0)+(Number(e.qty)||0);});
@@ -355,7 +356,7 @@ function _phQcwVoidDownstream(po,lotSizes){
   for(let i=0;i<keys.length;i++){
     const k=keys[i],after=(recv[k]||0)-(Number(lotSizes[k])||0);
     if((sorted[k]||0)>0&&after<sorted[k])return'QC has already sorted '+(sorted[k]||0)+' pcs of size '+k+'; voiding this lot would leave only '+after+' received. Void or undo those entries first (a manager can override with a reason).';
-    if((moved[k]||0)>0&&after<moved[k])return(moved[k]||0)+' pcs of size '+k+' are already on a stock transfer; voiding this lot would leave only '+after+' received. Undo the transfer first (a manager can override with a reason).';
+    if((moved[k]||0)>0&&after<moved[k])return(moved[k]||0)+' pcs of size '+k+' are already on a stock transfer; voiding this lot would leave only '+after+' received. '+(sw===true?'A transfer cannot be cancelled in the app yet, so this lot cannot be voided until more pieces of size '+k+' are counted, enough to cover what is on the transfer. Ask the QC manager.':'Undo the transfer first (a manager can override with a reason).');
   }
   return'';
 }
@@ -413,7 +414,7 @@ async function phQcVoidLot(lotId,reason,opts){
         // QC M0: never take received below what QC has already sorted or transferred (the screens clamp a negative to 0 and hide it)
         let overridden=false;
         if(L.src!=='legacy'&&_phIsObj(L.sizes)){
-          const dp=_phQcwVoidDownstream(po,L.sizes);
+          const dp=_phQcwVoidDownstream(po,L.sizes,typeof qcv1On==='function'&&qcv1On(a.u));
           if(dp){
             if(o.override===true&&phCanManage(a.u)&&why.length>=PHQC_REASON_MIN)overridden=true;
             else throw _phRefuse('refused',dp);
