@@ -156,6 +156,26 @@ module.exports=async function(){
     s.ok('B3 a sort under a transfer: the refusal says a transfer cannot be cancelled in the app',!vr.ok&&!/Undo the transfer first/.test(vr.error||vr.msg||'')&&/cannot be cancelled in the app yet/.test(vr.error||vr.msg||''),JSON.stringify(vr).slice(0,300));
   },'B3');
 
+  s.section('B4: a sort that landed, was voided, can be saved again with the same numbers');
+  await R(async()=>{
+    const RS=POS.readyToSort,S=fresh(),P=await page(S,'qcteam'),say=()=>P.alerts().join(' | ');
+    const live=z=>{const rows=(S.get('pos/'+RS).qcDispositions||[]);return rows.filter(r=>r.size===z&&r.kind==='passed').reduce((a,r)=>a+r.qty,0);};
+    await P.go('ck-sort',RS);
+    P.press('Some pieces of size M go another way');P.type('qcsck-g-M-1',10);P.dom.click(segBtn(P,'Where this group of size M goes','Passed')[1]);
+    P.R("qcsRepaint=(function(o){return function(f){return f?o(f):true;};})(qcsRepaint)");
+    P.R("__rt=runTransaction;runTransaction=async function(d,f){const r=await __rt(d,f);runTransaction=__rt;throw Object.assign(new Error('deadline'),{code:'unavailable'});};__gd=getDoc;getDoc=async function(){throw new Error('offline');}");
+    P.press('Save sort · size M');await P.pin('Haris');
+    s.ok('B4 (setup) the sort landed, the answer is lost',live('M')===10&&/It is not known if this was saved/.test(P.text()),say());
+    // the QC manager voids it (the compensating rows, as the writer makes them)
+    const po=S.get('pos/'+RS),row=po.qcDispositions.filter(r=>r.size==='M'&&r.kind==='passed').pop();
+    po.qcDispositions.push(Object.assign({},row,{id:'QCV-'+row.id,voidOf:row.dispId,src:row.id,qty:-row.qty}));S.put('pos/'+RS,po);
+    P.R('getDoc=__gd');P.press('Check again');await P.done();
+    s.ok('B4 asked again: it is not there (it was voided)',/not there|voided/i.test(say()),say());
+    P.press('Save sort · size M');await P.pin('Haris');
+    s.ok('B4 the same numbers are saved again, as a new sort',live('M')===10&&S.get('pos/'+RS).qcDispositions.filter(r=>r.size==='M'&&r.kind==='passed'&&!r.voidOf).length===2,JSON.stringify(S.get('pos/'+RS).qcDispositions.filter(r=>r.size==='M').map(r=>[r.dispId,r.qty]))+' '+say());
+    s.ok('B4 and it is not told as refused',!/Nothing was saved now/.test(say()),say());
+  },'B4');
+
   opened.forEach(P=>{try{P.R("typeof qclStop==='function'&&qclStop()");}catch(e){}});
   return s;
 };

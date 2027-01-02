@@ -498,11 +498,15 @@ qcsCheck('sort',async function(d){
   const po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[],want=d.sizes||(d.size?{[d.size]:{buckets:d.buckets}}:{}),zs=Object.keys(want).sort();
   const liveRow=function(r){return r&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;});};
   if(d.op&&/^\d{13}$/.test(String(d.op.now))&&/^[A-Za-z0-9]{4}$/.test(String(d.op.rnd))){
-    return{saved:zs.length>0&&zs.every(function(z,i){
-      const id='QCD-'+d.op.now+'-'+_qcSortRnd(String(d.op.rnd),i),by={};
-      rows.forEach(function(r){if(r&&r.dispId===id&&r.size===z&&liveRow(r))by[r.kind]=r.qty;});
+    const ids=zs.map(function(z,i){return'QCD-'+d.op.now+'-'+_qcSortRnd(String(d.op.rnd),i);});
+    const saved=zs.length>0&&zs.every(function(z,i){
+      const by={};
+      rows.forEach(function(r){if(r&&r.dispId===ids[i]&&r.size===z&&liveRow(r))by[r.kind]=r.qty;});
       return Object.keys(by).length>0&&QC_BUCKETS.every(function(b){return(by[b.key]||0)===((want[z].buckets||{})[b.key]||0);});
-    })};
+    });
+    // it landed and was voided since (review 8, B4): said, and the press id is dropped so that the same numbers can be saved as a new sort
+    if(!saved&&rows.some(function(r){return r&&!r.voidOf&&ids.indexOf(r.dispId)>-1;}))return{saved:false,text:'This sort was saved before and then voided. Press save again to sort it as new.'};
+    return{saved:saved};
   }
   const mine=rows.filter(function(r){return r&&/^QCD-\d{13}-/.test(String(r.dispId))&&zs.indexOf(r.size)>-1&&(r.emp||'')===d.emp&&liveRow(r);}).slice(-6);
   const list=mine.map(function(r){return'size '+r.size+', '+r.qty+' '+r.kind+(r.at||r.ts?' at '+_qcdStamp(r.at||Date.parse(r.ts)):'');}).join('; ');
@@ -596,7 +600,7 @@ function _qcsckSortSize(id,z,pend){
     qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
       check:{kind:'sort',po:id,size:z,buckets:r.buckets,op:press},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin,press:press});});},
-      done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
+      fail:function(x){if(x.gone)delete D.op;},done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
   return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key,'sortpo:'+id)]);
 }
@@ -619,7 +623,7 @@ function _qcsckSortAll(id,sizes,pend){
     qcsSave({btn:b,key:key,lock:'sortpo:'+id,label:'To sort '+_qcsckPcs(total)+' of '+zs.length+' size'+(zs.length>1?'s':'')+' on '+id,
       check:{kind:'sort',po:id,sizes:pick,op:press},
       run:function(pin){return qcsMute(function(){return window.qcRecord(id,{sizes:pick,pin:pin,press:press});});},
-      done:function(){zs.forEach(function(z){_qcsckDone('sort:'+id+':'+z);});_qcsckDone(key);},
+      fail:function(x){if(x.gone)delete DA.op;},done:function(){zs.forEach(function(z){_qcsckDone('sort:'+id+':'+z);});_qcsckDone(key);},
       toast:function(x){const l=zs.slice().sort().join(', ');return x.already?'Sizes '+l+' were sorted already: '+_qcsckPcs(total)+'. Nothing was added twice.':(zs.length>1?'Sizes ':'Size ')+l+' sorted: '+_qcsckPcs(total)+'.';}});
   }});
   return qcsEl('div','qcs-card',[qcsEl('p','qcs-ro','One PIN for every size that has a choice above. If one size is refused, none of them is saved. A size with no choice waits.'),qcsSaveRow(b,key,'sortpo:'+id)]);
