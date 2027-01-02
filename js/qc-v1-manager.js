@@ -457,6 +457,7 @@ function _qcsmaHome(host){
   const P=qcsmaPins(),w=P.state==='ok'?_qcsmaPinWaits(P):null;
   host.appendChild(qcsTiles([{label:'PIN reset or locked',n:P.state==='loading'?'…':w,kind:w?'warn':'',go:'mg-pins'}]));
   if(P.state==='error')host.appendChild(qcsEl('p','qcs-ro',P.error));
+  if(typeof qchygHome==='function')qchygHome(host,group);
   host.appendChild(qcsEl('div','qcs-divider'));
   host.appendChild(qcsAlert('','Checkers do not see this page','You close counts, decide on bundles and reset PINs on your own login. '+(qcsRole()==='manager'?'You also hold a PIN, for counting or sorting on the QC Team station.':'This is the QC manager\'s page: you cover it when they are away.'),'lock'));
 }

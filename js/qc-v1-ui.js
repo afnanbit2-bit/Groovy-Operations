@@ -63,6 +63,8 @@ const QCS_SCREENS=Object.freeze([
   {id:'mg-short', title:'Short counts to close',ur:'کم گنتی',roles:QCS_MANAGERS,parent:'mg-home',need:'qc'},
   {id:'mg-bundles',title:'Missing or short bundles',ur:'کم بنڈل',roles:QCS_MANAGERS,parent:'mg-home',need:'qc'},
   {id:'mg-pins',  title:'PINs',ur:'پن',roles:QCS_MANAGERS,parent:'mg-home'},
+  {id:'mg-hyg',   title:'Hygiene check',ur:'صفائی کا معائنہ',roles:QCS_MANAGERS,parent:'mg-home'},
+  {id:'mg-policy-hyg',title:'Hygiene checklist',ur:'صفائی کی فہرست',roles:['opsmgr','owner'],parent:'mg-home'},
   {id:'pk-stn',   title:'STN draft',ur:'اسٹاک ٹرانسفر نوٹ',roles:['packer'],parent:'pk-home'},
   {id:'pk-bstock',title:'B-stock cartons',ur:'بی اسٹاک کارٹن',roles:['packer'],parent:'pk-home'},
   {id:'older',    title:'Older POs',ur:'پرانے پی او',roles:['checker'].concat(QCS_MANAGERS),menu:8},

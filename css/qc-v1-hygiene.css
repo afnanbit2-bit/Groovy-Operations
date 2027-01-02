@@ -1,0 +1,20 @@
+/* QC room hygiene check (js/qc-v1-hygiene.js). Same tokens as css/qc-v1.css, so light and dark follow <html data-theme>. */
+.qcs .qcs-hyg-list{display:grid;gap:10px;margin:12px 0}
+.qcs .qcs-hyg-item{display:grid;gap:10px;padding:12px;border:1px solid var(--q-border);border-radius:var(--q-radius);background:var(--q-card)}
+.qcs .qcs-hyg-item.qcs-hyg-no{border-color:var(--q-destructive);background:var(--q-destructive-soft);color:var(--q-destructive-soft-foreground)}
+.qcs .qcs-hyg-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.qcs .qcs-hyg-row>b{flex:1 1 200px;min-width:0;font-weight:600}
+.qcs .qcs-hyg-detail{display:grid;gap:10px}
+.qcs .qcs-hyg-detail[hidden]{display:none}
+.qcs .qcs-hyg-detail .qcs-textarea{min-height:88px}
+.qcs .qcs-hyg-file{width:100%;min-height:44px;padding:8px 0;font-size:14px}
+.qcs .qcs-hyg-photostate{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13.5px;color:var(--q-muted-foreground)}
+.qcs .qcs-hyg-note{margin:0;font-size:14px}
+.qcs .qcs-hyg-photo{display:inline-flex;align-items:center;min-height:44px;color:var(--q-brand-text);text-underline-offset:3px}
+.qcs .qcs-hyg-plain{margin:4px 0}
+.qcs .qcs-hyg-edit{display:flex;gap:8px;align-items:flex-start}
+.qcs .qcs-hyg-edit>.qcs-btn{flex:none;min-height:44px}
+.qcs .qcs-hyg-editf{flex:1 1 auto;min-width:0;display:grid;gap:2px}
+html[data-theme="dark"] .qcs .qcs-hyg-item.qcs-hyg-no{background:color-mix(in oklch,var(--q-destructive) 22%,var(--q-card));color:var(--q-foreground)}
+@media (max-width:480px){.qcs .qcs-hyg-row .qcs-seg3{width:100%}.qcs .qcs-hyg-row .qcs-seg3 button{flex:1}}
+.qcs .qcs-hyg-photostate:empty{display:none}
