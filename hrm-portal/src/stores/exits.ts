@@ -189,8 +189,27 @@ export const useExitsStore = defineStore('exits', () => {
   }
   const prepare = (id: string, input: Record<string, unknown>, rev?: number) =>
     mutate(id, (p, c) => X.hexitPrepareBuild(p, input, who.u.value, who.name.value, serverNow(), c), { title: 'Exit settlement prepared', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, notifyTitle: 'Settlement needs approval', priority: 'high', done: 'Settlement saved. A second person must approve it.' }, rev, settleEnrich)
+  /** _hexitApproveEnrich: approving needs the salary, the balances and the pay type to still be the ones the settlement was worked out from (a payslip is approved under the same rule). The
+   *  person is read from the server now, never from this page's copy. null = fine; a Done = refused, nothing written. */
+  async function approveEnrich(prev: ExitRow, ctx: Record<string, any>): Promise<Done | null> {
+    const f = prev.settlement && prev.settlement.state === 'prepared' ? prev.settlement.figures : null
+    if (!f) return null
+    let e: Record<string, any> | null = null
+    try {
+      e = await store.value.transactStaff(async (tx) => (await tx.get('Employee Record', prev.employeeId)) as Record<string, any> | null)      // a transaction read is always the server's answer, never an offline copy
+    } catch {
+      e = null
+    }
+    if (!e) return fail('Could not read the employee record from the server. Nothing was changed. Try again when the connection is back.')
+    ctx.emp = { ...((ctx.emp as Record<string, any>) || {}), ...e, _id: prev.employeeId }
+    const n = (v: unknown) => Math.max(0, Math.round(Number(v) || 0))
+    if (!!f.pieceSimple !== (e.payType === 'piecesimple')) return fail('The pay type of this person changed since the settlement was prepared. Nothing was approved. Press "Re-prepare the settlement" first.')
+    if ((!f.pieceSimple && n(e.basicSalary) !== n(f.basic)) || n(e.advanceBalance) !== n(f.advance && f.advance.balance) || n(e.loanBalance) !== n(f.loan && f.loan.balance))
+      return fail('The salary, loan or advance of this person changed since the settlement was prepared. Nothing was approved. Press "Re-prepare the settlement" first.')
+    return null
+  }
   const approve = (id: string, note: string, rev?: number) =>
-    mutate(id, (p, c) => X.hexitApproveBuild(p, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit settlement approved', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, done: 'Settlement approved.' }, rev)
+    mutate(id, (p, c) => X.hexitApproveBuild(p, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit settlement approved', words: (p, d) => `${p.employeeName}, net ${d.settlement.net}`, done: 'Settlement approved.' }, rev, approveEnrich)
   /** hexitPayrollGuard: null when the person may be paid for the period; {code,message} when not. Switch off = null. The exit unreadable = refused (fail closed). */
   async function payrollGuard(empId: string, period: { periodStart: string; periodEnd: string }): Promise<{ code: string; message: string } | null> {
     if (!pol.value.active) return null

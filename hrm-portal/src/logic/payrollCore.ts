@@ -136,6 +136,22 @@ export function pcorePayable(emp,ctx){
   return{ok:true,reason:''};
 }
 
+/* Approve-time consistency check (pure; port of js/payroll-core.js pcorePayBasisChanged). true when what a STORED payslip was prepared from no longer matches the person: the pay type
+   (fixed / piece / piecesimple; anything else reads as fixed), the monthly basic of a fixed slip, or the pay cycle. A slip that carries no copy of a value is not judged on it. */
+function _pcoreSlipKind(v){return v==='piece'||v==='piecesimple'?v:'fixed';}
+export function pcorePayBasisChanged(slip,emp){
+  if(!slip||typeof slip!=='object'||!emp||typeof emp!=='object')return false;
+  const kind=_pcoreSlipKind(slip.payType);
+  if(kind!==_pcoreSlipKind(emp.payType))return true;
+  if(typeof slip.cycle==='string'&&slip.cycle&&_payCycleOf(slip.cycle)!==_payCycleOf(emp))return true;
+  if(kind==='fixed'){
+    const m=Number(slip.monthlyBasic),b=Number(slip.basicSalary);
+    const was=Number.isFinite(m)&&m>0?m:(slip.cycle==='monthly'&&Number.isFinite(b)&&b>0?b:NaN);
+    if(Number.isFinite(was)&&Math.round(was)!==Math.round(Number(emp.basicSalary)||0))return true;
+  }
+  return false;
+}
+
 /* The grade key whose salaryMin..salaryMax band holds the amount (rounded to a whole rupee first); '' for 0, a negative,
    a non-number, no paygrades, or an amount that falls between bands. Bands are tried lowest salaryMin first. The bands'
    own `active` flag is ignored (the shipped defaults carry active:false on all of them; it means "auto-increment on"). */
