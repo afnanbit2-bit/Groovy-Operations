@@ -2263,3 +2263,14 @@
 - Gotchas: a slip's own `monthlyBasic` is the copy to compare (`basicSalary` is prorated for weekly/fortnightly); a slip without a stored copy is not judged. Mark paid does not re-judge pay type or basic (on purpose). Old open tabs run old JS: cannot be fixed by code; min-version does not reload a tab with an open dialog.
 - Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts (both fail on v625, pass here).
 - Open (not fixed): blank-row amount misalignment (payslip-screen.js ~508), no zero-price warning, portal period sheet shows basic 0 for piecesimple (payroll.ts 128).
+
+## Branches joined on our side (2 Jan 2027, claude/project-thread-ivken1)
+- Merged origin/claude/qc-v1-screens (7953af8b, fast-forward) then origin/claude/fix-double-book-transfer (PR 359 fix a3e112ac) by merge commit. Not pushed to main; PR 359 untouched.
+- Conflicts resolved: js/production.js (idempotency), tests/qc-m0-fs.js (QC side: `noNested`, `commitRule` hook), index.html (script tags: shared/auth/embellishments from QC side, print-engine/hrm from main), sw.js, NOTES.md (kept both).
+- RULE: PR 359's fix stays UNCONDITIONAL. `_qcIdemOn` (js/production.js) and `qcv1IdemOn` (js/qc-v1-write.js) are deleted: bookTransfer and qcRecord take ONE id per press with the QC switch off and for old (no `flow`) POs. `_qcIdemTake` uses `_qcNowMs()` (server-synced time with QC v1 on, else Date.now()). Receipts/boxing ids (`older:`, `box:`) stay gated (QC extras).
+- tests/double-book.test.js: story on a flow:2 PO and a legacy PO (PO-300), switch off: lost answer, Save again, double click, sort error, sort lost answer; two mutation checks (press id new every time; already-saved checks removed) must FAIL.
+- tests/qc-v1-off-vs-main.test.js: js/production.js reference is now PR 359's a3e112ac (FIXREF), everything else still aed72d1; the story includes the PR 359 cases and compares `stock_transfers`.
+- tests/e2e-qc/screens-rig.js: env QC_RIG_REPO_RULES runs 'repo' mode with another rules text (the candidate). Walks run under the final candidate (combined-final stripped + plus-three-checkers) in /tmp/qcwalk (rig tools in /tmp/qc-rig-tools: symlinks to /opt/node-tools playwright-core, /tmp/emu firebase-tools, /tmp/fbadmin firebase-admin).
+- Gotcha: stripped candidate uses short names (bA = isQcFloor), so the plus-three edit anchors on the readable text only; same edit applied by hand to bA for the walks (253,498 B).
+- Rules finding: qcteam (shared station) + QC manager PIN voiding another login's sort entry/lot is refused by the database (po_qc_entries `ez`, po_qc_lots void clause: only manager LOGIN). Option edit (+40 B, 253,538): /mnt/project-files/qc-rules/combined-final/edits-station-void.json. NOT applied to firestore.rules. Owner decides (it lets any floor login void).
+- sw v641 (above QC 640, fix branch 627, main 626).
