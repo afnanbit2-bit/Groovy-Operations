@@ -2,7 +2,7 @@
    What it does: asks the server function netlify/functions/qc-pin.js (POST, the signed-in login's Firebase ID token) to check a person's PIN and hands back the
    5-minute stamp {employeeId, stamp} that every v1 writer takes as `opts.pin`. The PIN is typed and checked by the SERVER at EVERY save (Ammar's rule; outside review 3,
    finding 6): nothing is kept between saves, so a wrong PIN can never ride on an earlier right one.
-     qcv1GetPin(opts)   -> {ok:true, pin:{employeeId, stamp}, expiresAt} | {ok:false, code, error}
+     qcv1GetPin(opts)   -> {ok:true, pin:{employeeId, stamp}, expiresAt} | {ok:false, code, error, triesLeft?, lockedUntil?}   (wrong: triesLeft = tries before the lock; locked for 15 minutes: lockedUntil = ms epoch)
                            opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT (the keypad; or registers it once with qcv1SetKeypad); a test passes a fake.
                            opts.employeeId  only a hint for the keypad (who is expected); the PIN is asked and sent to the server every time.
                            opts.now / opts.fetch / opts.idToken: test seams (default Date.now, fetch, auth.currentUser.getIdToken()).
@@ -45,8 +45,18 @@ async function _qcv1PinPost(action,fields,o){
   try{j=await r.json();}catch(e){j={};}
   if(r.ok&&j&&j.ok===true)return{ok:true,data:j,status:r.status};
   const st=r.status||0,code=j&&typeof j.code==='string'?j.code:'';
-  if(code==='locked'||st===423)return fail('locked',typeof j.until==='number'?'Too many wrong PINs. This PIN is locked for 15 minutes. Wait, or ask the QC manager to reset it.':'This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
-  if(code==='wrong')return fail('wrong','Wrong PIN. Try again.',st);
+  if(code==='locked'||st===423){
+    const end=typeof j.lockedUntil==='number'?j.lockedUntil:typeof j.until==='number'?j.until:null;   // a timed lock: when it ends (ms epoch); null = only a manager opens it
+    const f=fail('locked',end!==null?'Too many wrong PINs. This PIN is locked for 15 minutes. Wait, or ask the QC manager to reset it.':'This PIN is locked after too many wrong tries. Ask the QC manager to reset it.',st);
+    if(end!==null)f.lockedUntil=end;
+    return f;
+  }
+  if(code==='wrong'){
+    const n=typeof j.triesLeft==='number'&&isFinite(j.triesLeft)&&Math.floor(j.triesLeft)===j.triesLeft&&j.triesLeft>=0?j.triesLeft:null;   // tries left before the lock (an older server sends none)
+    const f=fail('wrong',n===null?'Wrong PIN. Try again.':'Wrong PIN. '+n+(n===1?' try':' tries')+' left before it locks.',st);
+    if(n!==null)f.triesLeft=n;
+    return f;
+  }
   if(code==='no_pin'||st===409)return fail('no_pin','No PIN is set for this person yet. Ask the QC manager.',st);
   if(st===429)return fail('throttled','Too many tries in a minute. Wait a minute, then try again.',st);
   if(st===401)return fail('signin','Sign in again and retry.',st);

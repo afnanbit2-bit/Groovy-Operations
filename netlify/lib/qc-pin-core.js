@@ -130,6 +130,12 @@ function judge(record, right, at, lim) {
   if (short >= limit) return { ok: false, result: 'locked', record: Object.assign(next, { lockedAt: at, lockUntil: at + SHORT_LOCK_MS }) };
   return { ok: false, result: 'wrong', record: next };
 }
+// How many more wrong tries the person has before a lock: the fewer of "6 inside 15 minutes" and "25 inside 24 hours". Counts only the tries on the record; it says nothing about the PIN itself.
+function triesLeft(record, at) {
+  const t = record && Array.isArray(record.tries) ? record.tries.filter(x => whole(x) && x <= at) : [];
+  const short = t.filter(x => at - x < SHORT_WINDOW_MS).length, day = t.filter(x => at - x < DAY_WINDOW_MS).length;
+  return Math.max(0, Math.min(LOCK_AFTER - short, DAY_CAP - day));
+}
 // -> {ok, result:'ok'|'wrong'|'locked'|'no_pin', record, log:{employeeId,at,result,fails}}. Same rules as qcfPinCheck.
 async function checkPin(record, pin, at, lim) {
   const r = record !== null && typeof record === 'object' ? record : null;
@@ -180,5 +186,5 @@ function verifyStamp(stamp, secret, nowMs) {
   return p;
 }
 
-module.exports = { ITER, LOCK_AFTER, SHORT_WINDOW_MS, SHORT_LOCK_MS, DAY_WINDOW_MS, DAY_CAP, judge, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
+module.exports = { ITER, LOCK_AFTER, triesLeft, SHORT_WINDOW_MS, SHORT_LOCK_MS, DAY_WINDOW_MS, DAY_CAP, judge, OBVIOUS_PIN_MESSAGE, obviousPin, STAMP_TTL_MS, PEOPLE, MANAGERS, ROSTER, TRANSITION_PERSONAL, employeeOk, person, mayActUnder, userKey, roleOf, canRecord, isManager, canManagePinOf, peopleRows, formatOk,
   hashPin, kdf, same, newRecord, checkPin, resetRecord, secretOk, stampKey, signStamp, verifyStamp };

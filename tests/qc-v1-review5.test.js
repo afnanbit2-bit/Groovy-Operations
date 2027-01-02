@@ -154,5 +154,31 @@ module.exports=async function(){
       s.ok('no stamp on the Packing Team login: refused with the PIN sentence, carton still open',z&&z.ok===false&&z.code==='pin'&&S.get('bstock_cartons/'+b2.cartonId).status!=='transferred',J(z));
     }
   }
+
+  s.section('5 qcv1GetPin returns the tries left and the lock end on a wrong PIN');
+  {
+    const S=fresh(),q=await mk(S,'qcteam');
+    const get=(answer)=>{q.app.ctx.__ans=answer;q.app.ctx.__keypad=async()=>({employeeId:ROS.haris[0],pin:'4821'});
+      q.app.ctx.__fetch=async()=>({ok:answer.ok,status:answer.status,json:async()=>answer.body});
+      return q.app.run('qcv1GetPin({askPin:__keypad,fetch:__fetch,idToken:"tok"})');};
+    let r=await get({ok:false,status:401,body:{ok:false,error:'Wrong PIN.',code:'wrong',triesLeft:4}});
+    s.ok('wrong: code wrong, triesLeft 4, the sentence says it',r.ok===false&&r.code==='wrong'&&r.triesLeft===4&&/Wrong PIN/.test(r.error)&&/4 tries left/.test(r.error),J(r));
+    r=await get({ok:false,status:401,body:{ok:false,error:'Wrong PIN.',code:'wrong',triesLeft:1}});
+    s.ok('one try left is said in the singular',r.triesLeft===1&&/1 try left/.test(r.error),J(r));
+    r=await get({ok:false,status:401,body:{ok:false,error:'Wrong PIN.',code:'wrong'}});
+    s.ok('an older server (no triesLeft): the old sentence, no number',r.code==='wrong'&&r.error==='Wrong PIN. Try again.'&&!('triesLeft' in r),J(r));
+    const until=CLOCK.t+15*60000;
+    r=await get({ok:false,status:423,body:{ok:false,code:'locked',error:'x',until,lockedUntil:until}});
+    s.ok('locked for 15 minutes: lockedUntil is the ms epoch from the server',r.code==='locked'&&r.lockedUntil===until&&/15 minutes/.test(r.error),J(r));
+    r=await get({ok:false,status:423,body:{ok:false,code:'locked',error:'x',until}});
+    s.ok('an older server (only `until`): the same lockedUntil',r.lockedUntil===until,J(r));
+    r=await get({ok:false,status:423,body:{ok:false,code:'locked',error:'x'}});
+    s.ok('a lock only a manager opens: no lockedUntil',r.code==='locked'&&!('lockedUntil' in r)&&/reset/.test(r.error),J(r));
+    const bad=await get({ok:false,status:401,body:{ok:false,error:'Wrong PIN.',code:'wrong',triesLeft:'many'}});
+    s.ok('a non-number triesLeft is ignored',!('triesLeft' in bad),J(bad));
+    const src=require('fs').readFileSync(require('path').join(__dirname,'..','netlify/functions/qc-pin.js'),'utf8')+require('fs').readFileSync(require('path').join(__dirname,'..','netlify/lib/qc-pin-core.js'),'utf8');
+    const logs=src.match(/console\.\w+\([^\n]*/g)||[];
+    s.ok('the only log line of the PIN function and its core prints an error code, never the body or a PIN',logs.length===1&&/e && e\.code \? e\.code : 'error'\)/.test(logs[0]),J(logs));
+  }
   return s;
 };

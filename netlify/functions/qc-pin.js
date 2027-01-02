@@ -83,10 +83,10 @@ async function doVerify(admin, db, c, body, event, nowMs) {
   }
   if (out.result === 'locked') {
     const until = typeof out.record.lockUntil === 'number' ? out.record.lockUntil : null;   // a timed lock (too many wrong tries in a few minutes) or null = a manager must reset it
-    return srv.json(423, Object.assign({ ok: false, code: 'locked', error: until ? 'Too many wrong tries. Wait 15 minutes, or ask the QC manager.' : 'This PIN is locked. Ask the QC manager.' }, until ? { until } : {}));
+    return srv.json(423, Object.assign({ ok: false, code: 'locked', error: until ? 'Too many wrong tries. Wait 15 minutes, or ask the QC manager.' : 'This PIN is locked. Ask the QC manager.' }, until ? { until, lockedUntil: until } : {}));   // lockedUntil = until (ms epoch), the name the screens read
   }
   if (out.result === 'no_pin') return ERR(409, 'No PIN is set yet. Ask the QC manager.', 'no_pin');
-  return ERR(401, 'Wrong PIN.', 'wrong');
+  return srv.json(401, { ok: false, error: 'Wrong PIN.', code: 'wrong', triesLeft: core.triesLeft(out.record, nowMs) });   // tries left before the lock: a number only, nothing of the record
 }
 
 async function doSetOrReset(admin, db, c, body, event, nowMs, isReset) {

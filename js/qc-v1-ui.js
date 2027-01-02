@@ -673,14 +673,16 @@ function _qcsPinSend(){
 function _qcsPinSay(r){
   const D=_qcsPin;if(!D)return;
   const boss=(qcfPerson(D.emp)||{}).role==='qc_manager';   // nobody resets their own PIN
-  const next={wrong:' '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between.',locked:_qcsPinUntil(r)+' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
+  const next={wrong:typeof r.triesLeft==='number'?' A right PIN in between does not give a try back.':' '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between.',locked:_qcsPinUntil(r)+' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
   D.checking=false;D.bad=true;D.msg=(boss?String(r.error||'').replace('the QC manager','the Operations Manager'):r.error||'The PIN check failed. Try again.')+next;
   _qcsPinPaint();
 }
-// When a timed lock ends. The PIN service's own end time does not reach this page, so it is the latest it can be: a lock lasts 15 minutes and it is there now. '' for a lock a manager must open.
+// When a timed lock ends: the PIN service's own end time when the answer carries it (r.lockedUntil, ms epoch); an older server does not send it, and then it is the latest it can be (a lock lasts 15 minutes and it is there now). '' for a lock a manager must open.
 function _qcsPinUntil(r){
   if(!/locked for 15 minutes/.test(String(r.error||'')))return'';
-  return' It opens by itself at '+new Date(_qcsNow()+QCF_PIN_LOCK_MS).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'})+' at the latest.';
+  const at=n=>new Date(n).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Karachi'});
+  if(typeof r.lockedUntil==='number'&&r.lockedUntil>_qcsNow())return' It opens by itself at '+at(r.lockedUntil)+'.';
+  return' It opens by itself at '+at(_qcsNow()+QCF_PIN_LOCK_MS)+' at the latest.';
 }
 function _qcsPinClose(){
   const D=_qcsPin;if(!D)return;

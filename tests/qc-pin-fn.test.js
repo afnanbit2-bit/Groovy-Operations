@@ -111,7 +111,9 @@ async function body(env, errs) {
   const now = Date.now();
   const sp = core.verifyStamp(stamp, SECRET, now);
   s.ok('the stamp verifies and carries {employeeId, name, role, station, iat, exp}', sp && sp.employeeId === E.faizan && sp.name === 'Faizan' && sp.role === 'packing' && sp.station === 'packing' && sp.exp - sp.iat === 5 * 60 * 1000 && Object.keys(sp).length === 6, J(sp));
-  s.eq('a wrong PIN is 401', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD })).code, 401);
+  r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
+  s.eq('a wrong PIN is 401', r.code, 401);
+  s.ok('… and says how many tries are left before the 6-in-15-minutes lock (5 after the first), and nothing else about the record', r.body.code === 'wrong' && r.body.triesLeft === 5 && !('lockedUntil' in r.body) && !/hash|salt|fails|tries"/.test(r.raw), J(r.body));
   s.eq('… and counts one', rec(E.faizan).fails, 1);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN });
   s.ok('a right PIN does NOT clear the count of wrong tries (finding 8: the lock cannot be stretched by sign-ins)', r.code === 200 && rec(E.faizan).fails === 1);
@@ -122,8 +124,10 @@ async function body(env, errs) {
   s.ok('the right PIN in between still works while the count is 4', (await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN })).code === 200 && rec(E.faizan).fails === 4);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
   s.ok('the 5th wrong try (counted across the right PIN) is still only wrong (lock rule: 6 wrong inside 15 minutes)', r.code === 401 && rec(E.faizan).lockedAt === null && rec(E.faizan).fails === 5);
+  s.eq('… with one try left', r.body.triesLeft, 1);
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: BAD });
   s.ok('the 6th wrong try inside 15 minutes locks for 15 minutes (423, code locked, `until` = now + 15 min)', r.code === 423 && r.body.code === 'locked' && rec(E.faizan).lockedAt !== null && rec(E.faizan).fails === 6 && typeof r.body.until === 'number' && rec(E.faizan).lockUntil === r.body.until && r.body.until - rec(E.faizan).lockedAt === 15 * 60 * 1000 && /15 minutes/.test(r.body.error));
+  s.ok('the locked answer carries `lockedUntil` (ms epoch, = until) and no triesLeft', typeof r.body.lockedUntil === 'number' && r.body.lockedUntil === r.body.until && !('triesLeft' in r.body), J(r.body));
   r = await P('packing', { action: 'verify', employeeId: E.faizan, pin: PIN });
   s.ok('a locked PIN refuses even the right PIN, no stamp, and counts nothing', r.code === 423 && !r.body.stamp && rec(E.faizan).fails === 6);
   s.eq('a checker cannot unlock', (await P('haris', { action: 'reset', employeeId: E.faizan })).code, 403);

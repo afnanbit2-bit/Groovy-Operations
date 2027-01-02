@@ -180,7 +180,7 @@ module.exports=async function(){
       a.R("session=Object.assign({},session,{u:'packing'})");go();await tick(10);
       s.eq('the login changed under the box: nothing is saved',[v.runs.length,a.box()],[0,0]);
     }
-    for(const [name,srv,re] of [['a timed lock: until when',{status:423,body:{code:'locked',until:1}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d at the latest\./],['locked',{status:423,body:{code:'locked'}},/locked after too many wrong tries\. Ask the QC manager/],['no PIN',{status:409,body:{code:'no_pin'}},/No PIN is set .* Ask the QC manager/],
+    for(const [name,srv,re] of [['a timed lock: until when',{status:423,body:{code:'locked',until:1}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d at the latest\./],['tries left',{status:401,body:{code:'wrong',triesLeft:3}},/Wrong PIN\. 3 tries left before it locks\./],['the last try',{status:401,body:{code:'wrong',triesLeft:1}},/Wrong PIN\. 1 try left before it locks\./],['a timed lock with its end time',{status:423,body:{code:'locked',until:Date.now()+600000,lockedUntil:Date.now()+600000}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d\. Someone else/],['locked',{status:423,body:{code:'locked'}},/locked after too many wrong tries\. Ask the QC manager/],['no PIN',{status:409,body:{code:'no_pin'}},/No PIN is set .* Ask the QC manager/],
       ['too many tries',{status:429,body:{}},/Wait a minute/],['network down','down',/No connection\..*type your PIN again/]]){
       const a=fresh({srv:srv});a.R('_qcsSetWho('+J(ids[0])+')');const v=a.saver();
       a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.key('Enter');await until(()=>re.test(a.text()),name);
