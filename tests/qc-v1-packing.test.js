@@ -50,7 +50,7 @@ function load(user,o){
   w.bookTransfer=async(k,x)=>{calls.push(['bookTransfer',k,x&&x.pin&&x.pin.stamp,{M:val('bc-in-M'),L:val('bc-in-L')}]);await answer();};
   w.packRecord=async(k,x)=>{calls.push(['packRecord',k,x&&x.pin&&x.pin.stamp,{M:val('pack-in-M'),L:val('pack-in-L')}]);await answer();};
   w.bstockAssign=async(k,z,x)=>{calls.push(['bstockAssign',k,z,x&&x.pin&&x.pin.stamp,val('bs-qty-'+k+'-'+z),val('bs-carton-'+k+'-'+z)]);await answer();const t=(o.say||[]).slice(-1)[0],no=t&&t[1];return no?{ok:false,code:/^Error: /.test(t[0])?'failed':'refused',error:t[0].replace(/^Error: /,'')}:{ok:true,itemId:'BSI-1',cartonId:'CTN-0001',size:z,qty:1};};   // and its result, as with the switch on
-  w.bstockTransferCarton=async id=>{const a=await ctx.window.poAsk('Mark this carton as transferred out? This closes it.');if(o.askMore)await ctx.window.poAsk('Something else?');calls.push(['bstockTransferCarton',id,a&&a.ok]);await answer();};
+  w.bstockTransferCarton=async(id,x)=>{calls.push(['bstockTransferCarton',id,x&&x.pin&&x.pin.stamp,x&&x.asked]);await answer();const t=(o.say||[]).slice(-1)[0];return{ok:true,cartonId:id,already:!!(t&&/already/.test(t[0]))};};   // and its result, as with the switch on (the screen asks "Transfer out?" itself and takes the PIN)
   w.bstockPrintCarton=async id=>{prints.push(['carton',id]);};w.printDocument=async d=>{prints.push(d);if(o.printFails)throw new Error('no paper');};
   w.poAsk=()=>{calls.push(['THE WRITER ASKED']);return Promise.resolve({ok:false});};
   const btns=t=>dom.all(dom.body,n=>n.tagName==='BUTTON'&&(n.getAttribute('aria-label')===t||n.textContent===t||n.textContent.indexOf(t+' ')===0));
@@ -136,9 +136,8 @@ module.exports=async function(){
     s.ok('told, and the sheet is closed',a.toasts.some(t=>t.m==='Boxed into CTN-0001.')&&!/Pieces into the carton/.test(a.text()));
     o.say=[['CTN-0001 transferred ✓']];a.calls.length=0;
     a.press('Transfer CTN-0001 out');s.eq('asks first',a.calls.length,0);a.press('Transfer out',a.btns('Transfer out').length-1);await a.pin();await a.idle();
-    s.eq('one yes is enough: the writer\'s own question is answered',a.calls,[['bstockTransferCarton','C1',true]]);
-    s.ok('the question is given back after',a.R('window.poAsk()')&&a.calls.length===2);
-    const q=load('packing',{askMore:true});q.go('pk-bstock');q.press('Transfer CTN-0001 out');q.press('Transfer out',q.btns('Transfer out').length-1);await q.pin();await q.idle();s.eq('any other question still reaches the person',q.calls.map(c=>c[0]),['THE WRITER ASKED','bstockTransferCarton']);
+    s.eq('the screen asked, took the PIN, and tells the writer both: one press, one PIN, the person\'s stamp',[a.posts.length,a.calls],[2,[['bstockTransferCarton','C1','stamp-2',true]]]);
+    s.ok('and the carton line no longer says the record shows the login',!/shows the login|cannot keep your name/.test(a.text()));
     s.ok('a transferred carton can be printed, not transferred',a.btns('Print the sheet of CTN-0000').length===1&&a.btns('Transfer CTN-0000 out').length===0);
     a.press('Print the sheet of CTN-0001');s.eq('print',a.prints,[['carton','C1']]);
     const b=load('packing',{say:[['CTN-0001 was already transferred out by Basit.']],srv:{'bstock_cartons/C1':{status:'transferred'}}});b.go('pk-bstock');b.press('Transfer CTN-0001 out');b.press('Transfer out',b.btns('Transfer out').length-1);await b.pin();await b.idle();

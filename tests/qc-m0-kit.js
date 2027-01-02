@@ -136,7 +136,7 @@ function makeDevice(S,user,label,opts){
       dev.el('bs-qty-'+fbKey+'-'+size,qty);dev.el('bs-carton-'+fbKey+'-'+size,carton||'__new__');
       return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
     },
-    async cartonOut(cartonId){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+')',{cartonId});},
+    async cartonOut(cartonId,o){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{cartonId});},   // o.pin: the PIN stamp (switch on)
     async legacyReceive(fbKey,sizes,o){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('pack-in-'+k,sizes[k]||''));
       return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});

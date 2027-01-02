@@ -1103,6 +1103,17 @@ function _bstockBoxedMap(live,freshItems){
   Object.keys(c).forEach(k=>{m[k]=Math.max(m[k]||0,Number(c[k])||0);});
   return m;
 }
+// QC flow v1 (switch on): a save that needs the PIN of the person and was called without one asks through the keypad the screen registered (qcv1SetKeypad); no keypad = one plain refusal
+// (code 'pin'). A manager's own login needs none. -> opts (with .pin when one was asked); throws a PIN refusal.
+async function _qcKeypadPin(opts,reason,noKeypad,notEntered){
+  if(opts.pin===undefined&&typeof qcv1PinNeeded==='function'&&qcv1PinNeeded(session.u)){
+    if(typeof qcv1KeypadReady!=='function'||!qcv1KeypadReady())throw _qcPinRefusal(noKeypad);
+    const g=await qcv1GetPin({reason:reason});
+    if(!g.ok)throw _qcPinRefusal(g.error||notEntered);
+    return Object.assign({},opts,{pin:g.pin});
+  }
+  return opts;
+}
 window.bstockAssign=async function(fbKey,size,opts){
   opts=opts||{};   // QC flow v1 (switch on): opts.pin = the PIN stamp of the person who boxes (qcv1GetPin); without the switch it is not read
   // QC flow v1 (switch ON only): the writer ANSWERS a result, {ok:true,itemId,cartonId,size,qty} | {ok:false,code,error}; the existing screen's call (two arguments, the numbers read from the page) is the same call.
@@ -1120,12 +1131,7 @@ window.bstockAssign=async function(fbKey,size,opts){
   const bkey='box:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   let idemKey=null;
   try{
-    if(byRes&&opts.pin===undefined&&typeof qcv1PinNeeded==='function'&&qcv1PinNeeded(session.u)){
-      if(typeof qcv1KeypadReady!=='function'||!qcv1KeypadReady())throw _qcPinRefusal('Boxing B-stock needs your PIN, and this screen has no PIN keypad yet. Nothing was boxed.');
-      const g=await qcv1GetPin({reason:'box B-stock'});
-      if(!g.ok)throw _qcPinRefusal(g.error||'The PIN was not entered. Nothing was boxed.');
-      opts=Object.assign({},opts,{pin:g.pin});
-    }
+    if(byRes)opts=await _qcKeypadPin(opts,'box B-stock','Boxing B-stock needs your PIN, and this screen has no PIN keypad yet. Nothing was boxed.','The PIN was not entered. Nothing was boxed.');
     const floor=cartonSel==='__new__'?await _ctnFloorNow():0;   // first, as before: a list that cannot be trusted refuses before anything is read or written
     const freshItems=await _bstockFreshItems('poId',po.id);
     if(freshItems===null)throw _qcRefusal('Could not check what is already boxed for '+po.id+'. Nothing was saved. Check your connection and try again.');
@@ -1204,45 +1210,57 @@ window.bstockAssign=async function(fbKey,size,opts){
 // QC M0: the carton and ALL its lines change in ONE commit (it used to be a carton write then a loop of line writes, so a failure
 // part-way left an open line inside a closed carton). The lines are listed from the server first (a transaction cannot query), each is
 // read again inside the transaction, and the carton's own itemCount must match: a line boxed in meanwhile makes it refuse.
-window.bstockTransferCarton=async function(cartonId){
-  if(_qcQaRefused())return;
-  if(_qcRoleRefused())return;
+window.bstockTransferCarton=async function(cartonId,opts){
+  opts=opts||{};   // QC flow v1 (switch ON only): opts.pin = the PIN stamp of the person who hands the carton over; opts.asked = the screen asked "Transfer out?" itself. With the switch on the writer ANSWERS a result
+                   // ({ok:true,cartonId,already?,n} | {ok:false,code,error}) and the carton keeps the PERSON (transferBy = "Basit (Packing Team)", transferEmp, transferLogin). Switch off: exactly as before (no PIN, no answer).
+  const byRes=typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  const RES=function(r){return byRes?r:undefined;};
+  if(_qcQaRefused())return RES({ok:false,code:'forbidden',error:'View only — the QA account cannot write.'});
+  if(_qcRoleRefused())return RES({ok:false,code:'forbidden',error:'Your account cannot record this. Packing and B-Stock are for the QC team and managers. Nothing was saved.'});
   const bkey='cartonout:'+cartonId;
-  if(_qcBusy[bkey])return;
-  if(_qcOfflineRefused())return;
+  if(_qcBusy[bkey])return RES({ok:false,code:'busy',error:'This save is already running.'});
+  if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
   _qcBusy[bkey]=true;
   try{
-    const ask=typeof poAsk==='function'?await poAsk('Mark this carton as transferred out? This closes it.',{ok:'Transfer out',no:'Cancel'}):confirm('Mark this carton as transferred out? This closes it.');
-    if(!ask)return;
+    if(byRes)opts=await _qcKeypadPin(opts,'transfer a carton out','Transferring a carton out needs your PIN, and this screen has no PIN keypad yet. Nothing was changed.','The PIN was not entered. Nothing was changed.');
+    if(!(byRes&&opts.asked===true)){
+      const ask=typeof poAsk==='function'?await poAsk('Mark this carton as transferred out? This closes it.',{ok:'Transfer out',no:'Cancel'}):confirm('Mark this carton as transferred out? This closes it.');
+      if(!ask)return RES({ok:false,code:'cancelled',error:'Cancelled. Nothing was changed.'});
+    }
     const lines=await _bstockFreshItems('cartonId',cartonId);
     if(lines===null)throw _qcRefusal('Could not read the lines of '+cartonId+'. Nothing was changed. Check your connection and try again.');
     if(lines.length>400)throw _qcRefusal(cartonId+' has more than 400 lines, too many to close in one step. Nothing was changed.');
-    const cRef=doc(db,'bstock_cartons',cartonId),now=Date.now(),iso=new Date(now).toISOString();
-    let already=null,done=null;
+    {const cr=byRes&&typeof qcv1ClockReady==='function'?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first
+    const cRef=doc(db,'bstock_cartons',cartonId),now=byRes?_qcNowMs():Date.now(),iso=new Date(now).toISOString();
+    let already=null,done=null,sg=null;
     await _qcTx(async tx=>{
       already=null;done=null;
       const cs=await tx.get(cRef);
       if(!cs||typeof cs.exists!=='function'||!cs.exists())throw _qcRefusal('Carton '+cartonId+' does not exist. Nothing was changed.');
       const c=cs.data()||{};
       if(c.status==='transferred'){already=c;return;}
+      sg=byRes&&typeof qcv1Who==='function'?qcv1Who(session.u,opts.pin,now):null;   // QC flow v1: the person who hands it over (a manager's own login needs no stamp)
+      if(sg&&sg.error)throw _qcPinRefusal(sg.error);
       const live=[];
       for(const it of lines){
         const is=await tx.get(doc(db,'bstock_items',it._id));
         if(is&&typeof is.exists==='function'&&is.exists()){const d=is.data()||{};if(!d.transferred)live.push(it._id);}
       }
       if(typeof c.itemCount==='number'&&c.itemCount!==lines.length)throw _qcRefusal(`${cartonId} changed while you were looking at it (${c.itemCount} lines now, you saw ${lines.length}). Reload and try again. Nothing was changed.`);
-      tx.update(cRef,{status:'transferred',transferredAt:iso,transferBy:session.name});
+      const who=sg&&sg.employeeId?sg.byName:session.name;
+      tx.update(cRef,Object.assign({status:'transferred',transferredAt:iso,transferBy:who},sg&&sg.employeeId?{transferEmp:sg.employeeId,transferLogin:session.u}:{}));
       live.forEach(id=>tx.update(doc(db,'bstock_items',id),{transferred:true,transferredAt:iso}));
-      done={n:live.length,ids:live};
+      done={n:live.length,ids:live,by:who};
     });
     if(already){showToast(`${cartonId} was already transferred out${already.transferBy?' by '+already.transferBy:''}.`);}
     else{
-      allBstockCartons.forEach(c=>{if(c._id===cartonId){c.status='transferred';c.transferredAt=iso;c.transferBy=session.name;}});
+      allBstockCartons.forEach(c=>{if(c._id===cartonId){c.status='transferred';c.transferredAt=iso;c.transferBy=done.by;if(sg&&sg.employeeId){c.transferEmp=sg.employeeId;c.transferLogin=session.u;}}});
       allBstockItems.forEach(it=>{if(it.cartonId===cartonId&&(done?done.ids:[]).indexOf(it._id)>-1){it.transferred=true;it.transferredAt=iso;}});
-      await logActivity('B-stock carton transferred',`${cartonId} — ${done?done.n:0} line(s) by ${session.name}`).catch(()=>{});
+      await logActivity('B-stock carton transferred',`${cartonId} — ${done?done.n:0} line(s) by ${done.by}`).catch(()=>{});
       showToast(`${cartonId} transferred ✓`);
     }
     const m=_qcdSlot('bstock');if(m)m.innerHTML=renderBstock();
-  }catch(e){_qcFailToast(e);}
+    return RES(Object.assign({ok:true,cartonId:cartonId},already?{already:true}:{n:done?done.n:0}));
+  }catch(e){_qcFailToast(e);return RES({ok:false,code:e&&e.qcPin?'pin':e&&e.qcRefuse?'refused':e&&e.code==='permission-denied'?'permission':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };

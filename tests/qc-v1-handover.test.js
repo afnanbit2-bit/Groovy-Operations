@@ -140,7 +140,7 @@ module.exports=async function(){
   r=await p.box(PO,'L',5,cid,{pin:BP()});
   s.ok('L 5 pieces boxed in the same carton',r.ok,r.msg);
   await p.refresh();
-  r=await p.cartonOut(cid);
+  r=await p.cartonOut(cid,{pin:BP()});
   s.ok('the carton goes out (transferred)',r.ok,r.msg);
   s.ok('carton status transferred, 2 items, 12 pieces',S.get('bstock_cartons/'+cid).status==='transferred'&&S.colKeys('bstock_items').map(k=>S.get(k)).reduce((n,x)=>n+x.qty,0)===12,J(S.get('bstock_cartons/'+cid)));
   await p.refresh();

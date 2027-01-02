@@ -2,13 +2,12 @@
    THE SAVES ARE TODAY'S WRITERS (js/production.js), called with what they read:
      bookTransfer(fbKey,{pin})      reads #bc-in-<size>                      -> STN + PDF. The stamp is kept for a new-style PO only.
      bstockAssign(fbKey,size,{pin}) reads #bs-qty-<fbKey>-<size>, #bs-carton-<fbKey>-<size>. A new-style PO is refused without the stamp; the line keeps the person.
-     bstockTransferCarton(id)       asks poAsk first, NO stamp: the record shows the login, and the screen says so.
+     bstockTransferCarton(id,{pin,asked}) the screen asks and takes the PIN; the carton keeps the person (transferBy "Basit (Packing Team)", transferEmp, transferLogin) and the writer answers a result.
      packRecord(fbKey,{pin})        reads #pack-in-<size>; older POs only.
    bstockAssign answers a result; the others answer with a toast and qcsEar (js/qc-v1-ui.js) turns it into {ok, ...}. The qcsCheck kinds below ask the server when the answer got lost.
    A booking of a new-style PO has its own id while the page lives (js/production.js _qcIdem), so a second press finds the first; after a reload only the question to the server does. Urdu: from the approved design, NOT checked by a reader of Urdu. */
 
 const QCS_PK_LATELY=8,QCS_PK_OLDER_STEP=10,QCS_PK_CARTON_STEP=12;
-const QCS_PK_NO_NAME='Your PIN is checked, but the transfer record cannot keep your name yet: it shows the login.';
 
 /* ── is that save on the server? (the kinds of qcsCheck) ─────────────── */
 // pieces per size as one text, whatever the order
@@ -224,11 +223,11 @@ function _qcsPkBoxDlg(po,z,n){
 function _qcsPkOutDlg(c,items,tot){
   const key='pk-out-'+c._id,b=qcsBtn('Transfer out',{big:true,disabled:!qcsCanSave()});
   const dlg=qcsDialog({title:'Transfer '+c.id+' out?',text:_qcsPkPcs(tot)+' inside. This closes the carton: nothing more can go in, and it cannot be opened again.',
-    body:[qcsTable([{k:'p',label:'PO'},{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'q',label:'Pieces',num:true}],items.map(function(i){return{p:i.poId||'',a:i.productCode||i.article||'',z:i.size||'',q:i.qty||0};})),qcsSaveRow(b,key),_qcsPinNeeded()?qcsEl('p','qcs-ro',QCS_PK_NO_NAME):null]});
+    body:[qcsTable([{k:'p',label:'PO'},{k:'a',label:'Article'},{k:'z',label:'Size'},{k:'q',label:'Pieces',num:true}],items.map(function(i){return{p:i.poId||'',a:i.productCode||i.article||'',z:i.size||'',q:i.qty||0};})),qcsSaveRow(b,key),]});
   b.addEventListener('click',function(){
     qcsSave({btn:b,key:key,label:'To transfer '+c.id+' out',
       check:{kind:'cartonout',id:c._id},
-      run:async function(){const x=await qcsEar(function(){return window.bstockTransferCarton(c._id);},{ok:/^\S+ (transferred ✓|was already transferred out.*)/,already:/already/,agreed:/^Mark this carton as transferred out\?/});return x.ok?{ok:true,already:x.already}:x;},
+      run:async function(pin){const x=await qcsMute(function(){return window.bstockTransferCarton(c._id,{pin:pin,asked:true});});return x&&x.ok?{ok:true,already:!!x.already}:x;},
       toast:function(x){return x.already?c.id+' was already transferred out.':c.id+' is transferred out.';},done:function(){dlg.close();}});
   });
 }

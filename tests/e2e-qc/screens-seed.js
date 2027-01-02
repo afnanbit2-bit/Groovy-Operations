@@ -85,7 +85,7 @@ async function buildSeed(nowMs) {
   await open(POS.stnA, { M: 36, L: 24 }, 1); await open(POS.stnB, { S: 24, M: 24, L: 12 }, 0.2); await open(POS.closed, { S: 12 }, 2);
   at(5); await p.refresh(); must(await p.box(POS.bstock, 'S', 6, '__new__', { pin: stamp('basit', 'packing') }), 'carton 1');
   const c1 = S.colKeys('bstock_cartons')[0].split('/')[1];
-  await p.refresh(); must(await p.cartonOut(c1), 'carton out');
+  await p.refresh(); must(await p.cartonOut(c1, { pin: stamp('basit', 'packing') }), 'carton out');
   at(3); await p.refresh(); must(await p.box(POS.bstock, 'M', 4, '__new__', { pin: stamp('basit', 'packing') }), 'carton 2');   // left unassigned: M 2, L 6, and what PO-1104 made
 
   add(POS.olderA, 30, { M: 60, L: 60 }, 'EX Hoodie Olive', 'EX098', { legacy: true }); add(POS.olderB, 34, { S: 40, M: 50 }, 'EX Polo White', 'EX097', { legacy: true });

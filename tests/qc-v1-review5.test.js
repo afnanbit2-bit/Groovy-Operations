@@ -119,5 +119,40 @@ module.exports=async function(){
       s.ok('no stamp on a station login: refused, nothing written',n.ok===false&&/PIN/.test(n.error),J(n));
     }
   }
+
+  s.section('4 the PERSON is saved by phQcReopen and bstockTransferCarton, not only the login');
+  {
+    const hist=(S,poId)=>S.colKeys('pos/'+poId+'/history').map(k=>S.get(k));
+    const bundlesOf=sz=>Object.keys(sz).map(k=>({id:'B'+k,size:k,qty:sz[k]}));
+    const closed=async()=>{const S=fresh();dropTickets(S);const m=await mk(S,'shahmeer'),a=await mk(S,'afnan');
+      await m.receive('PO-404',{S:40,M:40,L:40},{bundles:bundlesOf({S:40,M:40,L:40})});await a.refresh();const c=await a.close('PO-404',{});return{S,a,c};};
+    {   // phQcReopen is for the owners, whose login IS the person; the PIN roster has no owner and a stamp cannot be made on an owner login
+      const {S,a,c}=await closed();s.ok('(set-up: closed)',c.ok,J(c));
+      const rr=await a.app.run('phQcReopen("PO-404",'+J({expectedRev:a.view.rev['PO-404']||0,reason:'more pieces arrived'})+')');
+      const h=hist(S,'PO-404').filter(x=>x.type==='qc_reopened')[0];
+      s.ok('reopen: the history row names the owner (login and name), which is the person',rr.ok===true&&h&&h.by==='afnan'&&h.byName==='Afnan',J(h));
+      s.ok('and nobody can stamp a different person on an owner login (the roster refuses it)',(await a.app.run('qcfStampCheck('+J({employeeId:ROS.haris[0],name:'Haris',role:'qc_checker',station:'afnan'})+',{station:"afnan",now:'+CLOCK.t+',required:false})')).ok===false);
+      const m=await mk(S,'shahmeer'),r2=await m.app.run('phQcReopen("PO-404",'+J({expectedRev:1,reason:'more pieces arrived'})+')');
+      s.ok('the QC manager may not reopen',r2.ok===false&&r2.code==='forbidden',J(r2));
+    }
+    {   // the carton: transferred out by a person
+      const S=fresh();const po=S.get('pos/PO-404');po.qcDispositions=[{kind:'bstock',size:'S',qty:10,id:'x1',at:1,by:'x'}];S.put('pos/PO-404',po);
+      const p=await mk(S,'packing');
+      p.el('bs-qty-PO-404-S',5);p.el('bs-carton-PO-404-S','__new__');
+      const b=await p.app.run('window.bstockAssign("PO-404","S",'+J({pin:stampFor('basit','packing')})+')');
+      s.ok('(set-up: a carton with 5 pieces)',b.ok,J(b));
+      const x=await p.app.run('window.bstockTransferCarton('+J(b.cartonId)+','+J({pin:stampFor('basit','packing')})+')');
+      s.ok('transfer out with a stamp answers a result',x&&x.ok===true,J(x));
+      const c=S.get('bstock_cartons/'+b.cartonId);
+      s.ok('the carton keeps the person and the login',c.status==='transferred'&&/Basit/.test(c.transferBy)&&c.transferEmp===ROS.basit[0]&&c.transferLogin==='packing',J(c));
+      const y=await p.app.run('window.bstockTransferCarton('+J(b.cartonId)+','+J({pin:stampFor('basit','packing')})+')');
+      s.ok('a second press: already transferred, nothing changes',y&&y.ok===true&&y.already===true,J(y));
+      // no stamp on a station login: refused
+      p.el('bs-qty-PO-404-S',5);p.el('bs-carton-PO-404-S','__new__');
+      const b2=await p.app.run('window.bstockAssign("PO-404","S",'+J({pin:stampFor('basit','packing')})+')');
+      const z=await p.app.run('window.bstockTransferCarton('+J(b2.cartonId)+')');
+      s.ok('no stamp on the Packing Team login: refused with the PIN sentence, carton still open',z&&z.ok===false&&z.code==='pin'&&S.get('bstock_cartons/'+b2.cartonId).status!=='transferred',J(z));
+    }
+  }
   return s;
 };

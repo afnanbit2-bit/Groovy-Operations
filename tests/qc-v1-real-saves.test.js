@@ -40,9 +40,9 @@ module.exports=async function(){
     await P.go('pk-bstock');P.R("__rt=runTransaction;runTransaction=async function(d,f){await __rt(d,f);runTransaction=async function(){throw Object.assign(new Error('net'),{code:'unavailable'});};throw Object.assign(new Error('net'),{code:'unavailable'});}");
     await box('1',a.cartonId);P.R('runTransaction=__rt');eq('a lost answer of a box: found, one line more',[rows(S,'bstock_items').length,P.toasts().some(x=>/It was boxed already, into/.test(x))],[n+3,true]);
 
-    await P.go('pk-bstock');P.press('Transfer '+a.cartonId+' out');s.ok('transfer out: says the login is shown',/transfer record cannot keep your name yet/.test(P.text()));P.last(/^Transfer out/);await P.pin('Basit');
+    await P.go('pk-bstock');P.press('Transfer '+a.cartonId+' out');s.ok('transfer out: no word that the login is shown instead of the person',!/cannot keep your name/.test(P.text()));P.last(/^Transfer out/);await P.pin('Basit');
     const c=S.get('bstock_cartons/'+a.cartonId);s.ok('transfer out: the carton and its lines',c.status==='transferred'&&rows(S,'bstock_items').filter(x=>x.cartonId===a.cartonId).every(x=>x.transferred),P.say());
-    eq('and that is so: the record has the login',c.transferBy,'Packing Team');
+    s.ok('and the record has the person and the login',/Basit/.test(c.transferBy)&&c.transferEmp===basit&&c.transferLogin==='packing',J(c));
   }
   {
     const S=fresh(),P=await on(S,'qcteam'),had=po(S,POS.olderA).packingReceipts.length;
