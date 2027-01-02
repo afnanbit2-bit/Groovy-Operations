@@ -491,11 +491,22 @@ function _qcsckBundleForm(id,d,x,back){
 }
 qcsRegister({id:'ck-bundle',render:_qcsckBundle,draft:true});
 
-// this person, this size, made since the press, the same pieces in every bucket, and not taken back
+// Was THIS press saved? The press id (made and kept in the tab's storage before the write, see _qcsckSortSave) names its rows: QCD-<now>-<rnd>, and the next size of the same press has the
+// next rnd (_qcSortRnd in js/production.js). Person + size + pieces + time is NOT used: another tab, or another person on a login without a PIN, could have saved the same numbers, and
+// taking that for this press would drop this one. A press with no stored id (a marker made before this rule) is not guessed: the person is shown their own sorts of that size and decides.
 qcsCheck('sort',async function(d){
-  const by={},po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[];
-  rows.forEach(function(r){const m=/^QCD-(\d{13})-/.exec(String(r&&r.dispId));if(m&&(d.op?r.dispId==='QCD-'+d.op.now+'-'+d.op.rnd:Number(m[1])>=d.since-2000)&&r.size===d.size&&(r.emp||'')===d.emp&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;}))(by[r.dispId]=by[r.dispId]||{})[r.kind]=r.qty;});
-  return{saved:Object.keys(by).some(function(k){return QC_BUCKETS.every(function(b){return(by[k][b.key]||0)===(d.buckets[b.key]||0);});})};
+  const po=await qcsFresh('pos',d.po),rows=po&&po.qcDispositions||[],want=d.sizes||(d.size?{[d.size]:{buckets:d.buckets}}:{}),zs=Object.keys(want).sort();
+  const liveRow=function(r){return r&&!r.voidOf&&!rows.some(function(v){return v&&v.voidOf===r.dispId;});};
+  if(d.op&&/^\d{13}$/.test(String(d.op.now))&&/^[A-Za-z0-9]{4}$/.test(String(d.op.rnd))){
+    return{saved:zs.length>0&&zs.every(function(z,i){
+      const id='QCD-'+d.op.now+'-'+_qcSortRnd(String(d.op.rnd),i),by={};
+      rows.forEach(function(r){if(r&&r.dispId===id&&r.size===z&&liveRow(r))by[r.kind]=r.qty;});
+      return Object.keys(by).length>0&&QC_BUCKETS.every(function(b){return(by[b.key]||0)===((want[z].buckets||{})[b.key]||0);});
+    })};
+  }
+  const mine=rows.filter(function(r){return r&&/^QCD-\d{13}-/.test(String(r.dispId))&&zs.indexOf(r.size)>-1&&(r.emp||'')===d.emp&&liveRow(r);}).slice(-6);
+  const list=mine.map(function(r){return'size '+r.size+', '+r.qty+' '+r.kind+(r.at||r.ts?' at '+_qcdStamp(r.at||Date.parse(r.ts)):'');}).join('; ');
+  return{saved:false,text:'This save has no number, so it cannot be looked up. Your sorts of size '+zs.join(', ')+' on file: '+(list||'none')+'. If your sort is among them, do not save it again. If it is not, press the save button again.'};
 });
 
 /* ── ck-sort ─────────────────────────────────────────────────────────── */
@@ -517,6 +528,7 @@ function _qcsckSort(host,arg){
   host.appendChild(head);
   if(!sizes.length)head.appendChild(qcsEmpty('Every counted piece is sorted','Count more bundles, or go on with the rework.'));
   sizes.forEach(function(z){host.appendChild(_qcsckSortSize(arg,z,pend[z]));});
+  if(sizes.length>1)host.appendChild(_qcsckSortAll(arg,sizes,pend));
   const more=all.rows.filter(function(r){return r.id!==arg&&_qcsckSum(qcPendingBySize(r.po))>0;}),l=[];
   if(!sizes.length&&rw)l.push(qcsBtn('Rework: '+_qcsckPcs(rw),{ur:'دوبارہ کام',big:true,on:function(){qcsGo('ck-rework',arg);}}));
   const row=all.get(arg);
@@ -580,12 +592,37 @@ function _qcsckSortSize(id,z,pend){
   const b=qcsBtn('Save sort · size '+z,{ur:'محفوظ کریں',big:true,on:function(){
     const r=_qcsckSortRead(D,pend);
     if(r.error){_qcsckSay(b,key,r.error+' Nothing was saved.');return;}
+    const op=qcsOp(D,{b:r.buckets,f:r.fault}),press={now:op.now,rnd:op.rand};   // the id of this press, new when the numbers change; it goes into the marker BEFORE the write (check.op)
     qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(r.total)+' of size '+z+' on '+id,
-      check:{kind:'sort',po:id,size:z,buckets:r.buckets,idem:'disp:'+id+':'+z+':'+JSON.stringify(QC_BUCKETS.filter(function(q){return r.buckets[q.key]>0;}).map(function(q){return{kind:q.key,qty:r.buckets[q.key]};}))},
-      run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin});});},
+      check:{kind:'sort',po:id,size:z,buckets:r.buckets,op:press},
+      run:function(pin){return qcsMute(function(){return window.qcRecord(id,{size:z,buckets:r.buckets,fault:r.fault,pin:pin,press:press});});},
       done:function(){_qcsckDone(key);},toast:function(x){return x.already?'Size '+z+' was sorted already: '+_qcsckPcs(r.total)+'. Nothing was added twice.':'Size '+z+' sorted: '+_qcsckPcs(r.total)+'.';}});
   }});
   return qcsEl('div','qcs-card',[D.was?qcsAlert('warn','Choose again: '+pend+' wait now, not '+D.was,'The pieces of this size changed while you were choosing, so the choices are cleared.'):null,box,pend>1?qcsAct(qcsBtn('Some pieces go another way',{kind:'outline',icon:'plus',label:'Some pieces of size '+z+' go another way',on:function(){D.g.push({n:'',to:'',kind:'',fault:null});paint();}})):null,sum,qcsSaveRow(b,key)]);
+}
+// ALL SIZES AT ONCE: every size that has a choice above is saved by ONE call of qcRecord: one PIN, one press id, one transaction (every size or none). A size with no choice stays for later.
+function _qcsckSortAll(id,sizes,pend){
+  const key='sortall:'+id,DA=qcsDraft(key,function(){return{};});
+  const b=qcsBtn('Save all sizes',{ur:'سب سائز محفوظ کریں',big:true,kind:'secondary',on:function(){
+    const pick={},n={};let total=0,err='';
+    sizes.forEach(function(z){
+      const D=qcsDraft('sort:'+id+':'+z,function(){return{g:[{n:'',to:'',kind:'',fault:null}],pend:pend[z]};});
+      if(D.g.length===1&&!D.g[0].to)return;   // no choice on this size: it waits
+      const r=_qcsckSortRead(D,pend[z]);
+      if(r.error){err=err||'Size '+z+': '+r.error;return;}
+      pick[z]={buckets:r.buckets,fault:r.fault};n[z]=r.total;total+=r.total;
+    });
+    if(err){_qcsckSay(b,key,err+' Nothing was saved.');return;}
+    const zs=Object.keys(pick);
+    if(!zs.length){_qcsckSay(b,key,'Choose Passed, Rework or B-stock for at least one size first. Nothing was saved.');return;}
+    const op=qcsOp(DA,pick),press={now:op.now,rnd:op.rand};   // one id for the whole press, kept in the tab's storage before the write
+    qcsSave({btn:b,key:key,label:'To sort '+_qcsckPcs(total)+' of '+zs.length+' size'+(zs.length>1?'s':'')+' on '+id,
+      check:{kind:'sort',po:id,sizes:pick,op:press},
+      run:function(pin){return qcsMute(function(){return window.qcRecord(id,{sizes:pick,pin:pin,press:press});});},
+      done:function(){zs.forEach(function(z){_qcsckDone('sort:'+id+':'+z);});_qcsckDone(key);},
+      toast:function(x){const l=zs.slice().sort().join(', ');return x.already?'Sizes '+l+' were sorted already: '+_qcsckPcs(total)+'. Nothing was added twice.':(zs.length>1?'Sizes ':'Size ')+l+' sorted: '+_qcsckPcs(total)+'.';}});
+  }});
+  return qcsEl('div','qcs-card',[qcsEl('p','qcs-ro','One PIN for every size that has a choice above. If one size is refused, none of them is saved. A size with no choice waits.'),qcsSaveRow(b,key)]);
 }
 qcsRegister({id:'ck-sort',render:_qcsckSort,draft:true});
 

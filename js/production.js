@@ -696,64 +696,105 @@ window.qcCalcRemain=function(pending){
   if(el){el.textContent=rem;el.style.color=rem<0?'#dc2626':rem===0?'#16a34a':'#b45309';}
   if(btn){btn.disabled=(sum<=0||rem<0);btn.style.opacity=(sum<=0||rem<0)?'.5':'1';}
 };
+// The random part of the id of the i-th size of ONE sort press: the press id's own for the first size, then the last character moved on (the first character, a digit, stays).
+function _qcSortRnd(rnd,i){if(!i)return rnd;const a='0123456789abcdefghijklmnopqrstuvwxyz';return rnd.slice(0,3)+a.charAt((a.indexOf(rnd.charAt(3))+i)%36);}
 window.qcRecord=async function(fbKey,opts){
   opts=opts||{};   // QC flow v1 (switch off: nothing here is read): opts.pin = {employeeId, stamp} from netlify/functions/qc-pin.js; the screen passes it once it asks for the PIN
-  // QC flow v1 (switch on): a screen that is not the old form passes its numbers as ARGUMENTS, opts.size and opts.buckets {passed,rafu,washing,alteration,bstock}, and gets a RESULT back
-  // ({ok:true,dispId,entryId,total,already?} | {ok:false,code,error}); the old form (switch off, or no opts.buckets) reads the size and the fields from the page and answers nothing, exactly as before.
-  const byArgs=opts.buckets!==undefined&&opts.buckets!==null&&typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
+  // QC flow v1 (switch on): a screen that is not the old form passes its numbers as ARGUMENTS and gets a RESULT back ({ok:true,dispId,entryId,total,already?,sizes,press} | {ok:false,code,error}); the old form
+  // (switch off, or neither opts.buckets nor opts.sizes) reads the size and the fields from the page and answers nothing, exactly as before.
+  //   one size:   opts.size, opts.buckets {passed,rafu,washing,alteration,bstock}, opts.fault
+  //   ALL SIZES AT ONCE: opts.sizes = {S:{buckets,fault}, M:{...}} (or a list [{size,buckets,fault}]): ONE PIN stamp, ONE press id, ONE transaction: every size is saved or none is.
+  //   opts.press = {now, rnd} (13 digits, 4 letters or digits): the id of the press, made and KEPT by the screen before it saves, so a reload or a lost answer finds the same save (without it the writer makes one).
+  const hasArgs=(opts.buckets!==undefined&&opts.buckets!==null)||(opts.sizes!==undefined&&opts.sizes!==null);
+  const byArgs=hasArgs&&typeof qcv1On==='function'&&typeof session!=='undefined'&&!!session&&qcv1On(session.u);
   const RES=function(r){return byArgs?r:undefined;};
   if(!_qcCanRecord()){showToast('View only — your account cannot record QC.',true);return RES({ok:false,code:'forbidden',error:'View only — your account cannot record QC.'});}
   {const cr=typeof qcv1ClockReady==='function'&&typeof session!=='undefined'&&session?qcv1ClockReady(session.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read first (js/qc-v1-write.js)
   const po=(typeof allPOs!=='undefined'?allPOs:[]).find(p=>p.fbKey===fbKey);
   if(!po){showToast('PO not found.',true);return RES({ok:false,code:'missing',error:'PO not found.'});}
-  const size=byArgs&&typeof opts.size==='string'&&opts.size?opts.size:_qcSize;if(!size){showToast('Pick a size.',true);return RES({ok:false,code:'invalid',error:'Pick a size.'});}
-  const entries=[];let sum=0;
-  QC_BUCKETS.forEach(b=>{const q=byArgs?(parseInt(opts.buckets[b.key])||0):(parseInt(document.getElementById('qc-in-'+b.key)?.value)||0);if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
-  if(!sum){showToast('Enter at least one quantity.',true);return RES({ok:false,code:'invalid',error:'Enter at least one quantity.'});}
-  const fv=typeof qcv1SortFault==='function'?qcv1SortFault(po,session.u,entries,opts.fault):null;   // QC flow v1 (switch off or an older PO = null): a bucket that is not plain QC Passed needs a fault type
-  if(fv&&fv.error){showToast(fv.error,true);return RES({ok:false,code:'invalid',error:fv.error});}
+  const fail=function(code,msg){showToast(msg,true);return RES({ok:false,code:code,error:msg});};
+  // the sizes of this press: [{size, entries:[{kind,qty}], sum, fault, fv}]
+  const multi=byArgs&&opts.sizes!==undefined&&opts.sizes!==null;
+  let src;
+  if(multi){
+    src=Array.isArray(opts.sizes)?opts.sizes.slice():(typeof opts.sizes==='object'?Object.keys(opts.sizes).map(z=>Object.assign({},opts.sizes[z],{size:z})):[]);
+    if(!src.length)return fail('invalid','Choose at least one size to save.');
+  }else src=[{size:byArgs&&typeof opts.size==='string'&&opts.size?opts.size:_qcSize,buckets:byArgs?opts.buckets:null,fault:opts.fault}];
+  const list=[];
+  for(const x of src){
+    const size=x&&typeof x.size==='string'&&x.size?x.size:'';
+    if(!size)return fail('invalid','Pick a size.');
+    if(list.some(y=>y.size===size))return fail('invalid','Size '+size+' is in the list twice.');
+    const entries=[];let sum=0;
+    QC_BUCKETS.forEach(b=>{const q=byArgs?(parseInt(x.buckets&&x.buckets[b.key])||0):(parseInt(document.getElementById('qc-in-'+b.key)?.value)||0);if(q>0){entries.push({kind:b.key,qty:q});sum+=q;}});
+    if(!sum)return fail('invalid',multi?'Size '+size+': enter at least one quantity.':'Enter at least one quantity.');
+    const fv=typeof qcv1SortFault==='function'?qcv1SortFault(po,session.u,entries,x.fault):null;   // QC flow v1 (switch off or an older PO = null): a bucket that is not plain QC Passed needs a fault type
+    if(fv&&fv.error)return fail('invalid',(multi?'Size '+size+': ':'')+fv.error);
+    list.push({size:size,entries:entries,sum:sum,fv:fv});
+  }
+  if(multi)list.sort((a,b)=>a.size<b.size?-1:a.size>b.size?1:0);   // the order fixes which id each size gets
+  const total=list.reduce((a,x)=>a+x.sum,0),sizesKey=list.map(x=>x.size).join('+');
   if(_qcOfflineRefused())return RES({ok:false,code:'offline',error:'No connection. Nothing was saved.'});
-  const bkey='disp:'+fbKey+':'+size;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
+  const bkey='disp:'+fbKey+':'+sizesKey;if(!_qcBusyStart(bkey))return RES({ok:false,code:'busy',error:'This save is already running.'});
   const btn=document.getElementById('qc-record-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
-  const idemKey='disp:'+fbKey+':'+size+':'+JSON.stringify(entries);
+  const idemKey='disp:'+fbKey+':'+(multi?'*:'+JSON.stringify(list.map(x=>[x.size,x.entries])):list[0].size+':'+JSON.stringify(list[0].entries));
   try{
     // QC M0: the live PO is read INSIDE the transaction and the pieces still waiting for QC are counted from it. Two people saving
     // on one PO both succeed (each appends to what is there NOW); a real over-count is refused with the live figure.
     const poRef=doc(db,'pos',fbKey),now=_qcNowMs(),ts=new Date(now).toISOString();
-    const idem=_qcIdemTake(idemKey),idNow=idem.now,rnd=idem.rnd,dispId='QCD-'+idNow+'-'+rnd;   // the ids of this press (the same after an error that may have saved); `now` above stays the time of this attempt (unconditional: switch off and old POs too)
-    // QC M3: a flow:2 PO also gets ONE entry document (js/qc-write.js) in this same transaction; its id is fixed here, so a retry finds it
-    const entryId=typeof qcwEntryId==='function'?qcwEntryId(fbKey,'disp',idNow,rnd):null;
+    const pr=byArgs&&opts.press&&/^\d{13}$/.test(String(opts.press.now))&&/^[A-Za-z0-9]{4}$/.test(String(opts.press.rnd))?{now:Number(opts.press.now),rnd:String(opts.press.rnd)}:null;
+    const idem=pr||_qcIdemTake(idemKey),idNow=idem.now,rnd=idem.rnd;   // the ids of this press (the same after an error that may have saved); `now` above stays the time of this attempt (unconditional: switch off and old POs too)
+    list.forEach((x,i)=>{x.dispId='QCD-'+idNow+'-'+_qcSortRnd(rnd,i);x.entryId=typeof qcwEntryId==='function'?qcwEntryId(fbKey,'disp',idNow,_qcSortRnd(rnd,i)):null;});   // QC M3: a flow:2 PO also gets ONE entry document per size (js/qc-write.js) in this same transaction; the ids are fixed here, so a retry finds them
     let merged=null,already=false,entryCount=null;
     await _qcTx(async tx=>{
       merged=null;already=false;entryCount=null;
       const live=await _qcLivePo(tx,poRef,po.id);
-      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(live,session.u,opts.pin,now):null;   // QC flow v1: the sort is stamped with the person who did it
+      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(live,session.u,opts.pin,now):null;   // QC flow v1: the sort is stamped with the person who did it (ONE stamp for every size)
       if(sg&&sg.error)throw _qcRefusal(sg.error);
-      const eref=entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',entryId):null;
-      if(eref){const ex=await tx.get(eref);if(ex&&typeof ex.exists==='function'&&ex.exists()){already=true;return;}}
-      if((Array.isArray(live.qcDispositions)?live.qcDispositions:[]).some(e=>e&&e.dispId===dispId)){already=true;return;}   // this press is already on the PO
-      const pend=qcPendingBySize(live)[size]||0;
-      if(sum>pend)throw _qcRefusal(`Only ${pend} pcs of size ${size} are waiting for QC now (you entered ${sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
+      const have=Array.isArray(live.qcDispositions)?live.qcDispositions:[];
+      let found=0;
+      for(const x of list){
+        x.eref=x.entryId&&qcwLogs(live,session.u)?doc(db,'po_qc_entries',x.entryId):null;
+        let there=false;
+        if(x.eref){const ex=await tx.get(x.eref);if(ex&&typeof ex.exists==='function'&&ex.exists())there=true;}
+        if(have.some(e=>e&&e.dispId===x.dispId))there=true;   // this press is already on the PO
+        if(there)found++;
+      }
+      if(found===list.length){already=true;return;}
+      if(found)throw _qcRefusal('Part of this save is on the PO already, and part is not. Nothing was changed. Ask the QC manager to look at '+po.id+'.');
+      const pend=qcPendingBySize(live);
+      for(const x of list)if(x.sum>(pend[x.size]||0))throw _qcRefusal(`Only ${pend[x.size]||0} pcs of size ${x.size} are waiting for QC now (you entered ${x.sum}).${_qcLastBy(live.qcDispositions)} Your numbers are kept: change them and save again.`);
       const stamp=_qcRowStamp(live,now);
-      const newEntries=entries.map(e=>Object.assign({id:dispId+'-'+e.kind,dispId,size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},fv&&fv.faults[e.kind]?{fault:fv.faults[e.kind]}:{},fv&&fv.texts&&fv.texts[e.kind]?{faultText:fv.texts[e.kind]}:{}));
-      merged=(Array.isArray(live.qcDispositions)?live.qcDispositions:[]).concat(newEntries);
+      merged=have.slice();
+      list.forEach(x=>{
+        const fv=x.fv;
+        merged=merged.concat(x.entries.map(e=>Object.assign({id:x.dispId+'-'+e.kind,dispId:x.dispId,size:x.size,kind:e.kind,qty:e.qty,ts,by:sg&&sg.byName?sg.byName:session.name},stamp,sg?qcv1RowExtra(sg):{},fv&&fv.faults[e.kind]?{fault:fv.faults[e.kind]}:{},fv&&fv.texts&&fv.texts[e.kind]?{faultText:fv.texts[e.kind]}:{})));
+      });
       const patch={qcDispositions:merged};
-      if(eref){
-        const buckets={};entries.forEach(e=>{buckets[e.kind]=e.qty;});
-        const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:entryId,size,buckets,total:sum,note:fv&&fv.summary?_qcv1Note(fv.summary,sg&&sg.tag?sg.tag:''):(sg&&sg.tag?sg.tag:undefined),fault:fv&&fv.single?fv.single:undefined});
-        if(eb.error)throw _qcRefusal(eb.error);
+      if(list.some(x=>x.eref)){
+        // the rules bind EVERY entry of a commit to the same qcEntryCount + 1 (getAfter == get + 1), so N entries in one transaction need the count to rise by ONE, not N
         entryCount=qcwNextCount(live);patch.qcEntryCount=entryCount;
-        tx.set(eref,eb.data);
+        list.forEach(x=>{
+          if(!x.eref)return;
+          const buckets={};x.entries.forEach(e=>{buckets[e.kind]=e.qty;});
+          const fv=x.fv;
+          const eb=qcwBuild(fbKey,live,{u:session.u,name:sg&&sg.byName?sg.byName:session.name,now},{type:'disp',id:x.entryId,size:x.size,buckets,total:x.sum,note:fv&&fv.summary?_qcv1Note(fv.summary,sg&&sg.tag?sg.tag:''):(sg&&sg.tag?sg.tag:undefined),fault:fv&&fv.single?fv.single:undefined});
+          if(eb.error)throw _qcRefusal(eb.error);
+          x.eb=eb;
+        });
+        list.forEach(x=>{if(x.eref)tx.set(x.eref,x.eb.data);});
       }
       tx.update(poRef,patch);
     });
     _qcIdemDone(idemKey);
-    if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return RES({ok:true,already:true,dispId:dispId,entryId:entryId,total:sum});}
+    const sizes={};list.forEach(x=>{sizes[x.size]={dispId:x.dispId,entryId:x.entryId,total:x.sum};});
+    const ans=Object.assign({ok:true,dispId:list[0].dispId,entryId:list[0].entryId,total:total,press:{now:idNow,rnd:rnd}},multi?{sizes:sizes}:{});
+    if(already){showToast('Already saved: this disposition was recorded.');{const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}return RES(Object.assign({already:true},ans));}
     _qcPatchPo(fbKey,entryCount===null?{qcDispositions:merged}:{qcDispositions:merged,qcEntryCount:entryCount});
-    await logActivity('QC disposition',`${po.id} ${size} — ${entries.map(e=>e.kind+'×'+e.qty).join(', ')} by ${session.name}`).catch(()=>{});
-    showToast(`Disposition recorded ✓ — ${sum} pcs`);
+    await logActivity('QC disposition',list.map(x=>`${po.id} ${x.size} — ${x.entries.map(e=>e.kind+'×'+e.qty).join(', ')}`).join('; ')+` by ${session.name}`).catch(()=>{});
+    showToast(`Disposition recorded ✓ — ${total} pcs`);
     {const m=_qcdSlot('qc-disposition');if(m)m.innerHTML=renderQCDisposition();}
-    return RES({ok:true,dispId:dispId,entryId:entryId,total:sum});
+    return RES(ans);
   }catch(e){if(e&&e.qcRefuse)_qcIdemDone(idemKey);_qcFailToast(e);if(btn){btn.disabled=false;btn.textContent='Record disposition ✓';}return RES({ok:false,code:e&&e.qcRefuse?'refused':'failed',error:String(e&&e.message||e)});}
   finally{_qcBusyEnd(bkey);}
 };

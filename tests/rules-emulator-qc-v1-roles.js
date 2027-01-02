@@ -115,6 +115,15 @@ const B = (id, size, qty) => ({ id, size, qty });
     await must(await lot(q, [B('521', 'S', 20)], stamp('haris', 'qcteam')), 'setup lot'); tick(); await q.refresh();
     c.begin(); const r = await must(await sortS(q, { passed: 12, rafu: 8 }, 'stitching', stamp('haris', 'qcteam')), 'qcteam sort'); const rec = c.end();
     report('Q3', 'qcteam', 'sort with a fault type (12 passed, 8 rework, stitching)', [A, A, R], await replay('qcteam', rec), J(r).slice(0, 60)); }
+  // review 5: ALL SIZES AT ONCE: two entry documents and ONE qcEntryCount + 1 in one commit (each entry rule reads getAfter(pos).qcEntryCount == get(pos).qcEntryCount + 1)
+  { const c = newCase(), q = c.dev('qcteam'); await q.refresh();
+    await must(await lot(q, [B('521', 'S', 20), B('523', 'M', 20)], stamp('haris', 'qcteam')), 'setup lot'); tick(); await q.refresh();
+    c.begin(); const r = await must(await q.app.run('window.qcRecord(' + J(PO) + ',' + J({ sizes: { S: { buckets: { passed: 12, rafu: 8 }, fault: 'stitching' }, M: { buckets: { passed: 20 } } }, pin: stamp('haris', 'qcteam') }) + ')'), 'qcteam sort all sizes'); const rec = c.end();
+    const nE = rec.groups.filter(w => /po_qc_entries/.test(w.path)).length;
+    if (nE !== 2) throw new Error('SETUP: expected 2 entry documents in the press, got ' + nE);
+    report('Q3b', 'qcteam', 'sort ALL sizes in one commit (2 entries, qcEntryCount + 1)', [A, A, R], await replay('qcteam', rec), J(r).slice(0, 60));
+    const bad = clone(rec); bad.groups.forEach(w => { if (w.path === 'pos/' + PO && w.data && typeof w.data.qcEntryCount === 'number') w.data.qcEntryCount += 1; });
+    report('Q3c', 'qcteam', 'the same press with qcEntryCount + 2 (one per entry): the rule needs +1', [R, R, R], await replay('qcteam', bad), ''); }
   let reworkRec;
   { const c = newCase(), q = c.dev('qcteam'); await q.refresh();
     await must(await lot(q, [B('521', 'S', 20)], stamp('haris', 'qcteam')), 'setup lot'); tick(); await q.refresh();
