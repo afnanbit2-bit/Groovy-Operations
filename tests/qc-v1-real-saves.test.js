@@ -135,7 +135,7 @@ module.exports=async function(){
     // by size: one bundle above its ticket
     const t2=rows(S,'bundles').filter(x=>x.poId===H&&x.size===t.size&&x.bundleNumber!==t.bundleNumber&&!lots().some(y=>y.status==='live'&&y.bundles.some(z=>z.id===String(x.bundleNumber))))[0];
     await P.go('ck-recv',H);P.pick(P.id('qcsck-sz-size'),t2.size);P.type('qcsck-sz-n',t2.units+1);P.type('qcsck-sz-nos',String(t2.bundleNumber));P.press('Save lot by size');s.ok('by size too: a reason first',/the ticket says/.test(P.say())&&/Write why/.test(P.say()),P.say());
-    P.type('qcsck-sz-xwhy','one more in the bag');P.press('Save lot by size');await until(P.box,'the box');if(P.btns('Not you?').length&&!/Shahmeer/.test(P.dom.byClass(P.dom.body,'qcs-pinwho')[0].textContent))P.last('Not you?');await P.pin('Shahmeer');
+    P.type('qcsck-sz-xwhy','one more in the bag');P.press('Save lot by size');await until(P.box,'the box');if(P.dom.byClass(P.dom.body,'qcs-pinwho').length&&P.btns('Not you?').length&&!/Shahmeer/.test(P.dom.byClass(P.dom.body,'qcs-pinwho')[0].textContent))P.last('Not you?');await P.pin('Shahmeer');
     s.ok('by size: saved with the reason',lots().some(x=>x.status==='live'&&x.bundles[0].id===String(t2.bundleNumber)&&x.bundles[0].qty===t2.units+1&&x.bundles[0].xs===1),P.say());
 
     // on the station, a lot of another login: only the QC manager's PIN

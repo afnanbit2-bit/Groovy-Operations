@@ -626,6 +626,7 @@ function _qcsPinPaint(){
   const me=D.emp?qcfPerson(D.emp):null;
   if(!me){
     D.body.appendChild(qcsEl('p','qcs-lbl','Who is saving?'));
+    if(D.msg){const m=qcsEl('div','qcs-err qcs-pinmsg',D.msg);m.setAttribute('role','alert');D.body.appendChild(m);}   // a refusal (wrong PIN...) is read here, on the names
     const ps=qcsPeople();
     const bs=ps.map(function(p){return qcsBtn(p.name,{kind:'outline',big:true,on:function(){D.emp=p.employeeId;D.n='';D.msg='';D.bad=false;_qcsPinPaint();}});});
     D.body.appendChild(qcsEl('div','qcs-names',bs));
@@ -673,8 +674,10 @@ function _qcsPinSend(){
 function _qcsPinSay(r){
   const D=_qcsPin;if(!D)return;
   const boss=(qcfPerson(D.emp)||{}).role==='qc_manager';   // nobody resets their own PIN
-  const next={wrong:typeof r.triesLeft==='number'?' A right PIN in between does not give a try back.':' '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between.',locked:_qcsPinUntil(r)+' Someone else can save: press "Not you?".',no_pin:' Someone else can save: press "Not you?".',network:' Check the network, then type your PIN again.'}[r.code]||'';
+  const next={wrong:typeof r.triesLeft==='number'?' A right PIN in between does not give a try back.':' '+QCF_POLICY_DEFAULTS.pinLockAfter+' wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between.',locked:_qcsPinUntil(r)+' Someone else can save: choose their name.',no_pin:' Someone else can save: choose their name.',network:' Check the network, then type your PIN again.'}[r.code]||'';
   D.checking=false;D.bad=true;D.msg=(boss?String(r.error||'').replace('the QC manager','the Operations Manager'):r.error||'The PIN check failed. Try again.')+next;
+  // review 7, C3: on a shared station a refused PIN sends the box back to the names, so the next person's PIN is never tried against this one
+  if(r.code!=='network'&&qcsPeople().length>1){D.emp='';D.n='';}
   _qcsPinPaint();
 }
 // When a timed lock ends: the PIN service's own end time when the answer carries it (r.lockedUntil, ms epoch); an older server does not send it, and then it is the latest it can be (a lock lasts 15 minutes and it is there now). '' for a lock a manager must open.
@@ -697,13 +700,13 @@ function _qcsPinClose(){
 let _qcsPinAbort=null;   // Cancel, Escape or a changed login aborts the PIN request that is on its way (review 7, C1)
 async function _qcsPinLoop(reason){
   const u=_qcsUser(),no={ok:false,code:'cancelled',error:''};
-  const w=qcsWho();
+  // Every save starts from the name buttons: the last person is NOT kept (review 7, C3). A login with one person goes straight to the keypad.
   let D=null;
   const ac=typeof AbortController==='function'?new AbortController():null;_qcsPinAbort=ac;
   try{
     for(;;){
       qcv1ForgetPins();
-      const r=await qcv1GetPin({employeeId:w?w.employeeId:'',reason:reason,signal:ac?ac.signal:undefined,askPin:function(q){if(D&&D.gone)return null;const p=qcsAskPin(q);D=_qcsPin;return p;}});   // a box closed between two tries is not opened again
+      const r=await qcv1GetPin({employeeId:'',reason:reason,signal:ac?ac.signal:undefined,askPin:function(q){if(D&&D.gone)return null;const p=qcsAskPin(q);D=_qcsPin;return p;}});   // a box closed between two tries is not opened again
       if(!D)return r.ok?{ok:false,code:'failed',error:'The PIN was not asked. Nothing was saved.'}:r;   // refused before the box opened (signed out)
       if(D.gone||_qcsUser()!==u){qcv1ForgetPins();_qcsPinClose();return no;}   // Escape, Cancel, or another login meanwhile, also while the server was answering
       if(r.ok){_qcsPinClose();_qcsSetWho(r.pin.employeeId);return r;}

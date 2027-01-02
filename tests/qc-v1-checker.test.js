@@ -135,14 +135,14 @@ module.exports=async function(){
     P.press('Ticket lost');P.press('Save lot by size');s.ok('a lost ticket needs its reason',/Write why the ticket is missing, at least 5/.test(say())&&!P.box(),say());
     s.ok('it says whose PIN is accepted',/Only the QC manager's PIN is accepted for this, on the QC Team station/.test(P.text()));
     P.type('qcsck-sz-why','torn off in washing');P.press('Save lot by size');await P.pin('Haris');s.ok('a checker is refused, and nothing is saved',/Only the QC manager can count a bundle whose ticket was lost/.test(say())&&live(S,H).filter(x=>x.total===20).length===0,say());
-    P.press('Save lot by size');await until(P.box,'box');P.dom.click(P.dom.byClass(P.dom.byClass(P.dom.body,'qcs-pin')[0],'qcs-pinwho')[0].children.find(n=>n.tagName==='BUTTON'));await P.pin('Shahmeer');
+    P.press('Save lot by size');await until(P.box,'box');await P.pin('Shahmeer');   // every save starts at the names (review 7, C3)
     const c=P.calls[P.calls.length-1],l=live(S,H).filter(x=>x.total===20)[0];
     eq('the call',[c.f,c.a[0],c.a[1],c.a[2].pin.employeeId,c.a[2].checks===undefined],['phQcAddLot',H,{sizes:{[zs]:20},bundles:[{id:String(w[0].bundleNumber),size:zs,qty:12},{id:'X9',size:zs,qty:8,noTicket:true,noTicketReason:'torn off in washing'}]},PEOPLE.shahmeer.employeeId,true]);
     s.ok('the lot is in the store, by the person',!!l&&/Shahmeer/.test(l.byName),J(P.alerts()));
     s.ok('the bundle without a ticket shows',/No ticket/.test(P.text()));
 
     s.ok('asking is open while nobody asked',P.btns('Ask the QC manager to close').length===1);
-    P.press(/^Ask the QC manager to close/);await until(P.box,'box');P.dom.click(P.dom.byClass(P.dom.byClass(P.dom.body,'qcs-pin')[0],'qcs-pinwho')[0].children.find(n=>n.tagName==='BUTTON'));await P.pin('Haris');
+    P.press(/^Ask the QC manager to close/);await until(P.box,'box');await P.pin('Haris');
     const q=S.get('pos/'+H).qcAsk,c2=P.calls[P.calls.length-1];
     eq('the ask',[c2.f,c2.a[0],c2.a[1]],['phQcAsk',H,{recv:q.recv,want:96}]);
     s.ok('it shows as asked and cannot be pressed again',/The QC manager is asked/.test(P.text())&&P.btns(/^Ask the QC manager to close/).length===0);

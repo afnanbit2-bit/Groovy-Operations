@@ -96,6 +96,40 @@ module.exports=async function(){
     }
   }
 
+  s.section('C3: on a station login every save starts at "Who is saving?" and a wrong PIN goes back there');
+  {
+    const ids=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.employeeId;})");
+    const names=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.name;})");
+    const PINS={};ids.forEach((id,i)=>{PINS[id]='12'+(34+i);});
+    const a=load('qcteam',{pins:PINS});a.open();
+    const v1=a.saver();
+    a.dom.click(v1.btn);await until(a.box,'box 1');
+    s.ok('C3 the first save starts at the names',/Who is saving\?/.test(a.text())&&a.cls('qcs-pinpad').length===0);
+    a.press(names[0]);a.type(PINS[ids[0]]);a.key('Enter');await until(()=>v1.done,'A saved');
+    s.ok('C3 person A is identified and saved',v1.runs.length===1&&v1.runs[0].split(':')[0]===ids[0]);
+    s.ok('C3 the row still says who saved last, beside Save, with "Not you?"',/Saving as /.test(a.text())&&a.text().indexOf(names[0])>-1&&a.btns('Not you?').length>=1);
+    const seen=a.posts.length,aPosts=a.posts.filter(x=>x.employeeId===ids[0]).length;
+    const v2=a.saver();
+    a.dom.click(v2.btn);await until(a.box,'box 2');
+    s.ok('C3 the next save does NOT open on A\'s keypad: it asks "Who is saving?" again',/Who is saving\?/.test(a.text())&&a.cls('qcs-pinpad').length===0,a.text().slice(-250));
+    a.press(names[1]);a.type(PINS[ids[1]]);a.key('Enter');await until(()=>v2.done,'B saved');
+    s.ok('C3 B is identified and the save is B\'s',J(v2.runs.map(x=>x.split(':')[0]))===J([ids[1]]));
+    s.ok('C3 A\'s try counter did not move: no request named A after the first save',a.posts.filter(x=>x.employeeId===ids[0]).length===aPosts);
+    s.ok('C3 every request after A\'s named B with B\'s PIN (none wrong)',a.posts.slice(seen).every(x=>x.employeeId===ids[1]&&x.ok===true),J(a.posts.slice(seen)));
+    // a wrong PIN goes back to the names
+    const v3=a.saver();a.dom.click(v3.btn);await until(a.box,'box 3');
+    a.press(names[0]);a.type('9999');a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
+    s.ok('C3 after ONE wrong PIN the box is back at "Who is saving?" (no remembered person), the refusal is read there',/Who is saving\?/.test(a.text())&&a.cls('qcs-pinpad').length===0&&a.box()===1&&/Wrong PIN/.test(a.text()),a.text().slice(-300));
+    s.ok('C3 nothing was saved by the wrong PIN',v3.runs.length===0);
+    a.press(names[1]);a.type(PINS[ids[1]]);a.key('Enter');await until(()=>v3.done,'B saved after the wrong try');
+    s.ok('C3 another person can then save',v3.runs.length===1&&v3.runs[0].split(':')[0]===ids[1]);
+    // a login with ONE person (a personal login) keeps that person: no names to choose
+    const h=load('haris',{pins:PINS});h.open();const pn=h.R("qcsPeople('haris').map(function(p){return p.name;})");
+    const hv=h.saver();h.dom.click(hv.btn);await until(h.box,'personal box');
+    s.ok('C3 a personal login with one person goes straight to the keypad',pn.length===1&&h.cls('qcs-pinpad').length===1,J(pn)+' '+h.text().slice(-200));
+    h.key('Escape');await tick(3);
+  }
+
   s.section('C1 and C5: the QC clock gives up a HEAD that never answers, and follows a corrected PC clock');
   {
     const EXTRA=['js/qc-flow.js','js/qc-v1-write.js','js/hrm.js'];

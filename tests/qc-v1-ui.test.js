@@ -128,6 +128,7 @@ module.exports=async function(){
     const names=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.name;})");
     const PINS={};ids.forEach((id,i)=>{PINS[id]='12'+(34+i);});
     const fresh=(o)=>{const a=load('qcteam',Object.assign({pins:PINS},o));a.open();return a;};
+    const nm=(a,i)=>{if(a.btns(names[i||0]).length)a.press(names[i||0]);};   // review 7, C3: every save starts at the names
     {
       const a=fresh(),v=a.saver();
       s.ok('nobody yet: the row says the PIN comes with the save',/You type your PIN when you save\./.test(a.text()));
@@ -138,18 +139,17 @@ module.exports=async function(){
       a.type('9999');s.ok('the digits are never in the page',!/9999/.test(a.text())&&!/9999/.test(domkit.toHtml(a.dom.body))&&a.cls('qcs-dots')[0].children.length===4);
       a.key('Backspace');s.eq('Backspace',a.cls('qcs-dots')[0].children.length,3);a.type('9');
       a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
-      s.ok('wrong: the box stays, empty, and nothing ran',a.box()===1&&a.cls('qcs-dots')[0].children.length===0&&v.runs.length===0);
-      a.type('1234');a.press('Check PIN');await until(()=>v.done,'done');
+      s.ok('wrong: the box stays, goes back to the names (review 7, C3), and nothing ran',a.box()===1&&/Who is saving\?/.test(a.text())&&a.cls('qcs-dots').length===0&&v.runs.length===0);
+      a.press(names[0]);a.type('1234');a.press('Check PIN');await until(()=>v.done,'done');
       s.eq('right: saved once, as that person',v.runs.map(x=>x.split(':')[0]),[ids[0]]);
       s.ok('the box is gone and the toast came',a.box()===0&&a.toasts.some(t=>t.m==='Saved.'));
       s.ok('only the person is remembered, not the PIN check',!/stamp/.test(J(a.ss.m)));
       s.ok('no PIN in storage',!/1234/.test(J(a.ss.m)));
       const v2=a.saver();s.ok('the row now names the person',a.text().indexOf('Saving as '+names[0]+'.')>-1);
       a.dom.click(v2.btn);await until(a.box,'second box');
-      s.ok('the PIN is asked again, straight on the keypad',a.cls('qcs-pinpad').length===1&&v2.runs.length===0);
-      a.press('Not you?');   // the one in the page row comes first and is inert while saving
-      a.dom.click(a.cls('qcs-pinwho')[0].children.filter(n=>n.tagName==='BUTTON')[0]);
-      s.ok('"Not you?" goes back to the names',/Who is saving\?/.test(a.text()));
+      s.ok('the PIN is asked again, from the names: the last person is not kept (review 7, C3)',/Who is saving\?/.test(a.text())&&a.cls('qcs-pinpad').length===0&&v2.runs.length===0);
+      a.press(names[0]);a.dom.click(a.cls('qcs-pinwho')[0].children.filter(n=>n.tagName==='BUTTON')[0]);
+      s.ok('"Not you?" on the keypad goes back to the names',/Who is saving\?/.test(a.text()));
       a.press(names[1]);a.type('1235');a.key('Enter');await until(()=>v2.done,'done 2');
       s.eq('the other person saved',v2.runs[0].split(':')[0],ids[1]);
       a.R("session.u='haris'");s.eq('another login: nobody is working',a.R('qcsWho()'),null);
@@ -157,33 +157,33 @@ module.exports=async function(){
     {
       // Ammar's rule: the server is asked at EVERY save, also seconds after a right PIN of the same person
       const a=fresh();a.R('_qcsSetWho('+J(ids[0])+')');
-      for(let i=1;i<4;i++){const w=a.saver();a.dom.click(w.btn);await until(a.box,'box '+i);s.eq('save '+i+': nothing runs before the PIN',w.runs.length,0);a.type('1234');a.key('Enter');await until(()=>w.done,'save '+i);s.eq('save '+i+': the server was asked',a.posts.length,i);}
-      const wr=a.saver();a.dom.click(wr.btn);await until(a.box,'box');a.type('9998');a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
+      for(let i=1;i<4;i++){const w=a.saver();a.dom.click(w.btn);await until(a.box,'box '+i);s.eq('save '+i+': nothing runs before the PIN',w.runs.length,0);nm(a);a.type('1234');a.key('Enter');await until(()=>w.done,'save '+i);s.eq('save '+i+': the server was asked',a.posts.length,i);}
+      const wr=a.saver();a.dom.click(wr.btn);await until(a.box,'box');nm(a);a.type('9998');a.key('Enter');await until(()=>/Wrong PIN/.test(a.text()),'wrong');
       s.ok('a wrong PIN right after a right one saves nothing',wr.runs.length===0);s.ok('the wrong-try rule is the real one',/6 wrong tries in 15 minutes lock it for 15 minutes, also with right ones in between/.test(a.text()));a.key('Escape');await tick(5);a.posts.length=0;a.toasts.length=0;
       const v=a.saver();a.dom.click(v.btn);await until(a.box,'box');
       a.key('Escape');await tick(5);
       s.eq('Escape: no box, no request, no save, no complaint',[a.box(),a.posts.length,v.runs.length,v.fails.length,a.cls('qcs-alert').length],[0,0,0,0,0]);
       s.ok('and the button is back',v.btn.disabled===false&&v.btn.textContent==='Save it');
-      a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.press('Cancel');await tick(5);
+      a.dom.click(v.btn);await until(a.box,'box');nm(a);a.type('1234');a.press('Cancel');await tick(5);
       s.eq('Cancel saves nothing',[a.box(),a.posts.length,v.runs.length],[0,0,0]);
     }
     {
       let go;const a=fresh({hold:new Promise(r=>{go=r;})});a.R('_qcsSetWho('+J(ids[0])+')');const v=a.saver();
-      a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.key('Enter');await until(()=>a.posts.length,'request');
+      a.dom.click(v.btn);await until(a.box,'box');nm(a);a.type('1234');a.key('Enter');await until(()=>a.posts.length,'request');
       s.ok('it says Checking while the server answers',/Checking…/.test(a.text()));
       a.key('Escape');go();await tick(10);
       s.eq('cancelled while checking: nothing is saved, even with a right PIN',[v.runs.length,a.box()],[0,0]);
     }
     {
       let go;const a=fresh({hold:new Promise(r=>{go=r;})});a.R('_qcsSetWho('+J(ids[0])+')');const v=a.saver();
-      a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.key('Enter');await until(()=>a.posts.length,'request');
+      a.dom.click(v.btn);await until(a.box,'box');nm(a);a.type('1234');a.key('Enter');await until(()=>a.posts.length,'request');
       a.R("session=Object.assign({},session,{u:'packing'})");go();await tick(10);
       s.eq('the login changed under the box: nothing is saved',[v.runs.length,a.box()],[0,0]);
     }
     for(const [name,srv,re] of [['a timed lock: until when',{status:423,body:{code:'locked',until:1}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d at the latest\./],['tries left',{status:401,body:{code:'wrong',triesLeft:3}},/Wrong PIN\. 3 tries left before it locks\./],['the last try',{status:401,body:{code:'wrong',triesLeft:1}},/Wrong PIN\. 1 try left before it locks\./],['a timed lock with its end time',{status:423,body:{code:'locked',until:Date.now()+600000,lockedUntil:Date.now()+600000}},/locked for 15 minutes\..* It opens by itself at \d\d:\d\d\. Someone else/],['locked',{status:423,body:{code:'locked'}},/locked after too many wrong tries\. Ask the QC manager/],['no PIN',{status:409,body:{code:'no_pin'}},/No PIN is set .* Ask the QC manager/],
       ['too many tries',{status:429,body:{}},/Wait a minute/],['network down','down',/No connection\..*type your PIN again/]]){
       const a=fresh({srv:srv});a.R('_qcsSetWho('+J(ids[0])+')');const v=a.saver();
-      a.dom.click(v.btn);await until(a.box,'box');a.type('1234');a.key('Enter');await until(()=>re.test(a.text()),name);
+      a.dom.click(v.btn);await until(a.box,'box');nm(a);a.type('1234');a.key('Enter');await until(()=>re.test(a.text()),name);
       s.ok(name+': a sentence with the next step, box open, nothing saved',a.box()===1&&v.runs.length===0&&a.cls('qcs-pinmsg')[0].getAttribute('role')==='alert');
       a.key('Escape');await tick(3);
     }
