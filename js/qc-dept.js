@@ -16,6 +16,7 @@ const QCD_ALL_TABS=Object.freeze(['live','barcode','bstock','disposition','older
 const QCD_FULL=Object.freeze({tabs:QCD_ALL_TABS,receive:true,dispRecord:true});   // the ONE access shape: managers and the QC floor share it
 const QCD_VIEW=Object.freeze({tabs:QCD_ALL_TABS,receive:false,dispRecord:false});   // the QA harness: sees every tab, writes nothing
 const QCD_USERS=Object.freeze({afnan:QCD_FULL,ammar:QCD_FULL,mustafa:QCD_FULL,faizan:QCD_FULL,haris:QCD_FULL,shahmeer:QCD_FULL,claude:QCD_VIEW});
+const QCD_STATION_USERS=Object.freeze({qcteam:QCD_FULL,packing:QCD_FULL});   // read by qcdAccess ONLY when qcv1On(u): QCD_USERS above is unchanged
 const QCD_TAB_LABELS=Object.freeze({live:'Live POs',barcode:'Ready to Barcode',bstock:'B-Stock',disposition:'Disposition',older:'Older POs'});
 // the classic page each hosted tab paints (js/production.js _qcdSlot asks qcdHostsPage)
 const QCD_HOSTED=Object.freeze({barcode:'packing',older:'packing',bstock:'bstock',disposition:'qc-disposition'});
@@ -38,7 +39,9 @@ function _qcdWho(u){
 // {tabs, receive, dispRecord} for a username, or null (own-property lookup: a name like "constructor" is nobody).
 function qcdAccess(u){
   const w=_qcdWho(u);
-  return w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w)?QCD_USERS[w]:null;
+  if(w&&Object.prototype.hasOwnProperty.call(QCD_USERS,w))return QCD_USERS[w];
+  // the two shared station logins (1 Jan 2027): the SAME full shape as the floor, but only while the QC flow switch is ON for them (js/qc-v1-write.js qcv1On, typeof-guarded); switch off = nobody, as before
+  return w&&Object.prototype.hasOwnProperty.call(QCD_STATION_USERS,w)&&typeof qcv1On==='function'&&qcv1On(w)===true?QCD_STATION_USERS[w]:null;
 }
 function qcdCanSee(u){return qcdAccess(u)!==null;}
 // 'tab:<id>' | 'receive' | 'disposition-record'
@@ -53,6 +56,7 @@ function qcdCan(action,u){
 }
 // production.js asks: does the department host this classic page right now?
 function qcdHostsPage(page){
+  if(typeof qcsOn==='function'&&qcsOn())return qcsHostsPage(page);   // QC flow v1 screens (js/qc-v1-ui.js): every qcsOn line in this file is dead while the switch is off
   return currentPage==='qc-dept'&&_qcd.detail===''&&QCD_HOSTED[_qcd.tab]===page;
 }
 
@@ -67,6 +71,7 @@ function qcdAliasTab(id){
   return qcdCan('tab:'+t)?t:null;
 }
 function qcdAliasPrepare(tab){
+  if(typeof qcsOn==='function'&&qcsOn()){if(!qcdCan('tab:'+tab))return false;qcsOldTab(tab);return true;}
   if(!qcdCan('tab:'+tab))return false;
   _qcd.tab=tab;_qcd.detail='';_qcdSetHash('');
   return true;
@@ -241,6 +246,7 @@ function _qcdStillHere(tab){return currentPage==='qc-dept'&&_qcd.tab===tab&&_qcd
 /* ── the page ─────────────────────────────────────────────────────────── */
 function qcdRenderPage(m){
   if(!m)return;
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRenderPage(m);return;}
   const a=qcdAccess();
   while(m.firstChild)m.removeChild(m.firstChild);
   if(!a){
@@ -283,6 +289,7 @@ function _qcdTabCount(id){
   return null;
 }
 function qcdPaintTabs(){
+  if(typeof qcsOn==='function'&&qcsOn())return;
   const box=document.getElementById('qcd-tabs'),a=qcdAccess();
   if(!box||!a)return;
   while(box.firstChild)box.removeChild(box.firstChild);
@@ -299,6 +306,7 @@ function qcdPaintTabs(){
 }
 function qcdSetTab(id){
   if(!qcdCan('tab:'+id))return false;
+  if(typeof qcsOn==='function'&&qcsOn()){qcsOldTab(id);window.showPage('qc-dept');return true;}
   _qcd.tab=id;_qcd.detail='';
   if(id==='bstock'&&typeof window.bstockTab==='function')window.bstockTab('unassigned',true);  // opening B-Stock always starts on Unassigned, never on the sub-tab left last time
   _qcdSetHash('');
@@ -314,6 +322,7 @@ function _qcdSetHash(h){
   }catch(e){}
 }
 function qcdPaintBody(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   const host=_qcdHostEl();
   if(!host)return;
   const a=qcdAccess();
@@ -379,6 +388,7 @@ function _qcdDirty(root){
   return false;
 }
 function qcdLiveRepaint(){
+  if(typeof qcsOn==='function'&&qcsOn())return qcsLiveRepaint();
   if(currentPage!=='qc-dept')return true;
   const host=_qcdHostEl();
   if(typeof qclReapply==='function')qclReapply();
@@ -417,6 +427,7 @@ function _qcdWarnZone(){
 /* ── opening and leaving the detail ──────────────────────────────────── */
 function qcdOpenPO(id,opts){
   if(!QCD_PO_RE.test(String(id))||!qcdCan('tab:live'))return false;
+  if(typeof qcsOn==='function'&&qcsOn())return qcsOpenPO(id,opts);
   _qcd.tab='live';_qcd.detail=id;_qcdUi.sheet=null;_phqcDlg=null;_phqcFlash=null;_qcdUi.dlg=opts&&opts.close&&qcdCan('receive')?{kind:'close',reason:'',cause:'',msg:''}:null;
   _qcdSetHash('#qc/'+id);
   if(typeof qclConflictClear==='function')qclConflictClear();
@@ -425,6 +436,7 @@ function qcdOpenPO(id,opts){
   return true;
 }
 function qcdBack(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsBack();return;}
   _qcd.detail='';_qcdUi.sheet=null;_qcdUi.dlg=null;_phqcDlg=null;_phqcFlash=null;_qcdSetHash('');
   if(typeof qclConflictClear==='function')qclConflictClear();
   if(typeof qclStopEntries==='function')qclStopEntries();
@@ -617,6 +629,7 @@ function _qcdKickDetail(id){
   }
 }
 function _qcdRepaintDetail(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   if(currentPage!=='qc-dept'||!_qcd.detail||!_qcdHostEl())return;
   _qcdPaintDetail(_qcdHostEl());
 }
@@ -1235,6 +1248,7 @@ function _qcdKick(force){
 function qcdRetry(){_qcdKick(true);_qcdRepaintLive();}
 // async data landed: repaint the LIST only when it is on screen (the search box keeps its caret), else the whole tab
 function _qcdRepaintLive(){
+  if(typeof qcsOn==='function'&&qcsOn()){qcsRepaint();return;}
   if(_qcd.detail&&currentPage==='qc-dept'){_qcdRepaintDetail();return;}
   if(!_qcdStillHere('live')||!_qcdHostEl())return;
   if(document.getElementById('qcd-list'))_qcdPaintList();else _qcdPaintLive(_qcdHostEl());
@@ -1358,8 +1372,12 @@ async function qcdStart(poId,btn){
   if(typeof phQcStartReceiving!=='function'){if(typeof showToast==='function')showToast('QC receiving is not available (the writer did not load).',true);return{ok:false,code:'missing'};}
   _qcd.busy[poId]=true;
   if(btn){btn.disabled=true;btn.textContent='Starting…';}
-  let res;
-  try{res=await phQcStartReceiving(poId);}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  let res,pinOpts;
+  try{
+    // QC flow v1 (switch on, a station or checker login): the PIN of the person, asked now (review 7, C4). Anywhere else nothing is asked.
+    if(typeof qcsOn==='function'&&qcsOn()){const g=await qcsPinFor('To start receiving '+poId);if(!g.ok){delete _qcd.busy[poId];if(btn){btn.disabled=false;btn.textContent='Start receiving';}if(g.code!=='cancelled'&&typeof showToast==='function')showToast('Not started: '+(g.error||'The PIN was not entered.')+' Nothing was saved.',true);return g;}if(g.pin)pinOpts={pin:g.pin};}
+    res=await phQcStartReceiving(poId,pinOpts);
+  }catch(e){res={ok:false,error:String(e&&e.message||e)};}
   delete _qcd.busy[poId];
   if(res&&res.ok){
     if(typeof showToast==='function')showToast(res.already?poId+' was already started.':'QC receiving started for '+poId+'.');

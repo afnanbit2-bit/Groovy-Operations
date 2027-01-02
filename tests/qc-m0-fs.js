@@ -8,9 +8,11 @@
 'use strict';
 const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
 const tick=()=>new Promise(r=>setImmediate(r));
+/* Real Firestore refuses an array inside an array ("Nested arrays are not supported"): the fake does too, so that class of bug is caught here (found by tests/e2e-qc, 1 Jan 2027). */
+function noNested(v,where){if(Array.isArray(v)){v.forEach(x=>{if(Array.isArray(x))throw new Error('Nested arrays are not supported (found in document '+where+')');noNested(x,where);});}else if(v&&typeof v==='object'){Object.keys(v).forEach(k=>noNested(v[k],where));}return v;}
 function makeStore(){
   const docs=new Map(),ver=new Map(),listeners=new Set();
-  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null,lostAck:false,ackError:null}};
+  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null,lostAck:false,ackError:null,commitRule:null}};
   const bump=p=>ver.set(p,(ver.get(p)||0)+1);
   function setPath(obj,k,v){const parts=k.split('.');let o=obj;for(let i=0;i<parts.length-1;i++){if(!o[parts[i]]||typeof o[parts[i]]!=='object'||Array.isArray(o[parts[i]]))o[parts[i]]={};o=o[parts[i]];}o[parts[parts.length-1]]=v;}
   S.apply=function(w){
@@ -48,9 +50,9 @@ function deviceApi(S,name){
     query:(c,...cons)=>({path:c.path,isCol:true,wheres:(c.wheres||[]).concat(cons.filter(x=>x&&x.__w).map(x=>x.__w)),lim:(cons.find(x=>x&&x.__l!==undefined)||{}).__l||c.lim,ord:(cons.find(x=>x&&x.__o)||{}).__o}),
     getDoc:async r=>{await tick();if(!st.cacheOnly)off();count(r.path.split('/')[0],1);return snap(r.path);},
     getDocs:async q=>{await tick();if(!st.cacheOnly)off();const keys=S.query(q);count(q.path,Math.max(1,keys.length));return{docs:keys.map(snap),size:keys.length,empty:!keys.length,metadata:{fromCache:!!st.cacheOnly}};},
-    setDoc:async(r,d,o)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
+    setDoc:async(r,d,o)=>{noNested(d,r.path);await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:o&&o.merge?'update':'set',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       S.apply({op:o&&o.merge?'update':'set',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
-    updateDoc:async(r,d)=>{await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
+    updateDoc:async(r,d)=>{noNested(d,r.path);await tick();refuse([r]);if(st.offline){st.queued=(st.queued||[]).concat([{op:'update',path:r.path,data:clone(d)}]);st.parked=(st.parked||0)+1;return new Promise(()=>{});}
       if(!S.docs.has(r.path))throw new Error('No document to update: '+r.path);S.apply({op:'update',path:r.path,data:d});st.writes++;S.commits++;S.notify([r.path]);},
     deleteDoc:async r=>{await tick();refuse([r]);S.apply({op:'delete',path:r.path});S.notify([r.path]);},
     runTransaction:async(db,fn)=>{
@@ -61,22 +63,25 @@ function deviceApi(S,name){
         const buf=[],seen=new Map();let wrote=false;
         const tx={
           get:async r=>{if(wrote)throw new Error('Firestore transactions require all reads to be executed before all writes.');await tick();off();seen.set(r.path,S.ver.get(r.path)||0);count(r.path.split('/')[0],1);return snap(r.path);},
-          set(r,d,o){wrote=true;buf.push({op:o&&o.merge?'update':'set',path:r.path,data:clone(d)});return tx;},
-          update(r,d){wrote=true;buf.push({op:'update',path:r.path,data:clone(d),needs:true});return tx;},
+          set(r,d,o){noNested(d,r.path);wrote=true;buf.push({op:o&&o.merge?'update':'set',path:r.path,data:clone(d)});return tx;},
+          update(r,d){noNested(d,r.path);wrote=true;buf.push({op:'update',path:r.path,data:clone(d),needs:true});return tx;},
           delete(r){wrote=true;buf.push({op:'delete',path:r.path});return tx;}
         };
         const res=await fn(tx);
         if(S.hooks.beforeCommit){const h=S.hooks.beforeCommit;S.hooks.beforeCommit=null;await h(attempt);}
         await tick();
         let moved=false;seen.forEach((v,p)=>{if((S.ver.get(p)||0)!==v)moved=true;});
+        /* a rule that compares the write with the document AS IT IS NOW (get()): the real rules do (po_qc_entries: getAfter(pos).qcEntryCount == get(pos).qcEntryCount + 1). The emulator judges the rules BEFORE the
+           contention check, so a commit computed from a stale read is answered permission-denied, not aborted (proved in tests/rules-emulator-qc-v1-stress.js). S.hooks.commitRule(buf,S) -> true = refuse. */
+        if(S.hooks.commitRule&&S.hooks.commitRule(buf,S))throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
         if(moved){lastErr=Object.assign(new Error('transaction contention: too many attempts'),{code:'aborted'});continue;}
         refuse(buf);
         const missing=buf.find(w=>w.needs&&!S.docs.has(w.path)&&!buf.some(b=>b.op==='set'&&b.path===w.path));
         if(missing)throw new Error('No document to update: '+missing.path);
         buf.forEach(S.apply);st.writes+=buf.length;S.commits++;S.log.push({by:name,paths:buf.map(b=>b.path)});
         S.notify(buf.map(b=>b.path));
-        /* a dropped connection AFTER the commit reached the server: lostAck = the answer is lost and the SDK runs the callback again on fresh reads;
-           ackError = the call ends in an error although the write is saved (the person presses the button again). One shot each. */
+        /* a dropped connection AFTER the commit reached the server (review 2, finding 1): lostAck = the answer is lost and the SDK runs the callback again on fresh reads;
+           ackError = the call ends with an error although the write is saved (the person sees an error and presses Save again). One shot each. */
         if(S.hooks.lostAck){S.hooks.lostAck=false;lastErr=Object.assign(new Error('connection lost'),{code:'unavailable'});continue;}
         if(S.hooks.ackError){const e=S.hooks.ackError;S.hooks.ackError=null;throw e;}
         return res;

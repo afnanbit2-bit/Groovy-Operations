@@ -4,13 +4,17 @@
    Scanning comes first: the scan box keeps the focus, and a scan that lands in another box or on a button is taken out of it again (scbCatch, js/scan-box.js).
    What is counted is kept on this device after every change, so a reload or a lost signal loses nothing.
    Off until WHR_PILOT_USERS has names in it. The rules decide who may write: the login umair and the owners. */
+// DO NOT ADD A NAME HERE while the QC flow's "Receive from QC" (js/qc-v1-receive.js) exists: this screen and the new count both accept the SAME arrival, so one arrival could be received twice
+// (review 8, B8). Nobody is named now, so it cannot happen; tests/qc-v1-review8.test.js fails when a name is added. A login that should see this screen again needs the two fixed together first.
 const WHR_PILOT_USERS=[];   // sign-in names that get the screen. Empty = nobody
 const WHR_KEY='groovy-whr-draft-';
 const _whr={d:null,last:null,prev:null,open:'',sure:null,need:false,fail:'',said:'',busy:false,bars:'',M:null,find:null,edit:null,recs:null,recErr:'',openRec:'',audio:null,box:null};
 
 const _whrMayWrite=()=>typeof session!=='undefined'&&!!session&&(session.role==='owner'||session.role==='fulfillment');   // as isOwner() || isFulfil() in firestore.rules
 function whrCanSave(){return _whrMayWrite()&&WHR_PILOT_USERS.includes(session.u);}
-function whrCanLook(){return whrCanSave()||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only
+const _whrLook=()=>whrCanSave()||(typeof qaCanLook==='function'&&qaCanLook());   // the test login looks only
+const _whrQc=()=>typeof qcsrOn==='function'&&qcsrOn();   // QC flow v1: Receive from QC (js/qc-v1-receive.js) is a view of this section; false while its switch is off
+function whrCanLook(){return _whrLook()||_whrQc();}
 const _whrOwner=()=>whrCanSave()&&session.role==='owner';
 const _whrE=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const _whr$=id=>document.getElementById(id);
@@ -26,14 +30,15 @@ function _whrKeep(){
 function _whrRead(){let raw=null;try{raw=localStorage.getItem(WHR_KEY+session.u);}catch(e){/* no storage here: the page says so once something is counted */}return whrRestore(raw)||whrNew(_whrId());}
 
 /* ── the page ── */
-function whrSectionHTML(){
-  if(!whrCanLook())return'<div class="empty">Receive stock is for the warehouse and the owners.</div>';
+function whrSectionHTML(){return _whrQc()?qcsrSectionHTML():_whrSectionHTML();}
+function _whrSectionHTML(){
+  if(!_whrLook())return'<div class="empty">Receive stock is for the warehouse and the owners.</div>';
   const cmp=typeof whrCanCompare==='function'&&whrCanCompare(),on=cmp&&_whr.view==='cmp';
   Promise.resolve().then(on?whrCompareMount:whrMount);
   return(cmp?whrTabsHTML(on):'')+`<div id="${on?'whr-cmp':'whr'}" class="whr"></div>`;
 }
 function whrMount(){
-  const root=_whr$('whr');if(!root||!whrCanLook())return;
+  const root=_whr$('whr');if(!root||!_whrLook())return;
   if(!_whr.d||_whr.of!==session.u){_whr.d=_whrRead();_whr.of=session.u;_whr.last=_whr.sure=_whr.edit=null;_whr.fail=_whr.said='';_whr.open=(whrGroups(_whr.d)[0]||{}).a||'';}
   const look=!whrCanSave();
   root.innerHTML=`<div class="whr-col"><div id="whr-top"></div><section class="whr-card"><label for="whr-scan">Scan here</label><input id="whr-scan" class="whr-inp whr-scan" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="none" placeholder="Ready to scan" ${look?'disabled':''}><div id="whr-last" class="whr-last" role="status" aria-live="polite"></div>

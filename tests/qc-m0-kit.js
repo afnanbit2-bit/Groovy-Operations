@@ -20,7 +20,11 @@ const USERS={
   mustafa:{uid:'u2',u:'mustafa',name:'Mustafa',role:'manager',email:'mustafa@groovy.op'},
   faizan:{uid:'u4',u:'faizan',name:'Faizan',role:'packing',email:'faizan@groovy.op'},
   haris:{uid:'u5',u:'haris',name:'Haris',role:'worker',stages:['qc'],email:'haris@groovy.op'},
-  arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'}
+  shahmeer:{uid:'u6',u:'shahmeer',name:'Shahmeer',role:'worker',stages:['qc'],email:'shahmeer@groovy.op'},
+  arfat:{uid:'u3',u:'arfat',name:'Arfat',role:'manager',email:'arfat@groovy.op'},
+  qcteam:{uid:'u7',u:'qcteam',name:'QC Team',role:'worker',stages:['qc'],email:'qcteam@groovy.op'},          // the two shared department logins (QC flow v1; only used with the switch mutation)
+  packing:{uid:'u8',u:'packing',name:'Packing Team',role:'packing',email:'packing@groovy.op'},
+  umair:{uid:'u9',u:'umair',name:'Umair',role:'fulfillment',email:'umair@groovy.op'}   // Fulfilment: counts received STNs (js/qc-recv-write.js)
 };
 const FILES=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
 /* one clock for the whole simulated factory: Date.now() moves 1 s per call unless frozen (the same-millisecond scenarios) */
@@ -29,20 +33,20 @@ class SimDate extends Date{constructor(...a){if(a.length===0)super(CLOCK.t);else
 
 function makeDevice(S,user,label,opts){
   opts=opts||{};
-  const d=deviceApi(S,label||user);
+  const d=opts.realApi?{api:opts.realApi,st:{name:label||user,reads:0,readLog:{}}}:deviceApi(S,label||user);   // opts.realApi: the real Firestore SDK against the emulator (tests/rules-emulator-qc-v1-stress.js); default: the fake
   const nav={onLine:true};
   const app=harness.loadApp({files:[],session:USERS[user],currentPage:opts.page||'qc-disposition',globals:Object.assign({},d.api,{
     Date:SimDate,navigator:nav,confirm:opts.confirm||(()=>false),_gpEsc:s=>String(s==null?'':s),allPOs:[],
     console:{log(){},warn(){},error(){},info(){}},isPacking:()=>USERS[user].role==='packing',
     auth:{currentUser:{getIdToken:async()=>{}}}
   })});
-  FILES.concat(opts.extraFiles||[]).filter(f=>(opts.skip||[]).indexOf(f)<0).forEach(f=>{let src=fs.readFileSync(path.join(REPO,f),'utf8');
+  FILES.concat(opts.extraFiles||[]).filter(f=>(opts.skip||[]).indexOf(f)<0).forEach(f=>{let src=(opts.srcOf&&opts.srcOf(f))||fs.readFileSync(path.join(REPO,f),'utf8');
     ((opts.mut||{})[f]||[]).forEach(([x,y])=>{if(src.indexOf(x)<0)throw new Error('mutation target missing in '+f+': '+x);src=src.split(x).join(y);});
     vm.runInContext(src,app.ctx,{filename:f});});
   installMint(app);
   // production.js asks qcdCan('disposition-record') for who may write Packing / B-Stock (24 Dec 2026). The kit does not load js/qc-dept.js (suites that need the
   // department load it themselves, which replaces this stand-in: a function declaration); this one answers like QCD_USERS for the five department people.
-  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris'].indexOf(w)>-1;}");
+  app.run("function qcdCan(a,u){const w=String(u||(typeof session!=='undefined'&&session&&session.u)||'').toLowerCase();return a==='disposition-record'&&['afnan','ammar','mustafa','faizan','haris','shahmeer','qcteam','packing'].indexOf(w)>-1;}");
   // the classic carton-out asks through poAsk (an inline dialog); the kit answers 'yes' unless a test passes opts.ask
   app.ctx.__ask=opts.ask||(async()=>({ok:true}));
   app.run('poAsk=function(){return __ask.apply(null,arguments);};');
@@ -84,7 +88,7 @@ function makeDevice(S,user,label,opts){
     async receive(poId,sizes,o){
       o=o||{};
       const rev=o.rev!==undefined?o.rev:(dev.view.rev[poId]||0);
-      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
+      const r=await app.run('phQcAddLot('+J(poId)+','+J({sizes,bundles:o.bundles,note:o.note})+','+J(Object.assign({expectedRev:rev},o.pin?{pin:o.pin}:{},o.checks?{checks:o.checks}:{},o.now?{now:o.now}:{},o.rand?{rand:o.rand}:{},o.override?{override:true}:{}))+')');
       const out={ok:!!r.ok,kind:'receive',by:dev.user,dev:dev.label,msg:r.ok?('lot #'+r.seq+' '+r.total+' pcs'):(r.code+': '+r.error),detail:{poId,sizes,lotId:r.lotId},code:r.code};
       if(r.ok){dev.acks.push(out);dev.view.rev[poId]=r.rev;}
       return out;
@@ -110,10 +114,10 @@ function makeDevice(S,user,label,opts){
       return out;
     },
     /* ---- classic chain (js/production.js) ---- */
-    async dispose(fbKey,size,buckets){
+    async dispose(fbKey,size,buckets,o){
       app.run('_qcSel='+J(fbKey)+';_qcSize='+J(size)+';');
       ['passed','rafu','washing','alteration','bstock'].forEach(k=>dev.el('qc-in-'+k,buckets[k]||''));
-      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+')',{poId:fbKey,size,buckets});
+      const r=await dev._classic('dispose','window.qcRecord('+J(fbKey)+(o&&(o.pin||o.fault)?','+J(Object.assign({},o.pin?{pin:o.pin}:{},o.fault?{fault:o.fault}:{})):'')+')',{poId:fbKey,size,buckets});
       return r;
     },
     async rework(fbKey,size,qty,dest){
@@ -124,20 +128,21 @@ function makeDevice(S,user,label,opts){
       o=o||{};app.run('_qcSel='+J(fbKey)+';');
       return dev._classic('reworkFrom','window.qcResolveRework('+J(fbKey)+',null,'+J({size,from,fixed:parts.fixed||0,failed:parts.failed||0,opId:o.opId})+')',{poId:fbKey,size,from,parts});
     },
-    async transfer(fbKey,sizes){
+    async transfer(fbKey,sizes,o){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('bc-in-'+k,sizes[k]||''));
-      return dev._classic('transfer','window.bookTransfer('+J(fbKey)+')',{poId:fbKey,sizes});
+      return dev._classic('transfer','window.bookTransfer('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     },
-    async box(fbKey,size,qty,carton){
+    async box(fbKey,size,qty,carton,o){
       dev.el('bs-qty-'+fbKey+'-'+size,qty);dev.el('bs-carton-'+fbKey+'-'+size,carton||'__new__');
-      return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
+      return dev._classic('box','window.bstockAssign('+J(fbKey)+','+J(size)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,size,qty,carton:carton||'__new__'});
     },
-    async cartonOut(cartonId){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+')',{cartonId});},
-    async legacyReceive(fbKey,sizes){
+    async cartonOut(cartonId,o){return dev._classic('cartonOut','window.bstockTransferCarton('+J(cartonId)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{cartonId});},   // o.pin: the PIN stamp (switch on)
+    async legacyReceive(fbKey,sizes,o){
       ['XS','S','M','L','XL','2XL'].forEach(k=>dev.el('pack-in-'+k,sizes[k]||''));
-      return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+')',{poId:fbKey,sizes});
+      return dev._classic('legacyReceive','window.packRecord('+J(fbKey)+(o&&o.pin?','+J({pin:o.pin}):'')+')',{poId:fbKey,sizes});
     }
   };
+  if(opts.refreshFn)dev.refresh=()=>opts.refreshFn(dev);   // a real-SDK device re-reads through its own connection
   // the app's own loadData after each save = this device re-reads (as the real page does)
   app.ctx.__reload=()=>dev.refresh();
   app.run('loadData=async function(){await __reload();};');
@@ -167,4 +172,7 @@ function seed(S){
     Object.keys(p.cutQty).forEach(sz=>{let left=p.cutQty[sz];while(left>0){const u=Math.min(20,left);bn++;S.put('bundles/B'+bn,{bundleId:'B'+bn,bundleNumber:bn,poId:p.id,size:sz,units:u,stage:'qc',qcStatus:null});left-=u;}});});
   return POS.map(p=>p.id);
 }
-module.exports={makeDevice,seed,mkPO,USERS,CLOCK,REPO};
+/* Review 2, finding 2: with the switch on, a PO that HAS bundle tickets refuses a bundle number that is on none of them. Suites that count made-up bundle numbers (B1, BS, 501...) drop the
+   seeded tickets of the POs they use (a PO with no tickets keeps accepting typed numbers); the suites that test the tickets keep them. poIds omitted = every PO. */
+function dropTickets(S,poIds){S.colKeys('bundles').filter(k=>!poIds||poIds.indexOf(S.get(k).poId)>-1).forEach(k=>S.docs.delete(k));}
+module.exports={makeDevice,seed,mkPO,USERS,CLOCK,REPO,dropTickets};

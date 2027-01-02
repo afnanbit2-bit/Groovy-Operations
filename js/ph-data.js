@@ -69,7 +69,10 @@ function phCanSetPcOnly(u){return phIsOwner(u);}
      QC OPS    = QC FLOOR + the managers (rules isQcOps()): who may receive. Only a manager closes a PO OUTSIDE tolerance, and
                         only an owner replaces a cut snapshot or reopens a closed reconciliation (js/ph-qc-write.js). */
 const _PH_QC_USERS=Object.freeze(['faizan','haris','shahmeer']);   // M2: Haris and Faizan have equal QC rights (mirror: rules isQcFloor())
-function phCanQc(u){return _PH_QC_USERS.indexOf(_phWho(u))>-1;}
+/* The two shared QC-flow station logins (1 Jan 2027; mirror: isQcFloor() in the v2 rules). They are NOT in _PH_QC_USERS above (that list is byte-for-byte what it was): they count as
+   the QC floor only while the QC flow switch is ON for them (js/qc-v1-write.js qcv1On, typeof-guarded, call time), so with the switch off the old code gives them nothing. */
+const _PH_QC_STATION_USERS=Object.freeze(['qcteam','packing']);
+function phCanQc(u){const w=_phWho(u);return _PH_QC_USERS.indexOf(w)>-1||(_PH_QC_STATION_USERS.indexOf(w)>-1&&typeof qcv1On==='function'&&qcv1On(w)===true);}
 function phCanQcOps(u){return phCanQc(u)||phCanManage(u);}
 
 /* ── The collections and their bounds ─────────────────────────────────── */

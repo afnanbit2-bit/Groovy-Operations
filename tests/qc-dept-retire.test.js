@@ -20,6 +20,7 @@ const J=JSON.stringify;
 const LS={getItem:()=>null,setItem(){},removeItem(){}};
 const ALLOWED=['afnan','ammar','mustafa','faizan','haris'];
 const NAVFILES=['js/shared.js','js/auth.js','js/embellishments.js','js/hrm.js','js/store-stock-core.js','js/store.js','js/store-accounts.js','js/purchases-core.js','js/purchases.js','js/warehouse-returns.js','js/qc-dept.js','js/accounts.js'];
+const STATIONS=['qcteam','packing'];   // the two shared QC-flow station logins (1 Jan 2027): not in the pre-change golden, off without the switch
 const GOLDEN=path.join(__dirname,'fixtures','qc-retire-nav-golden.json');
 const md5=s=>crypto.createHash('md5').update(String(s)).digest('hex');
 
@@ -93,12 +94,13 @@ module.exports=async function(){
       }else{
         if(u.u==='claude')s.ok('claude (the QA harness) is owner-styled since 17 Dec 2026, so its navigation is the owner\'s and is held by tests/qa-access.test.js, not the pre-change golden',true);
         else if(u.role==='denim_partner')s.ok(u.u+' (external Project Denim login, added Dec 2026 after the golden): its navigation is the Denim page only, held by tests/project-denim-roles.test.js and gatepass-nav',true);
+        else if(STATIONS.indexOf(u.u)>-1)s.ok(u.u+' (QC-flow station login, added 1 Jan 2027 after the golden; its switch is OFF in these files): refused sign-in (authStationOff) and its navigation shows no QC Department, Packing, B-Stock or Disposition entry',harness.loadApp({files:['js/auth.js'],globals:{}}).run('authStationOff('+JSON.stringify(u.u)+')')===true&&!/qc-dept|nav-packing|nav-bstock|qc-disposition/.test(x.side+x.mob+x.sheet));
         else s.ok(u.u+' ('+u.role+'): navigation is byte-identical to origin/main before this change (sidebar + phone bar + More sheet)',gold[u.u]===digest(x));
         if(u.u==='claude')s.ok('claude (QA, read-only since 23 Dec 2026): the QC Department entry is present (the write fences are held by tests/qc-qa-readonly.test.js)',/qc-dept/.test(x.side+x.mob+x.sheet));
         else s.ok(u.u+': no QC Department entry',!/qc-dept/.test(x.side+x.mob+x.sheet));
       }
     }
-    s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0&&u.role!=='denim_partner').every(u=>typeof gold[u.u]==='string'));
+    s.ok('the golden covers every account that is not in the department',users.filter(u=>ALLOWED.indexOf(u.u)<0&&u.role!=='denim_partner'&&STATIONS.indexOf(u.u)<0).every(u=>typeof gold[u.u]==='string'));
     s.ok('Arfat (manager, no department) keeps BOTH standalone entries and has no department',has(S.arfat,'qc-disposition')&&has(S.arfat,'bstock')&&!/qc-dept/.test(S.arfat.side));
     s.ok('Sami (csr_lead) keeps QC Disposition and B-Stock and has no department',has(S.sami,'qc-disposition')&&has(S.sami,'bstock')&&!/qc-dept/.test(S.sami.side+S.sami.mob));
     s.ok('Faizan: the QC Department and Gate Pass only (a two-button bar)',/data-mob-id="qc-dept"/.test(S.faizan.mob)&&/data-mob-id="gatepass"/.test(S.faizan.mob)&&/cols-3/.test(S.faizan.b.el('mob-nav').className||'')&&/mobnav-hrm/.test(S.faizan.b.el('mob-nav').innerHTML||'')&&(S.faizan.mob.match(/data-mob-id=/g)||[]).length===2);

@@ -10,7 +10,7 @@
  * Bump CACHE_VERSION on every deploy that changes a precached file; the
  * activate handler deletes every cache from a prior version.
  */
-const CACHE_VERSION = 'v629';
+const CACHE_VERSION = 'v648';
 const STATIC_CACHE = `groovy-ops-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `groovy-ops-runtime-${CACHE_VERSION}`;
 // Deliberately NOT version-scoped: a Cloudinary delivery URL is immutable
@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   '/css/grvy-studio.css',
   '/css/vendor-accounts.css',
   '/css/accounts.css',
+  '/css/qc-v1.css',
   '/assets/data/pantone-tcx.json',
   '/js/diagnostics.js',
   '/js/env.js',
@@ -121,6 +122,7 @@ const PRECACHE_URLS = [
   '/js/accounts.js',
   '/js/prod-backup.js',
   '/js/ph-core.js',
+  '/js/qc-flow.js',
   '/js/po-flow.js',
   '/js/ph-data.js',
   '/js/ph-write.js',
@@ -147,6 +149,16 @@ const PRECACHE_URLS = [
   '/js/qc-dept.js',
   '/js/qc-live.js',
   '/js/qc-write.js',
+  '/js/qc-v1-write.js',
+  '/js/qc-v1-pin.js',
+  '/js/qc-flow-recv.js',
+  '/js/qc-recv-write.js',
+  '/js/qc-v1-ui.js',
+  '/js/qc-v1-checker.js',
+  '/js/qc-v1-manager.js',
+  '/js/qc-v1-packing.js',
+  '/js/qc-v1-po.js',
+  '/js/qc-v1-receive.js',
   '/js/qc-datacheck.js',
   '/js/order-lookup.js',
   '/js/parcel-stage.js',

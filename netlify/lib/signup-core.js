@@ -21,6 +21,8 @@ const RESERVED_USERNAMES = [
   'afnan', 'ammar', 'mustafa', 'arfat', 'raees', 'haris', 'abbas', 'waqas',
   'asghar', 'zohaib', 'uzaib', 'faizan', 'umair', 'daniyal', 'sami', 'saim',
   'claude',
+  // the two shared QC-flow station logins (1 Jan 2027; js/auth.js USER_DEFS): nobody may sign up under these names
+  'qcteam', 'packing',
   // the four external Project Denim logins (real Babar Enterprise addresses, not @groovy.op; reserved so no sign-up can take their username) (js/pdv2-roles.js)
   'babar', 'takhlique', 'denim_accounts', 'denim_restock',
   // never a person

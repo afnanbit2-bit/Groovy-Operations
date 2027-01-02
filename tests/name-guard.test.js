@@ -49,7 +49,8 @@ const SECTIONS=['nameTables','inCode'];
 // Names the code uses that are not a USER_DEFS login. Only names this repository's code already holds.
 const EXTRA=['fawad','shahmeer'];
 // Display names in USER_DEFS that name a desk, not a person: everyday words that would hit everywhere.
-const NOT_A_PERSON=['accounts','restock'];
+// 'qc' and 'packing' (1 Jan 2027): the display names of the two shared QC-flow station logins ("QC Team", "Packing Team") name a desk. Their LOGINS (qcteam, packing) are still counted names, in the allow-list.
+const NOT_A_PERSON=['accounts','restock','qc','packing'];
 // One login is also the name of a money column (the partner's share) in these two files. There its bare word is arithmetic
 // and is not counted; in quotes, as an address or in a regex it still is.
 const WORD_IS_A_COLUMN={babar:['js/project-denim.js','js/pdv2-ledger.js']};

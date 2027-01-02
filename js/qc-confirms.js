@@ -177,7 +177,12 @@ async function phqcDlgGo(){
   if(typeof phQcLockCut!=='function'){d.msg=phI18nD('afloat.no_writer');_phqcPaint();return{ok:false,code:'no-writer'};}
   _phqcBusy=true;_phqcPaint();
   let res;
-  try{res=await phQcLockCut(t.id,{expectedRev:0});}
+  try{
+    // QC flow v1 (switch on, a station or checker login): the PIN of the person, asked now (review 7, C4). Anywhere else nothing is asked.
+    const g=typeof qcsPinFor==='function'?await qcsPinFor('To lock the cut of '+t.id):{ok:true};
+    if(!g.ok)res=g.code==='cancelled'?{ok:false,code:'cancelled',error:''}:{ok:false,code:g.code||'pin',error:g.error||'The PIN was not entered.'};
+    else res=await phQcLockCut(t.id,g.pin?{expectedRev:0,pin:g.pin}:{expectedRev:0});
+  }
   catch(e){res={ok:false,code:'failed',error:String(e&&e.message||e)};}
   _phqcBusy=false;
   if(res&&res.ok){

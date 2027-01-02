@@ -900,7 +900,7 @@ function phQcBuildRecon(poId,lock,ctx,extra){
     ,x.tolBasis==='total'?{tolPct:typeof x.tolPct==='number'?x.tolPct:PHQC_TOL_PCT,tolBasis:'total'}:null);
 }
 // The tolerance fields a NEW recon gets for this PO: flow:2 -> total basis, anything else -> {} (the old per-size rule).
-function phQcTolFor(po){return _phIsObj(po)&&po.flow===2?{tolPct:PHQC_TOL_PCT,tolBasis:'total'}:{};}
+function phQcTolFor(po,u){return _phIsObj(po)&&po.flow===2?(typeof qcv1TolFor==='function'&&qcv1TolFor(po,u))||{tolPct:PHQC_TOL_PCT,tolBasis:'total'}:{};}
 // An optional lot `bundles` list -> {bundles} (cleaned: id up to 40 chars, size, whole qty >= 1; at most 60) | {error} | {} when absent.
 function phQcCleanBundles(list){
   if(list===undefined||list===null)return{};
@@ -933,7 +933,7 @@ function phQcLotSizes(input,model){
 }
 function phQcBuildLot(poId,seq,sizes,total,ctx,o){
   const x=o||{};
-  const id=phQcLotId(poId,_phNowOf(ctx),ctx.rand);
+  const id=phQcLotId(poId,typeof x.idNow==='number'?x.idNow:_phNowOf(ctx),ctx.rand);   // x.idNow: QC flow v1 keeps the lot's id ms apart from the time of the write
   if(!id)return{error:'The clock does not give a 13-digit time, so a lot id cannot be made.'};
   return{id:id,data:Object.assign({poId:poId,seq:seq,sizes:sizes,total:total,day:x.day,note:_phStr(x.note,PHQC_NOTE_MAX),at:_phNowOf(ctx),by:ctx.u,
     byName:_phStr(ctx.name||ctx.u,60),status:'live',src:PHQC_LOT_SOURCES.indexOf(x.src)>-1?x.src:'qc'},x.bundles&&x.bundles.length?{bundles:x.bundles}:{})};
@@ -984,11 +984,11 @@ async function phQcLockCut(poId,opts){
   const er=_phQcwRev(o.expectedRev);
   if(er===null)return _phFail('invalid','The reconciliation revision you are looking at is needed (0 when the PO has none yet). Reload and retry.');
   if(_phOffline())return _phFail('offline','No connection. Locking the cut is a transaction, which cannot be queued - nothing was saved.');
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken
   try{
     return await _phSilent(false,async function(){
-      const now=_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
-      const h=phBuildHistoryRow({type:'qc_cut_locked',from:'',to:'locked',reason:_phStr(o.reason,500)},ctx);
-      if(h.error)return _phFail('invalid',h.error);
+      const now=typeof _phQcwNowOf==='function'?_phQcwNowOf(o,a.u):_phNowOf(o),ctx={u:a.u,name:a.name,now:now,rand:o.rand};
+      let h=null;
       const pref=doc(db,'pos',poId),rref=doc(db,'po_qc_recon',poId);
       let saved=null;
       await runTransaction(db,async function(tx){
@@ -1004,12 +1004,17 @@ async function phQcLockCut(poId,opts){
         if(er!==0)throw _phRefuse('stale','The QC reconciliation of '+poId+' is not what this screen shows. Reload it.');
         const st=phStageOf(po);
         if(st==='cancelled'||st==='reserved')throw _phRefuse('refused','PO '+poId+' is '+st+', so its cut is not locked for QC.');
+        // QC flow v1 (switch off or an older PO = null, nothing changes): locking the cut is stamped with the person who did it (review 7, C4)
+        const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+        if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
+        h=phBuildHistoryRow({type:'qc_cut_locked',from:'',to:'locked',reason:_phStr(o.reason,500)},ctx);
+        if(h.error)throw _phRefuse('invalid',h.error);
         const lk=phQcBuildLock(po,ctx,'manual');
         if(lk.error)throw _phRefuse('refused',lk.error);
         const m=phQcMoveProblem('','locked','lock',a.u);if(m)throw _phRefuse('forbidden',m);
-        saved=phQcBuildRecon(poId,lk.lock,ctx,Object.assign({lotCount:0},phQcTolFor(po)));
+        saved=phQcBuildRecon(poId,lk.lock,ctx,Object.assign({lotCount:0},phQcTolFor(po,ctx.u)));
         tx.set(rref,saved);
-        tx.set(doc(db,'pos',poId,'history',h.id),Object.assign({},h.data,{data:{total:lk.lock.total,sizes:lk.lock.sizes}}));
+        tx.set(doc(db,'pos',poId,'history',h.id),Object.assign({},h.data,{data:Object.assign({total:lk.lock.total,sizes:lk.lock.sizes},sg&&sg.employeeId?{employeeId:sg.employeeId,person:sg.byName}:{})}));
       });
       _phPatchLocal('recon',poId,saved);
       if(typeof phHistoryForget==='function')phHistoryForget(poId);

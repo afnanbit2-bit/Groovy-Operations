@@ -22,6 +22,10 @@ const USER_DEFS=[
   {u:'zohaib', email:'zohaib@groovy.op', name:'Zohaib', role:'worker', title:'Bundling Incharge',  canPO:false,canFabric:false, stages:['bundling']},
   {u:'uzaib',  email:'uzaib@groovy.op',  name:'Kashif', role:'viewer', title:'Cutting & Fabric',   canPO:false,canFabric:true,  stages:['cutting']},
   {u:'faizan', email:'faizan@groovy.op', name:'Faizan', role:'packing',title:'QC Ops · Packing', canPO:false,canFabric:false, stages:[]},
+  // The two shared QC-flow department logins (1 Jan 2027). Inert until an owner creates the Firebase Auth users (docs/claude/qc-department.md); every QC save on them
+  // needs a per-person PIN stamp (js/qc-flow.js qcfStampRequired). Their QC rights come from js/ph-data.js / js/qc-dept.js / js/embellishments.js ONLY while the switch is on (js/qc-v1-write.js qcv1On).
+  {u:'qcteam', email:'qcteam@groovy.op', name:'QC Team',      role:'worker',  title:'QC Team login',      canPO:false,canFabric:false, stages:['qc']},
+  {u:'packing',email:'packing@groovy.op',name:'Packing Team', role:'packing', title:'Packing Team login', canPO:false,canFabric:false, stages:[]},
   {u:'umair',  email:'umair@groovy.op',  name:'Umair',  role:'fulfillment', title:'Fulfilment',    canPO:false,canFabric:false, stages:[]},
   // Marketing module (Sept 2026). Keep isContentOpsLead() in
   // firestore.rules in step with this email.
@@ -205,7 +209,14 @@ function canApprovePaidPR(){ return !!(session && session.canApprovePaidPR===tru
 function canEditScoring(){ return !!(session && session.canEditScoring===true); }
 // Packing/dispatch role (Faizan) — receives finished pieces, runs QC handoff
 // reconciliation, and books stock transfers. Username/role gated.
-function isPacking(){ return !!(session && session.role==='packing'); }
+function isPacking(){ return !!(session && session.role==='packing' && !authStationOff(session.u)); }
+// The two shared QC-flow station logins (qcteam, packing; 1 Jan 2027) are usable ONLY while the QC flow switch is on for them (js/qc-v1-write.js qcv1On: QCV1_ALL or QCV1_USERS, read at call time,
+// typeof-guarded: a build without that file, or with the switch off, answers "off"). Off = the login is refused at all three sign-in sites and the old role rights (isPacking) are withheld, so adding
+// their USER_DEFS rows and creating their Firebase accounts before the switch gives them nothing. Everyone else is never a station: false.
+const AUTH_QC_STATIONS=Object.freeze(['qcteam','packing']);
+function authStationOff(u){return AUTH_QC_STATIONS.indexOf(String(u||''))>-1&&!(typeof qcv1On==='function'&&qcv1On(String(u))===true);}
+// USER_DEFS as every LIST of logins shows it (Users page, Team directory, Boards assign/share, profile sync): a station row is left out while its switch is off, so with the switch off the lists equal main's. Lookups by name stay on USER_DEFS (the names stay reserved, sign-in stays refused).
+function authLoginDefs(){return USER_DEFS.filter(function(x){return!authStationOff(x.u);});}
 window.doLogin=async function(){
   const uEl=document.getElementById('l-user');
   const pEl=document.getElementById('l-pass');
@@ -221,6 +232,7 @@ window.doLogin=async function(){
   // The Denim externals sign in with their full email (their username is only a key); an exact, lowercased match on a USER_DEFS email maps to that username.
   let def=USER_DEFS.find(x=>x.u===u)||USER_DEFS.find(x=>String(x.email||'').toLowerCase()===u);
   if(def)u=def.u;
+  if(def&&authStationOff(def.u)){uEl.classList.add('l-error');_loginShake();showToast('This login is not switched on yet. Ask Afnan or Ammar.',true);return;}
   // Not in USER_DEFS: maybe a sign-up account. Only a well-formed username
   // goes on to Firebase; the account is resolved after sign-in (below).
   if(!def&&!_gvSignupUsernameOk(u)){uEl.classList.add('l-error');_loginShake();showToast('Wrong username or password. Try again.',true);return;}
@@ -578,7 +590,7 @@ function renderUsers(){
 }
 function _usersKitModel(){
   return{
-    rows:USER_DEFS.map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
+    rows:authLoginDefs().map(u=>({u:u.u,name:u.name,title:u.title,role:u.role,roleLabel:_roleLabel(u.role),canPO:!!u.canPO,initial:String(u.name||'?').charAt(0).toUpperCase()})),
     stages:STAGES.map(s=>({label:s.label,owner:s.owner})),
     backup:typeof pbUsersEntry==='function'&&pbUsersEntry()!=='',
   };
@@ -594,9 +606,9 @@ function _usersKitMount(){
   kitMount(host,'Users',{vm:_usersKitModel(),actions:_usersKitActions},()=>{if(host.isConnected!==false)host.innerHTML=_usersOldHtml();});
 }
 function _usersOldHtml(){
-  return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${USER_DEFS.length} accounts · Role-based access</div></div>
+  return`<div class="page-head"><div class="page-title">Users</div><div class="page-sub">${authLoginDefs().length} accounts · Role-based access</div></div>
   <div class="card"><div class="card-title">User accounts</div>
-    ${USER_DEFS.map(u=>`<div class="user-row">
+    ${authLoginDefs().map(u=>`<div class="user-row">
       <div style="width:36px;height:36px;border-radius:50%;background:${u.role==='owner'?'var(--dark)':u.role==='manager'?'var(--red)':'var(--green)'};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--on-dark);flex-shrink:0">${u.name[0]}</div>
       <div class="user-row-id"><div style="font-weight:600;font-size:14px">${u.name} <span style="font-size:12px;font-weight:400;color:var(--muted)">@${u.u}</span></div><div style="font-size:12px;color:var(--muted)">${u.title}</div></div>
       <div class="user-row-role"><div style="font-size:12px;font-weight:600;color:${u.role==='owner'?'var(--dark)':u.role==='manager'?'var(--red)':'var(--green)'}">${_roleLabel(u.role)}</div><div style="font-size:11px;color:var(--muted);margin-top:1px">${u.canPO?'Can create PO':'View only'}</div></div>
@@ -925,7 +937,7 @@ function _authRestoreDecision(user,tabU,keepFlag,rememberedU,defs){
   const email=String(user&&user.email||'').toLowerCase();
   const def=(email&&list.find(x=>String(x.email||'').toLowerCase()===email))
     ||(tabU&&list.find(x=>x.u===tabU))||null;
-  if(!def)return{def:null,allow:false,cold:false};
+  if(!def||authStationOff(def.u))return{def:null,allow:false,cold:false};
   if(tabU&&tabU===def.u)return{def,allow:true,cold:false};
   // A session from before this shipped carries no flag: it was kept only
   // if the old build had remembered this username.
@@ -1661,7 +1673,7 @@ window.loginWithFingerprint=async function(pick,opts){
     const c=await signInWithCustomToken(auth,res.token);
     const email=String((c.user&&c.user.email)||res.email||'').toLowerCase();
     const def=USER_DEFS.find(x=>String(x.email||'').toLowerCase()===email);
-    if(!def){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
+    if(!def||authStationOff(def.u)){await signOut(auth);throw new Error('this account is not set up in Groovy Ops');}
     session=_gvSessionFrom(def,c.user.uid);
     _authStore('groovy-keep-signed-in','1');_authStore('groovy_remembered_user',def.u);
     window._loginRememberAccount(def.u,def.name);
@@ -1750,7 +1762,7 @@ window.loginForgetAccount=function(u){
 };
 function _loginAccountRows(){
   const all=_loginAccounts(),first=_authRead('groovy_remembered_user');
-  return Object.keys(all).filter(u=>USER_DEFS.some(x=>x.u===u))
+  return Object.keys(all).filter(u=>USER_DEFS.some(x=>x.u===u)&&!authStationOff(u))
     .map(u=>Object.assign({u},all[u]))
     .sort((a,b)=>(b.u===first)-(a.u===first)||(b.at||0)-(a.at||0));
 }

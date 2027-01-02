@@ -543,9 +543,10 @@ module.exports=async function(){
     // R1 (16 Oct 2026), a deliberate change: the close now READS bundles (the classic Final QC check); it never writes one
     s.eq('PHQC_READ_ROOTS (read, never written)',J(m.run('PHQC_READ_ROOTS.slice()')),J(['bundles']));
     s.eq('ph-qc-write.js names exactly the collections of PHQC_WRITE_ROOTS + PHQC_READ_ROOTS',J(cols),J(m.run('PHQC_WRITE_ROOTS.concat(PHQC_READ_ROOTS).sort()')));
+    // QC v1 review 3 item 9 (deliberate): a second READ, _phQcwBundlesFor (the tickets of the counted bundles, never a write), joins the whole-PO read
     s.ok('… and bundles only ever inside a read: tx.get(doc(db,\'bundles\',…)) and getDocs(query(collection(db,\'bundles\'),…))',
       (src.match(/doc\(db,\s*'bundles'/g)||[]).length===1&&/tx\.get\(doc\(db,'bundles',/.test(src)
-      &&(src.match(/collection\(db,\s*'bundles'\)/g)||[]).length===1&&/getDocs\(query\(collection\(db,'bundles'\)/.test(src));
+      &&(src.match(/collection\(db,\s*'bundles'\)/g)||[]).length===2&&/getDocs\(query\(collection\(db,'bundles'\)/.test(src));
     s.ok('every new global of ph-qc-write.js is phQc / _phQcw / PHQC_ prefixed',[...read(Q).matchAll(/^(?:async\s+)?(?:function\s+([A-Za-z0-9_$]+)|(?:const|let|var)\s+([A-Za-z0-9_$]+))/gm)].map(x=>x[1]||x[2]).every(n=>/^(phQc|_phQcw|PHQC_)/.test(n)));
   }
 

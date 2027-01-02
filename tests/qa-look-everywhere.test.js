@@ -93,7 +93,11 @@ module.exports=async function(){
     return [...new Set([...htm.matchAll(/showPage\('([a-z0-9-]+)'\)/g)].map(m=>m[1]))].sort();
   };
   for(const u of defs)navIds[u]=navOf(u);
+  // the two QC-flow station logins (1 Jan 2027) are refused sign-in while their switch is off (js/auth.js authStationOff): buildNav runs for them and draws no page
+  const stationsOff=defs.filter(u=>{sessionAs(u);return run('authStationOff('+JSON.stringify(u)+')')===true;});
+  s.eq('exactly the two station logins are off in this build (switch off)',JSON.stringify(stationsOff),JSON.stringify(['qcteam','packing']));
   s.ok('buildNav ran for every account',defs.every(u=>Array.isArray(navIds[u])&&navIds[u].length>0),defs.filter(u=>!navIds[u]).join(','));
+  s.eq('the packing station draws only Gate Pass (every account has it) while off: no QC Department, Packing or B-Stock',JSON.stringify(navIds.packing),JSON.stringify(['gatepass']));
   const all=new Set();
   for(const m of routerSrc.matchAll(/id==='([a-z0-9-]+)'/g))all.add(m[1]);
   for(const m of bugNames.matchAll(/^\s*'([a-z0-9-]+)':/gm))all.add(m[1]);

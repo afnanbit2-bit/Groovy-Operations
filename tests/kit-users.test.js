@@ -59,7 +59,7 @@ module.exports = async function () {
   { const w = world();
     oldHtml = w.app.run('renderUsers()');
     s.ok('old header, rows and stage list', /Role-based access/.test(oldHtml) && /User accounts/.test(oldHtml) && /Stage assignments/.test(oldHtml) && /Final QC/.test(oldHtml));
-    s.ok('old reset button per account', (oldHtml.match(/openOwnerResetModal\('/g) || []).length === w.app.run('USER_DEFS.length'));
+    s.ok('old reset button per account', (oldHtml.match(/openOwnerResetModal\('/g) || []).length === w.app.run('authLoginDefs().length'));
     s.ok('no kit host, no kitMount', !/users-kit-host/.test(oldHtml) && w.calls.length === 0); }
 
   s.section('3 flag on, owner: the same accounts go to the kit');
@@ -99,7 +99,7 @@ module.exports = async function () {
     s.ok('kitMount got the Users screen once', w.calls.length === 1 && w.calls[0].n === 'Users');
     if (w.calls.length) {
       const vm = w.calls[0].p.vm;
-      s.eq('same accounts as USER_DEFS', vm.rows.map(r => r.u).join(), w.app.run('USER_DEFS.map(u=>u.u).join()'));
+      s.eq('same accounts as USER_DEFS', vm.rows.map(r => r.u).join(), w.app.run('authLoginDefs().map(u=>u.u).join()'));
       s.eq('role label comes from today\'s _roleLabel', vm.rows.find(r => r.u === 'afnan').roleLabel, 'Owner');
       s.eq('same stages', JSON.stringify(vm.stages), JSON.stringify([{ label: 'Cutting', owner: 'Kashif' }, { label: 'Final QC', owner: 'Haris' }]));
       s.eq('no backup card when the module is not loaded', vm.backup, false);

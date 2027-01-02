@@ -73,12 +73,15 @@ function qcwBuild(poId,po,ctx,f){
   const cm=po.cutMaster||(po.cutEntry&&po.cutEntry.master)||'';
   if(typeof cm==='string'&&cm)d.cutMaster=cm.slice(0,60);
   d.firstRecvAt=typeof po.qcStartedAt==='number'?po.qcStartedAt:(f.firstRecvAt||ctx.now);
-  if(type==='receive'){d.lotId=f.lotId;d.sizes=JSON.parse(JSON.stringify(f.sizes||{}));}
+  if(type==='receive'){d.lotId=f.lotId;d.sizes=JSON.parse(JSON.stringify(f.sizes||{}));
+    if(Array.isArray(f.bundles)&&f.bundles.length)d.bundles=JSON.parse(JSON.stringify(f.bundles));}   // QC flow v1: a new lot's bundle numbers (the v2 rules: a list of at most 60)
   else{
     const bk=Object.keys(f.buckets||{});
     if(!bk.length||bk.some(function(k){return QCW_BUCKETS.indexOf(k)<0;}))return{error:'a disposition entry names only the five buckets'};
     d.size=f.size;d.buckets=JSON.parse(JSON.stringify(f.buckets));
+    if(typeof f.fault==='string'&&f.fault)d.fault=f.fault.slice(0,40);   // QC flow v1: the fault type of a sort (the one type, or 'mixed'); the v2 rules allow fault (1 to 40 characters)
   }
+  if(typeof f.note==='string'&&f.note.trim())d.note=f.note.trim().slice(0,200);   // QC flow v1: the person's tag "[emp ...]" (the v2 rules: note up to 200)
   return{id:f.id,data:d};
 }
 // the PO's qcEntryCount after one more entry
@@ -86,8 +89,15 @@ function qcwNextCount(po){return(Number(po&&po.qcEntryCount)||0)+1;}
 
 /* ── void ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 // Who may void: a manager any time; the person who made it within 24 hours. -> '' or a sentence.
-function qcwVoidWho(entry,u,now){
+function qcwVoidWho(entry,u,now,pin){
   if(typeof phCanManage==='function'&&phCanManage(u)===true)return'';
+  if(pin!==false&&typeof qcv1VoidAnyOk==='function'&&qcv1VoidAnyOk(u,pin,now))return'';   // QC flow v1 (switch on, review 3 item 4): the QC manager's chain may void a sort someone else made (false with the switch off)
+  // QC flow v1 (review 6): a SHARED station login is one login for every checker (entry.by === u for all of them), so the PERSON of the PIN is judged: a checker's PIN takes back only THEIR OWN entry
+  // (byName carries the person); someone else's needs the QC manager's PIN (above) or an owner / the Operations Manager on their own login. pin === false (a screen asking, an undo) skips this.
+  if(pin&&typeof pin==='object'&&typeof qcfStampRequired==='function'&&qcfStampRequired(u)===true&&typeof qcv1Who==='function'){
+    const w=qcv1Who(u,pin,now);
+    if(!w.error&&w.employeeId&&entry.byName!==w.byName)return'Only the QC manager can void an entry someone else made. Ask them.';
+  }
   if(entry.by!==u)return'Only a manager can void an entry someone else made.';
   if(now-(typeof entry.at==='number'?entry.at:0)>QCW_VOID_WINDOW_MS)return'Your entry is more than 24 hours old; only a manager can void it now.';
   return'';
@@ -112,7 +122,7 @@ function qcwDispVoidProblem(po,rows){
   for(let i=0;i<sizes.length;i++){
     const sz=sizes[i];
     const ready=qcBarcodeReadyBySize(after)[sz]||0,tr=poTransferredBySize(after)[sz]||0;
-    if(tr>ready)return tr+' pcs of size '+sz+' are already on a stock transfer; voiding this disposition would leave only '+ready+' ready. Undo the transfer first.';
+    if(tr>ready)return tr+' pcs of size '+sz+' are already on a stock transfer; voiding this disposition would leave only '+ready+' ready. '+(typeof qcv1On==='function'&&typeof session!=='undefined'&&session&&qcv1On(session.u)?'A transfer cannot be cancelled in the app yet. Ask the QC manager.':'Undo the transfer first.');
     const bs=qcBstockBySize(after)[sz]||0,boxed=Number(po.bsBoxed&&po.bsBoxed[sz])||0;
     if(boxed>bs)return boxed+' pcs of size '+sz+' are already in B-stock cartons; voiding this disposition would leave only '+bs+' B-stock pieces. Take them out of the carton first.';
     const m=_qcSum(after),z=function(k){return(m[sz]&&m[sz][k])||0;};
@@ -144,24 +154,30 @@ async function qcwVoidEntry(entryId,reason,opts){
     return phQcVoidLot(qcwLotIdOf(entryId),why,o);
   }
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return fail('offline','No connection. Voiding is a transaction, which cannot be queued - nothing was changed.');
-  const now=typeof _phNowOf==='function'?_phNowOf(o):Date.now(),poId=P.poId,dispId=qcwDispIdOf(entryId);
+  {const cr=typeof qcv1ClockReady==='function'?qcv1ClockReady(a.u):null;if(cr)await cr;}   // QC flow v1 (switch on): the server-synced clock is read before the time of this save is taken (outside review 3, finding 7)
+  const poId=P.poId,dispId=qcwDispIdOf(entryId);
   try{
     const eref=doc(db,'po_qc_entries',entryId),pref=doc(db,'pos',poId);
     let out=null;
     await runTransaction(db,async function(tx){
       out=null;
+      // the time of THIS attempt: the server-synced time with the switch on (the rules hold voidedAt within 5 minutes of the server), else what it always was
+      const now=typeof _phQcwNowOf==='function'?_phQcwNowOf(o,a.u):(typeof _phNowOf==='function'?_phNowOf(o):Date.now());
       const es=await tx.get(eref);
       if(!es||!es.exists())throw _qcwRefuse('missing','QC entry '+entryId+' does not exist.');
       const E=es.data()||{};
       if(E.poId!==poId||E.type!=='disp')throw _qcwRefuse('refused','QC entry '+entryId+' is not a disposition of '+poId+'.');
       if(E.status!=='live')throw _qcwRefuse('refused','QC entry '+entryId+' is already void.');
-      const w=qcwVoidWho(E,a.u,now);if(w)throw _qcwRefuse('forbidden',w);
+      const w=qcwVoidWho(E,a.u,now,o.pin);if(w)throw _qcwRefuse('forbidden',w);
       const ps=await tx.get(pref);
       if(!ps||!ps.exists())throw _qcwRefuse('missing','PO '+poId+' does not exist.');
       const po=ps.data()||{};
       if(po.flow!==2)throw _qcwRefuse('refused','PO '+poId+' is not a new-style PO.');
-      const stamp=typeof _qcRowStamp==='function'?_qcRowStamp(po,now):{};
-      const rows=qcwDispVoidRows(po,dispId,stamp,new Date(now).toISOString(),a.name||a.u);
+      // QC flow v1 (switch off = null, nothing changes): a void is a save too, so it needs the PIN of the person who does it (outside review 3, finding 7)
+      const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+      if(sg&&sg.error)throw _qcwRefuse('pin',sg.error);
+      const stamp=Object.assign(typeof _qcRowStamp==='function'?_qcRowStamp(po,now):{},sg&&sg.employeeId?qcv1RowExtra(sg):{});
+      const rows=qcwDispVoidRows(po,dispId,stamp,new Date(now).toISOString(),(sg&&sg.byName)||a.name||a.u);
       const pr=qcwDispVoidProblem(po,rows);if(pr)throw _qcwRefuse('refused',pr);
       const merged=(Array.isArray(po.qcDispositions)?po.qcDispositions:[]).concat(rows);
       const epatch={status:'void',voidedAt:now,voidedBy:a.u,voidReason:why};
