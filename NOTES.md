@@ -2314,3 +2314,11 @@
 - Decisions: "Count a bundle" already has qcsStepper (-1/+1), so no second pad there, only the print button. PO detail (qc-dept.js) untouched. Running tally lives in the screen draft (D.tally), not on disk: cleared after save, lost on tab close (mock says "saved on this PC": not built).
 - Gotchas: Urdu goes as pictures via _washRasterUrdu (pos.js), needs the ~10 MB Jameel font on first print; no picture = English-only sheet and no foot note. Tally sheet pages: see QCVS_TALLY_CAP. Pictures: /mnt/project-files/qc-sheets/.
 - Next: a native Urdu reader checks QCVS_UR, then flip each `unchecked` to false (foot note goes by itself); test on a real printer and phone.
+
+## Paper-first QC, round 2 (2 Jan 2027, same branch): real sheets replace tally/daily
+- Decision (coordinator): app is the record, paper only helps the count. Retire blank Stitching Receiving + Final Packing; replace with app-filled daily reports (js/qc-v1-sheets.js qcvsDayData/qcvsPrintDay, print type `qc-day`, picker via qcvsDayControl on checker home + packing home).
+- Clearance sheet: print type `qc-clear`, landscape (added to _PRINT_ORIENTATION_DEFAULTS and _PRINT_LANDSCAPE_READY); qcvsClearData(po,tickets,{filled}); buttons qcvsClearButton / qcvsRecordButton. Old qc-tally/qc-daily, qcvsTally*/Daily*, their tests and buttons deleted.
+- Column mapping and gaps: docs/claude/qc-department.md "Paper first".
+- Gotcha: record has no per-line Check (received/sorted on different days); Check is by size and total.
+- cache v647. Pictures: /mnt/project-files/qc-sheets/compare/*.png. Tests run: qc-v1-tally, qc-v1, print, sw-, invariants (qc-dept and full run skipped).
+- Next: native Urdu check of QCVS_UR; real print on an office printer; owner review.

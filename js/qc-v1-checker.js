@@ -89,7 +89,7 @@ function _qcsckHome(host){
     .concat(ask.map(function(j){return{title:_qcsckName(j.r),text:'Every bundle is counted: '+j.r.recv+' of '+j.r.cut+'. The QC manager closes it when you ask.',btn:go('ck-recv','Ask to close','مینیجر کو بھیجیں',j.r)};}));
   if(rows.length)host.appendChild(qcsEl('div','qcs-wl',rows.map(qcsWorkRow)));
   else host.appendChild(qcsEmpty('Nothing waits for you','New work shows here by itself when bundles reach QC.'));
-  if(typeof qcvsDailyButton==='function')host.appendChild(qcsAct(qcvsDailyButton()));   // paper first: a blank sheet for the day
+  if(typeof qcvsDayControl==='function'){const dc=qcvsDayControl('receiving');if(dc)host.appendChild(dc);}   // the daily receiving report, filled by the app for a chosen day (js/qc-v1-sheets.js)
   const lab=typeof QCF_STATION_LABELS!=='undefined'&&QCF_STATION_LABELS[_qcsUser()];
   if(lab)host.appendChild(qcsAlert('','This is the shared QC PC, signed in as the '+lab+' account','You type your own PIN every time you save, so your name goes on the work. Flags for the manager do not show here.'));
   else if(_qcsPinNeeded())host.appendChild(qcsAlert('','This is your own login','You type your PIN every time you save, here too. Flags for the manager do not show here.'));
@@ -145,7 +145,7 @@ function _qcsckRecv(host,arg){
   if(!closed&&!out&&recv>0)host.appendChild(_qcsckAsk(arg,d,wait.length));
   const pend=_qcsckSum(qcPendingBySize(d.po)),next=[];
   if(pend)next.push(qcsBtn('Sort '+_qcsckPcs(pend),{ur:'چھانٹی',big:true,kind:can&&wait.length?'outline':'',on:function(){qcsGo('ck-sort',arg);}}));
-  if(typeof qcvsTallyButton==='function')next.push(qcvsTallyButton(d.po,t.state==='ok'?t.rows:[]));
+  if(typeof qcvsClearButton==='function')next.push(qcvsClearButton(d.po,t.state==='ok'?t.rows:[]),qcvsRecordButton(d.po));
   next.push(qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}}));
   host.appendChild(qcsAct.apply(null,next));
 }
@@ -489,7 +489,7 @@ function _qcsckBundleForm(id,d,x,back){
     qcsEl('div','',[qcsEl('div','qcs-card-t','Measure a piece'),mbox]),
     qcsEl('div','qcs-h qcs-act',[qcsEl('span','','Not sure about this bundle?'),doubt]),fbox,
     qcsEl('div','',[qcsEl('div','qcs-card-t',['A piece has a fault ',qcsUr('خرابی')]),qcsEl('p','qcs-ro','Put that piece aside. After this save press Sort: there the piece goes to rework, or to B-stock if it cannot be fixed. The rest of the bundle carries on.')]),
-    qcsSaveRow(b,key),qcsAct(qcsBtn('Back to bundles',{big:true,kind:'outline',on:leave}),typeof qcvsTallyButton==='function'?qcvsTallyButton(d.po,d.tickets.state==='ok'?d.tickets.rows:[]):null),
+    qcsSaveRow(b,key),qcsAct(qcsBtn('Back to bundles',{big:true,kind:'outline',on:leave}),typeof qcvsClearButton==='function'?qcvsClearButton(d.po,d.tickets.state==='ok'?d.tickets.rows:[]):null),
     qcsEl('p','qcs-ro','Saving opens the PIN box. Your name is recorded on the count.')]});
 }
 qcsRegister({id:'ck-bundle',render:_qcsckBundle,draft:true});

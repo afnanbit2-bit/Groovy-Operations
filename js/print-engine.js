@@ -103,8 +103,8 @@ const _PRINT_DOC_LABELS = {
   'embroidery-job': 'Embroidery Job',
   'printing-job': 'Printing Job',
   'washing-job': 'Washing Job',
-  'qc-tally': 'QC Tally Sheet',
-  'qc-daily': 'QC Daily Sheet',
+  'qc-clear': 'QC PO Clearance',
+  'qc-day': 'QC Daily Report',
   'sublimation-vendor': 'Sublimation Vendor Sheet',
   'gate-pass': 'Gate Pass',
   'placement-sheet': 'Placement Sheet',
@@ -152,8 +152,8 @@ const _PRINT_URDU_DEFAULTS = {
   'embroidery-job': 'minimal',   // English only, like the PO
   'printing-job': 'minimal',
   'washing-job': 'minimal',   // Urdu comes as caller-rasterised pictures, never as jsPDF text
-  'qc-tally': 'minimal',   // the same: pictures made by js/qc-v1-sheets.js
-  'qc-daily': 'minimal',
+  'qc-clear': 'minimal',   // the same: pictures made by js/qc-v1-sheets.js
+  'qc-day': 'minimal',
   'sublimation-vendor': 'full',
   'qc-report': 'full',
   'placement-sheet': 'full',
@@ -183,6 +183,7 @@ const _PRINT_PAGE_DEFAULTS = {
 };
 const _PRINT_ORIENTATION_DEFAULTS = {
   'denim-report': 'landscape',
+  'qc-clear': 'landscape',
   'ma-ledger': 'landscape'
 };
 /* Types that lay out off _pageBox(doc) — the shared components only, or
@@ -194,6 +195,7 @@ const _PRINT_LANDSCAPE_READY = {
   'generic': 1,
   'denim-report': 1,
   'ma-ledger': 1,
+  'qc-clear': 1,   // js/qc-v1-sheets.js lays out off _pageBox
   'ma-statement-party': 1,
   'ma-statement-holder': 1
 };
@@ -5033,15 +5035,15 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'vendor-invoice', 'po-draft', 'bstock-carton', 'consumable-log', 'qc-tally', 'qc-daily', 'generic'];
+    'vendor-invoice', 'po-draft', 'bstock-carton', 'consumable-log', 'qc-clear', 'qc-day', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
     'embroidery-job': _renderEmbroideryJob,
     'printing-job': _renderPrintingJob,
     'washing-job': _renderWashingJob,
-    'qc-tally': function (doc, d) { return qcvsDraw(doc, d, 'tally'); },   // js/qc-v1-sheets.js
-    'qc-daily': function (doc, d) { return qcvsDraw(doc, d, 'daily'); },
+    'qc-clear': function (doc, d) { return qcvsDraw(doc, d, 'clear'); },   // js/qc-v1-sheets.js
+    'qc-day': function (doc, d) { return qcvsDraw(doc, d, 'day'); },
     'gate-pass': _renderGatePass,
     'payslip': _renderPayslip,
     'daily-performance': _renderDailyPerformance,
