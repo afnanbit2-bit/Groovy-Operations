@@ -438,7 +438,7 @@ function _profileDirectoryHTML(){
 // the textContent hydration below can never disagree about which row is
 // which index.
 function _profileDirRows(){
-  const defs=(typeof USER_DEFS!=='undefined'?USER_DEFS:[]);
+  const defs=(typeof authLoginDefs==='function'?authLoginDefs():typeof USER_DEFS!=='undefined'?USER_DEFS:[]);
   return defs.map(u=>({
     username:u.u,fallbackName:u.name,title:u.title,
     p:userProfiles.find(x=>x.username===u.u)||{}
@@ -715,7 +715,7 @@ window.profileSave=async function(){
 // profile is never overwritten. It seeds; it does not reset.
 window.profileSyncAccounts=async function(){
   if(!_profIsAdmin()){showToast('Only owners and the Operations Manager can do that.',true);return;}
-  const defs=(typeof USER_DEFS!=='undefined'?USER_DEFS:[]);
+  const defs=(typeof authLoginDefs==='function'?authLoginDefs():typeof USER_DEFS!=='undefined'?USER_DEFS:[]);
   const accounts=defs.map(u=>({username:u.u,email:u.email})).filter(a=>a.username&&a.email);
   if(!accounts.length){showToast('No accounts to sync.',true);return;}
   const btn=document.getElementById('prof-sync-btn');
