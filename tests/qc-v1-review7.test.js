@@ -24,9 +24,10 @@ function fakeTimers(ctx){
 
 module.exports=async function(){
   const s=suite('qc-v1-review7');
+  const R=async(f,name)=>{try{await f();}catch(e){s.ok(name+': the section ran to the end',false,String(e&&e.message||e).slice(0,200));}};
 
   s.section('C1: a PIN request that never answers');
-  {
+  await R(async()=>{
     const ids=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.employeeId;})");
     const names=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.name;})");
     const PINS={};ids.forEach((id,i)=>{PINS[id]='12'+(34+i);});
@@ -63,10 +64,10 @@ module.exports=async function(){
       s.ok('C1 a second Save while one runs says so, in plain English',/Another save is still running\. Wait a moment or press Cancel\./.test(a.text()),a.text().slice(0,300));
       go();await until(()=>d.done,'d');
     }
-  }
+  },'C1: a PIN request that never answers');
 
   s.section('C2: parallel or out-of-order wrong tries cannot beat the lock (server judge and its browser mirror)');
-  {
+  await R(async()=>{
     const a=harness.loadApp({files:[]});
     for(const f of['js/ph-core.js','js/qc-flow.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..',f),'utf8'),a.ctx,{filename:f});
     const browser=(rec,right,at)=>JSON.parse(a.run('JSON.stringify(qcfPinJudge('+J(rec)+','+(right?'true':'false')+','+at+'))'));
@@ -97,10 +98,10 @@ module.exports=async function(){
       for(const at of ats){const x=server(rs,false,at),y=browser(rb,false,at);if(J(x)!==J(y))same=false;rs=x.record;rb=y.record;}
       s.ok('C2 the server judge and the browser mirror give the same answer and record for every step of a shuffled storm',same);
     }
-  }
+  },'C2: parallel or out-of-order wrong tries cannot beat the lock (server judge and its browser mirror)');
 
   s.section('C3: on a station login every save starts at "Who is saving?" and a wrong PIN goes back there');
-  {
+  await R(async()=>{
     const ids=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.employeeId;})");
     const names=load('ammar').R("qcsPeople('qcteam').map(function(p){return p.name;})");
     const PINS={};ids.forEach((id,i)=>{PINS[id]='12'+(34+i);});
@@ -131,10 +132,10 @@ module.exports=async function(){
     const hv=h.saver();h.dom.click(hv.btn);await until(h.box,'personal box');
     s.ok('C3 a personal login with one person goes straight to the keypad',pn.length===1&&h.cls('qcs-pinpad').length===1,J(pn)+' '+h.text().slice(-200));
     h.key('Escape');await tick(3);
-  }
+  },'C3: on a station login every save starts at "Who is saving?" and a wrong PIN goes back there');
 
   s.section('C4: Start receiving records the person and needs the PIN stamp (real writer, through the screen)');
-  {
+  await R(async()=>{
     CLOCK.frozen=false;
     const seed=await buildSeed(CLOCK.t),N=seed.pos.notStarted;
     const fresh=()=>{const S=makeS2();Object.keys(seed.docs).forEach(k=>S.put(k,clone(seed.docs[k])));return S;};
@@ -195,10 +196,10 @@ module.exports=async function(){
       const r2=await Q.R('phQcStartReceiving('+J(N)+')');
       s.ok('C4 switch OFF (the QC ops login of main): starts with no PIN, the person is the login, as on main',r2&&r2.ok===true&&hist(S2,N)[0].byName==='Faizan'&&hist(S2,N)[0].data.employeeId===undefined,J(r2)+J(hist(S2,N)));
     }
-  }
+  },'C4: Start receiving records the person and needs the PIN stamp (real writer, through the screen)');
 
   s.section('C1 and C5: the QC clock gives up a HEAD that never answers, and follows a corrected PC clock');
-  {
+  await R(async()=>{
     const EXTRA=['js/qc-flow.js','js/qc-v1-write.js','js/hrm.js'];
     const ON={'js/qc-v1-write.js':[['const QCV1_ALL=false;','const QCV1_ALL=true;']],'js/ph-data.js':[["Object.freeze(['faizan','haris','shahmeer'])","Object.freeze(['faizan','haris','shahmeer','qcteam','packing'])"]]};
     const mkDev=()=>{CLOCK.t=Date.UTC(2026,11,17,4,0,0);CLOCK.frozen=false;const S=makeStore();seed(S);const d=makeDevice(S,'qcteam','pc',{extraFiles:EXTRA,mut:ON});d.app.ctx.AbortController=AbortController;d.T=fakeTimers(d.app.ctx);return d;};
@@ -238,6 +239,6 @@ module.exports=async function(){
       s.ok('REPORT (C5, the HR file is NOT changed here): after the PC clock is corrected js/hrm.js is '+Math.round(hoff/60000)+' minutes from the server until it syncs again (proposal: /mnt/project-files/qc-release/proposal-hrm-clock-offset.md)',true);
       s.ok('C5 the QC clock does not depend on that: it is right where the HR one is not',Math.abs(off)<5000&&Math.abs(hoff)>=0);
     }
-  }
+  },'C1 and C5: the QC clock gives up a HEAD');
   return s;
 };
