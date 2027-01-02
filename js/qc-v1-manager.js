@@ -414,6 +414,7 @@ function _qcsmaHome(host){
   const A=qcsmaArrivals(),an=A.state==='ok'?A.rows.length:null;
   host.appendChild(qcsTiles([{label:'Arrivals to close',n:A.state==='loading'?'…':an,kind:an?'warn':'',go:'mg-short'}]));
   if(an===null&&A.state!=='loading')host.appendChild(qcsEl('p','qcs-ro',A.state==='denied'?QCSMA_ARR_DENIED:A.error));
+  if(typeof qclaimvNeeds==='function')qclaimvNeeds(host,group);
   group('People and place');
   const P=qcsmaPins(),w=P.state==='ok'?_qcsmaPinWaits(P):null;
   host.appendChild(qcsTiles([{label:'PIN reset or locked',n:P.state==='loading'?'…':w,kind:w?'warn':'',go:'mg-pins'}]));

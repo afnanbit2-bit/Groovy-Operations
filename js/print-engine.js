@@ -116,6 +116,7 @@ const _PRINT_DOC_LABELS = {
   'bstock-carton': 'B-Stock Carton',
   'consumable-log': 'Consumable Log',
   'vendor-invoice': 'Vendor Invoice',
+  'vendor-claim': 'Supplier Claim',
   'denim-report': 'Project Denim',
   'ma-ledger': 'Ledger',
   'ma-statement-party': 'Statement of Account',
@@ -157,6 +158,7 @@ const _PRINT_URDU_DEFAULTS = {
   'bstock-carton': 'none',   // English only: the Urdu font draws blanks (see Fonts)
   'consumable-log': 'minimal',
   'vendor-invoice': 'none',   // English only
+  'vendor-claim': 'none',   // English only, like the invoice it asks to adjust
   'ma-ledger': 'none',
   'ma-statement-party': 'minimal',
   'ma-statement-holder': 'none',
@@ -2496,6 +2498,65 @@ function _renderVendorInvoice(doc, d) {
   font(false, 9); d.under.forEach((t, i) => doc.text(t, R, y + 10 + i * 12, { align: 'right' })); y += old;
   y += 58;
   [['For ' + d.vendor, L], ['For Groovy', L + W / 2 + 12]].forEach(([t, at]) => { line(y, 0.8, at, at + W / 2 - 12); font(false, 9); doc.text(cut(t, W / 2 - 90, 1)[0], at, y + 12); doc.text('Date', at + W / 2 - 80, y + 12); });
+  doc.__groovyY = y + 20;
+  doc.__groovyOut = true;   // it leaves the house: the footer does not say internal
+}
+
+/* ── Vendor Claim (type 'vendor-claim'): what failed QC at one outside vendor, for one PO and one job, and the billing adjustment asked for. data: qclaimPdfData (js/qc-claims-core.js), text and whole numbers;
+   nothing is counted here. Money (rate, amount, own figure, the asked amount) is drawn only when d.showMoney is true: the caller sets that for an owner alone. A4 portrait, English, black and white:
+   lines and bold type, no fill. The table head comes again on every page; the proof list, the request and the signatures stay together on the last. ── */
+function _renderVendorClaim(doc, d) {
+  const P = _pageBox(doc), L = P.marginLeft, W = P.contentWidth, R = L + W, bottom = P.pageHeight - P.marginBottom - 22, F = PRINT_FONTS, C = PRINT_COLORS;
+  const font = (bold, size, grey) => _setFont(doc, F.bodyRegular, bold ? 'bold' : 'normal', size, grey ? C.greyAccent : C.black);
+  const line = (y, w, x1, x2) => { doc.setDrawColor(0, 0, 0); doc.setLineWidth(w); doc.line(x1 || L, y, x2 || R, y); };
+  const cut = (t, w, n) => { const l = doc.splitTextToSize(String(t || ''), w); return l.length > n ? l.slice(0, n - 1).concat(String(l[n - 1]).replace(/.{0,3}$/, '...')) : l; };
+  const rs = (n) => 'Rs ' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const when = d.openedAt ? new Date(d.openedAt).toLocaleDateString('en-GB') : '';
+  _renderHeader(doc, { documentType: 'Supplier Claim', documentNumber: d.claimId, issuedDate: when, issuedBy: d.openedBy || 'QC' });
+  let y = doc.__groovyY + 12;
+  [['Vendor', d.vendorName, 0], ['PO', d.poId, 0.5], ['Work', d.job, 0.75]].forEach(([k, v, at]) => {
+    font(false, 9, true); doc.text(k, L + W * at, y);
+    font(true, 12); doc.text(cut(v, W * (at === 0 ? 0.48 : 0.23) - 8, 1)[0], L + W * at, y + 15);
+  });
+  y += 30;
+  if (!d.linked) {
+    font(true, 11); const t = cut('Vendor not linked yet. This sheet waits for Accounts to link the vendor and the bill.', W - 20, 2);
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.5); doc.rect(L, y, W, 12 + t.length * 13, 'S');
+    t.forEach((s, i) => doc.text(s, L + 10, y + 16 + i * 13)); y += 24 + t.length * 13;
+  }
+  const cols = [70, 90, W - 160], x = cols.reduce((l, w) => l.concat(l[l.length - 1] + w), [L]), heads = ['Size', 'Pieces', 'Fault'];
+  const put = (i, t, at) => i === 1 ? doc.text(t, x[i + 1] - 12, at, { align: 'right' }) : doc.text(t, x[i], at);
+  const head = () => { font(true, 9); line(y, 1); heads.forEach((t, i) => put(i, t, y + 12)); y += 18; line(y, 1); };
+  const next = () => { doc.addPage(); y = P.marginTop + 8; font(true, 10); doc.text(d.claimId + '  ' + d.vendorName, L, y); font(false, 9, true); doc.text('continued', R, y, { align: 'right' }); y += 14; };
+  const money = d.showMoney === true && d.rate !== null && d.rate !== undefined;
+  const refs = (d.proofRefs || []).slice(0, 12), ask = cut(d.adjustRequest, W - 20, 6);
+  const end = 30 + (money ? 3 * 15 + (d.adjReason ? 13 : 0) + 34 : 0) + 20 + (refs.length + 1) * 13 + 20 + 12 + ask.length * 13 + 100;
+  head();
+  (d.items || []).forEach((r, i, a) => {
+    const f = cut(r.fault, cols[2] - 8, 2), h = 8 + f.length * 12 + 3;
+    if (y + h + (i === a.length - 1 ? end : 0) > bottom) { next(); head(); }
+    font(true, 10); put(0, String(r.size), y + 13); font(false, 10); put(1, String(r.pieces), y + 13); f.forEach((t, k) => put(2, t, y + 13 + k * 12));
+    y += h; line(y, 0.4);
+  });
+  if (y + end > bottom) next();
+  y += 18; font(true, 11); doc.text('Pieces that failed QC', L, y); doc.text(String(d.pieces), x[2] - 12, y, { align: 'right' }); y += 12;
+  if (money) {
+    y += 8;
+    font(false, 10); doc.text('Rate per piece', R - 220, y); doc.text(rs(d.rate), R - 8, y, { align: 'right' }); y += 15;
+    doc.text(d.pieces + ' pieces x ' + rs(d.rate), R - 220, y); doc.text(rs(d.amount), R - 8, y, { align: 'right' }); y += 15;
+    if (d.adjAmount !== null && d.adjAmount !== undefined) {
+      doc.text('Asked instead', R - 220, y); doc.text(rs(d.adjAmount), R - 8, y, { align: 'right' }); y += 15;
+      if (d.adjReason) { font(false, 9, true); cut('Reason: ' + d.adjReason, 200, 1).forEach(t => { doc.text(t, R - 8, y, { align: 'right' }); }); y += 13; }
+    }
+    doc.setDrawColor(0, 0, 0); doc.setLineWidth(1.5); doc.rect(R - 230, y - 6, 230, 26, 'S'); font(true, 13); doc.text('To take off', R - 220, y + 12); doc.text(rs(d.ask), R - 8, y + 12, { align: 'right' }); y += 34;
+  }
+  y += 14; font(true, 10); doc.text('Proof', L, y); y += 13; font(false, 10);
+  if (refs.length) refs.forEach(t => { cut(t, W - 10, 1).forEach(s => doc.text(s, L, y)); y += 13; });
+  else { doc.text('No proof attached', L, y); y += 13; }
+  y += 14; font(true, 10); doc.text('Billing adjustment request', L, y); y += 13; font(false, 10);
+  ask.forEach(t => { doc.text(t, L, y); y += 13; });
+  y += 58;
+  [['For ' + d.vendorName, L], ['For Groovy', L + W / 2 + 12]].forEach(([t, at]) => { line(y, 0.8, at, at + W / 2 - 12); font(false, 9); doc.text(cut(t, W / 2 - 90, 1)[0], at, y + 12); doc.text('Date', at + W / 2 - 80, y + 12); });
   doc.__groovyY = y + 20;
   doc.__groovyOut = true;   // it leaves the house: the footer does not say internal
 }
@@ -5029,7 +5090,7 @@ window.printDocument = async function (opts) {
     'daily-performance', 'stock-transfer', 'exit-settlement', 'mood-board',
     'daily-performance', 'stock-transfer', 'employee-purchase-bill', 'mood-board',
     'ma-ledger', 'ma-statement-party', 'ma-statement-holder', 'ma-receipt', 'ma-voucher', 'ma-collection', 'denim-report',
-    'vendor-invoice', 'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
+    'vendor-invoice', 'vendor-claim', 'po-draft', 'bstock-carton', 'consumable-log', 'generic'];
   const _VARIANTS = {
     'po': _renderPO,
     'po-draft': _renderPoDraft,
@@ -5046,6 +5107,7 @@ window.printDocument = async function (opts) {
     'bstock-carton': _renderBstockCarton,
     'consumable-log': _renderConsumableLog,
     'vendor-invoice': _renderVendorInvoice,
+    'vendor-claim': _renderVendorClaim,
     'ma-ledger': _renderMaLedger,
     'ma-statement-party': _renderMaStatementParty,
     'ma-statement-holder': _renderMaStatementHolder,

@@ -128,6 +128,16 @@ async function qclaimdRelink(id){
   const c=Object.assign({},g.claim,{status:st});
   return _qclaimdDone(await _qclaimdPut(g,c),c);
 }
+/* The QC manager cannot read the vendor book, so a claim starts with no vendor id: an owner picks the vendor (its id in the vendor book) and the status is worked out again. Only a claim that is not decided yet. */
+async function qclaimdLink(id,vendorId){
+  _qclaimdOwner();const g=await _qclaimdGet(id);await vadLoad();
+  const v=vacVendors(vadData.book).find(x=>x.no===vendorId);
+  if(!v)return{ok:false,error:'That vendor is not in Accounts.'};
+  if(['draft','waiting','unlinked'].indexOf(g.claim.status)<0)return{ok:false,error:'A claim that is '+g.claim.status+' cannot be linked.'};
+  const c=Object.assign({},g.claim,{vendorId:v.no,vendorName:v.name});
+  c.status=g.claim.status==='draft'?'draft':qclaimStatusFor(c,{hasBill:!!qclaimdBill(vadLines(),c).bill});
+  return _qclaimdDone(await _qclaimdPut(g,c),c);
+}
 /* Approve: the claim, its money and the vendor book row in one transaction; a second approval finds VA-<claim> and changes nothing. A paid bill: the claim waits for the next bill (no row);
    approve it again then. -> {ok,claim,row,noop?,owed?}|{ok:false,error} */
 async function qclaimdApprove(id){

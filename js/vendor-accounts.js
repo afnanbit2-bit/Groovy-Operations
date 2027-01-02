@@ -181,7 +181,7 @@ function _vnaVendorHTML(v){
   const tabs=[['pos','POs'],['invoices','Invoices'],['payments','Payments'],['prices','Remembered prices'],['old','Before '+before]].map(([k,n])=>_vnaTog('tab',k,n,tab===k)).join('');
   return _vnaHead(_vnaEsc(v.name),`${_vnaWork(v)}. POs from ${before}.`,acts)+_vnaDecideLine(v.no)+`<div class="vna-line">${_vnaDates()}<span class="vna-grow"></span>${_vnaRead()}</div>`+_vnaDash(a,v)
     +`<div class="vna-card"><div class="vna-top"><div class="vna-togs" role="group" aria-label="Show">${tabs}</div>${tab==='pos'?`<div class="vna-togs vna-paysw" role="group" aria-label="Which POs">${_vnaTog('only','','All POs',_vna.only!=='pay')}${_vnaTog('only','pay','To pay',_vna.only==='pay')}</div>`:''}<span class="vna-grow"></span>${tab==='pos'||tab==='prices'?`<div class="vna-find" data-k="find"><input type="text" id="vna-q" data-f="q" value="${_vnaEsc(_vna.q)}" autocomplete="off" placeholder="${tab==='pos'?'PO or product':'Product or code'}" aria-label="Search">${_vna.q?_vnaB('clear','','Clear'):''}</div>`:''}</div>${_VNA_TAB[tab](v,a)}</div>`
-    +(_vnaOwner()?_vnaLedger(v):'');
+    +(_vnaOwner()?_vnaLedger(v):'')+(typeof qclaimvVendorHTML==='function'?qclaimvVendorHTML(v.no,{esc:_vnaEsc,btn:_vnaB,paint:_vnaPaint}):'');
 }
 function _vnaDash(a,v){
   const four=!!a.adjusted,figs=[['Billed',_vnaRs(a.billed)]].concat(four?[['Adjustments',_vnaRs(a.adjusted)]]:[],[['Paid',_vnaRs(a.paid)],a.balance<0?['Paid ahead, today',_vnaRs(a.advance),'lead']:['Left to pay, today',_vnaRs(a.balance),'lead'],
@@ -534,6 +534,7 @@ const _VNA_DO={
   tab:id=>{Object.assign(_vna,{tab:id,n:_VNA_MORE,menu:'',q:''});_vnaPaint();if(id==='old')_vnaOld();},more:()=>{_vna.more=!_vna.more;_vnaPaint();},next:()=>{_vna.n+=_VNA_MORE;_vnaPaint();},earlier:()=>{_vna.ln=(_vna.ln||_VNA_MORE)+_VNA_MORE;_vnaPaint();},
   only:id=>{Object.assign(_vna,{only:id,n:_VNA_MORE});_vnaPaint();},see:id=>_vnaGo({view:'vendor',vendor:_vnaLine(id).vendor,tab:'pos',only:'',range:_vnaLine(id).row&&!_vacIn(_vnaLine(id).row.date,_vnaRange())?{key:'all',from:'',to:''}:_vna.range,q:_vnaLine(id).po}),
   take:(id,el)=>_vnaDlgOpen('adjust',id,el,_vnaTake(id)),who:id=>{_vna.dlg.d.who=id;_vnaTouched();},how:id=>{_vna.dlg.d.how=id;_vnaTouched();},
+  claimprint:id=>{if(typeof qclaimvPrint==='function')qclaimvPrint(id);},
   clear:()=>{_vna.q='';_vnaPaint();_vnaEl('vna-q').focus();},price:id=>_vnaPrice(id),excel:()=>_vnaExcel(),
   menu:(id,el)=>{_vna.menu=_vna.menu===id?'':id;_vnaPaint();if(_vna.menu){const b=el.nextElementSibling;b.firstElementChild.focus({preventScroll:true});b.scrollIntoView({block:'nearest'});}},
   close:()=>_vnaDlgShut(),leave:()=>_vnaDlgShut(true),stay:()=>{_vna.dlg.leave=false;_vnaPaint();const x=document.querySelector('#vna-dlg [data-focus],#vna-dlg [data-a=close]');if(x)x.focus();},save:()=>_vnaSave(),
