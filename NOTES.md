@@ -2304,3 +2304,24 @@
 - Tests changed on purpose: tests/qc-v1-ui, qc-v1-checker, qc-v1-real-saves (names first); tests/e2e-qc/screens-walk-all.js and screens-walk-packing.js pick the name before the digits. Walks under rules v2 (md5 f369dca4), enforced: checker 202/202, lost 30/30, packing 63/63, life 58/58, manager 75/75, receive 251/251, refuse 10 refusals (same text as before).
 - Gotcha: a hook line in js/qc-dept.js must start with `if(typeof qcsOn==='function'&&qcsOn())` (tests/qc-v1-ui counts 12).
 - Cache: CACHE_VERSION v645 (origin/main v627).
+
+## Paper-first QC (2 Jan 2027, branch claude/project-thread-34qazc) — tally pad + printed sheets
+- Files new: js/qc-v1-tally.js (pad: pure qcvt* helpers + qcvtPad, fills Size + Pieces only, saves nothing), js/qc-v1-sheets.js (qcvs*: QCVS_UR Urdu table all `unchecked:true`, tally + daily data builders, renderers, buttons), tests/qc-v1-tally.test.js (117 assertions).
+- SHARED lines touched (tell the "Build the agreed QC flow" thread):
+  - js/qc-v1-checker.js: _qcsckHome (1 line after the empty-list line: daily sheet button); _qcsckRecv (1 line before 'Back to your work': tally button); _qcsckBundleForm (Back-to-bundles row now also holds the tally button); _qcsckBySize (1 line `D.tally=...pad=` after paint(), and `pad` first in both card bodies). All typeof-guarded.
+  - js/print-engine.js: 2 labels in _PRINT_DOC_LABELS, 2 in _PRINT_URDU_DEFAULTS ('minimal'), 2 in `known`, 2 lines in _VARIANTS calling qcvsDraw.
+  - index.html (2 script tags after qc-v1-ui.js; ?v= bumped on print-engine, qc-v1-checker, qc-v1.css), sw.js (2 PRECACHE entries, CACHE_VERSION v646), css/qc-v1.css (block appended at end, classes qcs-vt-*).
+- Decisions: "Count a bundle" already has qcsStepper (-1/+1), so no second pad there, only the print button. PO detail (qc-dept.js) untouched. Running tally lives in the screen draft (D.tally), not on disk: cleared after save, lost on tab close (mock says "saved on this PC": not built).
+- Gotchas: Urdu goes as pictures via _washRasterUrdu (pos.js), needs the ~10 MB Jameel font on first print; no picture = English-only sheet and no foot note. Tally sheet pages: see QCVS_TALLY_CAP. Pictures: /mnt/project-files/qc-sheets/.
+- Next: a native Urdu reader checks QCVS_UR, then flip each `unchecked` to false (foot note goes by itself); test on a real printer and phone.
+
+## Paper-first QC, round 2 (2 Jan 2027, same branch): real sheets replace tally/daily
+- Decision (coordinator): app is the record, paper only helps the count. Retire blank Stitching Receiving + Final Packing; replace with app-filled daily reports (js/qc-v1-sheets.js qcvsDayData/qcvsPrintDay, print type `qc-day`, picker via qcvsDayControl on checker home + packing home).
+- Clearance sheet: print type `qc-clear`, landscape (added to _PRINT_ORIENTATION_DEFAULTS and _PRINT_LANDSCAPE_READY); qcvsClearData(po,tickets,{filled}); buttons qcvsClearButton / qcvsRecordButton. Old qc-tally/qc-daily, qcvsTally*/Daily*, their tests and buttons deleted.
+- Column mapping and gaps: docs/claude/qc-department.md "Paper first".
+- Gotcha: record has no per-line Check (received/sorted on different days); Check is by size and total.
+- cache v647. Pictures: /mnt/project-files/qc-sheets/compare/*.png. Tests run: qc-v1-tally, qc-v1, print, sw-, invariants (qc-dept and full run skipped).
+- Next: native Urdu check of QCVS_UR; real print on an office printer; owner review.
+
+- 2 Jan: tally pad count now kept on the device (localStorage grvy_qcvt:<draft key>, 2 days, cleared by _qcsckDone after save): js/qc-v1-tally.js qcvtLoad/qcvtSave/qcvtForget; checker passes key. Tests +8. sw v648.
+- 2 Jan: GRVY wordmark on the QC sheets only (Ammar approved the sheets, asked for the logo): `_renderHeader` takes opt-in `o.logo` {dataUrl,fmt,w,h} (160 pt wide, left, no block moves; absent or unusable = old text word, byte-for-byte); `_loadImgDataURL(url, asPng)` keeps transparency; js/qc-v1-sheets.js `_qcvsLogo` loads /assets/groovy-operations-wordmark.png.png and passes `data.logo` from `_qcvsTop`; a failed load falls back to the word. Asset added to sw.js PRECACHE, sw v649, ?v= bumped on print-engine and qc-v1-sheets. Tests +10 in tests/qc-v1-tally.test.js. Compare pictures regenerated.

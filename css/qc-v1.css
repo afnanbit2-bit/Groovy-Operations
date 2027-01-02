@@ -269,3 +269,17 @@ html[data-theme="dark"] .qcs.qcs-pin{background:rgba(0,0,0,.5)}
 .qcs .qcs-rbox>*{margin-top:0;margin-bottom:0}
 .qcs .qcs-rbox>.qcs-rgap:empty{display:none}
 .qcs .qcs-h2{font-size:17px;font-weight:600;margin:18px 0 8px}
+
+/* the tally pad (js/qc-v1-tally.js): a row for each size, big +1 and -1 */
+.qcs .qcs-vt-rows{display:grid;gap:0}
+.qcs .qcs-vt-row{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--q-border)}
+.qcs .qcs-vt-row.qcs-vt-cur{background:var(--q-accent);border-radius:var(--q-radius)}
+.qcs .qcs-vt-z{min-width:72px;padding-left:4px}
+.qcs .qcs-vt-n{flex:1;text-align:center;font-size:30px;min-width:48px}
+.qcs .qcs-vt-b{min-width:80px;min-height:64px;font-size:22px;white-space:nowrap}
+@media(max-width:560px){
+ .qcs .qcs-vt-row{gap:8px}
+ .qcs .qcs-vt-z{min-width:0;flex:0 0 62px;font-size:14px;padding-left:0;white-space:nowrap}
+ .qcs .qcs-vt-n{min-width:28px}
+ .qcs .qcs-vt-b{min-width:64px;flex:0 0 64px}
+}

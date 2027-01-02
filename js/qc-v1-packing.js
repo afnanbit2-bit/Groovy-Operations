@@ -128,6 +128,7 @@ function _qcsPkHome(host){
   wl.appendChild(qcsWorkRow({title:['STN draft ',qcsUr('اسٹاک ٹرانسفر نوٹ')],text:ready.length?ready.length+(ready.length===1?' PO':' POs')+', '+_qcsPkPcs(rp)+' passed and ready to send.':'Nothing is ready to send. Booked notes can be printed again.',btn:qcsBtn('Open',{big:true,label:'Open STN draft',on:function(){qcsGo('pk-stn');}})}));
   wl.appendChild(qcsWorkRow({title:['B-stock cartons ',qcsUr('بی اسٹاک کارٹن')],text:!ok?(s.state==='error'?s.error:'Reading…'):loose?_qcsPkPcs(loose)+' to put into a carton.':'Nothing to box. '+open+(open===1?' carton is open.':' cartons are open.'),btn:qcsBtn('Open',{big:true,label:'Open B-stock cartons',on:function(){qcsGo('pk-bstock');}})}));
   host.appendChild(wl);
+  if(typeof qcvsDayControl==='function'){const dc=qcvsDayControl('packing');if(dc)host.appendChild(dc);}   // the daily packing report, filled by the app for a chosen day (js/qc-v1-sheets.js)
   host.appendChild(qcsEl('p','qcs-ro','Labels: printed from TU as today.'));
   host.appendChild(qcsAlert('','Count out of ironing and box count are not in the app yet','Do them as you do today, then book the stock transfer note here.'));
   host.appendChild(qcsAlert('','Packing Team has no close button and no QC sort','You count, box and book. Check the TU label against the box (article and size); GRVY Ops does not record the scan. Closing a count and sorting stay with QC.'));

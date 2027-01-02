@@ -15,7 +15,7 @@ function _qcsckTyped(s){return String(s).trim().replace(/^#/,'').replace(/^b-(?=
 function _qcsckSum(m){return Object.keys(m||{}).reduce(function(a,k){return a+_qcsckNum(m[k]);},0);}
 function _qcsckSay(btn,key,text){_qcsSay(_qcsSlot(btn,key),key,text,'alert');}   // a refusal before the PIN is asked
 // after a good save: the typed values go, and so does the focus (some phones leave it in the number box, and a live update waits while a box has it)
-function _qcsckDone(key){qcsDraftClear(key);const a=document.activeElement;if(a&&a.blur&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName||''))a.blur();}
+function _qcsckDone(key){qcsDraftClear(key);if(typeof qcvtForget==='function')qcvtForget(key);const a=document.activeElement;if(a&&a.blur&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName||''))a.blur();}
 function _qcsckFault(f,t){const k=f!==null&&typeof f==='object'?f.type:f,x=f!==null&&typeof f==='object'?f.text:t;return k==='other'&&x?'Other: '+x:QCS_FAULT_LABELS[k]||String(k||'');}
 function _qcsckSizes(m){return PO_FLOW_SIZES.filter(function(z){return m[z]>0;}).concat(Object.keys(m).filter(function(z){return PO_FLOW_SIZES.indexOf(z)<0&&m[z]>0;}));}
 function _qcsckName(r){return r.id+' · '+(r.name||r.code||'');}
@@ -89,6 +89,7 @@ function _qcsckHome(host){
     .concat(ask.map(function(j){return{title:_qcsckName(j.r),text:'Every bundle is counted: '+j.r.recv+' of '+j.r.cut+'. The QC manager closes it when you ask.',btn:go('ck-recv','Ask to close','مینیجر کو بھیجیں',j.r)};}));
   if(rows.length)host.appendChild(qcsEl('div','qcs-wl',rows.map(qcsWorkRow)));
   else host.appendChild(qcsEmpty('Nothing waits for you','New work shows here by itself when bundles reach QC.'));
+  if(typeof qcvsDayControl==='function'){const dc=qcvsDayControl('receiving');if(dc)host.appendChild(dc);}   // the daily receiving report, filled by the app for a chosen day (js/qc-v1-sheets.js)
   const lab=typeof QCF_STATION_LABELS!=='undefined'&&QCF_STATION_LABELS[_qcsUser()];
   if(lab)host.appendChild(qcsAlert('','This is the shared QC PC, signed in as the '+lab+' account','You type your own PIN every time you save, so your name goes on the work. Flags for the manager do not show here.'));
   else if(_qcsPinNeeded())host.appendChild(qcsAlert('','This is your own login','You type your PIN every time you save, here too. Flags for the manager do not show here.'));
@@ -144,6 +145,7 @@ function _qcsckRecv(host,arg){
   if(!closed&&!out&&recv>0)host.appendChild(_qcsckAsk(arg,d,wait.length));
   const pend=_qcsckSum(qcPendingBySize(d.po)),next=[];
   if(pend)next.push(qcsBtn('Sort '+_qcsckPcs(pend),{ur:'چھانٹی',big:true,kind:can&&wait.length?'outline':'',on:function(){qcsGo('ck-sort',arg);}}));
+  if(typeof qcvsClearButton==='function')next.push(qcvsClearButton(d.po,t.state==='ok'?t.rows:[]),qcvsRecordButton(d.po));
   next.push(qcsBtn('Back to your work',{big:true,kind:'outline',on:function(){qcsGo('ck-home');}}));
   host.appendChild(qcsAct.apply(null,next));
 }
@@ -252,10 +254,11 @@ function _qcsckBySize(id,d){
       fail:function(x){if(x.gone)delete D.op;},done:function(){_qcsckDone(key);},toast:function(x){return x.already?'This lot was saved already. Nothing was added twice.':'Lot saved: '+_qcsckPcs(r.total)+' of size '+D.size+'.';}});
   }});
   paint();
-  if(old)return qcsCard({title:'Count the rest by size',body:[
+  D.tally=D.tally||{};const pad=typeof qcvtPad==='function'?qcvtPad({sizes:sizes,store:D.tally,select:sel,input:n,key:key}):null;   // the tally pad only fills Size and Pieces
+  if(old)return qcsCard({title:'Count the rest by size',body:[pad,
     qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n)]),qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','This PO was started without bundle numbers, so none are asked. Count only pieces that are not in a lot yet.')]});
-  return qcsCard({title:'Lot typed by size: bundle numbers are still needed',body:[
+  return qcsCard({title:'Lot typed by size: bundle numbers are still needed',body:[pad,
     qcsEl('div','qcs-pc-row',[qcsField('Size',sel),qcsField('Pieces',n),qcsField('Bundle numbers',nos,{req:true})]),lbox,per,xbox,qcsSaveRow(b,key),
     qcsEl('p','qcs-ro','Every lot has bundle numbers, also a lot typed by size. The save refuses a lot with none. The 8 checks are not saved this way: open the bundle for those.')]});
 }
@@ -486,7 +489,7 @@ function _qcsckBundleForm(id,d,x,back){
     qcsEl('div','',[qcsEl('div','qcs-card-t','Measure a piece'),mbox]),
     qcsEl('div','qcs-h qcs-act',[qcsEl('span','','Not sure about this bundle?'),doubt]),fbox,
     qcsEl('div','',[qcsEl('div','qcs-card-t',['A piece has a fault ',qcsUr('خرابی')]),qcsEl('p','qcs-ro','Put that piece aside. After this save press Sort: there the piece goes to rework, or to B-stock if it cannot be fixed. The rest of the bundle carries on.')]),
-    qcsSaveRow(b,key),qcsAct(qcsBtn('Back to bundles',{big:true,kind:'outline',on:leave})),
+    qcsSaveRow(b,key),qcsAct(qcsBtn('Back to bundles',{big:true,kind:'outline',on:leave}),typeof qcvsClearButton==='function'?qcvsClearButton(d.po,d.tickets.state==='ok'?d.tickets.rows:[]):null),
     qcsEl('p','qcs-ro','Saving opens the PIN box. Your name is recorded on the count.')]});
 }
 qcsRegister({id:'ck-bundle',render:_qcsckBundle,draft:true});
