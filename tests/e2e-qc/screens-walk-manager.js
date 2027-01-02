@@ -23,15 +23,18 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
   const shot = (p, s) => rig.shot(p, 'manager/' + mode + '-' + s, { full: !/dialog/.test(s) });
   const safe = async (name, f) => { try { await f(); } catch (e) { ok(name + ' ran to the end', false, String(e && e.message || e)); } };
   console.log('RULES MODE: ' + rig.rules);
+  // SAVES: the QC manager's saves go through: open rules, or the FINAL rules candidate (env QC_RIG_REPO_RULES: a close short / over, a bundle decision and the arrival read are allowed to the QC manager there).
+  // Without it, --rules repo runs against the firestore.rules file of this checkout and the refusals below are expected.
+  const SAVES = mode === 'open' || !!process.env.QC_RIG_REPO_RULES;
 
   await safe('QC manager', async () => {
     const p = await rig.pageAs('shahmeer', V.shahmeer);
     await go(p, 'mg-home', '', 'PIN reset or locked'); await p.waitForFunction(() => !/…/.test(document.getElementById('qcs-host').innerText));
-    const tiles = await p.locator('.qcs-btnlike').allInnerTexts(); ok('home: the tiles with real figures, the arrivals too', tiles.length === 4 && /5$/.test(tiles[0]) && /3$/.test(tiles[1]) && (mode === 'open' ? /0$/ : /Not read$/).test(tiles[2]) && /2$/.test(tiles[3]), tiles);
+    const tiles = await p.locator('.qcs-btnlike').allInnerTexts(); ok('home: the tiles with real figures, the arrivals too', tiles.length === 4 && /5$/.test(tiles[0]) && /3$/.test(tiles[1]) && (SAVES ? /0$/ : /Not read$/).test(tiles[2]) && /2$/.test(tiles[3]), tiles);
     let calls = 0; p.on('request', r => { if (/qc-pin/.test(r.url())) calls++; });
     await p.evaluate(() => { for (let i = 0; i < 5; i++) qcsRepaint(true); }); await p.waitForTimeout(400); ok('home: a repaint does not ask the PIN server', calls === 0, calls);
     await p.locator('.qcs-btnlike').nth(0).click(); ok('tile opens the counts', await say(p, 'Short: goes to the QC manager'));
-    ok('bell column tells the truth', /Operations Manager and owners/.test(await txt(p)) && /rings no bell on your login/.test(await txt(p)));
+    { const bt = await txt(p); ok('bell column tells the truth: the QC manager is among those it rings (the ask bell rings Shahmeer), so no "rings no bell on your login" note', /QC manager/.test(bt) && /Operations Manager and owners/.test(bt) && !/rings no bell on your login/.test(bt), bt.slice(0, 400)); }
     await btn(p, 'Close short PO-1105').click(); await shot(p, 'short-dialog-360');
     await inDlg(p, 'Confirm close').click(); ok('short: a reason first', /Write a reason of 5/.test(await dlgT(p)));
     await p.locator('.qcs-dlg textarea').fill('Lost at stitching, looked twice'); await inDlg(p, 'Confirm close').click(); ok('short: then a cause', /Choose a cause/.test(await dlgT(p).then(t => t.replace(/Choose a cause\nCutting/, ''))));
@@ -40,7 +43,7 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
     await p.locator('.qcs-dlg select').selectOption('lost_in_line');
     await rig.setOffline(p, true); await inDlg(p, 'Confirm close').click(); ok('offline: refused, kept', await say(p, 'No connection. Nothing was saved')); await rig.setOffline(p, false); await p.waitForTimeout(2500);
     const rev = (await recon('PO-1105')).rev; await inDlg(p, 'Confirm close').dblclick();
-    if (mode === 'open') {
+    if (SAVES) {
       ok('short: saved', await closed(p)); const r = await recon('PO-1105'); ok('short: closed once, by this login, reason and cause kept', r.status === 'closed' && r.rev === rev + 1 && r.closedBy === 'shahmeer' && r.overrides.length === 1 && r.overrides[0].cause === 'lost_in_line', r);
       ok('short: bells to the others only, once each', JSON.stringify(await bells('PO-1105')) === JSON.stringify(['afnan', 'ammar', 'mustafa']), await bells('PO-1105'));
     } else { ok('short: the repo rules refuse it, in words', await say(p, 'Not saved. Refused by the database rules')); ok('and nothing was written', (await recon('PO-1105')).rev === rev && !(await bells('PO-1105')).length); await shot(p, 'short-dialog-refused'); await p.keyboard.press('Escape'); await closed(p); }
@@ -54,7 +57,7 @@ const mode = process.argv.indexOf('--rules') > -1 ? process.argv[process.argv.in
     await btn(p, 'Save decision', false).click(); ok('bundle: choose first', /Choose Found, Remake/.test(await txt(p)));
     await btn(p, 'Remake').click(); await btn(p, 'Save decision', false).click(); ok('bundle: then a reason', /Write a reason of 5/.test(await txt(p)));
     await p.locator('#qcs-host input').first().fill('Not in cutting, make it again'); await btn(p, 'Save decision', false).dblclick();
-    if (mode === 'open') { ok('remake: saved and shown', await say(p, 'Remake, waits for the new bundle')); const h = await hist('PO-1113', 'qc_bundle_decision'); ok('remake: one row, one bundle, expected later', h.length === 1 && h[0].data.decision === 'remake' && h[0].data.expected === 'later' && JSON.stringify(h[0].data.bundles) === JSON.stringify([ticket]), h); }
+    if (SAVES) { ok('remake: saved and shown', await say(p, 'Remake, waits for the new bundle')); const h = await hist('PO-1113', 'qc_bundle_decision'); ok('remake: one row, one bundle, expected later', h.length === 1 && h[0].data.decision === 'remake' && h[0].data.expected === 'later' && JSON.stringify(h[0].data.bundles) === JSON.stringify([ticket]), h); }
     else { ok('bundle: refused by the repo rules, in words, nothing written', await say(p, 'Refused by the database rules') && !(await hist('PO-1113', 'qc_bundle_decision')).length); await shot(p, 'bundles-refused'); }
     // pins
     await go(p, 'mg-pins', '', 'Usman'); ok('pins: own PIN has no button and says who can', /Shahmeer \(QC manager\)[\s\S]*Operations Manager or an owner resets/.test(await txt(p)) && await btn(p, 'Reset PIN of Shahmeer').count() === 0); ok('pins: nobody else than the roster', !/fawad/i.test(await txt(p)));

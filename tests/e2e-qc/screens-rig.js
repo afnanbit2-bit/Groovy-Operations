@@ -227,7 +227,7 @@ async function startOnce(opts) {
     rig.timed = async (page, name, run, ready) => { const t = Date.now(); await run(); if (typeof ready === 'string') await page.waitForSelector(ready); else if (ready) await page.waitForFunction(ready); const ms = Date.now() - t; rig.waits.push({ name, ms }); return ms; };
     rig.slowest = n => rig.waits.slice().sort((a, b) => b.ms - a.ms).slice(0, n || 5);
     rig.mockShot = async (screen, width, theme, x) => {
-      if (!MOCK) throw new Error('mockShot: set QC_RIG_MOCK to the design file');
+      if (!MOCK) { console.log('    (mockShot skipped: QC_RIG_MOCK is not set) ' + screen); return null; }   // the design file is kept outside the repo: without it the mock screenshots are skipped, the walk goes on
       const a = x || {}, ctx = await context({ width: width || 1280 }, theme || 'light'), page = await ctx.newPage();
       await page.goto('about:blank'); await page.setContent(fs.readFileSync(MOCK, 'utf8'), { waitUntil: 'load' });
       await page.click('#roles [data-role="' + (a.role || MOCK_ROLE[screen] || MOCK_ROLE[screen.split('-')[0]] || 'checker') + '"]');

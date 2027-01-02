@@ -32,7 +32,8 @@ const ok = (n, c, x) => { if (c) good++; else bad++; console.log((c ? 'ok   ' : 
   const live = async po => Object.values(await rig.db.list('po_qc_lots')).filter(l => l.poId === po && l.status === 'live');
   const tickets = async po => Object.values(await rig.db.list('bundles')).filter(b => b.poId === po).sort((a, b) => a.bundleNumber - b.bundleNumber);
   // a wrong PIN is answered with 401 by the PIN function: this walk types one on purpose
-  const clean = (p, n, race) => { const e = p.rig.errors.filter(x => !/401.*qc-pin/.test(x) && !(race && /400.*documents:commit/.test(x))); ok(n + ': no page errors', !e.length, e.slice(0, 3)); ok(n + ': no browser dialogs', !p.rig.dialogs.length, p.rig.dialogs); };
+  // race: the slower of two saves of one PO is turned back by the database as 400 (contention) or, when the rules judge the commit against the PO as it is NOW (po_qc_entries: qcEntryCount + 1), as 403; the app tries it again (js/production.js _qcAgain) and the test below still proves ONE count
+  const clean = (p, n, race) => { const e = p.rig.errors.filter(x => !/401.*qc-pin/.test(x) && !(race && /40[03].*documents:commit/.test(x))); ok(n + ': no page errors', !e.length, e.slice(0, 3)); ok(n + ': no browser dialogs', !p.rig.dialogs.length, p.rig.dialogs); };
   const fits = async (p, n) => { const o = await rig.overflow(p); ok(n + ': no sideways overflow', !o.page && !o.items.length, o); };
 
   if (want('walk')) for (const [login, width, theme] of [['qcteam', 1280, 'light'], ['qcteam', 360, 'dark'], ['haris', 360, 'light'], ['haris', 1280, 'dark']]) {
