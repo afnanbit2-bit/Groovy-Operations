@@ -236,7 +236,7 @@ module.exports=async function(){
   s.eq('the grand totals by size and overall',J(d.grand)+' '+d.grandTotal,'[0,-3,5,0,3,2,1] 8');
   s.eq('the day text and the title',d.dayText+' | '+d.def.title,'5 Jan 2027 | DAILY STITCHING RECEIVING REPORT');
   s.eq('who saved it',d.rows[0].by,'A');
-  d=pure(e,'qcvsDayData("packing",'+J(POS)+',"2027-01-05")');
+  d=pure(e,'qcvsDayData("booked",'+J(POS)+',"2027-01-05")');
   s.eq('packing reads stockTransfers',d.rows.length+' '+d.rows[0].poNo+' '+d.grandTotal+' '+d.def.title,'1 PO-9010 7 DAILY FINAL PACKING REPORT');
   d=pure(e,'qcvsDayData("receiving",'+J(POS)+',"2027-02-01")');
   s.ok('a day with no save: no rows, one page (the total line)',d.rows.length===0&&J(d.pages)==='[1]'&&d.grandTotal===0);
@@ -346,7 +346,7 @@ module.exports=async function(){
   s.ok('the columns',['PO no.','Article','Code','XS','S','M','L','XL','2XL','3XL','Total','Saved by'].every(w=>T3.some(t=>t.t===w)));
   s.ok('the rows and the total line',T3.some(t=>t.t==='PO-9002')&&T3.some(t=>t.t==='PO-9010')&&T3.some(t=>t.t==='TOTAL')&&T3.some(t=>t.t==='8'));
   s.ok('nothing sticks out of the page',rp.log.rect.every(r=>r.x>=35&&r.x+r.w<=560&&r.y+r.h<=842-40));
-  const pk=await draw(e,'qc-day',pure(e,'qcvsDayData("packing",'+J(POS)+',"2027-01-05")'));
+  const pk=await draw(e,'qc-day',pure(e,'qcvsDayData("booked",'+J(POS)+',"2027-01-05")'));
   s.ok('the packing title',pk.log.text.some(t=>t.t==='DAILY FINAL PACKING REPORT'));
   const nil=await draw(e,'qc-day',pure(e,'qcvsDayData("receiving",[],"2027-01-05")'));
   s.ok('a day with no save says so',nil.log.text.some(t=>t.t==='Nothing was saved on this date.'));
@@ -360,7 +360,7 @@ module.exports=async function(){
 
   s.section('the hooks');
   const eng=read('js/print-engine.js'),idx=read('index.html'),sw=read('sw.js'),ck=read('js/qc-v1-checker.js'),pk2=read('js/qc-v1-packing.js');
-  s.ok('both types are known to the engine, and the old ones are gone',/'qc-clear', 'qc-day', 'generic'\]/.test(eng)&&/'qc-clear': function/.test(eng)&&/'qc-day': function/.test(eng)&&/'qc-clear': 'QC PO Clearance'/.test(eng)&&!/qc-tally|qc-daily/.test(eng));
+  s.ok('both types are known to the engine, and the old ones are gone',/'qc-clear', 'qc-day', 'consumable-log', 'generic'\]/.test(eng)&&/'qc-clear': function/.test(eng)&&/'qc-day': function/.test(eng)&&/'qc-clear': 'QC PO Clearance'/.test(eng)&&!/qc-tally|qc-daily/.test(eng));
   s.ok('the clearance sheet is landscape by default and the engine lets it be',/_PRINT_ORIENTATION_DEFAULTS = \{[^}]*'qc-clear': 'landscape'/.test(eng)&&/_PRINT_LANDSCAPE_READY = \{[^}]*'qc-clear': 1/.test(eng));
   s.ok('the engine fetches no Urdu font for them',/'qc-clear': 'minimal'/.test(eng)&&/'qc-day': 'minimal'/.test(eng));
   s.ok('both files are loaded by index.html, after the shared base and before the screens',idx.indexOf('qc-v1-ui.js')<idx.indexOf('qc-v1-tally.js')&&idx.indexOf('qc-v1-tally.js')<idx.indexOf('qc-v1-sheets.js')&&idx.indexOf('qc-v1-sheets.js')<idx.indexOf('qc-v1-checker.js'));

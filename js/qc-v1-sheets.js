@@ -7,7 +7,7 @@
        WORKING, the blank one beside the pieces: PO, article, code and only the sizes the PO has are filled in; a line for each bundle ticket (else each size) with Date, Checker,
          Received, Passed, Alteration, Washing, Rafu, Rejection, a Check box and Remarks; then a last page with the totals by size, the cleared block and the total.
        RECORD, the same sheet filled in from the PO's saved data: a line for each day and size. Any time; the clearance record once the PO is closed.
-   · Daily report (A4 portrait, one per day and kind), filled by the app for a chosen day, PKT: 'receiving' = what QC received that day (po.packingReceipts), 'packing' = what the
+   · Daily report (A4 portrait, one per day and kind), filled by the app for a chosen day, PKT: 'receiving' = what QC received that day (po.packingReceipts), 'booked' = what the
      Packing Team booked in stock transfer notes that day (po.stockTransfers). Read-only, no new collection, no rule.
    HOW THE OLD COLUMNS MAP (from the three papers): Received = packingReceipts by size and day; Passed / Alter / Wash / Rafu = qcDispositions kinds passed / alteration / washing / rafu;
    Rejection = kind bstock (B-stock, straight from sorting); "Cleared pcs from Alter, Wash, Rafu" = resolution rows rework_to_barcode (fixed) and rework_to_bstock (failed) by their `from`;
@@ -44,7 +44,7 @@ const QCVS_KINDS=Object.freeze([{k:'alteration',en:'Alteration'},{k:'washing',en
 const QCVS_BUCKET=Object.freeze({passed:'passed',alteration:'alteration',washing:'washing',rafu:'rafu',bstock:'rejection'});   // qcDispositions.kind -> column
 const QCVS_DAY_KINDS=Object.freeze({
   receiving:Object.freeze({field:'packingReceipts',title:'DAILY STITCHING RECEIVING REPORT',doc:'QC Daily Receiving Report',sub:'What QC received from stitching on this day',file:'receiving'}),
-  packing:Object.freeze({field:'stockTransfers',title:'DAILY FINAL PACKING REPORT',doc:'Packing Daily Report',sub:'What the Packing Team booked in stock transfer notes on this day',file:'packing'})
+  booked:Object.freeze({field:'stockTransfers',title:'DAILY FINAL PACKING REPORT',doc:'Packing Daily Report',sub:'What the Packing Team booked in stock transfer notes on this day',file:'booked'})
 });
 
 // the footer line: the note when any word that was really drawn is still unchecked, else ''
@@ -150,7 +150,7 @@ function qcvsClearData(po,tickets,o){
     pages:qcvsPages(lines.length,QCVS_CLEAR_CAP),printedOn:_qcvsText(x.printedOn||qcvsDate(x.now),24),printedBy:_qcvsText(x.by,40),
     urduKeys:['article','size','bundle','date','name','received','passed','alteration','washing','rafu','rejection','remarks','fixed','failed','total','signature']};
 }
-/* What a daily report says: kind 'receiving' | 'packing', pos = the POs the screen holds, day = 'YYYY-MM-DD' (PKT). A line for each PO that has a save that day, sizes summed,
+/* What a daily report says: kind 'receiving' | 'booked', pos = the POs the screen holds, day = 'YYYY-MM-DD' (PKT). A line for each PO that has a save that day, sizes summed,
    the names of those who saved, and the total of every size. */
 function qcvsDayData(kind,pos,day,o){
   const def=QCVS_DAY_KINDS[kind]||QCVS_DAY_KINDS.receiving,x=o||{},found=[],extra=[];
@@ -427,13 +427,13 @@ function _qcvsButton(label,run){
 }
 function qcvsClearButton(po,tickets){return _qcvsButton('Print clearance sheet',function(){return qcvsPrintClear(po,tickets);});}
 function qcvsRecordButton(po){return _qcvsButton('Print clearance record',function(){return qcvsPrintClear(po,[],{filled:true});});}
-/* A day picker and the print button of one daily report ('receiving' on the checker's home, 'packing' on the packing home). The day starts as today (PKT). */
+/* A day picker and the print button of one daily report ('receiving' on the checker's home, 'booked' on the packing home). The day starts as today (PKT). */
 const _QCVS_PICKED={};   // the day each report was last set to: a repaint of the home screen keeps it
 function qcvsDayControl(kind){
   if(typeof qcsEl!=='function'||typeof qcsField!=='function'||!QCVS_DAY_KINDS[kind])return null;
   const inp=qcsEl('input','qcs-input');const day0=_QCVS_PICKED[kind]||qcvsPktDay(Date.now());inp.type='date';inp.setAttribute('value',day0);inp.value=day0;   // the attribute too: qc-dept _qcdDirty treats a value that differs from defaultValue as typing and then never repaints the home screeninp.setAttribute('aria-label','Day of the report');
   const keep=function(){inp.setAttribute('value',inp.value);_QCVS_PICKED[kind]=inp.value;};inp.addEventListener('input',keep);inp.addEventListener('change',keep);   // a picked day is not typing: defaultValue follows it
-  const b=_qcvsButton(kind==='packing'?'Print daily packing report':'Print daily receiving report',function(){
+  const b=_qcvsButton(kind==='booked'?'Print daily packing report':'Print daily receiving report',function(){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)){if(typeof showToast==='function')showToast('Choose the day first.',true);return null;}
     return qcvsPrintDay(kind,typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],inp.value);
   });
