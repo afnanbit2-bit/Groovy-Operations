@@ -212,3 +212,8 @@ Goal: the QC Department can do everything Production Ops > Afloat POs does, so `
 - Tickets are read only for the counted bundles (`_phQcwBundlesFor`), so a PO with more than 400 bundles can receive.
 - Receiving count of Fulfilment: js/qc-recv-write.js (`qcrwCount`, `qcrwClose`, `qcrwVoid`, `qcrwRead`); the count is a `warehouse_receipts` document in the existing shape, close / void are map fields on `stock_transfers`; no screen calls it yet. What the rules do not enforce is in the file header.
 - `window.qcRecord` and `window.qcResolveRework` return a result when a screen passes its numbers as arguments (switch on); the old form answers nothing.
+
+## Paper first: tally pad and printed sheets (2 Jan 2027)
+- js/qc-v1-tally.js: +1/-1 per size on "Bundles in" (Lot typed by size); it only fills Size and Pieces, saves nothing, no rule. Count a bundle keeps its own stepper.
+- js/qc-v1-sheets.js: print types `qc-tally` (per PO, bundle lines, boxes for Received/Passed/Rework/Failed/Fault) and `qc-daily` (blank, 24 lines), via print-engine; Urdu as pictures, all words in QCVS_UR flagged unchecked, English foot note while any is.
+- Buttons: "Print tally sheet" (Bundles in, Count a bundle), "Print daily sheet" (Work for you now). Tests: tests/qc-v1-tally.test.js.
