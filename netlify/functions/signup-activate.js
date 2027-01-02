@@ -20,11 +20,15 @@
 //     approved username or employee, an employee who already has a login (or a second request being activated),
 //     or a username another employee record holds, are all the same generic failure
 //   - on success the employee record's `username` is set only when empty or equal, never overwritten
+//   - roles given at the approval wait for this moment: they get the new uid, then go into the claims in the ONE claims
+//     write. If that cannot be done the account is made without them and role-expiry adds them within 15 minutes
 //   - nothing here logs a code, a password or a personal value
 'use strict';
 const core = require('../lib/signup-core.js');
 const srv = require('../lib/signup-server.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
+const rolesCore = require('../lib/roles-server-core.js');
+const rolesStore = require('../lib/roles-server.js');
 const { checkNewPassword } = require('../lib/password-policy.js');
 
 const HOUR = 60 * 60 * 1000;
@@ -113,11 +117,17 @@ const handler = async function (event) {
     if (!burned) return await failed(null);
 
     const email = req.username + '@groovy.op';
-    let uid = null;
+    let uid = null, attached = false;
     try {
       const user = await admin.auth().createUser({ email, password, displayName: req.employeeName || req.name, disabled: false });
       uid = user.uid;
-      await admin.auth().setCustomUserClaims(uid, core.buildClaims(req.role, req.employeeId, req.k40Id));
+      let codes = [];
+      if (rolesCore.rolesEnabled()) {
+        attached = true;      // before the try: a write that landed though its answer was lost must be undone too
+        try { codes = await rolesStore.attachPending(db, req.employeeId, uid, reqRef.id); }
+        catch (e) { console.error('signup-activate roles wait', e && e.code ? e.code : 'error'); }
+      }
+      await admin.auth().setCustomUserClaims(uid, rolesCore.mergeRoleClaims(core.buildClaims(req.role, req.employeeId, req.k40Id), codes));
       await db.collection('user_accounts').doc(uid).set({
         username: req.username, role: req.role, employeeId: req.employeeId, k40Id: req.k40Id,
         createdAt: now, createdFrom: 'signup:' + reqRef.id,
@@ -144,6 +154,7 @@ const handler = async function (event) {
     } catch (e) {
       // Undo what was made, then give the code back (it was never really used).
       if (uid) { try { await db.collection('user_accounts').doc(uid).delete(); } catch (_) {} }
+      if (attached) { try { await rolesStore.detachLogin(db, uid); } catch (_) {} }      // the next try takes them over if this fails
       if (uid) { try { await admin.auth().deleteUser(uid); } catch (_) {} }
       try { await reqRef.update({ used: false, status: 'approved' }); } catch (_) {}
       console.error('signup-activate failed', e && e.code ? e.code : 'error');

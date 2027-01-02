@@ -1032,7 +1032,7 @@ function _gpNavItemHTML(on,pad){
   return'<div class="nav-item'+(on?' on':'')+'" id="nav-gatepass" onclick="window.showPage(\'gatepass\')">Gate Pass</div>';
 }
 function _canSeeCreativeHub(){
-  return !!(typeof session!=='undefined'&&session&&_CREATIVE_HUB_USERS.indexOf(session.u)>-1);
+  return !!(typeof session!=='undefined'&&session&&(_CREATIVE_HUB_USERS.indexOf(session.u)>-1||gvHasRole('own','opm','col','csl')));
 }
 /* Every page id the hub is made of. A role whose showPage scope rewrites
    ids (the Marketing lead's) has to let ALL of these through, not just
@@ -1212,18 +1212,19 @@ function buildNav(){
   // Inventory Intel: owners + Mustafa (Sept 2026 grant, by username — he's
   // Ecom Manager; mirrors the other isMustafa()-style per-person grants, not
   // role-wide, so Arfat doesn't get it too).
-  if(isOwner||session.u==='mustafa')mainItems.push({id:'shopify-intel',label:'Inventory Intel'});
+  if(isOwner||session.u==='mustafa'||gvHasRole('own','opm'))mainItems.push({id:'shopify-intel',label:'Inventory Intel'});
   if(isOwner)mainItems.push({id:'activity',label:'Activity Log'});
   if(isOwner)mainItems.push({id:'monitor',label:'Monitor'});
   if(isOwner)mainItems.push({id:'users',label:'Users'});
+  if(typeof rpgCanSee==='function'&&rpgCanSee())mainItems.push({id:'roles',label:'Roles'});   // the role-giving screens (js/roles-page.js, loads after this file; per-user flags, off)
 
   // HRM: ONE sidebar/phone entry that leaves for the HRM portal (/hrm/), shown to EVERY signed-in user (19 Dec 2026, Ammar; was owners + managers only, 18 Dec, Afnan).
   // Non-owner/manager roles open the portal as a worker and see only their own records (netlify/lib/hrm-gate.mjs).
   // The old in-app pages (attendance, hrm-*) are untouched and still open by hash route / showPage; they just have no nav entry.
   // Printing module nav items (worker-aware; used for mobile bottom nav)
   const printItems=[];
-  if(om||session.u==='ammar'||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
-  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
+  if(om||session.u==='ammar'||gvHasRole('own')||isQCWorker()||isPrintWorker())printItems.push({id:'recipe-directory',label:'Recipe Directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u)||gvHasRole('ppv','stl','qcm','qcc'))printItems.push({id:'printing-jobs',label:'Embellishment Jobs'});
   if(om)printItems.push({id:'observer-tower',label:'Observer Tower'});
   if(canManageRecipes()||isQCWorker()||qaCanLook())printItems.push({id:'color-library',label:'Color Library'});
 
@@ -1419,10 +1420,10 @@ function _renderMobNav(ctx){
     // Workers/viewers: 3-button nav. Haris (QC) gets a QC button in place of
     // Gate Pass so the garment-QC disposition page is reachable on mobile.
     cols=4;   // My Work · (QC|Gate Pass) · Me · HRM (19 Dec 2026)
-    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer');   // QC Department (phase 2): a fourth button for Haris
+    const qcdNav=typeof qcdCanSee==='function'&&qcdCanSee()===true&&session&&(session.u==='haris'||session.u==='shahmeer'||gvHasRole('qcm','qcc'));   // QC Department (phase 2): a fourth button for Haris
     html=_mobNavBtn('my-work','home','My Work',"window.showPage('my-work')")
         +(qcdNav?_mobNavBtn('qc-dept','list','QC Dept',"window.showPage('qc-dept')")   // Phase 4: one QC button (the department; Disposition is its tab)
-          :session&&(session.u==='haris'||session.u==='shahmeer')
+          :session&&(session.u==='haris'||session.u==='shahmeer'||gvHasRole('qcm','qcc'))
             ?_mobNavBtn('qc-disposition','list','QC',"window.showPage('qc-disposition')")
             :_mobNavBtn('gatepass','door','Gate Pass',"window.showPage('gatepass')"))
         +_mobNavBtn('me','user','Me',"window.showPage('me')")
@@ -1598,18 +1599,19 @@ window.openMoreSheet=function(){
   if(typeof acnMoreItems==='function')items.push(...acnMoreItems());   // the one entry of js/accounts.js
   if(_salesTeamGroups().length)items.push({iconName:'people',label:'The Sales Team ›',onClick:'window.openSalesSheet()'});
   // Embellishments dept items (visible to owners/managers + relevant workers)
-  if(om||session.u==='ammar'||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
-  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
+  if(om||session.u==='ammar'||gvHasRole('own')||(typeof isQCWorker==='function'&&isQCWorker())||(typeof isPrintWorker==='function'&&isPrintWorker()))items.push({iconName:'palette',label:'Recipe Directory',pageId:'recipe-directory'});
+  if(om||['asghar','zohaib','waqas','haris','shahmeer'].includes(session.u)||gvHasRole('ppv','stl','qcm','qcc'))items.push({iconName:'print',label:'Embellishment Jobs',pageId:'printing-jobs'});
   if(om)items.push({iconName:'eye',label:'Observer Tower',pageId:'observer-tower'});
   if(typeof canManageRecipes==='function'&&(canManageRecipes()||qaCanLook()||(typeof isQCWorker==='function'&&isQCWorker())))items.push({iconName:'palette',label:'Color Library',pageId:'color-library'});
   // Store — opens a full sub-menu (Dashboard, Cash Ledger, Inventory, …)
   items.push({iconName:'shop',label:'Store ›',onClick:'window.openStoreSubSheet()'});
   // Owner-only
   if(om)items.push({iconName:'list',label:'Bug Tracker',pageId:'bug-tracker'});
-  if(isOwner||session.u==='mustafa')items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
+  if(isOwner||session.u==='mustafa'||gvHasRole('own','opm'))items.push({iconName:'shop',label:'Inventory Intel',pageId:'shopify-intel'});
   if(isOwner)items.push({iconName:'activity',label:'Activity Log',pageId:'activity'});
   if(isOwner)items.push({iconName:'eye',label:'Monitor',pageId:'monitor'});
   if(isOwner)items.push({iconName:'user',label:'Users',pageId:'users'});
+  if(typeof rpgCanSee==='function'&&rpgCanSee())items.push({iconName:'user',label:'Roles',pageId:'roles'});
   window.openMobSheet('More',items);
 };
 
@@ -1768,6 +1770,7 @@ window.showPage=async function(id){
     else if(id==='store-dashboard')await loadStoreTransactions('recent');
   }
   if(currentPage!==id)return;   // another page was opened while this one was loading (a link to the Product Library, for Raees)
+  if(typeof rpgBanner==='function')rpgBanner(id);   // "Covering for B until date" on the pages of a covered seat
   renderPage(id);
 };
 
@@ -1793,6 +1796,7 @@ function renderPage(id){
   else if(id==='activity'){loadActivity();return;}
   else if(id==='monitor'){loadMonitor();return;}
   else if(id==='users')m.innerHTML=renderUsers();
+  else if(id==='roles'){if(typeof rpgRenderPage==='function')rpgRenderPage(m);else m.textContent='';}   // js/roles-page.js
   else if(id==='bug-tracker'){
     if(!bugsLoaded){m.innerHTML=gvSkeleton(6);loadBugReports().then(()=>{if(currentPage===id)m.innerHTML=renderBugTrackerPage();}).catch(e=>{if(currentPage===id)m.innerHTML='<div class="empty">Could not load bug reports: '+(e.message||'permission denied')+'</div>';});}
     else m.innerHTML=renderBugTrackerPage();
@@ -1973,7 +1977,8 @@ const BUG_PAGE_NAMES={
   'board-canvas':'Mood Board Canvas',
   'activity':'Activity Log',
   'monitor':'Monitor',
-  'users':'Users'
+  'users':'Users',
+  'roles':'Roles'
 };
 function getCurrentPageName(){ return BUG_PAGE_NAMES[currentPage]||currentPage||'Unknown Page'; }
 
@@ -2744,7 +2749,7 @@ function _qaNormalizeSession(){
 function _qaDenied(){const e=new Error('QA account is read-only');e.code='permission-denied';return e;}
 /** A Firestore REST (or RTDB, or Netlify function) request the harness may not send. Reads that Firestore
  *  spells as a POST (:runQuery and friends) pass; every other non-GET to those hosts is refused. */
-function _qaFetchBlocked(url,method){
+function _qaFetchBlocked(url,method,body){
   const m=String(method||'GET').toUpperCase();
   if(m==='GET'||m==='HEAD'||m==='OPTIONS')return false;
   const u=String(url||'');
@@ -2752,6 +2757,8 @@ function _qaFetchBlocked(url,method){
     // The SDK's own WebChannel (Listen/Write streams) is POST too; its writes are guarded at setDoc & co above, and blocking the channel
     // empties every read (found on the PR preview: every collection came back 0 docs).
     if(u.indexOf('google.firestore.v1.Firestore/')>-1)return false;
+    const look=(/^\/\.netlify\/functions\/role-grant\?look=(board|log|tasks)$/.exec(u)||[])[1];
+    if(look){try{if(JSON.parse(body).action===look)return false;}catch(e){}}   // the Roles page's reads (js/roles-page.js): address and body must name the same read; the function refuses this login every save
     if(/:(runQuery|batchGet|runAggregationQuery|listCollectionIds|listDocuments)(\?|$)/.test(u))return false;
     return true;
   }
@@ -2798,7 +2805,7 @@ function _gvInstallQaWriteGuard(){
     if(isQa()){
       const url=typeof input==='string'?input:(input&&input.url)||'';
       const method=(init&&init.method)||(input&&typeof input==='object'&&input.method)||'GET';
-      if(_qaFetchBlocked(url,method)){
+      if(_qaFetchBlocked(url,method,init&&init.body)){
         _qaReadOnlyNotice();
         return Promise.resolve(new Response(JSON.stringify({error:{code:403,status:'PERMISSION_DENIED',message:'QA account is read-only'}}),{status:403,headers:{'Content-Type':'application/json'}}));
       }
@@ -2915,6 +2922,7 @@ onAuthStateChanged(auth,async user=>{
     }
     if(d.def&&d.allow){
       session=(typeof _gvSessionFrom==='function')?_gvSessionFrom(d.def,user.uid):{...d.def,uid:user.uid};
+      if(typeof _gvTakeRoles==='function')_gvTakeRoles(session,user);
       // A fresh open of a kept session on a phone with the fingerprint lock
       // on: nothing renders until the phone says yes. Waiting on a PERSON
       // is not the network wait that blanked the app once — the lock

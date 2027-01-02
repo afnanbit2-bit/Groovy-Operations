@@ -36,7 +36,7 @@
 /* ── Audience (§29) — by USERNAME; firestore.rules isMasterAccounts() by
    email. tests/master-accounts.test.js holds the two lists equal. ────── */
 const _MA_USERS=['afnan','ammar'];
-function maCanSee(){return !!(typeof session!=='undefined'&&session&&_MA_USERS.indexOf(session.u)>-1)||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only (Ammar, 28 Dec 2026): saves stay refused by the write guard, and _maCanRun / MA_OWNERS still list the owners
+function maCanSee(){return !!(typeof session!=='undefined'&&session&&(_MA_USERS.indexOf(session.u)>-1||gvHasRole('own','acl')))||(typeof qaCanLook==='function'&&qaCanLook());}   // the test login looks only (Ammar, 28 Dec 2026): saves stay refused by the write guard, and _maCanRun / MA_OWNERS still list the owners
 
 const MA_PAGES=[
   {id:'ma-overview',label:'Today'},
@@ -707,7 +707,7 @@ async function _maBooksOffDevice(o){
   const who=typeof session!=='undefined'&&session&&session.u||'';
   const cu=typeof auth!=='undefined'&&auth&&auth.currentUser||null;
   const email=String(cu&&cu.email||'').toLowerCase();
-  if(!(_MA_USERS.indexOf(who)>-1||_MA_USERS.some(u=>email===u+'@groovy.op')))return {skipped:'not an owner'};
+  if(!(_MA_USERS.indexOf(who)>-1||gvHasRole('own','acl')||_MA_USERS.some(u=>email===u+'@groovy.op')))return {skipped:'not an owner'};
   if(typeof db==='undefined'||!db||typeof terminate!=='function'||typeof clearIndexedDbPersistence!=='function')return {skipped:'no bridge'};
   const me=String(cu&&cu.uid||(typeof session!=='undefined'&&session&&session.uid)||'');
   let flushed=true;
@@ -1397,7 +1397,7 @@ const _MA_RECENT_COLL=8;
 window.maInTabSet=function(k){_maInTab='couriers';_maPaint();};
 /* Owners only: the two on the module's own list, and the same check the
    function makes (ma-server's verifyOwner). */
-function _maCanRun(){return maCanSee()&&typeof session!=='undefined'&&!!session&&MA_OWNERS.indexOf(session.u)>=0;}
+function _maCanRun(){return maCanSee()&&typeof session!=='undefined'&&!!session&&_maIsOwner(session.u);}
 /* The holder rows WITH the couriers' own (the TCS account, 1060): asked for
    only here — Today and Money keep their rows unless money has moved through
    a courier holder (maHolderRows, `couriers`). */

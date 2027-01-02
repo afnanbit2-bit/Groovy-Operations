@@ -604,7 +604,7 @@ const _plibMonths=['January','February','March','April','May','June','July','Aug
 const _plibSeasonForm=()=>_plibSeasons().map(s=>({id:s.id,name:s.name,m:s.start.slice(0,2),d:String(Number(s.start.slice(3)))}));
 function _plibSeasonsTab(){
   const M=_plibModel(),now=Date.now(),d=x=>new Date(x).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}),days=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),use=M.items.filter(i=>!i.ret);
-  const link=(k,w)=>{const n=use.filter(i=>i.f.season.includes(k)).length;return`<a href="${_plibTo('use',{season:[k]})}">${_plibD.art?_plibWords(n,'product')+' '+w:'Products not loaded'}</a>`;},today=_plibDay(now),own=session.u==='afnan'||session.u==='ammar';
+  const link=(k,w)=>{const n=use.filter(i=>i.f.season.includes(k)).length;return`<a href="${_plibTo('use',{season:[k]})}">${_plibD.art?_plibWords(n,'product')+' '+w:'Products not loaded'}</a>`;},today=_plibDay(now),own=session.u==='afnan'||session.u==='ammar'||gvHasRole('own');
   const L=[];let s=_plibSeasonAt(now);_plibSeasons().forEach(()=>{L.push(s);s=s.next();});
   const f=_plib.sf||_plibSeasonForm();
   return`<div class="plib-seas">${L.map((s,i)=>{const left=days(s.to,today);return`<section class="plib-box${i?'':' now'}"><p class="plib-mute">${i?i===1?'Next season':'After that':'Season now'}</p><h2>${_plibEsc(s.name)}</h2><p>${d(s.from)} to ${d(s.to)}</p><p class="plib-mute">${i?'Starts in '+_plibWords(days(s.from,today),'day'):left?_plibWords(left,'day')+' left':'Ends today'}</p>${link(s.id,'marked')}</section>`;}).join('')}</div>
@@ -624,7 +624,7 @@ function _plibSeasonList(f){   // the list to save, or a text that says what is 
 // One settings document, by an owner. part = its place in the loaded data. Gives '' when saved, else what went wrong.
 async function _plibSetting(id,part,data){
   const was=_plibD[part]&&_plibD[part].at||'',at=new Date().toISOString();
-  if(session.u!=='afnan'&&session.u!=='ammar')return'Only Afnan and Ammar can change this.';
+  if(session.u!=='afnan'&&session.u!=='ammar'&&!gvHasRole('own'))return'Only Afnan and Ammar can change this.';
   if(!_plibD[part])return'The saved list has not loaded. Press Refresh first.';
   if(navigator.onLine===false)return'No connection. Nothing was saved.';
   if(_plibBusy.has(id))return'It is already being saved.';

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { currentSignup } from '@/api/useSignupApi'
-import { SignupApiError, type AddRequestInput, type ApprovalResult, type SignupFlag, type SignupRequest, type SignupRole, type SignupStatus } from '@/api/signup'
+import { SignupApiError, type AddRequestInput, type ApprovalResult, type ApproveInput, type SignupFlag, type SignupRequest, type SignupStatus } from '@/api/signup'
 import type { SignupMode } from '@/config/flags'
 
 export const useSignupStore = defineStore('signup', () => {
@@ -86,7 +86,7 @@ export const useSignupStore = defineStore('signup', () => {
     filter.value = { q: '', mid: '', flag: '' }
     return r
   }
-  async function approve(input: { id: string; employeeId: string; role: SignupRole; username: string }): Promise<ApprovalResult> {
+  async function approve(input: ApproveInput): Promise<ApprovalResult> {
     const res = await api()!.approve(input)
     replace(res.request)
     void load(true) // other requests may have changed meanwhile

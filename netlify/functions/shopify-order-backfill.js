@@ -1,4 +1,5 @@
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const status = require("../lib/shopify-order-status.js");
 const fulfil = require("../lib/shopify-fulfil.js");
 
@@ -137,8 +138,8 @@ async function requireOwner(event, body) {
   } catch {
     return { response: json(401, { error: "Could not verify the ID token - sign in again and retry." }) };
   }
-  const email = String((caller && caller.email) || "").toLowerCase();
-  if (!OWNER_EMAILS.includes(email)) {
+  let email = String((caller && caller.email) || "").toLowerCase();
+  if (!OWNER_EMAILS.includes(email) && !(email = await byToken(admin, caller, "own"))) {
     return { response: json(403, { error: "Only an owner can run the order backfill." }) };
   }
   return { email };

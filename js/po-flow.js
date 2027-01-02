@@ -167,7 +167,7 @@ function poFlowLabel(state, flags) {
 
 /** Who may create a PO under the new flow: afnan, ammar, mustafa by USERNAME (never by role; Arfat and Kashif may not). */
 function poCanCreate(username) {
-  return typeof username === 'string' && PO_FLOW2_CREATORS.indexOf(username) >= 0;
+  return typeof username === 'string' && (PO_FLOW2_CREATORS.indexOf(username) >= 0 || typeof gvUserHasRole === 'function' && gvUserHasRole(username, 'own', 'opm'));
 }
 /** poCanCreate for the signed-in person (reads the page's `session`; false with none). */
 function poCanCreateNow() {

@@ -232,6 +232,7 @@ async function body(env) {
   const RN = loadFresh('../netlify/functions/admin-rename-display.js').handler;
   const SP = loadFresh('../netlify/functions/admin-seed-profiles.js').handler;
   const SA = loadFresh('../netlify/functions/signup-admin.js').handler;
+  const RG = loadFresh('../netlify/functions/role-grant.js').handler;
   const pk = (body) => post(PK, body);
   const w1 = env.writes.length, passkeysBefore = J(env.cols.passkeys || {});
   for (const tok of BAD) {
@@ -249,6 +250,9 @@ async function body(env) {
     s.ok('admin-seed-profiles refuses ' + tok, r.code === 403);
     r = await post(SA, { idToken: tok, action: 'list' });
     s.ok('signup-admin (approve / reject / regenerate / list) refuses ' + tok, r.code === 403);
+    process.env.ROLES_ENABLED = '1';
+    try { r = await post(RG, { idToken: tok, action: 'list' }); } finally { delete process.env.ROLES_ENABLED; }
+    s.ok('role-grant (give / end / list / resync roles) refuses ' + tok, r.code === 403);
   }
   s.eq('no password was set', updated.length, 0);
   s.eq('no passkey was created or removed', J(env.cols.passkeys || {}), passkeysBefore);
@@ -265,7 +269,7 @@ async function body(env) {
   const fs = require('fs');
   const dir = path.join(__dirname, '..', 'netlify', 'functions');
   const takesToken = fs.readdirSync(dir).filter(f => f.endsWith('.js') && /idToken|verifyIdToken|verifyOwner/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
-  const GUARDED = ['act-as.js', 'passkey.js', 'admin-reset-password.js', 'admin-rename-display.js', 'admin-seed-profiles.js', 'signup-admin.js', 'hrm-session.js', 'cmd-loan-approve.js'];
+  const GUARDED = ['act-as.js', 'passkey.js', 'admin-reset-password.js', 'admin-rename-display.js', 'admin-seed-profiles.js', 'signup-admin.js', 'hrm-session.js', 'cmd-loan-approve.js', 'role-grant.js'];
   // Owner-only by an exact email list (an acting token carries the TARGET's email, never an owner's) and not about credentials.
   const OWNER_EMAIL_ONLY = ['board-seed.js', 'denim-ledger-redact.js', 'denim-ledger-sync-now-background.js', 'instagram-business-discovery.js', 'link-preview.js',
     'marketing-discounts.js', 'shopify-catalog-now-background.js', 'postex-reconcile-now-background.js', 'shopify-order-backfill.js', 'shopify-order-refresh-now-background.js', 'shopify-sync-repair-background.js',

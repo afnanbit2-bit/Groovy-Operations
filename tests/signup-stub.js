@@ -1,5 +1,5 @@
 /* Shared test double for the sign-up functions (Dec 2026): an in-memory
-   Firestore (collections, where ==, orderBy, limit, add, transactions with
+   Firestore (collections, where ==, >= and <, orderBy, limit, add, transactions with
    an optimistic version check so a race is real) and an Auth stub behind a
    stubbed firebase-admin. Not a *.test.js, so run.js does not pick it up.
    NOT run against live Firebase. */
@@ -20,8 +20,8 @@ function make() {
     const d = cols[c] && cols[c][id];
     return { id, exists: d !== undefined, data: () => clone(d), ref: { path: k(c, id) } };
   };
-  const putDoc = (c, id, d) => { (cols[c] = cols[c] || {})[id] = clone(d); ver[k(c, id)] = (ver[k(c, id)] || 0) + 1; writes.push([c, id, clone(d)]); };
-  const delDoc = (c, id) => { if (cols[c]) delete cols[c][id]; ver[k(c, id)] = (ver[k(c, id)] || 0) + 1; writes.push([c, id, null]); };
+  const putDoc = (c, id, d) => { (cols[c] = cols[c] || {})[id] = clone(d); ver[k(c, id)] = (ver[k(c, id)] || 0) + 1; ver[c] = (ver[c] || 0) + 1; writes.push([c, id, clone(d)]); };
+  const delDoc = (c, id) => { if (cols[c]) delete cols[c][id]; ver[k(c, id)] = (ver[k(c, id)] || 0) + 1; ver[c] = (ver[c] || 0) + 1; writes.push([c, id, null]); };
   const merge = (c, id, u) => {
     const cur = (cols[c] && cols[c][id]) || {};
     putDoc(c, id, Object.assign({}, cur, u));
@@ -36,11 +36,12 @@ function make() {
   const query = (c, st) => {
     st = st || { f: [], ord: null, lim: Infinity };
     const q = {
-      where: (fld, op, v) => query(c, { f: st.f.concat([[fld, v]]), ord: st.ord, lim: st.lim }),
+      path: c,   // a query read in a transaction is watched by its whole collection
+      where: (fld, op, v) => query(c, { f: st.f.concat([[fld, v, op]]), ord: st.ord, lim: st.lim }),
       orderBy: (fld, dir) => query(c, { f: st.f, ord: [fld, dir || 'asc'], lim: st.lim }),
       limit: n => query(c, { f: st.f, ord: st.ord, lim: n }),
       get: async () => {
-        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v]) => cols[c][id][fl] === v));
+        let ids = Object.keys(cols[c] || {}).filter(id => st.f.every(([fl, v, op]) => (op === '>=' || op === '<' ? typeof cols[c][id][fl] === typeof v && (op === '<' ? cols[c][id][fl] < v : cols[c][id][fl] >= v) : cols[c][id][fl] === v)));
         if (st.ord) { const [fl, dir] = st.ord; ids.sort((a, b) => (cols[c][a][fl] - cols[c][b][fl]) * (dir === 'desc' ? -1 : 1)); }
         ids = ids.slice(0, st.lim);
         return { docs: ids.map(id => snapOf(c, id)), size: ids.length, empty: !ids.length };
@@ -50,14 +51,14 @@ function make() {
   };
   const db = {
     collection: c => Object.assign(query(c), {
-      doc: id => docRef(c, id),
+      doc: id => docRef(c, id === undefined ? 'auto' + (++env.nextUid) : id),
       add: async d => { const id = 'auto' + (++env.nextUid); putDoc(c, id, d); return docRef(c, id); }
     }),
     runTransaction: async fn => {
       for (let attempt = 0; attempt < 6; attempt++) {
         const reads = {}, pend = [];
         const tx = {
-          get: async ref => { reads[ref.path] = ver[ref.path] || 0; return snapOf(ref.col, ref.id); },
+          get: async ref => { reads[ref.path] = ver[ref.path] || 0; return ref.col ? snapOf(ref.col, ref.id) : ref.get(); },
           set: (ref, d) => pend.push(() => putDoc(ref.col, ref.id, d)),
           update: (ref, u) => pend.push(() => merge(ref.col, ref.id, u)),
           delete: ref => pend.push(() => delDoc(ref.col, ref.id))

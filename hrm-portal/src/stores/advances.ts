@@ -27,8 +27,8 @@ export const useAdvancesStore = defineStore('advances', () => {
   /** rows with a write in flight (reject / mark paid): that row only is disabled, never the whole list */
   const pendingIds = usePending()
   const writeOn = computed(() => who.on('advancesWrite'))
-  const canApprove = computed(() => who.isStaff.value && !who.readOnly.value && A.canApproveAdvance(who.u.value))
-  const canClear = computed(() => who.isStaff.value && !who.readOnly.value && A.canAutoApprove(who.u.value))
+  const canApprove = computed(() => who.isStaff.value && !who.readOnly.value && A.canApproveAdvance(who.u.value, who.codes.value))
+  const canClear = computed(() => who.isStaff.value && !who.readOnly.value && A.canAutoApprove(who.u.value, who.codes.value))
   /** `today` is re-read on every load (and the writes below call todayKarachi() at the moment they run), so a page left open across midnight never judges by yesterday */
   const dayTick = ref(0)
   const today = computed(() => (dayTick.value, todayKarachi()))
@@ -236,7 +236,7 @@ export const useAdvancesStore = defineStore('advances', () => {
     if (!writeOn.value) return fail('This needs the switch turned on first (VITE_ADVANCES_WRITE). Nothing was changed. Use GRVY Ops, HRM, Advances, for now.')
     const emp = emps.byId(input.employeeId)
     const id = autoId()
-    const b = A.buildRequest(emp, input, who.actor.value, Date.now(), id)
+    const b = A.buildRequest(emp, input, { ...who.actor.value, codes: who.codes.value }, Date.now(), id)
     if (!b.ok) return fail(b.error)
     busy.value = true
     try {

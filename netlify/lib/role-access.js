@@ -1,0 +1,54 @@
+// ── Roles, not names, step 3: the role half of a function's own check ────
+// Every function keeps its old address list and asks here only when the caller is not on it:
+//   if (!OLD_LIST.includes(email) && !(email = await byToken(admin, caller, 'own'))) → refuse
+// Both questions take the VERIFIED ID token and answer with the caller's address (what the function stamps), '' = refused.
+//   byToken    the codes in the token. A removed role keeps working until the token is refreshed, up to about an hour.
+//   byRecords  the token AND the live assignment records: a removed role stops at once. For whatever changes a password,
+//              an access or a name, removes data for good, or opens Master Accounts. An unreadable record is a refusal.
+// Never by role, whatever the token says: an act-as session, the look-only test login, an outside address, a label.
+// A passkey sign-in's token has no address but does carry the codes: Firebase is asked for the address.
+// Which codes a check takes: the same as its twin in firestore.rules. Details: docs/claude/roles.md.
+'use strict';
+const ROL = require('../../js/roles-core.js');
+const actas = require('./actas-core.js');
+const store = require('./roles-server.js');
+const { activeCodes } = require('./roles-server-core.js');
+
+const DOMAIN = '@groovy.op';
+const lower = v => String(v == null ? '' : v).trim().toLowerCase();
+
+async function staffAddress(admin, t) {
+  const { QA_EMAIL, QA_UID } = require('./bridge-core.js');     // here, not at the top: bridge-core asks this file
+  const uid = t.uid || t.sub;
+  let email = lower(t.email);
+  if (uid === QA_UID) return '';
+  if (!email) {
+    try { const u = await admin.auth().getUser(uid); email = u.disabled ? '' : lower(u.email); } catch (_) { return ''; }
+  }
+  return email.endsWith(DOMAIN) && email !== QA_EMAIL ? email : '';
+}
+
+async function byToken(admin, t, ...codes) {
+  if (!t || actas.isActing(t) || !ROL.rolHas(ROL.rolCodes(t), ...codes)) return '';
+  return staffAddress(admin, t);
+}
+
+async function byRecords(admin, t, ...codes) {
+  const email = await byToken(admin, t, ...codes);
+  if (!email) return '';
+  try {
+    const held = store.rows(await store.openQuery(admin.firestore()).where('uid', '==', t.uid || t.sub).get());
+    return ROL.rolHas(activeCodes(held, Date.now()), ...codes) ? email : '';
+  } catch (e) {
+    console.error('role records unreadable', e && e.code ? e.code : 'error');
+    return '';
+  }
+}
+
+// Does this ACCOUNT hold the role? For a target, not a caller: `user` is a fresh Admin SDK user record, whose stored
+// claims are kept equal to the assignment records.
+function accountHas(user, code) {
+  return ROL.rolHas(ROL.rolCodes(user && user.customClaims), code);
+}
+
+module.exports = { byToken, byRecords, accountHas };

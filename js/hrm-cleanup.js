@@ -76,7 +76,7 @@ let _hclRunning=false;               // one delete run at a time
 
 // session is a top-level `let` in js/shared.js — a lexical global reachable by bare name, never a window
 // property. Fails CLOSED with no session.
-function hclCanUse(){return !!(typeof session!=='undefined'&&session&&HCL_USERS.indexOf(session.u)>-1);}
+function hclCanUse(){return !!(typeof session!=='undefined'&&session&&(HCL_USERS.indexOf(session.u)>-1||gvHasRole('own')));}
 
 /* ── small helpers ───────────────────────────────────────────────────── */
 function _hclHas(o,k){return !!o&&typeof o==='object'&&Object.prototype.hasOwnProperty.call(o,k);}

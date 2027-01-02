@@ -42,18 +42,33 @@ const standIn = {
   }
 };
 
-const USERS = {
-  hr: { status: 'active', username: 'hr-one', displayName: 'HR One', role: 'manager', roles: ['hr_approver'] },
-  hr2: { status: 'active', username: 'hr-two', displayName: 'HR Two', role: 'manager', roles: ['hr_approver'] },
-  owner: { status: 'active', username: 'owner-one', displayName: 'Owner One', role: 'owner' },
-  worker: { status: 'active', username: 'emp-a', displayName: 'Employee A', role: 'worker' }
+// Roles come from the assignment table (role_assignments), read live on every call. The emulator run has no Auth emulator, so the logins
+// are a small in-memory stand-in for admin.auth().getUser; the assignments live in the real Firestore emulator.
+const roles = require('../netlify/lib/roles-server.js');
+const { fromAssignments } = require('../design/policy/policy.js');
+const LOGINS = {
+  'uid-hr': { email: 'hr-one@example.test', displayName: 'HR One', disabled: false },
+  'uid-hr2': { email: 'hr-two@example.test', displayName: 'HR Two', disabled: false },
+  'uid-owner': { email: 'owner-one@example.test', displayName: 'Owner One', disabled: false },
+  'uid-worker': { email: 'emp-a@example.test', displayName: 'Employee A', disabled: false },
+  'uid-opm': { email: 'ops-one@example.test', displayName: 'Ops One', disabled: false }
 };
+const fakeAdmin = { auth: () => ({ getUser: async (uid) => { if (!LOGINS[uid]) throw Object.assign(new Error('x'), { code: 'auth/user-not-found' }); return LOGINS[uid]; } }) };
+const ASSIGNMENTS = {
+  'a-hr': { role: 'hr_approver', code: 'hra', employeeId: 'e-hr', uid: 'uid-hr' },
+  'a-hr2': { role: 'hr_approver', code: 'hra', employeeId: 'e-hr2', uid: 'uid-hr2' },
+  'a-owner': { role: 'owner', code: 'own', employeeId: 'e-own', uid: 'uid-owner' },
+  'a-opm': { role: 'operations_manager', code: 'opm', employeeId: 'e-opm', uid: 'uid-opm' }
+};
+const rec = (o) => Object.assign({ from: 1700000000000, to: null, closing: null, endedAt: null, endedBy: null, endReason: null }, o);
+const END = { endedAt: 1790000000500, endedBy: 'x', endReason: 'test' }, OPEN = { endedAt: null };
+let clock = 1790000000000, fault = null, rules = standIn, retries = [];
+
 const LOAN = { id: 'l1', employeeId: 'e1', status: 'pending', principal: 30000, calcMonths: 6, calcInstallment: 5000, totalAmount: 30000, gradeAtApproval: 'P2', remainingBalance: 30000, eligibility: { ok: true, reasons: [] }, requestedBy: 'emp-a', requestedAt: 1790000000000, createdVia: 'policy' };
 
-let clock = 1790000000000, fault = null, rules = standIn, retries = [];
 const deps = () => ({
   db, now: () => (clock += 1000), auditCollection: 'audit', requestCollection: 'cmd_requests',
-  loadUser: async (uid) => { const s = await db.collection('staff_roles').doc(uid).get(); return s.exists ? s.data() : null; },
+  loadUser: async (uid) => fromAssignments(await roles.liveRolesOf(fakeAdmin, db, uid, clock)),
   onRetry: (n, e) => retries.push(String(e.code) + ' ' + String(e.message).slice(0, 60)),
   beforeAuditWrite: fault ? async () => { throw new Error(fault); } : undefined
 });
@@ -67,7 +82,7 @@ async function wipe() {
 async function seed(extra) {
   await wipe();
   const w = db.batch();
-  for (const k of Object.keys(USERS)) w.set(db.collection('staff_roles').doc('uid-' + k), USERS[k]);
+  for (const k of Object.keys(ASSIGNMENTS)) w.set(db.collection('role_assignments').doc(k), rec(ASSIGNMENTS[k]));
   w.set(db.collection('employees').doc('e1'), { name: 'Employee A', username: 'emp-a', status: 'active', joinDate: '2024-01-01', basicSalary: 60000, loanBalance: 0, loanMonthlyDeduction: 0 });
   w.set(db.collection('employees').doc('e-hr'), { name: 'HR One', username: 'hr-one', status: 'active', basicSalary: 60000, loanBalance: 0, loanMonthlyDeduction: 0 });
   w.set(db.collection('loans').doc('l1'), LOAN);
@@ -138,8 +153,16 @@ const RID = (n) => 'req-' + n + '-aaaaaaaa';
     eq(await loanStatus(), 'pending');
   });
 
-  await t('6 leaver: live document disabled = NOT_ALLOWED (the command never reads token claims)', async () => {
-    await seed(() => db.doc('staff_roles/uid-hr').update({ status: 'disabled' }));
+  await t('6d Operations Manager alone, and a disabled login, are refused', async () => {
+    await seed();
+    eq((await call('uid-opm', envFor(RID('6d')))).outcome, 'NOT_ALLOWED', 'Operations Manager alone');
+    LOGINS['uid-hr'].disabled = true;
+    try { eq((await call('uid-hr', envFor(RID('6e')))).outcome, 'NOT_ALLOWED', 'disabled login'); } finally { LOGINS['uid-hr'].disabled = false; }
+    eq(await loanStatus(), 'pending');
+  });
+
+  await t('6 leaver: assignment ended = NOT_ALLOWED (the command never reads token claims)', async () => {
+    await seed(() => db.doc('role_assignments/a-hr').update(END));
     const r = await call('uid-hr', envFor(RID(6)));
     eq([r.ok, r.outcome], [false, 'NOT_ALLOWED']);
     eq(await loanStatus(), 'pending');
@@ -195,10 +218,10 @@ const RID = (n) => 'req-' + n + '-aaaaaaaa';
   });
 
   await t('12 a denied request, cause fixed, a NEW request id succeeds', async () => {
-    await seed(() => db.doc('staff_roles/uid-hr').update({ status: 'disabled' }));
+    await seed(() => db.doc('role_assignments/a-hr').update(END));
     const denied = await call('uid-hr', envFor(RID(12)));
     eq(denied.outcome, 'NOT_ALLOWED');
-    await db.doc('staff_roles/uid-hr').update({ status: 'active' });
+    await db.doc('role_assignments/a-hr').update(OPEN);
     const r = await call('uid-hr', envFor('req-12-fixed-cccc'));
     eq([r.ok, r.replay], [true, false]);
     eq((await emp()).loanBalance, 30000);
@@ -208,12 +231,12 @@ const RID = (n) => 'req-' + n + '-aaaaaaaa';
   await t('13 approved, user disabled, retry refused (audit only, stored OK intact), user re-enabled, retry = stored OK as replay', async () => {
     await seed();
     const first = await call('uid-hr', envFor(RID(13)));
-    await db.doc('staff_roles/uid-hr').update({ status: 'disabled' });
+    await db.doc('role_assignments/a-hr').update(END);
     const blocked = await call('uid-hr', envFor(RID(13)));
     eq([blocked.ok, blocked.outcome], [false, 'NOT_ALLOWED']);
     eq((await data('cmd_requests/' + RID(13))).result, first.result, 'stored OK untouched while disabled');
     eq((await okRows()).length, 1, 'still one OK row'); eq((await auditRows()).length, 2, 'plus one audit-only refusal');
-    await db.doc('staff_roles/uid-hr').update({ status: 'active' });
+    await db.doc('role_assignments/a-hr').update(OPEN);
     const back = await call('uid-hr', envFor(RID(13)));
     eq([back.ok, back.replay], [true, true]); eq(back.result, first.result, 'same result');
     eq((await emp()).loanBalance, 30000, 'balance once');

@@ -186,6 +186,8 @@ const MA_COMMIT_KINDS=['fixed','variable','running','people','financing','one_of
 const MA_CADENCES=['monthly','weekly','quarterly','yearly','per_parcel','per_piece','variable'];
 const MA_CADENCE_LABELS={monthly:'Monthly',weekly:'Weekly',quarterly:'Quarterly',yearly:'Yearly',per_parcel:'Per parcel',per_piece:'Per piece',variable:'Varies'};
 const MA_OWNERS=['afnan','ammar'];
+// May this login do what the owners do in the books: on the list, or the signed-in person with the role (js/auth.js; on a server the list alone).
+function _maIsOwner(u){return MA_OWNERS.indexOf(u)>=0||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','acl');}
 const MA_WEEKDAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MA_WEEKDAYS_LONG=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const MA_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -1860,7 +1862,7 @@ function maConfirmPatch(doc,who,meta,ctx){
   const locked=maQuarterLocked(doc,ctx);
   if(locked)return {error:locked+' is closed — a '+(doc.dt==='collection'?'collection':'transfer')+' dated in it cannot be confirmed until an owner reopens the quarter.'};
   if(who===doc.confirmBy)return {patch:{status:'posted',confirmedBy:who,confirmedAt:m.at||0,confirmVia:'app'}};
-  if(doc.confirmPaper&&MA_OWNERS.indexOf(who)>=0)return {patch:{status:'posted',confirmedBy:who,confirmedAt:m.at||0,confirmedFor:doc.confirmBy,confirmVia:'paper'}};
+  if(doc.confirmPaper&&_maIsOwner(who))return {patch:{status:'posted',confirmedBy:who,confirmedAt:m.at||0,confirmedFor:doc.confirmBy,confirmVia:'paper'}};
   return {error:'Only '+(doc.confirmBy||'the receiver')+' can confirm this.'};
 }
 
@@ -3448,7 +3450,7 @@ function maDisputePatch(doc,who,input,meta){
   const i=input||{},m=meta||{};
   if(!doc||doc.dt!=='cpr'||!doc.derived)return {error:'Only a PostEx receipt or day is disputed — a typed document is edited.'};
   if(doc.status==='void')return {error:'A void document cannot be disputed.'};
-  if(MA_OWNERS.indexOf(who)<0)return {error:'Only Afnan or Ammar can dispute it.'};
+  if(!_maIsOwner(who))return {error:'Only Afnan or Ammar can dispute it.'};
   const cur=doc.dispute||null,hist=Array.isArray(doc.disputes)?maClone(doc.disputes):[];
   const at=m.at||0;
   if(i.state==='open'){

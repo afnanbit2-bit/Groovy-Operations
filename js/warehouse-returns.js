@@ -35,7 +35,7 @@ const WRT_STALE_MS=5*60000; // a revisit of the section after this long re-reads
 function _wrtU(){return(typeof session!=='undefined'&&session&&typeof session.u==='string')?session.u:'';}
 /** View only (28 Dec 2026): the QA harness LOOKS at Returns (qaCanLook, js/shared.js); every write below still asks wrtCanSee() and is refused. */
 function wrtCanLook(){return wrtCanSee()||(typeof qaCanLook==='function'&&qaCanLook());}
-function wrtCanSee(u){return _WRT_USERS.indexOf(u===undefined?_wrtU():(typeof u==='string'?u:''))>-1;}
+function wrtCanSee(u){const w=u===undefined?_wrtU():(typeof u==='string'?u:'');return _WRT_USERS.indexOf(w)>-1||gvUserHasRole(w,'own','opm','ffl');}
 function _wrtHavePd(){return typeof pdReceiptBuild==='function'&&typeof pdMatchCtx==='function'&&typeof pdBuildParcels==='function'&&typeof pdGroupCatalog==='function';}
 
 /* ── pure helpers ─────────────────────────────────────────────────────── */

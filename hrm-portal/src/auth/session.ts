@@ -2,6 +2,7 @@ import { computed, reactive, readonly } from 'vue'
 import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/auth'
 import { getPortalAuth } from './firebase'
 import { USER_DEFS } from './userDefs'
+import { rolCodes, rolHas } from './rolesTable'
 import { portalRoleFor, PORTAL_ROLES, type PortalRole } from './roles'
 import { goToMainApp } from './leave'
 
@@ -19,6 +20,8 @@ interface SessionState {
   role: PortalRole
   empId: string | null
   isQa: boolean
+  /** The role codes in the token (claims.r, js/roles-core.js), unknown codes and labels dropped. [] for the test login, a simulated session and claims that could not be read. */
+  r: string[]
   source: RoleSource
   /** true when the session is the localhost-only simulated one (see README, "Role simulation"). */
   dev: boolean
@@ -27,7 +30,7 @@ interface SessionState {
 const state = reactive<SessionState>(blank())
 
 function blank(): SessionState {
-  return { status: 'loading', uid: null, email: null, username: null, name: '', title: '', rawRole: null, role: 'worker', empId: null, isQa: false, source: 'none', dev: false }
+  return { status: 'loading', uid: null, email: null, username: null, name: '', title: '', rawRole: null, role: 'worker', empId: null, isQa: false, r: [], source: 'none', dev: false }
 }
 
 /** Pure: pick role, empId and display fields from token claims, falling back to the USER_DEFS lookup by email. */
@@ -46,6 +49,7 @@ export function resolveIdentity(email: string | null, claims: Record<string, unk
     name: def?.name ?? (e ? e.split('@')[0] : ''),
     title: def?.title ?? '',
     isQa: rawRole === 'qa',
+    r: rawRole === 'qa' ? [] : rolCodes(claims),
     source: (claimRole ? 'claims' : def ? 'userdefs' : 'none') as RoleSource,
   }
 }
@@ -150,6 +154,9 @@ export function useSession() {
     title: computed(() => state.title),
     isQa: computed(() => state.isQa),
     isDev: computed(() => state.dev),
+    /** The person's role codes: a check in stores/ is "the old list OR one of these"; pure logic gets them passed in. */
+    codes: computed<readonly string[]>(() => state.r),
+    has: (...codes: string[]) => rolHas(state.r, ...codes),
     source: computed(() => state.source),
     signedIn: computed(() => state.status === 'signedIn'),
     /** Simulated sessions only: switch the role the nav is filtered for. No effect on a real session. */

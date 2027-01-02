@@ -40,8 +40,10 @@ function _pdv2rlRow(u){
 }
 // The role of a username (default: the signed-in session): owner | manager | babar | accounts | restock | none.
 function pdv2rlRole(u){
-  const r=_pdv2rlRow(u);
+  const r=_pdv2rlRow(u),w=u===undefined?_pdv2rlSessionU():u;
+  if(gvUserHasRole(w,'own'))return'owner';
   if(r)return r.role;
+  if(gvUserHasRole(w,'opm'))return'manager';
   // QA (qaCanLook, js/shared.js) is NOT in PDV2RL_TABLE (that table is held equal to the rules' email lists): it gets the view-only 'qa' role for ITSELF.
   return typeof qaCanLook==='function'&&qaCanLook()===true&&(u===undefined||u===_pdv2rlSessionU())?'qa':'none';
 }

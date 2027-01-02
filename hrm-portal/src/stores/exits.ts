@@ -20,6 +20,7 @@ import type { Done } from './leave'
 import { isActiveEmployee } from '@/logic/active'
 import { useOrgStore } from './org'
 import { ensureServerClock, serverNow } from '@/lib/serverClock'
+import { rolesAfterClose } from '@/lib/kit'
 
 export interface ExitRow { _id: string; employeeId: string; employeeName: string; type: string; status: string; noticeGivenDate: string; lastWorkingDay: string; reason: string; noticeNote?: string
   checklist: Array<{ key: string; label: string; done: boolean; by: string; byName: string; at: number; note: string }>; settlement?: { state?: string; figures?: Record<string, any> }; voidReason?: string
@@ -34,7 +35,7 @@ export const useExitsStore = defineStore('exits', () => {
   const busy = ref(false)
   const writeOn = computed(() => who.on('exitsWrite'))
   /** hexitCanManage: afnan, ammar, mustafa. */
-  const canManage = computed(() => who.isStaff.value && X.hexitCan(who.u.value))
+  const canManage = computed(() => who.isStaff.value && X.hexitCan(who.u.value, who.codes.value))
   const pol = computed(() => X.hexitPolicy(emps.policy))
   /** `today` is re-read on every load, and the writes below call todayKarachi() at the moment they run, so a page left open across midnight never judges by yesterday */
   const dayTick = ref(0)
@@ -80,7 +81,7 @@ export const useExitsStore = defineStore('exits', () => {
     try {
       const cur = await store.value.getRaw<ExitRow>('Employee Exit', empId)
       if (cur && cur.status === 'void') return fail('This person has a void exit. Open it and use "Reopen" instead of starting another.')
-      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, serverNow(), { policy: pol.value, today: todayKarachi(), existing: cur })
+      const b: { data?: Record<string, any>; error?: string } = X.hexitBuild(emp, input, who.u.value, who.name.value, serverNow(), { policy: pol.value, today: todayKarachi(), existing: cur, codes: who.codes.value })
       if (b.error || !b.data) return fail(b.error || 'Not saved.')
       await store.value.setStaff('Employee Exit', empId, b.data)
       setRow({ ...(b.data as unknown as ExitRow), _id: empId })
@@ -103,7 +104,7 @@ export const useExitsStore = defineStore('exits', () => {
       if (!prev) return fail('That exit no longer exists.')
       if (expectedRev !== undefined && prev.rev !== expectedRev) return fail('This exit was changed by someone else. The list has been refreshed: look again.')
       const emp = emps.byId(prev.employeeId) as Emp | null
-      const ctx = { emp, policy: pol.value, today: todayKarachi(), store: rows.value }
+      const ctx = { emp, policy: pol.value, today: todayKarachi(), store: rows.value, codes: who.codes.value }
       if (enrich) {
         const e = await enrich(prev, ctx)
         if (e) return e
@@ -142,8 +143,13 @@ export const useExitsStore = defineStore('exits', () => {
     mutate(id, (p, c) => X.hexitStatusBuild(p, to, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit ' + to, words: (p) => `${p.employeeName} moved to ${X.hexitStatusLabel(to)}`, notifyTitle: 'Exit ' + X.hexitStatusLabel(to).toLowerCase(), priority: to === 'void' ? 'high' : 'normal', done: 'Exit moved to ' + X.hexitStatusLabel(to) + '.' }, rev)
   const tick = (id: string, key: string, done: boolean, note: string, rev?: number) =>
     mutate(id, (p, c) => X.hexitTickBuild(p, key, done, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit checklist', words: (p) => `${p.employeeName}: ${key}${done ? ' cleared' : ' un-ticked'}`, done: done ? 'Ticked.' : 'Un-ticked.' }, rev)
-  const close = (id: string, note: string, rev?: number) =>
+  const closeOnly = (id: string, note: string, rev?: number) =>
     mutate(id, (p, c) => X.hexitCloseBuild(p, note, who.u.value, who.name.value, serverNow(), c), { title: 'Exit closed', words: (p) => `${p.employeeName} closed and made inactive (last working day ${p.lastWorkingDay})`, notifyTitle: 'Exit closed', priority: 'high', done: 'Exit closed. The person is now inactive.' }, rev)
+  /** Close, and then (flag 'Roles:leaver', off) ask the server to end the person's roles. `roles` is asked only after the close is saved and nothing waits for it: null = not asked. */
+  const close = async (id: string, note: string, rev?: number): Promise<Done & { roles?: Promise<string | null> }> => {
+    const r = await closeOnly(id, note, rev)
+    return r.ok ? { ...r, roles: rolesAfterClose(rows.value.find((x) => x._id === id)?.employeeId || id) } : r
+  }
 
   // ---- Phase 7: the final settlement ------------------------------------------------------------------------------------
   /** _hexitSettleEnrich: the person's payslips (any status; read from the server) and the public holidays. null = fine; a Done = refused (nothing was changed). */
@@ -177,7 +183,7 @@ export const useExitsStore = defineStore('exits', () => {
     try {
       const prev = await store.value.getRaw<ExitRow>('Employee Exit', id)
       if (!prev) return fail('Could not read the exit from the server.')
-      const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: todayKarachi() }
+      const ctx: Record<string, any> = { emp: emps.byId(prev.employeeId), policy: pol.value, today: todayKarachi(), codes: who.codes.value }
       const e = await settleEnrich(prev, ctx)
       if (e) return e
       const b: any = X.hexitPrepareBuild(prev, input, who.u.value, who.name.value, serverNow(), ctx)

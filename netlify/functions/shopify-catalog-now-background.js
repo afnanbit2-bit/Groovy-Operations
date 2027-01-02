@@ -20,6 +20,7 @@
  * may write articles) and _PLIB_USERS in js/product-library.js: a test holds the three equal.
  */
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const sync = require("./shopify-catalog-sync.js");
 
 const LIBRARY_EMAILS = ["afnan@groovy.op", "ammar@groovy.op", "mustafa@groovy.op"];
@@ -48,8 +49,8 @@ const handler = async function (event) {
   let caller;
   try { ensureAdmin(); caller = await admin.auth().verifyIdToken(body.idToken); }
   catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
-  const email = String(caller.email || "").toLowerCase();
-  if (!LIBRARY_EMAILS.includes(email)) return json(403, { error: "Your account cannot run the catalog sync." });
+  let email = String(caller.email || "").toLowerCase();
+  if (!LIBRARY_EMAILS.includes(email) && !(email = await byToken(admin, caller, "own", "opm"))) return json(403, { error: "Your account cannot run the catalog sync." });
 
   // The scheduled function's own handler, unchanged — it writes its run
   // summary to shopify_sync_meta/catalog_sync, which is what the client polls.

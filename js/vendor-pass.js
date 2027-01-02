@@ -222,7 +222,7 @@ function vgpBuild(po,job,rows,now,note){
 /* Who may make the pass of this job: the three managers and QC; Kashif (uzaib) only the one that is made at the cut. */
 function vgpCanMake(po,kind){
   const u=typeof session!=='undefined'&&session?session.u:'';
-  return VGP_MAKERS.includes(u)||typeof phCanQc==='function'&&phCanQc(u)||u==='uzaib'&&!!po&&(vgpFirst(po)||{}).kind===kind;
+  return VGP_MAKERS.includes(u)||typeof phCanQc==='function'&&phCanQc(u)||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'own','opm')||(u==='uzaib'||typeof gvUserHasRole==='function'&&gvUserHasRole(u,'ctl'))&&!!po&&(vgpFirst(po)||{}).kind===kind;
 }
 // The button and the form also open for the test login (qaCanLook, js/shared.js): it looks, vgpMake refuses it.
 function vgpSeesMake(po,kind){return vgpCanMake(po,kind)||typeof qaCanLook==='function'&&qaCanLook();}

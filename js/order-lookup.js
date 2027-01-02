@@ -486,7 +486,7 @@ const olkSess = () => { try { return typeof session !== 'undefined' && session ?
 function olkAudience() {
   const s = olkSess();
   if (!s) return false;
-  return s.role === 'owner' || s.role === 'csr_lead' || s.role === 'qa' || OLK_HOLD_USERS.indexOf(s.u) > -1;
+  return s.role === 'owner' || s.role === 'csr_lead' || s.role === 'qa' || OLK_HOLD_USERS.indexOf(s.u) > -1 || typeof gvHasRole === 'function' && gvHasRole('own', 'opm', 'ffl');
 }
 function olkEnabled() {
   const s = olkSess();
@@ -497,7 +497,7 @@ const olkCanSee = olkEnabled;   // the navigation predicate (js/shared.js, typeo
 function olkCanHold() {
   const s = olkSess();
   // the QA account is normalised to an owner-shaped session (qa:true), and the rules refuse it every write: no form for it
-  return !!(s && s.qa !== true && s.role !== 'qa' && olkEnabled() && (s.role === 'owner' || OLK_HOLD_USERS.indexOf(s.u) > -1));
+  return !!(s && s.qa !== true && s.role !== 'qa' && olkEnabled() && (s.role === 'owner' || OLK_HOLD_USERS.indexOf(s.u) > -1 || typeof gvHasRole === 'function' && gvHasRole('own', 'opm', 'ffl')));
 }
 
 /* ======================================================================================================================

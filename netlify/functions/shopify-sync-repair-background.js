@@ -5,6 +5,7 @@
  */
 "use strict";
 const admin = require("firebase-admin");
+const { byToken } = require("../lib/role-access.js");
 const sync = require("../lib/sx-sync.js");
 const { getDb } = require("../lib/shopify-order-refresh.js");
 const { dayOf, dayStart } = require("../lib/sx-count.js");
@@ -23,7 +24,7 @@ const handler = async function (event) {
   let caller;
   try { getDb(); caller = await admin.auth().verifyIdToken(body.idToken); }
   catch { return json(401, { error: "Could not verify who you are — sign in again and retry." }); }
-  if (!OWNER_EMAILS.includes(String(caller.email || "").toLowerCase())) return json(403, { error: "Only an owner can repair the live sync." });
+  if (!OWNER_EMAILS.includes(String(caller.email || "").toLowerCase()) && !(await byToken(admin, caller, "own"))) return json(403, { error: "Only an owner can repair the live sync." });
 
   const from = String(body.from || "");
   if (!/^\d{4}-\d\d-\d\d$/.test(from) || !(dayStart(from) < Date.now() / 1000) || dayOf(dayStart(from)) !== from) return json(400, { error: "from must be a past day, YYYY-MM-DD" });

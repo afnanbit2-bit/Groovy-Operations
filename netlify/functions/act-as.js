@@ -8,8 +8,8 @@
 //   end     (called WITH THE ACTING TOKEN) -> writes the end line of the log
 //
 // WHO: decided here, from the caller's OWN verified ID token. The uid is resolved to a record by the Admin SDK
-// and the owner test runs on THAT email (as admin-reset-password.js does on the token's email); nothing the page
-// says about its role counts. For list and start the token must also be a FRESH sign-in (auth_time within 2
+// and the owner test runs on THAT email (as admin-reset-password.js does on the token's email), or on the live Owner
+// role of that uid (role-access.js byRecords); nothing the page says about its role counts. For list and start the token must also be a FRESH sign-in (auth_time within 2
 // minutes, core.FRESH_S): the page signs the owner in again on every use, so a stolen idle session cannot start one.
 // Refused: an acting token (no chaining), a stale sign-in, a non-owner, a disabled owner, a target that is an
 // owner, the caller themself, or an account with no login. Nothing about pay, CNIC, bank or contacts is read.
@@ -19,6 +19,7 @@
 'use strict';
 const core = require('../lib/actas-core.js');
 const srv = require('../lib/signup-server.js');
+const { byRecords, accountHas } = require('../lib/role-access.js');
 const { hrmFirestore } = require('../lib/hrm-firestore.js');
 
 const LOG = 'actas_log';
@@ -47,7 +48,7 @@ async function verifyFreshOwner(admin, idToken, nowMs) {
   if (core.isActing(c.t)) return { fail: ERR(403, core.BLOCKED_MSG) };
   let rec;
   try { rec = await admin.auth().getUser(c.t.uid); } catch (_) { return { fail: ERR(403, 'Not allowed.') }; }
-  if (!rec || rec.disabled || !core.isOwnerEmail(rec.email)) return { fail: ERR(403, 'Not allowed.') };
+  if (!rec || rec.disabled || !(core.isOwnerEmail(rec.email) || await byRecords(admin, c.t, 'own'))) return { fail: ERR(403, 'Not allowed.') };
   if (!core.freshSignIn(c.t, nowMs)) return { fail: ERR(403, 'Confirm it is you again.', 'reauth') };
   return { owner: { uid: c.t.uid, email: String(rec.email).toLowerCase() } };
 }
@@ -70,7 +71,8 @@ async function doList(admin, db) {
   }
   const rows = emps.map(([id, e]) => {
     const u = String(e.username || '').trim().toLowerCase();
-    return core.pickRow(id, e, byEmail[u + '@groovy.op'] || null);
+    const acct = byEmail[u + '@groovy.op'] || null, row = core.pickRow(id, e, acct);
+    return accountHas(acct, 'own') ? Object.assign(row, { isOwner: true }) : row;
   }).sort((a, b) => a.name.localeCompare(b.name));
   return srv.json(200, { ok: true, employees: rows });
 }
@@ -91,7 +93,7 @@ async function doStart(admin, db, owner, body, event, nowMs) {
   catch (e) { return ERR(404, 'No login yet.'); }
   if (!target || target.disabled) return ERR(404, 'No login yet.');
   if (target.uid === owner.uid || String(target.email || '').toLowerCase() === owner.email) return ERR(400, 'You cannot sign in as yourself.');
-  if (core.isOwnerEmail(target.email)) return ERR(403, 'Owners cannot be impersonated.');
+  if (core.isOwnerEmail(target.email) || accountHas(target, 'own')) return ERR(403, 'Owners cannot be impersonated.');
 
   const ref = db.collection(LOG).doc();
   const expiresAt = nowMs + core.ACT_MS;

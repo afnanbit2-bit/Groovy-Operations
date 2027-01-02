@@ -4,12 +4,14 @@
 // answers 503 {outcome:'OFF'} and reads and writes nothing. No UI calls it. The pipeline is netlify/lib/cmd-core.js, the loan logic
 // netlify/lib/cmd-loan-approve.js; the figures are judged by the portal's own hrm-portal/src/logic/loans.ts (bundled in by esbuild).
 // Databases: the loan, employee, policy, audit row and request record live in the HRM database (netlify/lib/hrm-firestore.js: 'hrm-db'
-// when HRM_DB=1, else the default one); the live user document (`staff_roles/{uid}`) is read from the default database, outside the transaction.
+// when HRM_DB=1, else the default one); the live roles (role_assignments, default database, read fresh on every call, never the token) are read outside the transaction.
 'use strict';
 const core = require('../lib/cmd-core.js');
 const cmd = require('../lib/cmd-loan-approve.js');
 const actas = require('../lib/actas-core.js');
 const srv = require('../lib/ma-server.js');
+const roles = require('../lib/roles-server.js');
+const { fromAssignments } = require('../../design/policy/policy.js');
 const { hrmFirestore, hrmDbOn } = require('../lib/hrm-firestore.js');
 
 const STATUS = { OK: 200, INVALID: 400, NOT_ALLOWED: 403, SELF_APPROVAL: 403, NOT_FOUND: 404, CONFLICT: 409, ALREADY_DECIDED: 409, ID_REUSED: 409 };
@@ -36,7 +38,7 @@ async function handle(event, deps) {
   const hrmOn = hrmDbOn(env);
   const result = await core.runCommand(cmd.loanApproveCommand(deps.rules || defaultRules()), rb.body, claims.uid, {
     db: hrmFirestore(admin, { env }),
-    loadUser: async (uid) => { const s = await admin.firestore().collection('staff_roles').doc(uid).get(); return s.exists ? s.data() : null; },
+    loadUser: async (uid) => fromAssignments(await roles.liveRolesOf(admin, admin.firestore(), uid, (deps.now || Date.now)())),
     now: deps.now || Date.now,
     auditCollection: hrmOn ? 'hr_audit' : 'audit',
     requestCollection: hrmOn ? 'hr_cmd_requests' : 'cmd_requests'

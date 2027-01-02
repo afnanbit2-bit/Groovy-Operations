@@ -23,7 +23,7 @@ const handler = async function (event) {
   if (event && event.httpMethod && event.httpMethod !== 'POST') return lib.fail(405, 'method', 'POST only.');
   const started = lib.startAdmin('article-rollup-now');
   if (started.error) return started.error;
-  const who = await lib.verifyOwner(event, started.app);
+  const who = await lib.verifyOwner(event, started.app, ['own']);   // owners only, not the accounts seat
   if (who.error) return who.error;
   let mode = 'nightly';
   try { const b = JSON.parse((event && event.body) || '{}'); if (b && b.mode === 'full') mode = 'full'; } catch (e) { return lib.fail(400, 'json', 'The request body is not JSON.'); }

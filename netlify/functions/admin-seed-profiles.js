@@ -17,6 +17,7 @@
 // firestore.rules and _PROFILE_ADMINS in js/profile.js.
 const admin = require("firebase-admin");
 const actas = require("../lib/actas-core.js");
+const { byRecords } = require("../lib/role-access.js");
 
 const OWNER_EMAILS = ["afnan@groovy.op", "ammar@groovy.op"];
 const SEED_ADMIN_EMAILS = ["mustafa@groovy.op"];
@@ -62,7 +63,7 @@ const handler = async function (event) {
   // Never from an owner's act-as session (netlify/lib/actas-core.js).
   { const blocked = actas.actAsRefusal(caller); if (blocked) return json(blocked.status, { error: blocked.error }); }
   const callerEmail = String(caller.email || "").toLowerCase();
-  if (!OWNER_EMAILS.includes(callerEmail) && !SEED_ADMIN_EMAILS.includes(callerEmail)) {
+  if (!OWNER_EMAILS.includes(callerEmail) && !SEED_ADMIN_EMAILS.includes(callerEmail) && !(await byRecords(app, caller, "own", "opm"))) {
     return json(403, { error: "You are not allowed to sync accounts." });
   }
 

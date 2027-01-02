@@ -143,6 +143,11 @@
 [functions."shopify-sync-night-background"]
   schedule = "50 * * * *"
 
+# Every 15 minutes - Roles, not names: ends role assignments past their end date and repairs token claims from the records
+# (netlify/lib/roles-server.js, docs/claude/roles.md). OFF: returns at once unless ROLES_ENABLED = "1".
+[functions."role-expiry"]
+  schedule = "*/15 * * * *"
+
 # ── HRM portal gate (edge) ──────────────────────────────────────
 # Runs BEFORE redirects, headers and static files. Only a request carrying a valid signed hrm_gate cookie whose role
 # the HRM_ACCESS switch allows is served; see netlify/edge-functions/hrm-gate.js and hrm-portal/README.md. Needs the

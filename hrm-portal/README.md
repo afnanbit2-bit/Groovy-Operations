@@ -99,6 +99,7 @@ emulate the gate (it is Netlify's edge); use `?devrole` locally, or `netlify dev
 - `useSession()` (`src/auth/session.ts`): `status`, `role` (owner | manager | worker), `rawRole`, `empId`, `name`,
   `isQa`, `source`. Role comes from the ID-token claims (`role`, `empId`, auth plan A1) and falls back to the
   USER_DEFS lookup by email. Unknown account = worker. `qa` (the harness) is owner-styled for viewing, as in the main app, and READ-ONLY: every write is refused before any network call (`src/data/readOnly.ts`, `ScopedStore`, `featureOn`).
+- `src/auth/rolesTable.ts` is **generated** from `js/roles-core.js` (`npm run gen:roles`); `tests/roles.parity.test.ts` fails when it differs.
 - `src/auth/userDefs.ts` is **generated** from `js/auth.js` (`npm run gen:userdefs`); `tests/userdefs.parity.test.ts`
   fails if they differ. Role is used to show or hide navigation only (the server gate above is separate).
 

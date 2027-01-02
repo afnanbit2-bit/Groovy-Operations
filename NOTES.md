@@ -2096,3 +2096,73 @@
 - Gotchas: a slip's own `monthlyBasic` is the copy to compare (`basicSalary` is prorated for weekly/fortnightly); a slip without a stored copy is not judged. Mark paid does not re-judge pay type or basic (on purpose). Old open tabs run old JS: cannot be fixed by code; min-version does not reload a tab with an open dialog.
 - Tests: tests/approve-consistency.test.js, hrm-portal/tests/approveConsistency.test.ts (both fail on v625, pass here).
 - Open (not fixed): blank-row amount misalignment (payslip-screen.js ~508), no zero-price warning, portal period sheet shows basic 0 for piecesimple (payroll.ts 128).
+
+## Roles, not names: step 2, the table and the log (branch claude/roles-2-table-and-log, 31 Dec 2026, sw v613)
+- js/roles-core.js is the one role table; copies for the portal and the ES modules are generated (`npm run gen:roles` in hrm-portal/). Doc: docs/claude/roles.md.
+- role-grant.js (list, grant, remove, resync) and role-expiry.js (every 15 minutes) are OFF until `ROLES_ENABLED=1`. Nothing reads the codes yet. No screen, no rules change.
+- Claims of an existing login are written only through `mergeRoleClaims`: it keeps every other key. Removal order: mark `closing`, claims, then end the record.
+- Gotcha: `role` in the token keeps its old meaning; a built-in login has no `role` claim and must not get one (the portal would stop using its own table for it).
+- Bundling Worker and Facilities Staff are labels: they open nothing, need no login (record on the employee id, uid null) and are never in a token or a check.
+- Next: every check becomes "role OR old list" (step 3).
+
+## Roles, not names: step 3 in the app (31 Dec 2026, sw v613)
+- Every access check by name in js/ is now "old list OR gvHasRole(codes)". Old lists unchanged, name-guard counts unchanged. Nobody holds a code yet.
+- session.r comes from the login's own ID token (_gvTakeRoles, js/auth.js), never awaited, [] on any failure. Details: docs/claude/roles.md.
+- The checks and their codes: tests/role-checks-table.js (one row each, tested with every code). Reusable to compare two versions login by login.
+- ui-kit/src/logic/ma-core.js is a generated copy: after a change in js/ma-core.js run `node ui-kit/scripts/sync-ma-core.mjs`.
+- Next, before a role is given to a login with another base role: the menus and page scopes that ask session.role, canPO, canFabric, stages.
+## Roles, not names: step 3, functions and HR portal (branch claude/roles-3-work-portal, 31 Dec 2026)
+- Every login check in netlify/ and hrm-portal/src is now "old list OR role". The old lists did not change. Which check takes which codes: docs/claude/roles.md.
+- Functions ask netlify/lib/role-access.js: `byToken` (the token) or `byRecords` (token and live records, for passwords, access, names, removals and Master Accounts).
+- Portal: `useSession().has(...)` or `useActor()` in stores; files in src/logic get the codes passed in, never read them from the session.
+- Gotcha: tests/roles-access.test.js lists every function that uses the helper. A new one must be added there or the suite fails.
+- Gotcha: the portal still picks its screens by the `role` claim, not by the codes.
+
+## Roles, not names: step 3, the comparison (31 Dec 2026)
+- `tools/roles/compare.js` (with `sides.js`, `rules-eval.js`, `portal-load.js`): each login's rights before (the last main without roles) and after, on the app, the functions, the portal and both rules files. A gain or a loss is exit 1; `--roles-only` is the readiness report. How to run it, the two input files and what it cannot see: docs/claude/roles.md, "The comparison".
+- The files it reads say who holds what: they stay outside every git folder, and so does the output.
+- `tests/roles-compare.test.js` (about 40 s): made-up people for each code and base role, every built-in login without codes, and a wrong role planted in a copy of each side. On the CI's node 20 the portal half is skipped and says so; `hrm-portal/tests/roles.access.test.ts` covers it there by code.
+- Checking a payslip takes the Owner role alone in the app, as in the portal, until the rules let a Payroll Checker write the check.
+
+## Roles, not names: step 4, the server and the shared rules (branch claude/roles-4a-server, 31 Dec 2026, sw v614)
+- js/roles-give.js holds every rule for giving, covering and ending a role; screens and server ask the same rogCheck. Never write one of its rules a second time. After a change: `npm run gen:roles` in hrm-portal/.
+- role-grant has new actions board, log, mine, leaver, tasks, task; grant takes a start, a cover and an employee without a login (pending). Libraries: roles-people.js (who asks, whom, bells), roles-leaver.js. Doc: docs/claude/roles.md.
+- signup-admin approve takes roles, saved with the approval in one transaction; signup-activate writes the claims once, codes merged.
+- role_tasks is a third closed collection (default deny, no rules change). The app never disables a login: the task asks an owner to.
+- Everything still behind ROLES_ENABLED (off). Not run against live Firebase.
+- Gotcha: one-holder seats made ctl useless as "just any role" in tests; use stl or qcc.
+
+## Roles, not names: step 4, the Roles page (branch claude/roles-4b-screens, 31 Dec 2026, sw v615)
+- Page id `roles`, menu word "Roles" (side menu and More sheet). Tabs: people "Give or remove", cover "Cover", leaver "Leaver", log "Log". One per-user flag each (`Roles:people`, `Roles:cover`, `Roles:leaver`, `Roles:log`, plus `Roles:signup` for the portal), all off: no menu entry, no call, no banner.
+- `js/roles-page.js` (prefix rpg): model, calls, saving, banner. `ui-kit/src/screens/roles/` draws only. The rules are asked from `js/roles-give.js`; the server decides again.
+- Another tab: `rpgRegisterTab(id,{load,vm,actions})` from its own file, its screen in `roles/register.ts`, drawn inside `parts/Frame`.
+- Open work is counted read only from the lists the app has (`RPG_WORK`, one per one-holder seat). No list = "not known", nothing is forced.
+- The banner "Covering for B until date" asks `mine` at most every 10 minutes, and only with the person's own `Roles:cover` flag on. It uses the server's clock.
+- The look-only login sees every tab as an Owner would, all saving buttons off. Its write guard lets role-grant through only when address (`?look=`) and body name the same read.
+- `rpgMayGive` names the granting codes: change it with a `grantedBy` in `js/roles-core.js` (tests/kit-roles.test.js compares them).
+- Browser test: `dev/emulator/roles-screens.js` (no emulator, no Java: the real functions on an in-memory Firestore).
+
+## CSS order for the roles page (31 Dec 2026, no sw bump beyond v615)
+- The roles banner CSS sits just before the ph-mod-* trailing run of css/main.css (`/* roles-page START/END */`), tokens only. Gotcha: a new CSS block goes before that run, never after it; the ph-* suites fail otherwise.
+## Roles, not names: step 4, roles at sign-up and at leaving (31 Dec 2026, sw v616)
+- Two flags in `KIT_PILOT_SCREENS`, both empty: `Roles:signup` (roles area in the HR portal's sign-up approval) and `Roles:leaver` (closing an exit asks role-grant `leaver`; Leaver tab on the Roles page and in the portal's Exits).
+- All decisions in js/roles-join-leave.js (rjl), drawing in ui-kit/src/screens/roles/RolesSignup.tsx and Leaver.tsx. Same files in the app and the portal.
+- The portal has no React: hrm-portal/src/lib/kit.ts loads /js/kit-mount.js from the same site and, only for a login the flag is on for, the roles files. It puts `session`, `auth`, `getDoc`, `doc`, `db`, `qaCanLook` on window for them. Flag off = one small request, no session for the kit, nothing else.
+- An approval with no role ticked sends no `roles` key. A close never waits for the roles call and is never undone by it.
+- Gotcha: `const`s of a classic script are not on window. What the portal calls must be a `function`.
+- Gotcha: a changed js/ file that the portal loads needs no portal build, but a changed ui-kit screen needs a kit build.
+## CSS order fix for the roles stack (31 Dec 2026, no sw bump)
+- Roles banner CSS moved from the end of css/main.css to just before the ph-mod-* trailing run (`/* roles-page START/END */`); literal colours replaced by `--accent-warning-soft` / `--sw-yellow` (both themes, so the dark override is gone). Fixes 9 suites that slice from a marker to end of file.
+- tests/payroll-check.test.js now expects `main.css?v=20261231v616roles` (the tag in index.html). Gotcha: new CSS blocks go BEFORE the ph-mod-* run, never at the end.
+- `node tests/check-cache-version.js <base>` says no precached file changed, so CACHE_VERSION stays v617.
+## Courier Settings, PostEx and Bridge screens on the kit (task 09, 30 Dec 2026)
+- Off for everyone except the look-only test login, which cannot save. Keys: `Courier:settings`, `Postex:pipeline`, `Postex:cod`, `Postex:receipts`, `Bridge:booking`, `Bridge:parcels`, `Bridge:connection`. Details: docs/claude/warehouse-fulfilment.md and bridge-courier.md.
+- Fixed on the way: the new-look PostEx Overview had left out "On the way back" and "Unbooked".
+- Open: the new-look Order Lookup has no Bridge panel.
+
+# loan.approve reads role_assignments (31 Dec 2026, branch claude/project-thread-m6qcb5, draft PR on roles-2-table-and-log)
+- Goal: one source of truth for roles; drop `staff_roles` from the loan command.
+- Decisions: helper `liveRolesOf(admin, db, uid, now)` in netlify/lib/roles-server.js (live, every call, no token); policy `fromAssignments` + `CODE_TO_ROLE`; loan approval still Owner + HR Approver only; own-loan block by employee id.
+- Files: netlify/lib/roles-server.js, netlify/functions/cmd-loan-approve.js, design/policy/policy.js, tests/{cmd-loan-approve,cmd-loan-approve-emulator,policy-roles,roles-copies}, docs/claude/roles.md.
+- Gotchas: based on roles-2; roles-3/4a rewrite roles-server.js (exports line + file), so rebasing up the stack needs a hand merge of the exports line. Emulator test not run here (no firebase-admin/firebase-tools).
+- Not changed: env switch (off), rules, live data, sw.js (no served file changed).

@@ -14,8 +14,8 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 // Every key the app passed before the registry moved into groups (entry.tsx, 28 Dec 2026). Never remove one.
 const OLD_KEYS = ['KitCheck', 'Profile', 'Activity', 'Users', 'Monitor', 'OrderLookup', 'StoreRoom', 'FabricInventory', 'ProdOps', 'BugTracker', 'CourierReports', 'Postex'];
-// kitEnabled() keys that are flag keys, not screen names (js/fulfillment.js asks 'Courier:<tab>', js/bridge.js asks 'Bridge:<screen>'); documented in ui-kit/SCREENS.md.
-const FLAG_ONLY = ['Courier', 'Bridge'];
+// kitEnabled() keys that are flag keys, not screen names (js/fulfillment.js asks 'Courier:<tab>', js/bridge.js asks 'Bridge:<screen>', js/roles-page.js and js/roles-join-leave.js ask 'Roles:<part>'); documented in ui-kit/SCREENS.md.
+const FLAG_ONLY = ['Courier', 'Bridge', 'Roles'];
 
 // Parses one register.ts source. hasScreens = it exports a `screens: { ... }` object (may be EMPTY: a group thread lands an empty register.ts before its first screen).
 function parseGroup(src) {
@@ -92,7 +92,7 @@ module.exports = async function () {
   s.section('5 flags');
   const km = require(path.join(ROOT, 'js/kit-mount.js'));
   s.eq('KIT_PILOT_USERS is empty', JSON.stringify(km.KIT_PILOT_USERS), '[]');
-  s.eq('KIT_PILOT_SCREENS is only Courier Analytics, for four named logins', JSON.stringify(km.KIT_PILOT_SCREENS), JSON.stringify({'Courier:analytics': ['afnan', 'ammar', 'mustafa']}));
+  s.eq('KIT_PILOT_SCREENS is only Courier Analytics, for its named logins; the five Roles screens are on for nobody', JSON.stringify(km.KIT_PILOT_SCREENS), JSON.stringify({'Courier:analytics': ['afnan', 'ammar', 'mustafa'], 'Roles:people': [], 'Roles:cover': [], 'Roles:leaver': [], 'Roles:log': [], 'Roles:signup': []}));
   s.ok('no group file touches the flags', G.every(g => !/KIT_PILOT|kitEnabled/.test(g.src)));
   return s;
 };

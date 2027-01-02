@@ -15,7 +15,7 @@ export const GROUPS = [
   { key: 'store', label: 'Store', ids: ['store-dashboard', 'store-inventory', 'store-receive', 'store-issue', 'store-log', 'store-analytics', 'store-templates', 'po-issue-list', 'po-edit-inbox'] },
   { key: 'sales', label: 'Sales and support', ids: ['fulfillment', 'fulfillment-accounts', 'fulfillment-purchases', 'fulfillment-returns', 'fulfillment-log', 'fulfillment-entry', 'order-lookup', 'shopify-intel', 'mkt-creators', 'mkt-dispatches', 'mkt-paid-pr', 'mkt-reports'] },
   { key: 'hr', label: 'Human Resources', ids: ['hrm-link'] },
-  { key: 'admin', label: 'Admin', ids: ['bug-tracker', 'activity', 'monitor', 'users'] },
+  { key: 'admin', label: 'Admin', ids: ['bug-tracker', 'activity', 'monitor', 'users', 'roles'] },
 ]
 
 /** The group an entry belongs to; null = nobody listed it (it then shows in the first group). @param {string} id */

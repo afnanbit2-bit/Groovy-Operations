@@ -247,12 +247,12 @@ function _hrmFmtPKR(n){return'PKR '+(Number(n)||0).toLocaleString('en-PK');}
 // (override a value, mark one person paid) via _canManagePayslips — added
 // Sept 2026, scoped narrowly so his new power doesn't extend to running
 // payroll itself. Mirror in firestore.rules: payslips write.
-function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
-function _canProcessPayroll(){ return session&&['afnan','ammar'].includes(session.u); }
-function _canManagePayslips(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
+function _canViewPayroll(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm','ppr','pck','pcl')||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
+function _canProcessPayroll(){ return session&&(['afnan','ammar'].includes(session.u)||gvHasRole('own')); }
+function _canManagePayslips(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm','ppr','pcl')); }
 // Second check on a payslip (January payroll, Ammar's rule): Mustafa prepares and clears, Afnan or Ammar checks in between.
 // ONE place says who may check (the portal mirrors it in stores/payrollWriter.ts, PayEnv.canCheck). A status GATE only: no money is touched.
-function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&['afnan','ammar'].includes(u.u); }
+function _canCheckPayslips(sess){ const u=sess===undefined?session:sess; return !!u&&(['afnan','ammar'].includes(u.u)||gvUserHasRole(u.u,'own')); }   // pck joins when the rules let a checker write the check: today that code only reads payslips
 // Is this APPROVED payslip without a valid check? (no check, or the net moved since the checker saw it). A draft, paid or legacy slip is never judged.
 function _payUnchecked(slip){
   return !!slip&&slip.status==='approved'&&(!slip.checkedBy||Number(slip.checkedNet)!==Number(slip.netPayable));
@@ -284,13 +284,13 @@ function _payCheckGate(slip,reason){
 // step in this app (loanSubmit creates them straight into 'active'), so
 // "approve a loan" here means create/pause/resume — mirror in
 // firestore.rules: loans write.
-function _canViewHRMOps(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
-function _canApproveHRMOps(){ return session&&['afnan','ammar'].includes(session.u); }
+function _canViewHRMOps(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm')||(typeof isQaSession==='function'&&isQaSession())); }   // QA harness: view only (17 Dec 2026)
+function _canApproveHRMOps(){ return session&&(['afnan','ammar'].includes(session.u)||gvHasRole('own')); }
 // Advances only: approve, reject, mark paid (Dec 2026 grant to Mustafa). firestore.rules advance_requests
 // write is isOM() already, so no rules change is needed for this.
-function _canApproveAdvances(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
-function _canManageLoans(){ return session&&['afnan','ammar','mustafa'].includes(session.u); }
-function _canEditPolicy(){ return session&&['afnan','ammar'].includes(session.u); }
+function _canApproveAdvances(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm')); }
+function _canManageLoans(){ return session&&(['afnan','ammar','mustafa'].includes(session.u)||gvHasRole('own','opm')); }
+function _canEditPolicy(){ return session&&(['afnan','ammar'].includes(session.u)||gvHasRole('own')); }
 /* The flat "purchasing deduction" is retired once the Phase C deduction policy is in force (payroll-core makes every individual payslip with
    it, and takes no flat figure then). Same condition as payroll-individual's _pindDedCtx. Without js/payroll-policy.js the old figure is
    still taken, so an estimate keeps subtracting it. Called at CALL time (payroll-policy.js loads after this file). */
@@ -531,7 +531,7 @@ function _isProvisionalJoinDate(emp,seedDate){
 // (js/staff-directory.js, js/hrm-cleanup.js). Every call is typeof-guarded,
 // best effort, and can never fail or delay the employee write it follows.
 const _HRMA_TOOL_USERS=['afnan','ammar'];   // by USERNAME (not role); mirrors HCL_USERS in js/hrm-cleanup.js
-function _hrmAToolUser(){return !!(typeof session!=='undefined'&&session&&_HRMA_TOOL_USERS.indexOf(session.u)>=0);}
+function _hrmAToolUser(){return !!(typeof session!=='undefined'&&session&&(_HRMA_TOOL_USERS.indexOf(session.u)>=0||gvHasRole('own')));}
 
 // Employees-page buttons: "Clean up duplicate records" (hclOpen) and
 // "Rebuild staff directory" (sdRebuildOpen). Each is drawn only when its
