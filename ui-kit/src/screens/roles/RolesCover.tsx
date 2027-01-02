@@ -73,6 +73,7 @@ function Start({ vm, b, a }: { vm: Vm<Body>; b: Body; a: Actions }) {
       {c.no ? <Alert variant="destructive" data-testid="cover-no"><CircleAlert aria-hidden /><AlertTitle>Cannot cover</AlertTitle><AlertDescription>{c.no}</AlertDescription></Alert> : null}
       <Refused text={error} />
       <Button disabled={vm.look || busy || !c.ok} data-testid="start-cover" onClick={go}>{busy ? 'Saving...' : 'Start cover'}</Button>
+      {!vm.look && !busy && !c.ok && !c.no && !c.over ? <p className="text-sm text-muted-foreground" data-testid="cover-missing">{!who ? 'Choose who covers to start.' : 'Write the number of days (1 or more) to start.'}</p> : null}
     </>
   )
 }
