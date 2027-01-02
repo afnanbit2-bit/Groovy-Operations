@@ -50,6 +50,23 @@ module.exports=async function(){
     const r=po(S,POS.olderA).packingReceipts;s.ok('older receipt: once, 3 pieces',r.length===had+1&&r[had].qty===3&&/Rida/.test(J(r[had])),J(r.slice(-1))+P.say());
   }
 
+  s.section('a lost answer, then the same numbers again for real');
+  {
+    // the save arrives, its answer does not: the writer ends in an error and keeps the id of that press; the screen asks the server and says saved. The next save is a NEW one.
+    const lose="__rt=runTransaction;runTransaction=async function(d,f){await __rt(d,f);runTransaction=__rt;throw Object.assign(new Error('net'),{code:'unavailable'});}";
+    const S=fresh(),P=await on(S,'packing'),id=POS.readyForStn,stns=()=>new Set((po(S,id).stockTransfers||[]).map(x=>x.transferId)).size,k0=stns();
+    const book=async()=>{await P.go('pk-stn',id);P.set('Size M in this note','2');P.press(/^Book stock transfer/);await P.pin('Basit');await P.end();};
+    P.R(lose);await book();eq('STN: the lost one is booked once',stns(),k0+1);await book();eq('STN: the next one, same pieces, is a second note',stns(),k0+2);
+
+    const n=rows(S,'bstock_items').length,box=async c=>{await P.go('pk-bstock');P.press('Box '+POS.bstock+' size L');P.set('Pieces into the carton','1');P.set('Carton',c);P.last('Box');await P.pin('Basit');await P.end();};
+    await box('__new__');const c=rows(S,'bstock_items').filter(x=>x.poId===POS.bstock).slice(-1)[0].cartonId;
+    P.R(lose);await box(c);eq('box: the lost one is in once',rows(S,'bstock_items').length,n+2);await box(c);s.ok('box: the next one, same piece count, is boxed too',rows(S,'bstock_items').length===n+3,rows(S,'bstock_items').length+' wanted '+(n+3)+P.say());
+
+    const Q=await on(S,'qcteam'),h=()=>(po(S,POS.olderA).packingReceipts||[]).length,h0=h();
+    const rec=async()=>{await Q.go('older');Q.set('Receive now '+POS.olderA+' M','3');const i=Q.btns(/^Record receipt/).findIndex(b=>{for(let n=b;n;n=n.parentNode)if(/\bqcs-card\b/.test(n.className||''))return n.textContent.includes(POS.olderA);});Q.press(/^Record receipt/,i);await Q.pin('Rida');await Q.end();};
+    Q.R(lose);await rec();eq('older receipt: the lost one is there once',h(),h0+1);await rec();s.ok('older receipt: the next one, same pieces, is recorded too',h()===h0+2,h()+' wanted '+(h0+2)+Q.say());
+  }
+
   s.section('the QC manager and the Operations Manager');
   {
     const S=fresh(),P=await on(S,'shahmeer'),close=async(id,f)=>{await P.go('mg-short');P.press(new RegExp('^Close (short|as Ready|over|.*) ?'+id));if(f)f();P.press('Confirm close');await P.end();return S.get('po_qc_recon/'+id);};

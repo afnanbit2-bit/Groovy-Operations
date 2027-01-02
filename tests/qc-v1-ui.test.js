@@ -255,6 +255,7 @@ module.exports=async function(){
     let [r,e]=await ear("showToast('STN-7 booked ok');");s.ok('booked',r.ok&&!r.already&&r.m[1]==='STN-7');
     [r]=await ear("showToast('STN-7 was already booked, nothing more');");s.ok('already booked counts as saved',r.ok&&r.already&&r.m[1]==='STN-7');
     [r]=await ear("showToast('Error: net',true);");s.eq('an Error is not a refusal',[r.ok,r.code],[false,'failed']);
+    [r]=await ear("showToast('The connection dropped or the server was busy, so it is not certain this was saved. Check the list, then press Save again if it is not there.',true);");s.eq('the writers\' own busy sentence is not a refusal',[r.ok,r.code],[false,'failed']);
     [r]=await ear("showToast('Only 3 are ready.',true);");s.eq('a refusal is',[r.ok,r.code,r.error],[false,'refused','Only 3 are ready.']);
     [r,e]=await ear("showToast('hello');");s.ok('silence is unclear, other toasts pass, and the toast is put back',r.code==='unclear'&&e.toasts.some(t=>t.m==='hello')&&e.R('_qcsEar')===null);
     e=load('shahmeer');e.open();e.ctx.__r=null;e.R("qcsEar(function(){return new Promise(function(){});},{ok:/^a/});_qcsEar.off();qcsEar(async function(){showToast('a');},{ok:/^a/}).then(function(r){__r=r;})");await until(()=>e.ctx.__r,'two');s.eq('while an older writer still runs, a toast proves nothing',e.ctx.__r.code,'unclear');

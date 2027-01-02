@@ -785,7 +785,8 @@ async function _qcsAsk(lock,why){
   let r=null;
   try{r=m?await _qcsWithin(_qcsChecks[m.kind](m),QCS_CHECK_MS):null;}catch(e){r=null;}
   if(_qcsUser()!==u)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};
-  if(r&&r.saved){_qcsUnsureSet(lock,null);return Object.assign({ok:true,already:true,checked:true},r.res);}
+  // Found: that press is over. The writer still keeps its id (it ended in an error there), and the next save of the same numbers would be taken for this one and not be written.
+  if(r&&r.saved){if(w&&_qcIdem[m.idem]===w)delete _qcIdem[m.idem];_qcsUnsureSet(lock,null);return Object.assign({ok:true,already:true,checked:true},r.res);}
   const late=!!L&&!!L.job&&!L.job.over&&Date.now()-m.local<QCS_GONE_MS;   // the first try is still running: it may arrive yet
   if(!r||late)return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};
   _qcsUnsureSet(lock,null);
@@ -921,7 +922,7 @@ async function qcsSave(o){
 /* ── the classic writers of js/production.js ─────────────────────────── */
 /* They say what happened in a toast and return nothing. qcsEar(call, x) runs one and turns its toast into {ok:true, m, already} | {ok:false, code, error}.
    x.ok: the pattern of its success toast. x.already: the pattern of "it was saved before". x.agreed: its own question, answered yes already in our dialog. x.after: puts the page back.
-   "Error: ..." is not a refusal: the save may have arrived (code failed). When an earlier writer is still running, a toast may be that one's, so nothing heard is trusted. */
+   "Error: ..." and "... not certain this was saved ..." are not a refusal: the save may have arrived (code failed). When an earlier writer is still running, a toast may be that one's, so nothing heard is trusted. */
 let _qcsEar=null,_qcsRunning=0;
 async function qcsEar(call,x){
   const say=showToast,ask=typeof poAsk==='function'?poAsk:null,errs=[],mixed=_qcsRunning>0;
@@ -937,8 +938,8 @@ async function qcsEar(call,x){
   if(mixed)return{ok:false,code:'unclear',error:'Two saves ran at the same time.'};
   if(ok){errs.forEach(function(t){say(t,true);});return{ok:true,m:ok,already:!!x.already&&x.already.test(ok.input)};}   // saved: anything else that went wrong (the PDF) is still told
   if(typeof qclConflictClear==='function')qclConflictClear();   // the refusal is written beside the button
-  const lost=errs.filter(function(t){return/^Error: /.test(t);})[0];
-  if(lost)return{ok:false,code:'failed',error:lost.slice(7)};
+  const lost=errs.filter(function(t){return/^Error: |not certain this was saved/.test(t);})[0];
+  if(lost)return{ok:false,code:'failed',error:lost.replace(/^Error: /,'')};
   return errs.length?{ok:false,code:/^Not allowed/.test(errs[errs.length-1])?'permission':'refused',error:errs[errs.length-1]}:{ok:false,code:'unclear',error:'The save gave no clear answer.'};
 }
 
