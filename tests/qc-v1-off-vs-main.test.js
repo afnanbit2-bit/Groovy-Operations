@@ -5,7 +5,11 @@
    2. The move check in phQcClose is live: a rules table that refuses `close` must stop a close (fails when the `if(mv)throw` is inside a comment).
    3. Differential: the same scenario runs on the code as it was BEFORE the v1 commits (git show of BASE, loaded into its own vm context) and on the
       working tree with the module loaded and the switch off; every answer and every resulting document must be equal.
-      BASE = aed72d1 (main when the v1 branch was cut). Without git history for it the differential part is skipped, loudly. */
+      BASE = aed72d1 (main when the v1 branch was cut). Without git history for it the differential part is skipped, loudly.
+      ONE DELIBERATE DIFFERENCE (Jan 2027): PR 359's double-booking fix (a3e112ac, js/production.js bookTransfer + qcRecord) is UNCONDITIONAL, so it
+      also holds with the switch off. The reference for js/production.js is therefore PR 359's version (FIXREF), not BASE's: the comparison says "with the
+      switch off, transfers and sorts behave exactly as on main + PR 359". Everything else is still compared with BASE. The story adds the PR 359 cases
+      (lost answer, Save again, double click, on a flow:2 and on a legacy PO) so the unconditional part is compared too, not only the old part. */
 'use strict';
 const fs=require('fs'),path=require('path'),cp=require('child_process');
 const {suite}=require('./harness');
@@ -13,6 +17,7 @@ const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,seed,CLOCK,REPO}=require('./qc-m0-kit');
 const J=JSON.stringify;
 const BASE='aed72d167614925c78fee366f701446c8ecb5a89';
+const FIXREF='a3e112ac693c616b7e28f90c7f4209383d8785b7';   // PR 359 (claude/fix-double-book-transfer): main + the double-booking fix; the reference for js/production.js
 const EXTRA=['js/qc-flow.js','js/qc-v1-write.js'];
 const SCAN=['js/ph-qc-write.js','js/qc-v1-write.js','js/qc-flow.js','js/production.js','js/ph-write.js','js/qc-write.js','netlify/functions/qc-pin.js','netlify/lib/qc-pin-core.js'];
 
@@ -32,7 +37,7 @@ function comments(src){
   return{list:out,code};
 }
 const swallowed=list=>list.filter(c=>/[A-Za-z0-9_\])]if\s*\(|\bthrow\s+_ph|\bthrow\s+_qc/.test(c.text));
-const baseSrc=f=>{try{return cp.execFileSync('git',['show',BASE+':'+f],{cwd:REPO,encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:1<<26});}catch(e){return null;}};
+const baseSrc=(f,ref)=>{try{return cp.execFileSync('git',['show',(ref||BASE)+':'+f],{cwd:REPO,encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:1<<26});}catch(e){return null;}};
 
 function norm(v){
   if(Array.isArray(v))return v.map(norm);
@@ -41,7 +46,7 @@ function norm(v){
   if(typeof v==='string')return v.replace(/\d{13}/g,'<T>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,'<iso>').replace(/-[a-z0-9]{4}(?=$|-)/g,'-<r>');
   return v;
 }
-const snapshot=S=>{const o={};['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications','counters'].forEach(c=>S.colKeys(c).forEach(k=>{o[norm(k)]=norm(S.get(k));}));return o;};
+const snapshot=S=>{const o={};['pos','po_qc_recon','po_qc_lots','po_qc_entries','hrm_notifications','counters','stock_transfers'].forEach(c=>S.colKeys(c).forEach(k=>{o[norm(k)]=norm(S.get(k));}));return o;};
 const res=r=>({ok:!!r.ok,code:r.code,msg:norm(r.msg!==undefined?r.msg:r.error),already:!!r.already});
 
 /* the same story on one side; `mk` builds a device (base or branch) */
@@ -80,6 +85,18 @@ async function story(mk){
   add('rework401-toomany',await f.rework('PO-401','S',9,'barcode'));
   add('rework401-from',await f.reworkFrom('PO-401','S','rafu',{fixed:1}));await f.refresh();
   add('close401',await a.close('PO-401',{}));
+  // PR 359 (unconditional): a dropped connection books ONE transfer / records ONE sort, on a flow:2 PO and on a legacy PO, switch off
+  const unavailable=()=>Object.assign(new Error('The service is currently unavailable.'),{code:'unavailable'});
+  await f.refresh();await h.refresh();
+  add('recv300',await f.legacyReceive('PO-300',{S:30}));add('recv404b',await f.receive('PO-404',{S:30}));await f.refresh();await h.refresh();
+  add('disp300',await h.dispose('PO-300','S',{passed:24}));add('disp404',await h.dispose('PO-404','S',{passed:24}));await f.refresh();await h.refresh();
+  for(const po of ['PO-404','PO-300']){
+    S.hooks.lostAck=true;add('stn-lost-'+po,await f.transfer(po,{S:6}));await f.refresh();
+    S.hooks.ackError=unavailable();add('stn-err-'+po,await f.transfer(po,{S:3}));add('stn-again-'+po,await f.transfer(po,{S:3}));await f.refresh();
+    const dbl=await Promise.all([f.transfer(po,{S:1}),f.transfer(po,{S:1})]);add('stn-dbl-a-'+po,dbl[0]);add('stn-dbl-b-'+po,dbl[1]);await f.refresh();
+    S.hooks.ackError=unavailable();add('sort-err-'+po,await h.dispose(po,'S',{passed:1}));add('sort-again-'+po,await h.dispose(po,'S',{passed:1}));await h.refresh();
+    S.hooks.lostAck=true;add('sort-lost-'+po,await h.dispose(po,'S',{passed:1}));await h.refresh();
+  }
   // a lot for a PO that does not exist in the store / a bad revision
   add('recv-stale',await f.receive('PO-402',{XS:1},{rev:7}));
   return{log,snap:snapshot(S)};
@@ -111,7 +128,7 @@ module.exports=async function(){
 
   s.section('switch OFF: every answer and every document equals the code before the v1 commits');
   const files=['js/pos.js','js/production.js','js/ph-core.js','js/ph-data.js','js/ph-write.js','js/ph-qc-write.js','js/qc-write.js','js/vendor-pass.js'];
-  const base={};let have=true;files.forEach(f=>{const t=baseSrc(f);if(t===null)have=false;base[f]=t;});
+  const base={};let have=true;files.forEach(f=>{const t=baseSrc(f,f==='js/production.js'?FIXREF:BASE);if(t===null)have=false;base[f]=t;});
   if(!have){console.log('  SKIP differential: git history for '+BASE.slice(0,7)+' is not available here (shallow clone?)');return s;}
   const mkBase=(S,u)=>makeDevice(S,u,u,{srcOf:f=>base[f]});
   const mkNow=(S,u)=>makeDevice(S,u,u,{extraFiles:EXTRA});
