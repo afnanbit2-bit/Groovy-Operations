@@ -704,7 +704,7 @@ async function phQcReopen(poId,opts){
    call (or a double press, or the first lot having stamped it already) writes nothing and answers {ok:true, already:true}. A PO that is
    still at currentStage 'bundling' (made live before make-live sent it straight to QC) is moved to 'qc' by the same write. QC Ops
    (Faizan) and the managers; never Arfat or Kashif. One transaction: pos + a pos/{id}/history row qc_receiving_started (a row type the
-   rules let the QC floor write). opts {now, actor, rand}. Refused: a legacy PO (no flow key), a PO that is not live, a completed one. */
+   rules let the QC floor write). opts {now, actor, rand, pin}. Refused: a legacy PO (no flow key), a PO that is not live, a completed one. QC flow v1 (switch on): opts.pin = the PIN stamp of the person (qcv1GetPin), the history row then names the person (byName, data.employeeId); a station or checker login without a fitting stamp is refused (code pin) and nothing is written. */
 async function phQcStartReceiving(poId,opts){
   const o=opts||{},a=_phActor(o);
   const no=_phQcwNeedOps(a.u);if(no)return no;
@@ -726,9 +726,14 @@ async function phQcStartReceiving(poId,opts){
         if(st==='completed')throw _phRefuse('refused','PO '+poId+' has completed QC already. An owner can reopen it.');
         if(st!=='qc')throw _phRefuse('refused','PO '+poId+' is '+st+', not live yet, so QC cannot start receiving it.');
         if(typeof po.qcStartedAt==='number'){out={already:true,qcStartedAt:po.qcStartedAt,qcStartedBy:po.qcStartedBy||''};return;}
+        // QC flow v1 (switch off or an older PO = null, nothing changes): starting is stamped with the person who did it, like every other QC save (review 7, C4)
+        const sg=typeof qcv1StampFor==='function'?qcv1StampFor(po,a.u,o.pin,now):null;
+        if(sg){if(sg.error)throw _phRefuse('pin',sg.error);if(sg.byName)ctx.name=sg.byName;}
         const patch={qcStartedAt:now,qcStartedBy:a.u};
         if(po.currentStage==='bundling')patch.currentStage='qc';
-        const h=phBuildHistoryRow({type:'qc_receiving_started',from:'live',to:'qc',reason:'',data:{healedStage:po.currentStage==='bundling'}},ctx);
+        const hd={healedStage:po.currentStage==='bundling'};
+        if(sg&&sg.employeeId){hd.employeeId=sg.employeeId;hd.person=sg.byName;}
+        const h=phBuildHistoryRow({type:'qc_receiving_started',from:'live',to:'qc',reason:'',data:hd},ctx);
         if(h.error)throw _phRefuse('invalid',h.error);
         tx.update(pref,patch);
         tx.set(doc(db,'pos',poId,'history',h.id),h.data);

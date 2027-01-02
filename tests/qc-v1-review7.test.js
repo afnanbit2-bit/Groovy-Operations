@@ -8,6 +8,9 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const {makeStore}=require('./qc-m0-fs');
 const {makeDevice,seed,CLOCK}=require('./qc-m0-kit');
 const harness=require('./harness.js');
+const {makeStore:makeS2,clone}=require('./qc-m0-fs.js');
+const {buildSeed,PEOPLE}=require('./e2e-qc/screens-seed.js');
+const CK=require('./qc-v1-checker.test.js');
 const core=require('../netlify/lib/qc-pin-core.js');
 const J=JSON.stringify,tick=n=>new Promise(r=>setTimeout(r,n||0));
 
@@ -128,6 +131,70 @@ module.exports=async function(){
     const hv=h.saver();h.dom.click(hv.btn);await until(h.box,'personal box');
     s.ok('C3 a personal login with one person goes straight to the keypad',pn.length===1&&h.cls('qcs-pinpad').length===1,J(pn)+' '+h.text().slice(-200));
     h.key('Escape');await tick(3);
+  }
+
+  s.section('C4: Start receiving records the person and needs the PIN stamp (real writer, through the screen)');
+  {
+    CLOCK.frozen=false;
+    const seed=await buildSeed(CLOCK.t),N=seed.pos.notStarted;
+    const fresh=()=>{const S=makeS2();Object.keys(seed.docs).forEach(k=>S.put(k,clone(seed.docs[k])));return S;};
+    const hist=(S,id)=>S.colKeys('pos/'+id+'/history').map(k=>S.get(k)).filter(h=>h.type==='qc_receiving_started');
+    // 1 the writer, called with no stamp on a station login: refused, nothing written
+    {
+      const S=fresh(),P=await CK.page(S,'qcteam');
+      const r=await P.R('phQcStartReceiving('+J(N)+')');
+      s.ok('C4 no stamp: refused with the plain PIN sentence',r&&r.ok===false&&r.code==='pin'&&/Enter your PIN first|PIN/.test(r.error||''),J(r));
+      s.ok('C4 nothing was written (no start time, no history row)',typeof S.get('pos/'+N).qcStartedAt!=='number'&&hist(S,N).length===0);
+      const stale=await P.R('phQcStartReceiving('+J(N)+',{pin:{employeeId:"x",stamp:"bad.stamp"}})');
+      s.ok('C4 a stamp that does not fit is refused too',stale&&stale.ok===false&&stale.code==='pin',J(stale));
+    }
+    // 2 through the screen: Rida presses Start receiving and types her PIN
+    {
+      const S=fresh(),P=await CK.page(S,'qcteam');
+      await P.go('ck-recv',N);P.press('Start receiving');await P.pin('Rida');
+      const po=S.get('pos/'+N),h=hist(S,N);
+      s.ok('C4 the PO is started',typeof po.qcStartedAt==='number');
+      s.ok('C4 the history row names the PERSON (not only "QC Team")',h.length===1&&/Rida/.test(h[0].byName||'')&&h[0].data&&h[0].data.employeeId===PEOPLE.rida.employeeId,J(h));
+      s.ok('C4 the screen passed the stamp to the real writer',P.calls[0].f==='phQcStartReceiving'&&P.calls[0].a[1].pin.employeeId===PEOPLE.rida.employeeId);
+      // a second press: already, no second row
+      const again=await P.R('phQcStartReceiving('+J(N)+')');
+      s.ok('C4 a second call finds it started and writes nothing more',again&&again.ok===true&&again.already===true&&hist(S,N).length===1,J(again));
+    }
+    // 2b the OLD page's Start receiving button (qcdStart): asks the PIN itself and passes it to the real writer
+    {
+      const S=fresh(),P=await CK.page(S,'qcteam');
+      const run=P.R('qcdStart('+J(N)+')');
+      await CK.T.until(P.box,'the PIN box of the old page button');
+      await P.pin('Rida');
+      const r=await run;
+      const h=hist(S,N);
+      s.ok('C4 the old page button asked for the PIN and started the PO as Rida',r&&r.ok===true&&h.length===1&&/Rida/.test(h[0].byName)&&h[0].data.employeeId===PEOPLE.rida.employeeId,J(r)+J(h));
+      // Cancel at the box: nothing saved, the button is free
+      const S2=fresh(),Q=await CK.page(S2,'qcteam');
+      const run2=Q.R('qcdStart('+J(N)+')');await CK.T.until(Q.box,'box 2');Q.key('Escape');const r2=await run2;
+      s.ok('C4 Cancel at the box: nothing saved, no complaint',r2&&r2.ok===false&&hist(S2,N).length===0&&typeof S2.get('pos/'+N).qcStartedAt!=='number',J(r2));
+    }
+    // 2c Lock cut (the Live POs dialog writer): the same stamp rule, the person on the history row
+    {
+      const b64=o=>Buffer.from(J(o)).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      const S=fresh(),P=await CK.page(S,'qcteam');
+      const no=await P.R('phQcLockCut('+J(N)+',{expectedRev:0})');
+      s.ok('C4 Lock cut with no stamp: refused, nothing written',no&&no.ok===false&&no.code==='pin'&&!S.get('po_qc_recon/'+N),J(no));
+      const now=P.R('qcv1Now("qcteam")'),r=PEOPLE.rida;
+      const stamp={employeeId:r.employeeId,stamp:b64({employeeId:r.employeeId,name:r.displayName,role:r.role,station:'qcteam',iat:now,exp:now+300000})+'.sig'};
+      const ok=await P.R('phQcLockCut('+J(N)+',{expectedRev:0,pin:'+J(stamp)+'})');
+      const hr=S.colKeys('pos/'+N+'/history').map(k=>S.get(k)).filter(h=>h.type==='qc_cut_locked');
+      s.ok('C4 Lock cut with a stamp: saved, the history row names Rida',ok&&ok.ok===true&&hr.length===1&&/Rida/.test(hr[0].byName)&&hr[0].data.employeeId===r.employeeId,J(ok)+J(hr));
+    }
+    // 3 a manager's own login needs no stamp (unchanged), and the switch OFF is the old behaviour
+    {
+      const S=fresh(),P=await CK.page(S,'shahmeer');
+      const r=await P.R('phQcStartReceiving('+J(N)+')');
+      s.ok('C4 a manager\'s own login starts receiving with no stamp',r&&r.ok===true,J(r));
+      const S2=fresh(),Q=await CK.page(S2,'faizan',{on:false});
+      const r2=await Q.R('phQcStartReceiving('+J(N)+')');
+      s.ok('C4 switch OFF (the QC ops login of main): starts with no PIN, the person is the login, as on main',r2&&r2.ok===true&&hist(S2,N)[0].byName==='Faizan'&&hist(S2,N)[0].data.employeeId===undefined,J(r2)+J(hist(S2,N)));
+    }
   }
 
   s.section('C1 and C5: the QC clock gives up a HEAD that never answers, and follows a corrected PC clock');

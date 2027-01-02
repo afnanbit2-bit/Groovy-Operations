@@ -1372,8 +1372,12 @@ async function qcdStart(poId,btn){
   if(typeof phQcStartReceiving!=='function'){if(typeof showToast==='function')showToast('QC receiving is not available (the writer did not load).',true);return{ok:false,code:'missing'};}
   _qcd.busy[poId]=true;
   if(btn){btn.disabled=true;btn.textContent='Starting…';}
-  let res;
-  try{res=await phQcStartReceiving(poId);}catch(e){res={ok:false,error:String(e&&e.message||e)};}
+  let res,pinOpts;
+  try{
+    // QC flow v1 (switch on, a station or checker login): the PIN of the person, asked now (review 7, C4). Anywhere else nothing is asked.
+    if(typeof qcsOn==='function'&&qcsOn()){const g=await qcsPinFor('To start receiving '+poId);if(!g.ok){delete _qcd.busy[poId];if(btn){btn.disabled=false;btn.textContent='Start receiving';}if(g.code!=='cancelled'&&typeof showToast==='function')showToast('Not started: '+(g.error||'The PIN was not entered.')+' Nothing was saved.',true);return g;}if(g.pin)pinOpts={pin:g.pin};}
+    res=await phQcStartReceiving(poId,pinOpts);
+  }catch(e){res={ok:false,error:String(e&&e.message||e)};}
   delete _qcd.busy[poId];
   if(res&&res.ok){
     if(typeof showToast==='function')showToast(res.already?poId+' was already started.':'QC receiving started for '+poId+'.');

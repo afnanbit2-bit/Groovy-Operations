@@ -76,6 +76,7 @@ const QCS_FAULT_LABELS=Object.freeze({count:'Piece count wrong',size_article:'Wr
 const QCS_WHO_KEY='grvy_qcs_who';
 const QCS_PARK_MS=1000;
 const QCS_SLOW_MS=15000;
+const QCS_BUSY_TEXT='Another save is still running. Wait a moment or press Cancel.';
 const QCS_LIMIT_MS=30000,QCS_CHECK_MS=15000,QCS_GONE_MS=120000;   // a save; the question to the server; after this a try that never answered is given up
 const QCS_UNSURE_KEY='grvy_qcs_unsure';
 
@@ -717,6 +718,16 @@ async function _qcsPinLoop(reason){
   }finally{if(_qcsPinAbort===ac)_qcsPinAbort=null;}
 }
 
+// The PIN for a save that is made OUTSIDE qcsSave (the old page's Start receiving and Lock cut buttons, review 7, C4). -> {ok:true, pin} | {ok:true} (this login needs none)
+// | {ok:false, code, error} ('cancelled' has no error). One at a time: the page is busy while the box is open.
+async function qcsPinFor(reason){
+  if(!_qcsPinNeeded())return{ok:true};
+  if(_qcs.saving)return{ok:false,code:'busy',error:QCS_BUSY_TEXT};
+  _qcs.saving=true;
+  try{const r=await _qcsPinLoop(reason||'To save');return r.ok?{ok:true,pin:r.pin}:r;}
+  finally{_qcs.saving=false;}
+}
+
 /* ── saving ──────────────────────────────────────────────────────────── */
 function _qcsSlot(btn,key){
   let s=btn._qcsSlot;
@@ -852,7 +863,6 @@ function _qcsLate(lock,key,job){
     qcsRepaint();
   });
 }
-const QCS_BUSY_TEXT='Another save is still running. Wait a moment or press Cancel.';
 async function qcsSave(o){
   if(_qcs.saving){   // never a silent dead Save (review 7, C1)
     if(o&&o.btn)_qcsSay(_qcsSlot(o.btn,o.key||o.label||'save'),o.key||o.label||'save',QCS_BUSY_TEXT,'status');

@@ -306,7 +306,7 @@ module.exports=async function(){
     const off=load('shahmeer',{on:false,hash:'#qc/mg-pins'});off.ctx.currentPage='';
     s.eq('showPage passes through untouched',[off.ctx.window.showPage('dashboard'),off.ctx.currentPage,off.shown.join()],['shown','dashboard','dashboard']);
     const hooks=read('js/qc-dept.js').split('\n').filter(l=>/qcs[A-Z]\w*\(/.test(l));
-    s.ok('every hook in qc-dept.js asks qcsOn() behind a typeof, on its own line',hooks.length===11&&hooks.every(l=>l.trim().indexOf("if(typeof qcsOn==='function'&&qcsOn())")===0),String(hooks.length));
+    s.ok('every hook in qc-dept.js asks qcsOn() behind a typeof, on its own line',hooks.length===12&&hooks.every(l=>l.trim().indexOf("if(typeof qcsOn==='function'&&qcsOn())")===0),String(hooks.length));
   }
 
   s.section('registered once');
