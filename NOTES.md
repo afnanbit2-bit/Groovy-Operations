@@ -2274,3 +2274,10 @@
 - Gotcha: stripped candidate uses short names (bA = isQcFloor), so the plus-three edit anchors on the readable text only; same edit applied by hand to bA for the walks (253,498 B).
 - Rules finding: qcteam (shared station) + QC manager PIN voiding another login's sort entry/lot is refused by the database (po_qc_entries `ez`, po_qc_lots void clause: only manager LOGIN). Option edit (+40 B, 253,538): /mnt/project-files/qc-rules/combined-final/edits-station-void.json. NOT applied to firestore.rules. Owner decides (it lets any floor login void).
 - sw v641 (above QC 640, fix branch 627, main 626).
+
+## Review 5 (branch claude/project-thread-ivken1)
+- Done: ask bell rings Shahmeer/Mustafa (PHQC_ASK_BELLED); qcRecord all sizes in one tx (opts.sizes, opts.press); bstockTransferCarton saves person; qcv1GetPin triesLeft/lockedUntil + keypad; lost-save matcher needs stored press id.
+- Decision: phQcReopen unchanged (owner login = person). qcrw* unchanged (code already allowed; rules limit only Mustafa read).
+- Gotcha: rules need only `|| U()` on warehouse_receipts read (+19 B); edits file in /mnt/project-files/qc-rules/combined-final/. Not applied to repo firestore.rules.
+- Gotcha: fuzzy matching remains in js/qc-v1-packing.js (_qcsPkMine, no press id) for STN/box checks.
+- sw v642.
