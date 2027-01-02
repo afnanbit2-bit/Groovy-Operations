@@ -58,20 +58,52 @@ const _qcv1Flow2=function(po){return!!po&&typeof po==='object'&&po.flow===2;};
 /* ── the clock of a save (review lead 4) ──────────────────────────────────────────────────────────────────────
    With the switch ON every time a QC save carries is the SERVER-synced time taken AT THE WRITE: the entry's `at` (the v2 rules hold it within 5 minutes of the server
    clock: qcEntryAtOk), its day and month, the bell's createdAt and the 5-minute window of the PIN stamp (the stamp's iat / exp are the SERVER's clock: netlify/functions/qc-pin.js).
-   The synced clock is the one of HRM (js/hrm.js hrmServerNow / hrmEnsureServerClock: the Date header of a same-origin HEAD, less half the round trip), so a PC that is
+   The synced clock is the QC code's own copy of the HRM idea (below: the Date header of a same-origin HEAD, less half the round trip; HRM's offset is only the fallback), so a PC that is
    10 minutes fast or slow still writes server time. The writers call qcv1ClockReady(u) (awaited; null = nothing to wait for) once at the top, then qcv1Now(u) for the time
    of each attempt. Both answer null with the switch off: the writers then use what they used before (opts.now, else Date.now()). A screen that fixes `now` at its
    first press (js/qc-dept.js:988) keeps it as the lot's ID only: the time of the write is not that press. */
 function qcv1ClockReady(u){
-  if(!qcv1On(u)||typeof hrmEnsureServerClock!=='function')return null;
-  try{return Promise.resolve(hrmEnsureServerClock()).catch(function(){});}catch(e){return null;}
+  if(!qcv1On(u))return null;
+  return qcv1ClockEnsure();
 }
 // opts.now (a caller that names the time) wins; else the synced time; else Date.now(). Call qcv1ClockReady(u) first (awaited) in an async writer.
 function _qcv1NowOf(u,o){return o&&typeof o.now==='number'&&isFinite(o.now)?Math.floor(o.now):(qcv1Now(u)===null?Date.now():qcv1Now(u));}
 function qcv1Now(u){
   if(!qcv1On(u))return null;
-  const t=typeof hrmServerNow==='function'?hrmServerNow():Date.now();
+  return qcv1SyncedNow();
+}
+/* The QC code's OWN server clock (review 7, C1 and C5). It does the same as the HRM clock (a same-origin HEAD, the Date header, less half the round trip) but
+   (a) the request is given up after QCV1_CLOCK_MS (5 s), so a request that never answers cannot hold a save, and (b) the LAST good answer always replaces the
+   offset, and an answer older than 2 minutes of the PC clock (or from its future: a clock set back) is stale, so a PC clock that was corrected is followed at the next save.
+   When no answer has ever come, the HRM offset (read, never changed) and then the PC clock are used, as before. */
+const QCV1_CLOCK_MS=5000,QCV1_CLOCK_KEEP_MS=120000;
+let _qcv1Clk={off:null,at:0,busy:null};
+// An answer is kept for 2 minutes of the PC clock; a PC clock that moved by more than that since (corrected, in either direction) makes it stale at once.
+function _qcv1ClockFresh(){return _qcv1Clk.off!==null&&Math.abs(Date.now()-_qcv1Clk.at)<=QCV1_CLOCK_KEEP_MS;}
+function qcv1SyncedNow(){
+  const t=_qcv1Clk.off!==null&&_qcv1ClockFresh()?Date.now()+_qcv1Clk.off:(typeof hrmServerNow==='function'?hrmServerNow():Date.now());
   return Math.floor(t);   // the synced offset has half-milliseconds (half the round trip); every time in a save is a WHOLE number (the rules and qcfStampCheck want one)
+}
+// null = nothing to wait for; else a promise that always settles (never rejects) within QCV1_CLOCK_MS.
+function qcv1ClockEnsure(){
+  if(_qcv1ClockFresh())return null;
+  if(_qcv1Clk.busy)return _qcv1Clk.busy;
+  _qcv1Clk.busy=(async function(){
+    let timer=0;
+    try{
+      if(typeof fetch!=='function')return;
+      const ac=typeof AbortController==='function'?new AbortController():null,sent=Date.now();
+      const req=Promise.resolve().then(function(){return fetch('/version.json',{method:'HEAD',cache:'no-store',credentials:'same-origin',signal:ac?ac.signal:undefined});}).then(function(r){return{r:r};},function(){return null;});
+      const lim=new Promise(function(res){timer=setTimeout(function(){res(null);try{if(ac)ac.abort();}catch(e){}},QCV1_CLOCK_MS);});
+      const got=await Promise.race([req,lim]),recv=Date.now();
+      if(!got||!got.r||recv<sent)return;
+      const t=Date.parse(got.r.headers&&got.r.headers.get?got.r.headers.get('Date')||'':'');
+      if(!isFinite(t))return;
+      _qcv1Clk={off:t+(recv-sent)/2-recv,at:recv,busy:null};
+    }catch(e){/* silent: the offset stays as it was */}
+    finally{clearTimeout(timer);_qcv1Clk.busy=null;}
+  })();
+  return _qcv1Clk.busy;
 }
 
 /* ── the recon's tolerance: a NEW recon of a flow:2 PO gets 0 % when the switch is on ─────────────────────────── */

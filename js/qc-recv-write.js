@@ -40,9 +40,10 @@ function _qcrwOn(u){
   const k=typeof u==='string'?u.trim().toLowerCase().replace(/@groovy\.op$/,''):'';
   return k===QCFR_RECEIVER&&typeof QCV1_ALL!=='undefined'&&(QCV1_ALL===true||(typeof QCV1_USERS!=='undefined'&&QCV1_USERS.indexOf(k)>-1));
 }
-// The time of a save: opts.now, else the HRM server-synced clock (js/hrm.js hrmServerNow, the Date header of a same-origin HEAD), else the PC clock. Whole milliseconds.
+// The time of a save: opts.now, else the QC server-synced clock (js/qc-v1-write.js qcv1SyncedNow: the Date header of a same-origin HEAD that is given up after 5 s; HRM's offset, then the PC clock, as the fallback). Whole milliseconds.
 function _qcrwNow(u,o){
   if(o&&typeof o.now==='number'&&isFinite(o.now))return Math.floor(o.now);
+  if(typeof qcv1SyncedNow==='function')return qcv1SyncedNow();
   return Math.floor(typeof hrmServerNow==='function'?hrmServerNow():Date.now());
 }
 function _qcrwMs(v){
@@ -66,7 +67,8 @@ async function _qcrwGate(stnId,o){
   if(!_qcrwOn(a.u))return _qcrwFail('forbidden','The new QC flow is not switched on for this login, so the receiving count cannot be saved here.');
   if(typeof stnId!=='string'||!/^STN-[0-9]{1,9}$/.test(stnId))return _qcrwFail('invalid','Not a transfer number: '+String(stnId).slice(0,40));
   if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false)return _qcrwFail('offline','No connection. Nothing was saved.');
-  if(typeof hrmEnsureServerClock==='function'){try{await hrmEnsureServerClock();}catch(e){}}
+  if(typeof qcv1ClockEnsure==='function'){try{const c=qcv1ClockEnsure();if(c)await c;}catch(e){}}   // bounded: never held by a HEAD that does not answer
+  else if(typeof hrmEnsureServerClock==='function'){try{await hrmEnsureServerClock();}catch(e){}}
   return{a:a,now:_qcrwNow(a.u,o)};
 }
 // The STN and its counts, read fresh. -> {ok, stn, receipts:[{id,...}]} | a failure. `counts:false` reads only the STN (the login may not read the counts).

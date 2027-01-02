@@ -686,6 +686,7 @@ function _qcsPinUntil(r){
 }
 function _qcsPinClose(){
   const D=_qcsPin;if(!D)return;
+  if(_qcsPinAbort){try{_qcsPinAbort.abort();}catch(e){}}
   _qcsPin=null;D.gone=true;D.n='';
   clearInterval(D.watch);document.removeEventListener('keydown',D.key,true);
   if(D.ov.parentNode)D.ov.parentNode.removeChild(D.ov);
@@ -693,19 +694,24 @@ function _qcsPinClose(){
   if(D.answer){const f=D.answer;D.answer=null;f(null);}
 }
 // Ask until the PIN is right or the person gives up. Every ask starts with no stamp kept (Ammar's rule: the PIN is typed at every save).
+let _qcsPinAbort=null;   // Cancel, Escape or a changed login aborts the PIN request that is on its way (review 7, C1)
 async function _qcsPinLoop(reason){
   const u=_qcsUser(),no={ok:false,code:'cancelled',error:''};
   const w=qcsWho();
   let D=null;
-  for(;;){
-    qcv1ForgetPins();
-    const r=await qcv1GetPin({employeeId:w?w.employeeId:'',reason:reason,askPin:function(q){if(D&&D.gone)return null;const p=qcsAskPin(q);D=_qcsPin;return p;}});   // a box closed between two tries is not opened again
-    if(!D)return r.ok?{ok:false,code:'failed',error:'The PIN was not asked. Nothing was saved.'}:r;   // refused before the box opened (signed out)
-    if(D.gone||_qcsUser()!==u){qcv1ForgetPins();_qcsPinClose();return no;}   // Escape, Cancel, or another login meanwhile, also while the server was answering
-    if(r.ok){_qcsPinClose();_qcsSetWho(r.pin.employeeId);return r;}
-    if(r.code==='cancelled'){_qcsPinClose();return no;}
-    _qcsPinSay(r);
-  }
+  const ac=typeof AbortController==='function'?new AbortController():null;_qcsPinAbort=ac;
+  try{
+    for(;;){
+      qcv1ForgetPins();
+      const r=await qcv1GetPin({employeeId:w?w.employeeId:'',reason:reason,signal:ac?ac.signal:undefined,askPin:function(q){if(D&&D.gone)return null;const p=qcsAskPin(q);D=_qcsPin;return p;}});   // a box closed between two tries is not opened again
+      if(!D)return r.ok?{ok:false,code:'failed',error:'The PIN was not asked. Nothing was saved.'}:r;   // refused before the box opened (signed out)
+      if(D.gone||_qcsUser()!==u){qcv1ForgetPins();_qcsPinClose();return no;}   // Escape, Cancel, or another login meanwhile, also while the server was answering
+      if(r.ok){_qcsPinClose();_qcsSetWho(r.pin.employeeId);return r;}
+      if(r.code==='cancelled'){_qcsPinClose();return no;}
+      if(r.code==='timeout'){_qcsPinClose();return r;}   // the server did not answer: the box goes, Save is free, the sentence shows next to the button
+      _qcsPinSay(r);
+    }
+  }finally{if(_qcsPinAbort===ac)_qcsPinAbort=null;}
 }
 
 /* ── saving ──────────────────────────────────────────────────────────── */
@@ -843,8 +849,13 @@ function _qcsLate(lock,key,job){
     qcsRepaint();
   });
 }
+const QCS_BUSY_TEXT='Another save is still running. Wait a moment or press Cancel.';
 async function qcsSave(o){
-  if(_qcs.saving)return{ok:false,code:'busy',error:'Another save is still running.'};
+  if(_qcs.saving){   // never a silent dead Save (review 7, C1)
+    if(o&&o.btn)_qcsSay(_qcsSlot(o.btn,o.key||o.label||'save'),o.key||o.label||'save',QCS_BUSY_TEXT,'status');
+    else if(typeof showToast==='function')showToast(QCS_BUSY_TEXT,'warn');
+    return{ok:false,code:'busy',error:QCS_BUSY_TEXT};
+  }
   const btn=o.btn,key=o.key||o.label||'save',lock=o.lock||key,slot=_qcsSlot(btn,key),u=_qcsUser(),Q=_qcs;
   const fail=function(r){return _qcsFail(slot,key,r);};
   if(_qcsUnsure(lock)){_qcsSayUnsure(slot,key,lock);return{ok:false,code:'unknown',error:QCS_UNSURE_TEXT};}

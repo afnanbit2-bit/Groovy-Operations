@@ -6,6 +6,7 @@
                            opts.askPin  async ({employeeId?, station, reason?}) -> {employeeId, pin} | null (cancelled). THE SCREEN SUPPLIES IT (the keypad; or registers it once with qcv1SetKeypad); a test passes a fake.
                            opts.employeeId  only a hint for the keypad (who is expected); the PIN is asked and sent to the server every time.
                            opts.now / opts.fetch / opts.idToken: test seams (default Date.now, fetch, auth.currentUser.getIdToken()).
+                           opts.signal  an AbortSignal: the screen's Cancel aborts the request in flight ({ok:false, code:'cancelled'}). A request with no answer after 12 s (QCV1_PIN_MS; opts.timeoutMs in tests) answers {ok:false, code:'timeout'}.
      qcv1PinAdmin.set(employeeId, pin) / .reset(employeeId) / .status() / .people()   the PINs screen's calls (people = the by-name list; the QC manager cannot read `employees`); the server decides who may (qcfCanManagePin is checked first to save a trip).
      qcv1PinNeeded(u)   true when a save under this login needs a stamp and the switch is on (a screen asks for the PIN only then).
      qcv1ForgetPins()   nothing is cached any more, so it has nothing to drop; kept so a screen can call it before each qcv1GetPin (and on sign-out) without change.
@@ -13,6 +14,7 @@
    Lock-out, wrong PIN, no PIN set, expired sign-in and "too many tries" come back as plain sentences in `error` with a `code`. */
 
 const QCV1_PIN_FN='/.netlify/functions/qc-pin';
+const QCV1_PIN_MS=12000;   // review 7, C1: a request that never answers is given up after this (the save is freed, nothing is kept)
 
 // Review lead 4: the fallback expiry of a stamp is judged on the server-synced time when the switch is on (js/qc-v1-write.js qcv1Now), not on a PC clock that may be minutes out.
 function _qcv1PinNow(o){if(typeof o.now==='number'&&isFinite(o.now))return o.now;const w=typeof qcv1Now==='function'?qcv1Now(_qcv1PinStation()):null;return w===null||w===undefined?Date.now():w;}
@@ -36,13 +38,27 @@ async function _qcv1PinPost(action,fields,o){
   if(!token)return fail('signin','Sign in again and retry.',401);
   const f=typeof o.fetch==='function'?o.fetch:(typeof fetch==='function'?fetch:null);
   if(!f)return fail('network','This device cannot reach the server.');
-  let r,j={};
-  try{
+  let r,j={},timer=0,why='';
+  const ac=typeof AbortController==='function'?new AbortController():null,sig=o.signal&&typeof o.signal==='object'?o.signal:null;
+  // the request, a time limit, and the screen's Cancel (opts.signal): whichever comes first. A fetch that ignores the abort is still let go of.
+  const stop=new Promise(function(res){
+    timer=setTimeout(function(){why='timeout';res();try{if(ac)ac.abort();}catch(e){}},typeof o.timeoutMs==='number'&&o.timeoutMs>0?o.timeoutMs:QCV1_PIN_MS);
+    const cancel=function(){why='cancelled';res();try{if(ac)ac.abort();}catch(e){}};
+    if(sig){if(sig.aborted)cancel();else if(typeof sig.addEventListener==='function')sig.addEventListener('abort',cancel,{once:true});}
+  });
+  const req=(async function(){
     let text=JSON.stringify(Object.assign({action:action,idToken:token},fields));
-    r=await f(QCV1_PIN_FN,{method:'POST',headers:{'Content-Type':'application/json'},body:text});
-    text='';
-  }catch(e){return fail('network','No connection. Nothing was checked.');}
-  try{j=await r.json();}catch(e){j={};}
+    try{
+      r=await f(QCV1_PIN_FN,{method:'POST',headers:{'Content-Type':'application/json'},body:text,signal:ac?ac.signal:undefined});
+    }finally{text='';}
+    try{j=await r.json();}catch(e){j={};}
+  })().then(function(){return'';},function(){return'network';});
+  let first=await Promise.race([req,stop.then(function(){return why;})]);
+  clearTimeout(timer);
+  if(why)first=why;
+  if(first==='timeout')return fail('timeout','The server did not answer in time. Nothing was saved. Try again.');
+  if(first==='cancelled')return fail('cancelled','The PIN was not entered.');
+  if(first==='network')return fail('network','No connection. Nothing was checked.');
   if(r.ok&&j&&j.ok===true)return{ok:true,data:j,status:r.status};
   const st=r.status||0,code=j&&typeof j.code==='string'?j.code:'';
   if(code==='locked'||st===423){
