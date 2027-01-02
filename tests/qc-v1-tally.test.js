@@ -368,5 +368,7 @@ module.exports=async function(){
   s.ok('the screens ask for the pad and the buttons only when the files are there',/typeof qcvtPad==='function'/.test(ck)&&/typeof qcvsClearButton==='function'/.test(ck)&&/typeof qcvsDayControl==='function'/.test(ck)&&/typeof qcvsDayControl==='function'/.test(pk2));
   s.ok('no reference to the removed tally / daily sheet is left',!/qcvs(Tally|Daily)|qc-tally|qc-daily/.test(ck+pk2+read('js/qc-v1-sheets.js')+eng));
   s.ok('the tally and sheet files call no writer and touch no database',!/\b(phQc\w+|qcRecord\w*|qcw\w+|fsAdd|\.set\(|\.update\(|setDoc|addDoc|firebase)\b/.test(read('js/qc-v1-tally.js')+read('js/qc-v1-sheets.js').replace(/\/\*[\s\S]*?\*\//,'')));
+  const sh2=read('js/qc-v1-sheets.js');
+  s.ok('the day picker keeps its value attribute equal to the value (qc-dept _qcdDirty must not read it as typing): set at start and on input and change',/setAttribute\('value',day0\)/.test(sh2)&&/setAttribute\('value',inp\.value\)/.test(sh2)&&/addEventListener\('input',keep\)/.test(sh2)&&/addEventListener\('change',keep\)/.test(sh2)&&/_QCVS_PICKED\[kind\]=inp\.value/.test(sh2)&&/_QCVS_PICKED\[kind\]\|\|qcvsPktDay/.test(sh2));
   return s;
 };

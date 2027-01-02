@@ -428,9 +428,11 @@ function _qcvsButton(label,run){
 function qcvsClearButton(po,tickets){return _qcvsButton('Print clearance sheet',function(){return qcvsPrintClear(po,tickets);});}
 function qcvsRecordButton(po){return _qcvsButton('Print clearance record',function(){return qcvsPrintClear(po,[],{filled:true});});}
 /* A day picker and the print button of one daily report ('receiving' on the checker's home, 'packing' on the packing home). The day starts as today (PKT). */
+const _QCVS_PICKED={};   // the day each report was last set to: a repaint of the home screen keeps it
 function qcvsDayControl(kind){
   if(typeof qcsEl!=='function'||typeof qcsField!=='function'||!QCVS_DAY_KINDS[kind])return null;
-  const inp=qcsEl('input','qcs-input');inp.type='date';inp.value=qcvsPktDay(Date.now());inp.setAttribute('aria-label','Day of the report');
+  const inp=qcsEl('input','qcs-input');const day0=_QCVS_PICKED[kind]||qcvsPktDay(Date.now());inp.type='date';inp.setAttribute('value',day0);inp.value=day0;   // the attribute too: qc-dept _qcdDirty treats a value that differs from defaultValue as typing and then never repaints the home screeninp.setAttribute('aria-label','Day of the report');
+  const keep=function(){inp.setAttribute('value',inp.value);_QCVS_PICKED[kind]=inp.value;};inp.addEventListener('input',keep);inp.addEventListener('change',keep);   // a picked day is not typing: defaultValue follows it
   const b=_qcvsButton(kind==='packing'?'Print daily packing report':'Print daily receiving report',function(){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)){if(typeof showToast==='function')showToast('Choose the day first.',true);return null;}
     return qcvsPrintDay(kind,typeof allPOs!=='undefined'&&Array.isArray(allPOs)?allPOs:[],inp.value);
