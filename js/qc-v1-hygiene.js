@@ -7,7 +7,8 @@
    _qchygRef / _qchygGet / qchygSubmit / qchygSavePolicy. Fall back to `qc_reports` (which has a rule today) by changing the ONE line QCHYG_STORE to
    {coll:'qc_reports',prefix:'hyg-',policy:'hyg-policy'} AND putting back the printing-list filter in js/embellishments.js (it reads the whole qc_reports collection).
      <YYYY-MM-DD>  {kind:'hygiene', day, items:[{id,label,ok,note,photo}], by, byRole, at, late, createdAt}     one per working day, day of Karachi time (phDay)
-     policy        {kind:'hygiene-policy', items:[{id,label,ur}], dueTime:'HH:MM', on, updatedBy, updatedAt}
+     policy        {kind:'hygiene-policy', items:[{id,label,ur}], dueTime:'HH:MM', on, startDay:'YYYY-MM-DD' (optional), updatedBy, updatedAt}
+   Nothing is due and nothing is missed until the policy has a startDay and the day is on or after it (an owner or the Operations Manager sets it).
    Public holidays are read (never written) from hrm_public/holidays {holidays:[{date,name}]}, which every signed-in login may read; they are off days like Sundays.
 
    Who: the QC manager role submits (qcfHasRole(u,'qc_manager')); the Operations Manager and the owners only view, and they alone edit the policy. Roles, never names.
@@ -16,7 +17,6 @@
 /* ── Part 1: the rules ─────────────────────────────────────────────────────── */
 const QCHYG_STORE=Object.freeze({coll:'qc_hygiene',prefix:'',policy:'policy'});   // the switch-point: the one line to change to fall back to qc_reports
 const QCHYG_HOLIDAYS=Object.freeze({coll:'hrm_public',id:'holidays'});
-const QCHYG_START='2027-01-04';   // MADE-UP launch date, to be confirmed: the first working day that can be missed; no earlier day is ever shown as missed
 const QCHYG_DEFAULT_DUE='10:00';
 const QCHYG_ITEMS_MAX=20,QCHYG_LABEL_MIN=3,QCHYG_LABEL_MAX=80,QCHYG_NOTE_MAX=300,QCHYG_PHOTO_MAX=500,QCHYG_DAYS=7;
 const QCHYG_PHOTO_RE=/^https:\/\/res\.cloudinary\.com\//;
@@ -30,7 +30,7 @@ const QCHYG_ITEMS_DEFAULT=Object.freeze([
   {id:'air',label:'Ventilation and windows',ur:'ہوا کا انتظام'}
 ].map(Object.freeze));
 
-function qchygPolicyDefault(){return{items:QCHYG_ITEMS_DEFAULT.map(function(x){return{id:x.id,label:x.label,ur:x.ur};}),dueTime:QCHYG_DEFAULT_DUE,on:true};}
+function qchygPolicyDefault(){return{items:QCHYG_ITEMS_DEFAULT.map(function(x){return{id:x.id,label:x.label,ur:x.ur};}),dueTime:QCHYG_DEFAULT_DUE,on:true,startDay:''};}
 // -> {ok:true,value:{items,dueTime,on}} | {ok:false,error}. An item without an id gets one; an item without Urdu keeps none.
 function qchygPolicyValidate(p){
   const no=function(e){return{ok:false,error:e};};
@@ -55,7 +55,9 @@ function qchygPolicyValidate(p){
   const due=p.dueTime===undefined?QCHYG_DEFAULT_DUE:p.dueTime;
   if(typeof due!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(due))return no('The due time must be like 10:00.');
   if(p.on!==undefined&&typeof p.on!=='boolean')return no('On or off must be chosen.');
-  return{ok:true,value:{items:out,dueTime:due,on:p.on!==false}};
+  const sd=p.startDay===undefined||p.startDay===null?'':p.startDay;
+  if(sd!==''&&(typeof sd!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(sd)||!phIsDay(sd)))return no('The start day must be a date like 2027-01-06.');
+  return{ok:true,value:{items:out,dueTime:due,on:p.on!==false,startDay:sd}};
 }
 
 // off days: Sundays (QCF_CAL) and the public holidays of hrm_public/holidays (a list of 'YYYY-MM-DD')
@@ -89,7 +91,7 @@ function qchygDayText(day){
 }
 
 /* The state of one day. rec = the saved report of that day (or null); now in ms.
-   done / late: a report exists (late: it was saved after the due time). off: the policy is off and nothing is expected. rest: a Sunday. before: earlier than QCHYG_START.
+   done / late: a report exists (late: it was saved after the due time). off: the policy is off and nothing is expected. rest: a Sunday. before: earlier than policy.startDay. notstarted: the policy has no startDay yet (nothing is due, nothing is missed).
    future: a day that has not come. due: today, before the due time. missed: a past working day with no report, or today after the due time with none (it can still be submitted, and then reads late). */
 function qchygDayState(day,rec,policy,nowMs,hol){
   const d=phDay(day),today=phDay(nowMs);
@@ -97,7 +99,8 @@ function qchygDayState(day,rec,policy,nowMs,hol){
   if(rec&&rec.kind==='hygiene')return{st:rec.late===true?'late':'done',at:rec.at};
   if(policy.on===false)return{st:'off'};
   if(!phIsWorkday(d,qchygCal(hol)))return{st:'rest'};
-  if(d<QCHYG_START)return{st:'before'};
+  if(!policy.startDay)return{st:'notstarted'};
+  if(d<policy.startDay)return{st:'before'};
   if(d>today)return{st:'future'};
   if(d<today)return{st:'missed'};
   return nowMs>qchygDueMs(d,policy.dueTime)?{st:'missed'}:{st:'due'};
@@ -113,7 +116,7 @@ function qchygWeekRows(today,recs,policy,nowMs,hol){
   const rows=[];
   qchygWeekDays(today).forEach(function(day){
     const rec=recs&&recs[day]||null,s=qchygDayState(day,rec,policy,nowMs,hol);
-    if(['rest','before','future','off','unknown'].indexOf(s.st)>-1)return;
+    if(['rest','before','future','off','unknown','notstarted'].indexOf(s.st)>-1)return;
     rows.push({day:day,text:qchygDayText(day),st:s.st,time:rec?qchygClock(rec.at):'',notOk:rec&&Array.isArray(rec.items)?rec.items.filter(function(i){return i&&i.ok===false;}).map(function(i){return i.label;}):[]});
   });
   return rows;
@@ -144,6 +147,7 @@ function qchygBuildReport(policy,ans,u,nowMs,by,hol){
   if(!policy||policy.on===false)return{ok:false,code:'refused',error:'The hygiene check is switched off. Nothing was saved.'};
   const day=phDay(nowMs);
   if(!day)return{ok:false,code:'failed',error:'The time is not known. Nothing was saved.'};
+  if(!policy.startDay||day<policy.startDay)return{ok:false,code:'refused',error:'The hygiene check has not started yet. Nothing is due and nothing was saved.'};
   if(!phIsWorkday(day,qchygCal(hol)))return{ok:false,code:'refused',error:'Today is a rest day. Nothing is due and nothing was saved.'};
   const c=qchygAnswersCheck(policy.items,ans);
   if(!c.ok)return{ok:false,code:'refused',error:c.error};
@@ -153,7 +157,7 @@ function qchygPolicyDoc(policy,u,nowMs){
   if(!qchygCanEditPolicy(u))return{ok:false,code:'forbidden',error:'Only the Operations Manager or an owner changes the checklist. Nothing was saved.'};
   const v=qchygPolicyValidate(policy);
   if(!v.ok)return{ok:false,code:'refused',error:v.error};
-  return{ok:true,id:QCHYG_STORE.policy,doc:{kind:'hygiene-policy',items:v.value.items,dueTime:v.value.dueTime,on:v.value.on,updatedBy:String(u||'').slice(0,60),updatedAt:nowMs}};
+  return{ok:true,id:QCHYG_STORE.policy,doc:Object.assign({kind:'hygiene-policy',items:v.value.items,dueTime:v.value.dueTime,on:v.value.on},v.value.startDay?{startDay:v.value.startDay}:{},{updatedBy:String(u||'').slice(0,60),updatedAt:nowMs})};
 }
 function qchygDocId(day){return QCHYG_STORE.prefix+day;}
 function qchygNextId(items){let n=items.length+1;while(items.some(function(x){return x.id==='i'+n;}))n++;return'i'+n;}
@@ -229,7 +233,7 @@ async function qchygSavePolicy(policy){
 /* ── Part 3: the screens ───────────────────────────────────────────────────── */
 function _qchygBack(to){return qcsAct(qcsBtn('Back',{kind:'outline',on:to?function(){qcsGo(to);}:qcsBack}));}
 function _qchygBadge(s){
-  return s.st==='done'?qcsBadge('ok','Done '+qchygClock(s.at)):s.st==='late'?qcsBadge('warn','Done '+qchygClock(s.at)+' late'):s.st==='missed'?qcsBadge('bad','Missed'):s.st==='due'?qcsBadge('warn','Due'):
+  return s.st==='notstarted'||s.st==='before'?qcsBadge('mute','Not started'):s.st==='done'?qcsBadge('ok','Done '+qchygClock(s.at)):s.st==='late'?qcsBadge('warn','Done '+qchygClock(s.at)+' late'):s.st==='missed'?qcsBadge('bad','Missed'):s.st==='due'?qcsBadge('warn','Due'):
     s.st==='off'?qcsBadge('mute','Switched off'):qcsBadge('mute','Rest day');
 }
 function _qchygReadOnlyList(rec){
@@ -285,6 +289,8 @@ function _qchygScreen(host){
   if(P.state==='error'){host.appendChild(qcsAlert('bad','Not read',P.error+' Nothing here is shown as done or missed.'));host.appendChild(qcsAct(qcsBtn('Try again',{big:true,on:function(){qchygRead(true);qcsRepaint(true);}})));host.appendChild(_qchygBack('mg-home'));return;}
   if(P.state!=='ok'){qcsDataGate(host,{state:'loading'});return;}
   const pol=P.policy,now=_qchygNow(),today=phDay(now),rec=P.recs[today]||null,s=qchygDayState(today,rec,pol,now,P.hol);
+  if(pol.on!==false&&!pol.startDay)host.appendChild(qcsAlert('','The hygiene check has not started yet','Nothing is due and nothing is missed. An owner or the Operations Manager sets the day it starts.'));
+  else if(pol.on!==false&&today<pol.startDay)host.appendChild(qcsAlert('','The hygiene check starts on '+qchygDayText(pol.startDay),'Nothing is due and nothing is missed before then.'));
   if(pol.on===false)host.appendChild(qcsAlert('warn','The hygiene check is switched off','An owner or the Operations Manager switched it off. Nothing is due and nothing is missed.'));
   const card=qcsEl('div','qcs-card');
   card.appendChild(qcsEl('div','qcs-card-h',[qcsEl('div','qcs-card-t',['Today, '+pol.dueTime+' ',qcsUr('آج کا معائنہ'),' ',_qchygBadge(s)]),
@@ -293,6 +299,7 @@ function _qchygScreen(host){
     card.appendChild(_qchygReadOnlyList(rec));
     card.appendChild(qcsEl('p','qcs-ro','Submitted at '+qchygClock(rec.at)+' by '+(rec.by||'the QC manager')+'. It cannot be changed.'));
   }else if(pol.on===false)card.appendChild(qcsEl('p','qcs-ro','Nothing is due while the check is switched off.'));
+  else if(s.st==='notstarted'||s.st==='before')card.appendChild(qcsEl('p','qcs-ro','Nothing is due yet.'));
   else if(s.st==='rest')card.appendChild(qcsEl('p','qcs-ro','Today is a rest day (Sunday or a public holiday). Nothing is due.'));
   else if(!qchygCanSubmit(u)||!qcsCanSave()){
     card.appendChild(qcsEl('p','qcs-ro',qchygCanSubmit(u)?'This login looks only. Nothing can be saved.':'Only the QC manager submits this check. It is not submitted yet today.'));
@@ -326,7 +333,7 @@ function _qchygPolicyScreen(host){
     host.appendChild(qcsCard({title:'Hygiene checklist',desc:'Due '+P.policy.dueTime+', '+(P.policy.on?'on':'switched off')+'.',body:P.policy.items.map(function(i){return qcsEl('p','qcs-hyg-plain',[i.label,i.ur?' ':null,i.ur?qcsUr(i.ur):null]);})}));
     host.appendChild(qcsEl('p','qcs-ro','The Operations Manager or an owner changes this.'));host.appendChild(_qchygBack('mg-hyg'));return;
   }
-  const key='hygpol',d=qcsDraft(key,{items:P.policy.items.map(function(x){return{id:x.id,label:x.label,ur:x.ur};}),dueTime:P.policy.dueTime,on:P.policy.on}),err=qcsEl('div','qcs-err');
+  const key='hygpol',d=qcsDraft(key,{items:P.policy.items.map(function(x){return{id:x.id,label:x.label,ur:x.ur};}),dueTime:P.policy.dueTime,on:P.policy.on,startDay:P.policy.startDay||''}),err=qcsEl('div','qcs-err');
   err.setAttribute('role','alert');err.hidden=true;
   const say=function(t){err.textContent=t;err.hidden=!t;},list=qcsEl('div','qcs-hyg-list');
   const paint=function(){
@@ -341,14 +348,18 @@ function _qchygPolicyScreen(host){
   const due=[];for(let h=7;h<=14;h++)due.push((h<10?'0':'')+h+':00');
   if(due.indexOf(d.dueTime)<0)due.push(d.dueTime);due.sort();
   const add=qcsBtn('Add an item',{kind:'outline',icon:'plus',on:function(){if(d.items.length>=QCHYG_ITEMS_MAX){say('The checklist can have '+QCHYG_ITEMS_MAX+' items at most.');return;}d.items.push({id:qchygNextId(d.items),label:'',ur:''});paint();}});
+  const startIn=qcsInput({value:d.startDay,max:10,label:'Start checking from',placeholder:'YYYY-MM-DD',on:function(v){d.startDay=v;say('');}});
+  startIn.type='date';
   const sv=qcsBtn('Save',{big:true,on:function(){
-    const v=qchygPolicyValidate({items:d.items,dueTime:d.dueTime,on:d.on});
+    const sd=(d.startDay||'').trim()||(d.on?phDay(_qchygNow()):'');   // first save with the check on and no start day: it starts today (Karachi)
+    const v=qchygPolicyValidate({items:d.items,dueTime:d.dueTime,on:d.on,startDay:sd});
     if(!v.ok){say(v.error);return;}
     say('');
     return qcsSave({btn:sv,key:key,label:'To save the hygiene checklist',run:function(){return qchygSavePolicy(v.value);},toast:'Hygiene checklist saved.',saved:function(){qcsDraftClear(key);}});
   }});
   host.appendChild(qcsCard({title:'Hygiene checklist',desc:'Edit the words, add or remove an item. 1 to '+QCHYG_ITEMS_MAX+' items, '+QCHYG_LABEL_MIN+' to '+QCHYG_LABEL_MAX+' characters each.',body:[list,qcsAct(add),
     qcsField('Due time',qcsSelect({value:d.dueTime,label:'Hygiene due time',options:due.map(function(x){return{v:x,label:x};}),on:function(v){d.dueTime=v;say('');}}),{hint:'If nothing is submitted by this time on a working day, it counts as missed.'}),
+    qcsField('Start checking from',startIn,{hint:'The first day the check is due. Before it nothing is due and nothing is missed. Leave it empty and it starts on the day you save with the check on.'}),
     qcsField('Hygiene check',qcsSelect({value:d.on?'on':'off',label:'Hygiene check on or off',options:[{v:'on',label:'On'},{v:'off',label:'Off'}],on:function(v){d.on=v==='on';say('');}}),{hint:'Off means nothing is due and nothing is missed.'}),
     err,qcsSaveRow(sv,key)]}));
   host.appendChild(_qchygBack('mg-hyg'));
@@ -362,7 +373,13 @@ function qchygHome(host,group){
   group('Room');
   if(P.state==='error'){host.appendChild(qcsTiles([{label:'Hygiene checks missed',n:null,go:'mg-hyg'}]));host.appendChild(qcsEl('p','qcs-ro',P.error));return;}
   if(P.state!=='ok'){host.appendChild(qcsTiles([{label:'Hygiene checks missed',n:'…',go:'mg-hyg'}]));return;}
-  const now=_qchygNow(),today=phDay(now),pol=P.policy,missed=qchygMissedDays(today,P.recs,pol,now,P.hol),st=qchygDayState(today,P.recs[today]||null,pol,now,P.hol);
+  const now=_qchygNow(),today=phDay(now),pol=P.policy;
+  if(pol.on&&(!pol.startDay||today<pol.startDay)){   // not started: no row, only a calm line
+    host.appendChild(qcsEl('p','qcs-ro',pol.startDay?'The hygiene check starts on '+qchygDayText(pol.startDay)+'.':'The hygiene check has not started yet.'));
+    if(qchygCanEditPolicy(u))host.appendChild(qcsAct(qcsBtn('Hygiene checklist settings',{kind:'outline',on:function(){qcsGo('mg-policy-hyg');}})));
+    return;
+  }
+  const missed=qchygMissedDays(today,P.recs,pol,now,P.hol),st=qchygDayState(today,P.recs[today]||null,pol,now,P.hol);
   host.appendChild(qcsTiles([pol.on?{label:'Hygiene checks missed',n:missed.length,kind:missed.length?'bad':'',go:'mg-hyg'}:{label:'Hygiene check',n:'Switched off',go:'mg-hyg'}]));
   if(missed.length)host.appendChild(qcsEl('p','qcs-ro','Missed: '+missed.map(qchygDayText).join(', ')+'.'));
   if(st.st==='due'&&qchygCanSubmit(u))host.appendChild(qcsEl('p','qcs-ro','Today\'s check is due at '+pol.dueTime+'.'));

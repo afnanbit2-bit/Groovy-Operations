@@ -16,6 +16,7 @@ function load(user,o){
   ctx.runTransaction=async(d,f)=>f({get:async r=>ctx.getDoc(r),set(r,v){log.push(['set',r.k]);store[r.k]=JSON.parse(J(v));}});
   ctx.__hnow=o.now;
   a.R(read('js/qc-v1-hygiene.js'));
+  if(!o.noPolicy&&!('qc_hygiene/policy' in store))store['qc_hygiene/policy']=Object.assign({kind:'hygiene-policy'},JSON.parse(a.R('JSON.stringify(qchygPolicyDefault())')),{startDay:'2027-01-04',updatedBy:'x',updatedAt:1});
   a.R('_qchygNow=function(){return __hnow;};qcv1Now=function(u){return qcv1On(u)?__hnow:null;};');
   a.store=store;a.log=log;a.reads=reads;a.setNow=t=>{ctx.__hnow=t;};
   return a;
@@ -35,7 +36,7 @@ module.exports=async function(){
   s.section('the policy');
   {
     const d=jr(a,'qchygPolicyDefault()');
-    s.ok('seven standard items, 10:00, on',d.items.length===7&&d.dueTime==='10:00'&&d.on===true&&d.items[0].label==='Floor swept and mopped'&&d.items.every(i=>i.ur),J(d));
+    s.ok('seven standard items, 10:00, on',d.items.length===7&&d.dueTime==='10:00'&&d.on===true&&d.startDay===''&&d.items[0].label==='Floor swept and mopped'&&d.items.every(i=>i.ur),J(d));
     s.ok('the standard policy is valid',jr(a,'qchygPolicyValidate(qchygPolicyDefault())').ok===true);
     const v=p=>jr(a,'qchygPolicyValidate('+J(p)+')');
     const it=n=>Array.from({length:n},(_,i)=>({label:'Item number '+(i+1)}));
@@ -61,7 +62,7 @@ module.exports=async function(){
 
   s.section('due, done, late and missed');
   {
-    const P={items:[],dueTime:'10:00',on:true},st=(day,rec,now,pol)=>jr(a,'qchygDayState('+J(day)+','+J(rec||null)+','+J(pol||P)+','+now+')').st;
+    const P={items:[],dueTime:'10:00',on:true,startDay:'2027-01-04'},st=(day,rec,now,pol)=>jr(a,'qchygDayState('+J(day)+','+J(rec||null)+','+J(pol||P)+','+now+')').st;
     s.eq('today before the due time',st('2027-01-05',null,at(2027,1,5,9,59)),'due');
     s.eq('today after the due time, nothing sent',st('2027-01-05',null,at(2027,1,5,10,1)),'missed');
     s.eq('exactly at the due time it is still due',st('2027-01-05',null,at(2027,1,5,10,0)),'due');
@@ -86,19 +87,38 @@ module.exports=async function(){
     s.eq('before the start nothing is missed',jr(a,'qchygMissedDays("2027-01-02",{},'+J(P)+','+at(2027,1,2,15,0)+')'),[]);
   }
 
+  s.section('the start day');
+  {
+    const base={items:[],dueTime:'10:00',on:true},st=(day,now,pol,rec)=>jr(a,'qchygDayState('+J(day)+','+J(rec||null)+','+J(pol)+','+now+')').st;
+    s.eq('no startDay: nothing is due today',st('2027-01-05',at(2027,1,5,9,0),base),'notstarted');
+    s.eq('no startDay: nothing is missed, even yesterday or after the due time',[st('2027-01-04',at(2027,1,5,9,0),base),st('2027-01-05',at(2027,1,5,15,0),base)],['notstarted','notstarted']);
+    const L=Object.assign({startDay:'2027-01-06'},base);
+    s.eq('before the start day: nothing is missed',[st('2027-01-04',at(2027,1,7,9,0),L),st('2027-01-05',at(2027,1,7,9,0),L)],['before','before']);
+    s.eq('on the start day: due, then missed after the due time',[st('2027-01-06',at(2027,1,6,9,0),L),st('2027-01-06',at(2027,1,6,10,1),L)],['due','missed']);
+    s.eq('the day after: a past day with no report is missed',st('2027-01-06',at(2027,1,7,8,0),L),'missed');
+    s.eq('launch Wed 6 Jan: the window shows nothing missed on launch morning and only 6 Jan after 10:00',[jr(a,'qchygMissedDays("2027-01-06",{},'+J(L)+','+at(2027,1,6,9,0)+')'),jr(a,'qchygMissedDays("2027-01-06",{},'+J(L)+','+at(2027,1,6,10,30)+')')],[[],['2027-01-06']]);
+    s.eq('switch off beats the start day',st('2027-01-07',at(2027,1,8,9,0),Object.assign({},L,{on:false})),'off');
+    s.eq('a Sunday and a holiday after the start day are rest days',[st('2027-01-10',at(2027,1,11,9,0),L),jr(a,'qchygDayState("2027-01-08",null,'+J(L)+','+at(2027,1,9,9,0)+',["2027-01-08"])').st],['rest','rest']);
+    s.eq('no week rows before the start',jr(a,'qchygWeekRows("2027-01-05",{},'+J(L)+','+at(2027,1,5,12,0)+')'),[]);
+    s.ok('a report is refused with no start day and before it',[base,L].every(pl=>/not started yet/.test(jr(a,'qchygBuildReport(Object.assign({},'+J(pl)+',{items:qchygPolicyDefault().items}),{},'+J(mgr)+','+at(2027,1,5,9,0)+',"x")').error)));
+    const v=p=>jr(a,'qchygPolicyValidate('+J(Object.assign({items:[{label:'Floor swept'}],dueTime:'10:00'},p))+')');
+    s.ok('startDay: empty or a real date; an impossible or odd one is refused',v({}).value.startDay===''&&v({startDay:'2027-01-06'}).value.startDay==='2027-01-06'&&!v({startDay:'2027-02-30'}).ok&&!v({startDay:'6 Jan'}).ok&&!v({startDay:5}).ok);
+    s.ok('the stored policy carries startDay only when there is one',jr(a,'qchygPolicyDoc({items:[{label:"Floor swept"}],dueTime:"10:00",on:true,startDay:"2027-01-06"},'+J(own)+',1)').doc.startDay==='2027-01-06'&&!('startDay' in jr(a,'qchygPolicyDoc({items:[{label:"Floor swept"}],dueTime:"10:00",on:true},'+J(own)+',1)').doc));
+  }
+
   s.section('public holidays');
   {
     const hd=jr(a,'qchygHolidayDays({holidays:[{date:"2027-01-06",name:"x"},{date:"2027-01-06"},{date:"bad"},null,{name:"no date"},{date:"2027-01-08"}]})');
     s.eq('valid dates only, once each, sorted',hd,['2027-01-06','2027-01-08']);
     s.eq('nothing readable gives no days',jr(a,'qchygHolidayDays(null)').concat(jr(a,'qchygHolidayDays({holidays:"x"})')),[]);
-    const P={items:[],dueTime:'10:00',on:true},H=['2027-01-06'],st=(day,now,h)=>jr(a,'qchygDayState('+J(day)+',null,'+J(P)+','+now+','+J(h)+')').st;
+    const P={items:[],dueTime:'10:00',on:true,startDay:'2027-01-04'},H=['2027-01-06'],st=(day,now,h)=>jr(a,'qchygDayState('+J(day)+',null,'+J(P)+','+now+','+J(h)+')').st;
     s.eq('a listed holiday is a rest day, not missed',st('2027-01-06',at(2027,1,7,9,0),H),'rest');
     s.eq('the same day without the list is missed',st('2027-01-06',at(2027,1,7,9,0),[]),'missed');
     const now=at(2027,1,8,11,0);
     s.eq('missed days skip the holiday',jr(a,'qchygMissedDays("2027-01-08",{},'+J(P)+','+now+','+J(H)+')'),['2027-01-04','2027-01-05','2027-01-07','2027-01-08']);
     s.ok('the week rows leave the holiday out',!jr(a,'qchygWeekRows("2027-01-08",{},'+J(P)+','+now+','+J(H)+')').some(r=>r.day==='2027-01-06'));
     const all={};jr(a,'qchygPolicyDefault()').items.forEach(i=>{all[i.id]={ok:true};});
-    s.ok('no report on a holiday',/rest day/.test(jr(a,'qchygBuildReport(qchygPolicyDefault(),'+J(all)+','+J(mgr)+','+at(2027,1,6,9,0)+',"x",'+J(H)+')').error));
+    s.ok('no report on a holiday',/rest day/.test(jr(a,'qchygBuildReport(Object.assign(qchygPolicyDefault(),{startDay:"2027-01-04"}),'+J(all)+','+J(mgr)+','+at(2027,1,6,9,0)+',"x",'+J(H)+')').error));
   }
 
   s.section('the answers and the report');
@@ -110,7 +130,7 @@ module.exports=async function(){
     s.ok('a photo must come from Cloudinary',!chk2({a:{ok:true},b:{ok:false,note:'dusty',photo:'http://res.cloudinary.com/x.jpg'}}).ok&&!chk2({a:{ok:true},b:{ok:false,note:'dusty',photo:'https://evil.example/res.cloudinary.com/x.jpg'}}).ok);
     const good=chk2({a:{ok:true,note:'ignored',photo:'https://res.cloudinary.com/x/y.jpg'},b:{ok:false,note:' dusty ',photo:'https://res.cloudinary.com/x/z.jpg'}});
     s.eq('a good set: ok items carry no note or photo; not ok keeps both',good.items,[{id:'a',label:'Floor swept',ok:true,note:'',photo:''},{id:'b',label:'Bins emptied',ok:false,note:'dusty',photo:'https://res.cloudinary.com/x/z.jpg'}]);
-    const pol=jr(a,'qchygPolicyDefault()'),all={};pol.items.forEach(i=>{all[i.id]={ok:true};});
+    const pol=Object.assign(jr(a,'qchygPolicyDefault()'),{startDay:'2027-01-04'}),all={};pol.items.forEach(i=>{all[i.id]={ok:true};});
     const b=(u,now,p,ans)=>jr(a,'qchygBuildReport('+J(p||pol)+','+J(ans||all)+','+J(u)+','+now+',"Made Up")');
     const r=b(mgr,at(2027,1,5,9,40));
     s.eq('the stored shape, on time (id = the day)',[r.id,Object.keys(r.doc).sort(),r.doc.kind,r.doc.day,r.doc.byRole,r.doc.late,r.doc.at===r.doc.createdAt],['2027-01-05',['at','by','byRole','createdAt','day','items','kind','late'],'hygiene','2027-01-05','qc_manager',false,true]);
@@ -122,7 +142,7 @@ module.exports=async function(){
     s.ok('an incomplete answer is refused',b(mgr,at(2027,1,5,9,0),null,{}).code==='refused');
     const pd=(u,p)=>jr(a,'qchygPolicyDoc('+J(p)+','+J(u)+','+at(2027,1,5,9,0)+')');
     const ok=pd(own,pol);
-    s.eq('the policy shape (id policy)',[ok.id,Object.keys(ok.doc).sort(),ok.doc.kind],['policy',['dueTime','items','kind','on','updatedAt','updatedBy'],'hygiene-policy']);
+    s.eq('the policy shape (id policy)',[ok.id,Object.keys(ok.doc).sort(),ok.doc.kind],['policy',['dueTime','items','kind','on','startDay','updatedAt','updatedBy'],'hygiene-policy']);
     s.ok('ops manager saves, QC manager and floor do not',pd(ops,pol).ok&&[mgr,chk,stn,pk,vw].every(u=>pd(u,pol).code==='forbidden'));
     s.ok('an invalid policy is refused',pd(own,{items:[],dueTime:'10:00',on:true}).code==='refused');
   }
@@ -186,6 +206,20 @@ module.exports=async function(){
     s.ok('a saved policy that is not valid is Not read, never guessed',/Not read/.test(bad.text())&&!bad.btns(SUB).length);
   }
 
+  s.section('not started yet, on the screens');
+  {
+    const n=load(mgr,{noPolicy:true,now:at(2027,1,7,11,0)});await n.go('mg-hyg');await M.T.until(()=>/has not started yet/.test(n.text()),'the calm message');
+    s.ok('no policy start day: a calm message, no form, no Missed',!n.btns(SUB).length&&!/Missed/.test(n.text())&&/Nothing is due and nothing is missed/.test(n.text()),n.text().slice(0,400));
+    const h=load(mgr,{noPolicy:true,now:at(2027,1,7,11,0)});await h.go('mg-home');await M.T.until(()=>/has not started yet/.test(h.text()),'the line');
+    s.ok('Needs you: no hygiene row, no tile',!/Hygiene checks missed/.test(h.text())&&!/Missed:/.test(h.text()),h.text().slice(0,600));
+    const f=load(mgr,{now:at(2027,1,5,9,0),store:{'qc_hygiene/policy':{kind:'hygiene-policy',items:[{id:'a',label:'Floor swept',ur:''}],dueTime:'10:00',on:true,startDay:'2027-01-06',updatedBy:'x',updatedAt:1}}});
+    await f.go('mg-hyg');await M.T.until(()=>/starts on Wed 6 Jan/.test(f.text()),'the future start');
+    s.ok('before the start day: says when it starts, no form',!f.btns(SUB).length&&/Not started/.test(f.text()));
+    const g=load(mgr,{now:at(2027,1,7,11,0),store:{'qc_hygiene/policy':{kind:'hygiene-policy',items:[{id:'a',label:'Floor swept',ur:''}],dueTime:'10:00',on:true,startDay:'2027-01-06',updatedBy:'x',updatedAt:1}}});
+    await g.go('mg-home');await M.T.until(()=>/Hygiene checks missed/.test(g.text())&&!/missed…/.test(g.text()),'the tile');
+    s.ok('Needs you counts only from the start day (6 and 7 Jan), never earlier',/Hygiene checks missed2/.test(g.text())&&/Missed: Wed 6 Jan, Thu 7 Jan\./.test(g.text()),g.text().slice(0,600));
+  }
+
   s.section('the policy screen');
   {
     const store={},o=load(own,{store});await o.go('mg-policy-hyg');await M.T.until(()=>o.btns('Add an item').length===1,'the form');
@@ -198,6 +232,14 @@ module.exports=async function(){
     o.press('Save');await M.T.until(()=>o.log.length>0,'the save');
     const p=store['qc_hygiene/policy'];
     s.ok('saved as hyg-policy: 8 items, 09:00, on',!!p&&p.kind==='hygiene-policy'&&p.items.length===8&&p.dueTime==='09:00'&&p.on===true&&p.items[7].label==='Fire exit clear'&&o.log.length===1,J(p));
+    const ns={},np=load(own,{store:ns,noPolicy:true,now:at(2027,1,5,9,0)});await np.go('mg-policy-hyg');await M.T.until(()=>np.btns('Add an item').length===1,'the form');
+    const sf=np.dom.all(np.dom.body,n=>n.tagName==='INPUT'&&n.getAttribute('aria-label')==='Start checking from')[0];
+    s.ok('a Start checking from field, empty before the first save',!!sf&&sf.type==='date'&&sf.value==='');
+    np.press('Save');await M.T.until(()=>np.log.length>0,'the save');
+    s.ok('the first save with the check on and no start day starts today (Karachi)',ns['qc_hygiene/policy']&&ns['qc_hygiene/policy'].startDay==='2027-01-05',J(ns));
+    const ed=load(own,{store:ns,now:at(2027,1,5,9,0)});await ed.go('mg-policy-hyg');await M.T.until(()=>ed.btns('Add an item').length===1,'the form');
+    const sf2=ed.dom.all(ed.dom.body,n=>n.tagName==='INPUT'&&n.getAttribute('aria-label')==='Start checking from')[0];sf2.value='2027-01-06';ed.dom.dispatch(sf2,'input');ed.press('Save');await M.T.until(()=>ed.log.length>0,'the save');
+    s.ok('it can be edited after',ns['qc_hygiene/policy'].startDay==='2027-01-06');
     const q=load(mgr,{store});await q.go('mg-policy-hyg');
     s.ok('the QC manager cannot open the policy screen',/not part of your work/.test(q.text())&&!q.btns('Save').length);
     const n=load(ops,{store});await n.go('mg-policy-hyg');await M.T.until(()=>n.btns('Add an item').length===1,'the form');
@@ -206,7 +248,7 @@ module.exports=async function(){
 
   s.section('the QC switch off');
   {
-    const store={},off=load(mgr,{on:false,store});
+    const store={},off=load(mgr,{on:false,store,noPolicy:true});
     off.dom.main.textContent='';off.ctx.qcdRenderPage(off.dom.main);await tick(20);
     s.ok('nothing is drawn, nothing is read',!off.dom.byClass(off.dom.body,'qcs').length&&!off.reads.length);
     const r=await off.R('qchygSubmit({})'),p=await off.R('qchygSavePolicy(qchygPolicyDefault())');
