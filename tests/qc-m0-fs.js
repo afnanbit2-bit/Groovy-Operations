@@ -12,7 +12,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 function noNested(v,where){if(Array.isArray(v)){v.forEach(x=>{if(Array.isArray(x))throw new Error('Nested arrays are not supported (found in document '+where+')');noNested(x,where);});}else if(v&&typeof v==='object'){Object.keys(v).forEach(k=>noNested(v[k],where));}return v;}
 function makeStore(){
   const docs=new Map(),ver=new Map(),listeners=new Set();
-  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null,lostAck:false,ackError:null}};
+  const S={docs,ver,commits:0,txRuns:0,log:[],hooks:{beforeCommit:null,lostAck:false,ackError:null,commitRule:null}};
   const bump=p=>ver.set(p,(ver.get(p)||0)+1);
   function setPath(obj,k,v){const parts=k.split('.');let o=obj;for(let i=0;i<parts.length-1;i++){if(!o[parts[i]]||typeof o[parts[i]]!=='object'||Array.isArray(o[parts[i]]))o[parts[i]]={};o=o[parts[i]];}o[parts[parts.length-1]]=v;}
   S.apply=function(w){
@@ -71,6 +71,9 @@ function deviceApi(S,name){
         if(S.hooks.beforeCommit){const h=S.hooks.beforeCommit;S.hooks.beforeCommit=null;await h(attempt);}
         await tick();
         let moved=false;seen.forEach((v,p)=>{if((S.ver.get(p)||0)!==v)moved=true;});
+        /* a rule that compares the write with the document AS IT IS NOW (get()): the real rules do (po_qc_entries: getAfter(pos).qcEntryCount == get(pos).qcEntryCount + 1). The emulator judges the rules BEFORE the
+           contention check, so a commit computed from a stale read is answered permission-denied, not aborted (proved in tests/rules-emulator-qc-v1-stress.js). S.hooks.commitRule(buf,S) -> true = refuse. */
+        if(S.hooks.commitRule&&S.hooks.commitRule(buf,S))throw Object.assign(new Error('Missing or insufficient permissions.'),{code:'permission-denied'});
         if(moved){lastErr=Object.assign(new Error('transaction contention: too many attempts'),{code:'aborted'});continue;}
         refuse(buf);
         const missing=buf.find(w=>w.needs&&!S.docs.has(w.path)&&!buf.some(b=>b.op==='set'&&b.path===w.path));
